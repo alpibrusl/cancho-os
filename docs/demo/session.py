@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
 """A real session with cancho-os on a Raspberry Pi 4, typed at a human pace, for the recording.
 
-    asciinema rec --cols 100 --rows 30 -c "python3 docs/demo/session.py 10.42.0.169 build/kernel8.img" pi4.cast
+    asciinema rec --cols 120 --rows 32 -c "python3 docs/demo/session.py 10.42.0.169 known_hosts" pi4-programs.cast
 
 What the kernel answers is whatever it answers; only the typing is scripted. The board is reached through a
-second board (`-J pi`), which also has the robot arm's adapters. Three ssh options are passed and not shown:
-the key to log in with, and the two that skip the host-key question."""
+second board (`-J pi`). Two ssh options are passed and not shown: the key to log in with, and the file of host keys
+this Mac knows the board by (the board keeps its own on its card)."""
 import os, pty, select, subprocess, sys, time
 
 HOST = sys.argv[1]
-KERNEL = sys.argv[2]
+KNOWN = sys.argv[2]
 WHERE = ["-J", "pi", "cancho@" + HOST]
-QUIET = ["-i", os.path.expanduser("~/.ssh/id_ed25519"), "-o", "IdentitiesOnly=yes", "-o", "StrictHostKeyChecking=no",
-         "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR"]
-LINES = ["about", "disk", "write NOTE.TXT first words", "write NOTE.TXT second thoughts", "cat OLD/00000004.V",
-         "record", "servo pos", "arm pose", "exit"]
-SLOW = ("write", "servo", "arm", "disk")
+QUIET = ["-i", os.path.expanduser("~/.ssh/id_ed25519"), "-o", "IdentitiesOnly=yes", "-o", "UserKnownHostsFile=" + KNOWN,
+         "-o", "LogLevel=ERROR"]
+LINES = ["about", "uptime", "fail trap", "fail memory", "fail deep", "ls AGT", "hash TEST.TXT", "record", "uptime",
+         "exit"]
+SLOW = ("fail", "hash", "record")
 
 
 def out(b):
@@ -35,9 +35,13 @@ def shown(command):
     out(b"\r\n")
 
 
-out(b"\x1b[2m# a Mac; a Raspberry Pi 4 running cancho-os from its own card, reached through a second\r\n"
-    b"# board that also holds a robot arm's adapters\x1b[0m\r\n")
-time.sleep(1.5)
+def note(text):
+    out(b"\x1b[2m" + text.encode() + b"\x1b[0m\r\n")
+
+
+note("# a Mac; a Raspberry Pi 4 running cancho-os from its own card. Each program runs in a block of its own:")
+note("# when one goes wrong, the one who ran it is told why, and the board goes on")
+time.sleep(2.0)
 shown("ssh -J pi cancho@" + HOST)
 
 pid, fd = pty.fork()
@@ -67,22 +71,20 @@ for line in LINES:
         pump(0.06)
     pump(0.4)
     os.write(fd, b"\r")
-    if not pump(3.4 if line.startswith(SLOW) else 2.0):
+    if not pump(4.0 if line.startswith(SLOW) else 2.2):
         break
 pump(0.8)
 os.waitpid(pid, 0)
 
-# a new kernel, sent to the card over SSH; then the board is told to start again from it
-out(b"\x1b[2m# a new kernel to its card, and a restart into it\x1b[0m\r\n")
-time.sleep(1.0)
-shown("board/put.sh -J pi cancho@" + HOST + " " + KERNEL + " KERNEL8.IMG")
-r = subprocess.run(["board/put.sh"] + QUIET + WHERE + [KERNEL, "KERNEL8.IMG"], capture_output=True)
+# a program run as an agent's script runs it: what it ends with is the session's status
+note("# the same, as a script sees it: the failure is the session's status")
+time.sleep(1.2)
+shown("ssh -J pi cancho@" + HOST + " 'fail memory'; echo $?")
+r = subprocess.run(["ssh"] + QUIET + WHERE + ["fail memory"], capture_output=True, stdin=subprocess.DEVNULL)
 out(r.stdout.replace(b"\r", b"").replace(b"\n", b"\r\n"))
+time.sleep(0.6)
+out(str(r.returncode).encode() + b"\r\n")
 time.sleep(1.8)
-shown("ssh -J pi cancho@" + HOST + " restart")
-r = subprocess.run(["ssh"] + QUIET + WHERE + ["restart"], capture_output=True, stdin=subprocess.DEVNULL)
-out(r.stdout.replace(b"\r", b"").replace(b"\n", b"\r\n"))
-time.sleep(1.5)
 out(b"$ ")
 time.sleep(3.0)
 out(b"\r\n")
