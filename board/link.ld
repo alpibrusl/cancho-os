@@ -36,9 +36,10 @@ SECTIONS {
     __mapped_start = RAM_BASE + 0x1000;
     __copier = RAM_BASE + 0x2000;
     __cancho_heap_start = ALIGN(4096);
-    __cancho_heap_end = RAM_BASE + 0x3bf00000;
-    /* 1 MB above the heap where a program runs, in a block of its own (`progs` in src/kernel.cho, docs/programs.md
-       section 6): the kernel's allocator never reaches it */
-    __programs_end = RAM_BASE + 0x3c000000;
+    __cancho_heap_end = RAM_BASE + 0x36100000;
+    /* 64 MB above the heap where a program runs, in a block of its own (`progs` in src/kernel.cho, docs/programs.md
+       section 6): the kernel's allocator never reaches it. Below 0x3b400000, where the firmware's memory for the GPU
+       begins on a Pi 3 and a Pi 4 with no `gpu_mem` in config.txt (76 MB at the top of the first gigabyte). */
+    __programs_end = RAM_BASE + 0x3a100000;
     /DISCARD/ : { *(.comment) *(.note*) *(.eh_frame*) }
 }

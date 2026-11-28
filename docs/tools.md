@@ -135,7 +135,7 @@ tool is").
 ## What is not right yet
 
 - **A program that goes wrong ends alone** since 0.0.55 ([`programs.md`](programs.md), slice 2): it runs in a block of
-  1 MB of its own, its stack the top quarter, and a trap in it (a check of the language, no memory left in its block,
+  64 MB of its own, its stack the top quarter, and a trap in it (a check of the language, no memory left in its block,
   no stack left) is answered with what went wrong, has a line in the record, and the board goes on. A trap in the
   kernel's own code, including while it answers a program, is the kernel's as before: on a Pi up ten seconds the
   watchdog resets the board and `BOOT.TXT` brings it back. A program that computes and asks for nothing is still the

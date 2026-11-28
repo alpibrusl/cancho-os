@@ -424,7 +424,7 @@ memory and has given it back before the answer: no chunk of the kernel's is ever
 program's in the kernel's.
 
 **How its size is chosen.** By the one who starts it: `--memory` to `start`, or the size the table of programs
-(#49) gives its word, or 1 MB. The stack is 256 KiB of it unless the table says otherwise. Both are in the answer
+(#49) gives its word, or 64 MB (decision 8, as changed). The stack is a quarter of it. Both are in the answer
 of `start` and in `programs`. What was measured (section 8): the deepest call of seven tools used 10,896 bytes of
 stack, the kernel's own frames included.
 
@@ -528,7 +528,7 @@ Each boots in QEMU in CI. The first two are the compiler's and change nothing a 
    machine.
 
    *Built* (2026-11-28, 0.0.55; cancho `docs/bare-system.md` 11e). `run.hosted` runs every program in the block of
-   1 MB above the kernel's heap (`progs`, `k[14] + 0x3bf00000`). In QEMU as a Pi 3 from an SD card: `fail trap`,
+   64 MB above the kernel's heap (`progs`, `k[14] + 0x36100000`, below the firmware's memory for the GPU). In QEMU as a Pi 3 from an SD card: `fail trap`,
    `fail memory` and `fail deep` each answered with `programs.trap`, `programs.memory` and `programs.stack`, the board
    not reset (one boot), `hash` after them the SHA-256 `shasum` gives, and the record's three lines followed by
    `tests/checklog.py`. In QEMU as `virt`, over one session of OpenSSH's client: a hundred of each, 300 answers, then
@@ -596,7 +596,9 @@ is the one stated, and the reason.
 7. **A program with no session keeps its last 4,096 bytes of output** in its block, read with `said <n>`.
 8. **Programs live in a range of their own** beside the kernel's heap, held by `main` as a capability whose bound
    `./authority.sh` shows. A program gets 1 MB and a stack of 256 KiB unless it is started with more; #57 decides
-   how large the range is.
+   how large the range is. *Changed when slice 2 was built (2026-11-28), by the owner:* 64 MB, the stack a quarter of
+   it. In 1 MB `cat` of any file failed: it asks `peek` for up to 16 MB of text, held at once, which the allocator's
+   powers of two make a block of 32 MB; in QEMU 1, 4 and 16 MB failed it, and 64 MB answers as 0.0.54 did.
 9. **The native backend** (cancho#840) writes the switch and the check when it builds this target with a `runs`
    block; until then it refuses such a block (`unsupported-by-backend`), and the kernel's programs that stay are
    built and tested with LLVM.

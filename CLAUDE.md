@@ -147,7 +147,7 @@ Rules of the road
   (`ledger.last_change`; `back` at the console overrides), and `keys.grants_for` takes a line with `until:` to
   grant nothing when the day is over, the date unknown, or the word not a day: keep both when touching either. `tests/sntp.py` is the machine that is asked, in the tests.
 - A program runs in a block of its own (docs/programs.md, slice 2; cancho docs/bare-system.md 11e): `system ksys(..) runs
-  (progs, at, 1 MB) as (heap: Heap, ..) in { return ..; }` in `run.hosted`, at `k[14] + 0x3bf00000` (the 1 MB above the
+  (progs, at, 64 MB) as (heap: Heap, ..) in { return ..; }` in `run.hosted`, at `k[14] + 0x36100000` (the 64 MB above the
   heap, board/link.ld and both layouts; `progs` is the Mmio over it). A trap in the program ends it alone: `run.failed`
   answers `programs.trap|memory|stack` and records `fail-trap|fail-memory|fail-stack`. `fail deep` calls itself until
   the stack ends. A trap in the kernel's own code still goes as below.
