@@ -17,16 +17,16 @@ align 16
 symbol __bss_start
 bss
 symbol __bss_end
-limit 0x200000          # the kernel image must end before the tables: move them, and the bounds in src/kernel.cho
-at 0x200000
+limit 0x800000          # the kernel image must end before the tables (7.5 MB from 0x80000, docs/memory.md): move them, and the bounds in src/kernel.cho
+at 0x800000
 symbol __tables         # eight 4 KB translation tables (`tab` in src/kernel.cho)
 skip 32768
 symbol __fault_note     # one page after the tables: its first word is the fault note (board/boot.S, `fault`)
 skip 4096
-at 0x210000             # 64 KB a device reads and writes on its own (`dma`)
+at 0x810000             # 64 KB a device reads and writes on its own (`dma`)
 skip 0x10000
-symbol __stage          # 2 MB where a kernel sent over the serial line waits (`stage`, docs/load.md)
-skip 0x200000
+symbol __stage          # 8 MB where a kernel sent over the serial line waits (`stage`, docs/load.md), and a `put` or a draft
+skip 0x800000
 symbol __stage_end
 symbol __mapped_start = 0x1000
 symbol __copier = 0x2000

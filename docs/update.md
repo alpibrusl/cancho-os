@@ -19,8 +19,8 @@ board/put.sh cancho@192.168.1.24 build/kernel8.img KERNEL8.IMG
 ```
 
 1. The line says how long the file is and what its SHA-256 is. The session then carries the file, not
-   typing, until that many bytes have come. They wait in memory (the 2 MB that `load` uses), so a file is
-   2,097,136 bytes at most.
+   typing, until that many bytes have come. They wait in memory (the 8 MB that `load` uses, docs/memory.md), so a file is
+   8,388,592 bytes at most.
 2. **What came must have the hash that was given.** If not, nothing is written.
 3. The bytes go to clusters that were free, and are **read back from the disk** before anything names
    them. If the disk does not give back the same hash, nothing is changed.
@@ -76,6 +76,6 @@ On the real Pi 4, from a Mac on the same network, to the card the board boots fr
 - **It does not know a good kernel from a bad one.** A kernel that arrives whole and does not boot stops
   the board. The one before it is in `OLD`, and another machine can put it back; the board cannot.
   Trying a new kernel once and falling back is not built.
-- **2 MB.** The file waits in memory before it is written.
+- **8 MB** (8,388,592 bytes; 2 MB until 0.0.55, docs/memory.md). The file waits in memory before it is written.
 - **One at a time,** and nothing else is read from that session until the file has come.
 - **A session that ends early** leaves nothing: the bytes that came are forgotten.

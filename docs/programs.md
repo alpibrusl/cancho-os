@@ -496,7 +496,8 @@ the switch that is built is the compiler's, and is measured again there).
 - What the check of the stack's end costs: `hash` of 300,000 bytes with and without it, in instructions.
 - The stack cancho-db's engine uses, on a system, under its own tests: it decides the default for a program that
   is not a tool.
-- The longest single answer of `ksys` (a file of 2 MB written and read back by `files.store_as`): it is the
+- The longest single answer of `ksys` (a file of 4 MB, the largest draft since 0.0.55
+  (docs/memory.md), written and read back by `files.store_as`): it is the
   least the bound on the shell's answer can be.
 - One pass of the shell's loop with the network up and nothing to do: what every turn of a program pays.
 - The margin of stack the kernel's own answers need (step 1 of section 3). 10,896 bytes is the whole of the
