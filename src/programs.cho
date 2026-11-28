@@ -32,12 +32,20 @@ pub fn tell[&i, &g](io: &!i Io, args: &g Args) -> [io_write, args] int {
 // does then can be seen (docs/tools.md): it reads past the end of what it has, which is a trap; or never ends; or
 // asks for memory until there is none, which is a trap too. An owner's command, and the console's.
 fn greedy[&h](heap: &!h Heap, depth: int) -> [heap] int {
-    // a megabyte kept while more is asked for: the heap is the kernel's sixteen
+    // a megabyte kept while more is asked for: more than a program's block holds (docs/programs.md, section 6)
     var b = buffer.empty(heap, 1048576);
     b = buffer.push(heap, b, byte_of(depth & 255));
     let deeper = greedy(heap, depth + 1);
     buffer.drop(heap, b);
     return deeper + 1;
+}
+
+// Itself, `n` times deep: a stack of a few hundred bytes for each, which no block has room for.
+fn deep(n: int) -> [] int {
+    if n <= 0 {
+        return 0;
+    }
+    return 1 + deep(n - 1) + deep(0);
 }
 
 pub fn fail[&h, &i, &g](heap: &!h Heap, args: &g Args, io: &!i Io) -> [heap, io_write, args] int {
@@ -62,7 +70,11 @@ pub fn fail[&h, &i, &g](heap: &!h Heap, args: &g Args, io: &!i Io) -> [heap, io_
         write_bytes(io, "asking for memory until there is none\n");
         return greedy(heap, 0);
     }
-    write_bytes(io, "fail trap|spin|memory\n");
+    if how == 'd' {
+        write_bytes(io, "calling itself until the stack ends\n");
+        return deep(arg_count(args) * 1000000);
+    }
+    write_bytes(io, "fail trap|spin|memory|deep\n");
     return 1;
 }
 

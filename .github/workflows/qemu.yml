@@ -551,32 +551,42 @@ jobs:
             cat mlog.txt
             grep -q "^4 lines, 0 that do not follow" mlog.txt
           done
-      - name: a program that goes wrong does not stop the board
-        # docs/tools.md. `fail trap` reads past the end of what it has and `fail memory` asks for memory until there is
-        # none: each is a trap, inside a program the kernel is running. On a Pi that has been up ten seconds the
-        # kernel says what happened and resets the board through its watchdog; the same card starts again and
-        # answers. A fault in the first ten seconds leaves the board stopped, as before, so that a kernel that
-        # cannot start does not start for ever. (A program that never ends is ended by the same watchdog once
-        # `watch on` is typed; QEMU's Pi resets when the watchdog is started, without counting, so that is tried on
-        # a board, not here.)
+      - name: a program that goes wrong ends alone
+        # docs/programs.md, section 5 (slice 2): a program runs in a block of its own, and a trap in it ends it and not the
+        # board. `fail trap` reads past the end of what it has, `fail memory` asks for more memory than its block has and
+        # `fail deep` calls itself until its stack ends: each is answered with what went wrong, in place of its last line,
+        # the record has a line for it (`tests/checklog.py` judges the chain), and the same boot goes on, a hundred times
+        # each. A trap in the kernel's own code (`crash`) still resets the board: that is the first step's.
         run: |
-          for how in trap memory; do
-            cp fat32.img f-$how.img
-            set -- ; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do set -- "$@" "echo warm $i"; done
-            SD=f-$how.img ./test.sh "$@" "fail $how" 'echo a' 'echo b' 'echo c' about 'hash hello.txt' > fail-$how.txt; cat fail-$how.txt
-            grep -q "^\*\*\* cancho trap" fail-$how.txt
-            grep -q "^the board restarts" fail-$how.txt
-            test "$(grep -c "^cancho-os booted" fail-$how.txt)" = 2
-            grep -q "\"hex\":\"$(sha256sum hello.txt | cut -d' ' -f1)\"" fail-$how.txt
-            fsck.fat -n f-$how.img
-          done
-          ./test.sh 'fail trap' 'echo after' > fail-early.txt; cat fail-early.txt
-          grep -q "^halted" fail-early.txt
-          test "$(grep -c "^cancho-os booted" fail-early.txt)" = 1
+          cp fat32.img f.img
+          SD=f.img ./test.sh 'fail trap' 'echo a' 'fail memory' 'echo b' 'fail deep' 'echo c' about 'hash hello.txt' 'cat LOG.TXT' > fail.txt; cat fail.txt
+          test "$(grep -c "^cancho-os booted" fail.txt)" = 1
+          grep -q '"rule":"programs.trap"' fail.txt
+          grep -q '"rule":"programs.memory"' fail.txt
+          grep -q '"rule":"programs.stack"' fail.txt
+          grep -q "^c" fail.txt
+          grep -q "\"hex\":\"$(sha256sum hello.txt | cut -d' ' -f1)\"" fail.txt
+          fsck.fat -n f.img
+          mkdir -p fout && mcopy -o -i f.img ::LOG.TXT fout/LOG.TXT
+          python3 tests/checklog.py fout/LOG.TXT > flog.txt || { cat flog.txt; exit 1; }
+          cat flog.txt
+          for w in fail-trap fail-memory fail-stack; do grep -q " $w fail " flog.txt; done
+          # a hundred of each in one boot, typed into one SSH session (OpenSSH's client), which then lists the volume; and
+          # the console still answers
+          lines=$(for i in $(seq 1 100); do printf 'fail trap\\nfail memory\\nfail deep\\n'; done)
+          cp fat32.img m.img
+          MACHINE=virt DISKRW=m.img SSHKEY=/tmp/sshkey SSHIN="${lines}ls\\nexit\\n" ./test.sh 'net up' 'net ssh on' 'tell still here' > many.txt
+          echo "answered over SSH: $(grep -c '^ssh: .*"code":"FAILED"' many.txt)"; grep -v '"code":"FAILED"' many.txt | tail -12
+          test "$(grep -c '^ssh: .*"code":"FAILED"' many.txt)" = 300
+          ! grep -q "record could not" many.txt
+          grep -qi "^ssh: .*hello.txt" many.txt
+          fsck.fat -n m.img
+          test "$(grep -c "^cancho-os booted" many.txt)" = 1
+          grep -q "^argument 2: here" many.txt
           ./test.sh 'watch on' 'watch off' 'fail x' > watch.txt; cat watch.txt
           grep -q "^a program that asks the kernel for nothing for fifteen seconds is ended" watch.txt
           grep -q "^a program that does not end is not ended" watch.txt
-          grep -q "^fail trap|spin|memory" watch.txt
+          grep -q "^fail trap|spin|memory|deep" watch.txt
           MACHINE=virt ./test.sh 'watch on' > watch-virt.txt; cat watch-virt.txt
           grep -q "^this machine has no watchdog here" watch-virt.txt
       - name: the date

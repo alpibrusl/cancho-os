@@ -146,10 +146,15 @@ Rules of the road
   it. The date is BELIEVED, not proved. It may not go back before the record's entry's own date
   (`ledger.last_change`; `back` at the console overrides), and `keys.grants_for` takes a line with `until:` to
   grant nothing when the day is over, the date unknown, or the word not a day: keep both when touching either. `tests/sntp.py` is the machine that is asked, in the tests.
-- A program that goes wrong (docs/tools.md): after `report_fault` a Pi up for ten seconds resets itself by its watchdog
+- A program runs in a block of its own (docs/programs.md, slice 2; cancho docs/bare-system.md 11e): `system ksys(..) runs
+  (progs, at, 64 MB) as (heap: Heap, ..) in { return ..; }` in `run.hosted`, at `k[14] + 0x36100000` (the 64 MB above the
+  heap, board/link.ld and both layouts; `progs` is the Mmio over it). A trap in the program ends it alone: `run.failed`
+  answers `programs.trap|memory|stack` and records `fail-trap|fail-memory|fail-stack`. `fail deep` calls itself until
+  the stack ends. A trap in the kernel's own code still goes as below.
+- A trap in the kernel (docs/tools.md): after `report_fault` a Pi up for ten seconds resets itself by its watchdog
   (`restart`), and BOOT.TXT brings it back; sooner than that it halts. `watch on` (console or BOOT.TXT, k[4274]) makes
   `hosted` count the watchdog while a program runs, and five functions of ksys start the count again. It cannot be
-  on by default: QEMU's Pi resets as soon as the watchdog is started. `fail trap|spin|memory` (programs.cho) is how
+  on by default: QEMU's Pi resets as soon as the watchdog is started. `fail trap|spin|memory|deep` (programs.cho) is how
   each is tried; `fail spin` only on a real board.
 - Grants (docs/permissions.md, slice 5): an `agent` line of KEYS.TXT gives a key `read:`/`write:` on directories.
   `src/keys.cho` (pure) reads the line and says what a path is covered by; `may` in `src/ksys.cho` is the ONE place

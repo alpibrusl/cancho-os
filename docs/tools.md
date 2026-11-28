@@ -136,12 +136,12 @@ tool is").
 
 ## What is not right yet
 
-- **A program that goes wrong takes the kernel with it, and the board then starts again.** A trap in a tool is a trap
-  of the kernel: reading past the end of something, or no memory left (the heap is the kernel's, 16 MB of it). The
-  kernel says what happened on its console and, on a Pi that had been up ten seconds, resets the board through its
-  watchdog; the firmware loads the kernel from the card again, and `BOOT.TXT`, if the card has one, brings the
-  network and SSH back. About half a minute in which nobody is answered, the session that ran the program is lost,
-  and the record has no line for it. On QEMU's `virt`, which has no such watchdog, the kernel stops as before.
+- **A program that goes wrong ends alone** since 0.0.56 ([`programs.md`](programs.md), slice 2): it runs in a block of
+  64 MB of its own, its stack the top quarter, and a trap in it (a check of the language, no memory left in its block,
+  no stack left) is answered with what went wrong, has a line in the record, and the board goes on. A trap in the
+  kernel's own code, including while it answers a program, is the kernel's as before: on a Pi up ten seconds the
+  watchdog resets the board and `BOOT.TXT` brings it back. A program that computes and asks for nothing is still the
+  watchdog's (`watch on`).
 - **A program that never ends** is ended the same way once `watch on` has been typed at the console, or is a line
   of `BOOT.TXT`: the watchdog counts fifteen seconds while a program runs, and the functions a working program
   keeps calling (`read_at`, `write`, `next`, `step`, `key`) start the count again. It is off until asked for,
@@ -221,7 +221,8 @@ as the input of `write --create --stdin TRY.TXT` are a file whose SHA-256, by th
 gives them on the Mac; `replace` changes one line of it and `seek` finds the new text at line 1,778; `move` renames
 it; `write --create` on the new name is refused; the record follows, 33 lines; `heap` finds nothing wrong after.
 
-A program that goes wrong (2026-11-27, 0.0.44). In QEMU as a Pi 3 with an SD card: `fail trap` and `fail memory`,
+A program that goes wrong (2026-11-27, 0.0.44; since 0.0.56 a program's trap ends it alone, and what follows is how a
+trap in the kernel's own code still goes). In QEMU as a Pi 3 with an SD card: `fail trap` and `fail memory`,
 each after the board had been up twelve seconds, are reported ("cancho trap"), the board resets, and the same card
 then answers `about` and `hash`; `fail trap` in the first seconds leaves it halted. On the Raspberry Pi 4, from its
 card, over SSH: `fail trap` and `fail memory` each reset the board, and it answered again by itself, through
