@@ -574,10 +574,13 @@ jobs:
           # a hundred of each in one boot, typed into one SSH session (OpenSSH's client), which then lists the volume; and
           # the console still answers
           lines=$(for i in $(seq 1 100); do printf 'fail trap\\nfail memory\\nfail deep\\n'; done)
-          MACHINE=virt DISK=fat32.img SSHKEY=/tmp/sshkey SSHIN="${lines}ls\\nexit\\n" ./test.sh 'net up' 'net ssh on' 'tell still here' > many.txt
-          echo "answered over SSH: $(grep -c '^ssh: .*"code":"FAILED"' many.txt)"; grep -v '"code":"FAILED"' many.txt | tail -40
+          cp fat32.img m.img
+          MACHINE=virt DISKRW=m.img SSHKEY=/tmp/sshkey SSHIN="${lines}ls\\nexit\\n" ./test.sh 'net up' 'net ssh on' 'tell still here' > many.txt
+          echo "answered over SSH: $(grep -c '^ssh: .*"code":"FAILED"' many.txt)"; grep -v '"code":"FAILED"' many.txt | tail -12
           test "$(grep -c '^ssh: .*"code":"FAILED"' many.txt)" = 300
-          grep -q "^ssh: .*hello.txt" many.txt
+          ! grep -q "record could not" many.txt
+          grep -qi "^ssh: .*hello.txt" many.txt
+          fsck.fat -n m.img
           test "$(grep -c "^cancho-os booted" many.txt)" = 1
           grep -q "^argument 2: here" many.txt
           ./test.sh 'watch on' 'watch off' 'fail x' > watch.txt; cat watch.txt
