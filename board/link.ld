@@ -36,6 +36,9 @@ SECTIONS {
     __mapped_start = RAM_BASE + 0x1000;
     __copier = RAM_BASE + 0x2000;
     __cancho_heap_start = ALIGN(4096);
-    __cancho_heap_end = RAM_BASE + 0x3c000000;
+    __cancho_heap_end = RAM_BASE + 0x3bf00000;
+    /* 1 MB above the heap where a program runs, in a block of its own (`progs` in src/kernel.cho, docs/programs.md
+       section 6): the kernel's allocator never reaches it */
+    __programs_end = RAM_BASE + 0x3c000000;
     /DISCARD/ : { *(.comment) *(.note*) *(.eh_frame*) }
 }

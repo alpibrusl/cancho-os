@@ -107,6 +107,9 @@
   before a packet leaves; a line in the record for each connection with the bytes each way; `fetch` is a program.
 - A program's whole answer over SSH (2026-11-28, 0.0.54, epic #60 task #58, its second part): the session's queue is
   sent while the program runs; 5,000 names listed over SSH are the bytes Linux's `list` gives.
+- A program that fails ends alone (2026-11-28, 0.0.55, epic #60, docs/programs.md slice 2, with cancho's `runs`): a
+  program runs in a block of 1 MB of its own; `fail trap`, `fail memory` and `fail deep` are each answered and
+  recorded, and the board goes on, a hundred of each in one boot over SSH. `fail draft` is not built yet.
 - What a tool is comes from the compiler (2026-11-27, 0.0.49, epic #60 task #49, the kernel's half): who may run a
   tool, and whether it is lent anything to write with, follow from its effect row, read at build time. `tally` and
   `jsonq` built in by two words in a list.

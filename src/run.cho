@@ -93,7 +93,7 @@ pub fn reading[&r](line: &r [byte], n: int) -> [] bool {
 // The one place the kernel lends itself as a system: for the length of the block, what a hosted program asks of
 // its `Io`, its `Args` and its `Fs` is answered by `ksys`, with the console, the disk, the kernel's state, the line
 // and what is open. `which` is what `program` answered.
-pub fn hosted[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu, &nn, &nf, &nr, &nw, &nt, &ng, &nh, &ni, &nb, &no](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x210000..0x220000,0x40210000..0x40220000"), stage: &!mg Mmio("0x220000..0x420000,0x40220000..0x40420000"), pm: &!mk Mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028"), cpu: &!cq Cpu, k: &!s [int], line: &!l [byte], h: &!hd [int], io: &!i Io, args: &g Args, fs: &f Fs(""), heap: &!hp Heap, which: int, clk: &ck Clock, bus: &!nu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), ns: &!nn [int], frame: &!nf [byte], reply: &!nr [byte], wire: &!nw [byte], tcp: &!nt [int], bufs: &!ng [byte], inbox: &!nh [byte], si: &!ni [int], sb: &!nb [byte], up: &no Out("")) -> [heap, mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0x210000..0x220000,0x40210000..0x40220000"), mmio("0x220000..0x420000,0x40220000..0x40420000"), mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028"), cpu("cntfrq_el0"), cpu("cntvct_el0")] int {
+pub fn hosted[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu, &nn, &nf, &nr, &nw, &nt, &ng, &nh, &ni, &nb, &no, &ps](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x210000..0x220000,0x40210000..0x40220000"), stage: &!mg Mmio("0x220000..0x420000,0x40220000..0x40420000"), pm: &!mk Mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028"), cpu: &!cq Cpu, k: &!s [int], line: &!l [byte], h: &!hd [int], io: &!i Io, args: &g Args, fs: &f Fs(""), heap: &!hp Heap, which: int, clk: &ck Clock, bus: &!nu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), ns: &!nn [int], frame: &!nf [byte], reply: &!nr [byte], wire: &!nw [byte], tcp: &!nt [int], bufs: &!ng [byte], inbox: &!nh [byte], si: &!ni [int], sb: &!nb [byte], up: &no Out(""), progs: &!ps Mmio("0x3bf00000..0x3c000000,0x7bf00000..0x7c000000")) -> [mmio("0x3bf00000..0x3c000000,0x7bf00000..0x7c000000"), heap, mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0x210000..0x220000,0x40210000..0x40220000"), mmio("0x220000..0x420000,0x40220000..0x40420000"), mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028"), cpu("cntfrq_el0"), cpu("cntvct_el0")] int {
     var said = 0;
     // nothing is open before a program starts: one that ended without closing left nothing behind
     var j = 0;
@@ -110,26 +110,99 @@ pub fn hosted[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &
     }
     // a program that never ends would stop the board: the watchdog counts while one runs (ksys.cho)
     base.watchdog(pm, k, base.patience());
-    system ksys(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb) in {
+    // The program runs in a block of its own (docs/programs.md, sections 5 and 6): 1 MB above the kernel's heap, its stack the
+    // top quarter. A trap in it ends it and not the board, and what happened is read from the block's first words.
+    let at = k[14] + 0x3bf00000;
+    mmio_write64(progs, at, 0);
+    system ksys(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb) runs (progs, at, block_size()) as (heap: Heap, args: Args, fs: Fs(""), io: Io, clk: Clock, up: Out("")) in {
         if which == 2 {
-            said = programs.now(io, clk);
-        } else if which == 1 {
-            said = programs.fail(heap, args, io);
-        } else if which == 3 {
-            said = programs.random(io, args, fs);
-        } else if which == 4 {
-            said = programs.fetch(io, args, up);
-        } else if which >= first_tool() {
-            said = tool_rows.run(which - first_tool(), heap, args, fs, io);
-        } else {
-            said = programs.tell(io, args);
+            return programs.now(io, clk);
         }
+        if which == 1 {
+            return programs.fail(heap, args, io);
+        }
+        if which == 3 {
+            return programs.random(io, args, fs);
+        }
+        if which == 4 {
+            return programs.fetch(io, args, up);
+        }
+        if which >= first_tool() {
+            return tool_rows.run(which - first_tool(), heap, args, fs, io);
+        }
+        return programs.tell(io, args);
+    }
+    let state = mmio_read64(progs, at);
+    if state == 2 {
+        said = mmio_read64(progs, at + 8);
+    } else if state == 3 {
+        said = failed(con, vio, dma, k, line, mmio_read64(progs, at + 8), mmio_read64(progs, at + 16), mmio_read64(progs, at + 192) - (at + 1024));
     }
     base.watchdog(pm, k, 0);
     // what it left open is closed, and every connection it asked for is in the record (docs/network-out.md)
     ksys.close_connections(h, tcp);
     note_connections(con, vio, dma, k, h);
     return said;
+}
+
+// The size of a program's block: 1 MB, of which the stack is the top quarter (docs/programs.md, section 11, decision 8).
+pub fn block_size() -> [] int {
+    return 1048576;
+}
+
+// A program that failed (docs/programs.md, section 4): the answer in place of its last line, in the form of cancho-tools, and
+// a line in the record. `why` is the block's: 1 a check of the language, 2 no memory left, 3 no stack left; `where` the address
+// the trap was called from; `used` how much of the block's heap it had taken. Answers 1, the status of a program that failed.
+fn failed[&mc, &mv, &md, &s, &l](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x210000..0x220000,0x40210000..0x40220000"), k: &!s [int], line: &l [byte], why: int, at: int, used: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x210000..0x220000,0x40210000..0x40220000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+    var word = 0;
+    while word < k[4266] && word < len(line) && int_of(line[word]) != ' ' {
+        word = word + 1;
+    }
+    base.puts(con, k, "{\"ok\":false,\"command\":\"");
+    var i = 0;
+    while i < word {
+        base.putc(con, k, int_of(line[i]));
+        i = i + 1;
+    }
+    base.puts(con, k, "\",\"schema\":\"program.v1\",\"error\":{\"code\":\"FAILED\",\"rule\":\"");
+    if why == 2 {
+        base.puts(con, k, "programs.memory\",\"message\":\"the program asked for more memory than its block has");
+    } else if why == 3 {
+        base.puts(con, k, "programs.stack\",\"message\":\"the program's stack reached the end of its block");
+    } else {
+        base.puts(con, k, "programs.trap\",\"message\":\"the program trapped: a check of the language failed");
+    }
+    base.puts(con, k, "\",\"hint\":\"the board goes on; nothing the program had open is left open\",\"why\":\"");
+    if why == 2 {
+        base.puts(con, k, "memory");
+    } else if why == 3 {
+        base.puts(con, k, "stack");
+    } else {
+        base.puts(con, k, "trap");
+    }
+    base.puts(con, k, "\",\"at\":\"0x");
+    base.put_hex(con, k, at);
+    base.puts(con, k, "\",\"memory\":{\"block\":");
+    base.put_dec(con, k, block_size());
+    base.puts(con, k, ",\"used\":");
+    if used > 0 {
+        base.put_dec(con, k, used);
+    } else {
+        base.put_dec(con, k, 0);
+    }
+    base.puts(con, k, "}}}\n");
+    var who = 0;
+    if k[26] != 0 {
+        who = 1;
+    }
+    if why == 2 {
+        ledger.note_counts(con, vio, dma, k, who, "fail-memory", line[0..word], 0 - 1, block_size());
+    } else if why == 3 {
+        ledger.note_counts(con, vio, dma, k, who, "fail-stack", line[0..word], 0 - 1, block_size());
+    } else {
+        ledger.note_counts(con, vio, dma, k, who, "fail-trap", line[0..word], 0 - 1, block_size());
+    }
+    return 1;
 }
 
 // The log of connections a program asked for (ksys.cho), one line each in the record: `net` and the bytes sent and
