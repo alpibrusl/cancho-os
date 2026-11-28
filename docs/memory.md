@@ -144,6 +144,10 @@ network tools this machine lacked at first):
 So CI's native run stays allowed to fail (`continue-on-error`) although its image is now placed: it is required once a
 whole run of it has passed on the runner, which this machine could not show.
 
+On the runner it then did: cancho-os#70's push run passed every step of the native session, and with cancho#879
+(N9, slice 3: the native kernel 1,466,608 bytes, about a third fewer instructions) the native run is required
+(2026-11-28). The PR that made it so is the first run that judges it.
+
 (QEMU here has no `efi-virtio.rom`, which virt's default card asks for: `load.sh` on virt was run from a copy with
 `-nic none`, which is not committed. `ping over Ethernet` ran, as root, and passed for each.)
 

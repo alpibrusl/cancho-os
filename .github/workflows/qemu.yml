@@ -11,17 +11,16 @@ jobs:
   boot:
     # The same session twice: the kernel built by cancho through LLVM (clang, ld.lld and llvm-objcopy place it), and built by
     # cancho's own backend, which writes the image itself with board/*.layout (cancho docs/native-backend.md sections 16 and 17;
-    # alpibrusl/cancho#849). The second may fail. Until 0.0.54 the kernel built natively was past the 2 MB below the tables
-    # (board/*.layout's `limit`); since 0.0.55 the tables are at 8 MB (docs/memory.md) and cancho's main places it (2.8 MB) and
-    # boots it. It is required once a whole run of it has passed on this runner: on another machine one line (`hash` typed a
-    # second after a `replace` on the SD card) was not answered in time by the native kernel (docs/memory.md, "What was measured").
+    # alpibrusl/cancho#849). Both are required. Until 0.0.54 the kernel built natively was past the 2 MB below the tables
+    # (board/*.layout's `limit`); since 0.0.55 the tables are at 8 MB (docs/memory.md). The native run was allowed to fail
+    # until a whole run of it passed on this runner (cancho-os#70's push run, 2026-11-28) and cancho's main had N9's smaller
+    # code (cancho#879: the kernel 1,466,608 bytes natively).
     name: boot in qemu (${{ matrix.backend }})
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
         backend: [llvm, native]
-    continue-on-error: ${{ matrix.backend == 'native' }}
     steps:
       - uses: actions/checkout@v4
       - name: tools
