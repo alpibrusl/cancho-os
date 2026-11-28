@@ -1,6 +1,6 @@
 # Programs that stay, and programs that fail
 
-> **Status: slices 1 and 2 built (0.0.56); slice 3 proposed in section 12.** For #52 (a program that keeps running beside the shell) and #53 (a
+> **Status: slices 1 and 2 built (0.0.56); slice 3 decided in section 12, not built.** For #52 (a program that keeps running beside the shell) and #53 (a
 > program that fails ends alone), of the epic #60. Every number here says how it was got; what was not measured is
 > listed in section 8. The compiler changes it asks for are described, not made. Section 11 was left to the owner,
 > who took what it proposed (2026-11-28); it now says what was decided.
@@ -608,7 +608,7 @@ is the one stated, and the reason.
 
 Section 9 gives slice 3 as "here", but slice 2 left two things in the compiler that a program which waits needs,
 and the range of section 6 holds one block. What follows is what slice 3 builds, in two pull requests (cancho
-first), and four choices left for the owner (12e).
+first), and four choices the owner took as proposed (12e).
 
 ### 12a. What is there after slice 2 (0.0.56)
 
@@ -686,7 +686,10 @@ first), and four choices left for the owner (12e).
   with nothing to do, from the counter, in QEMU and on the board; and, before the heap is made smaller, the most of
   it the kernel has used in CI's runs (the allocator's `cancho_bare_next` at the end of each), which is not known.
 
-### 12e. Open for the owner
+### 12e. Decided (2026-11-29)
+
+The owner took all four as proposed.
+
 
 1. **Four fixed blocks of 64 MB**, the range 256 MB and the heap 192 MB smaller, against blocks of the size
    `start --memory` asks for (#57). Proposed: four fixed now; sizes are #57's, and the table already says how
