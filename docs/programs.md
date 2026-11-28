@@ -493,7 +493,7 @@ the switch that is built is the compiler's, and is measured again there).
 **Measured when slice 2 was built (2026-11-28).**
 
 - *The check of the stack's end at every function* (decision 2): one call of `cancho_stack_check`, nine
-  instructions with the call, at 6,166 places of the image (`llvm-objdump -d`). The image of 0.0.55 is 866,368 bytes,
+  instructions with the call, at 6,166 places of the image (`llvm-objdump -d`). The image of 0.0.56 (as first built, before 0.0.55 of #70 was merged in) was 866,368 bytes,
   against 808,544 for 0.0.54 built with the same compiler before it had `runs`. During one `hash` of 300,000 bytes in
   QEMU as `virt` the check ran about 63,500 times (`-d exec,nochain` with `-dfilter` on it, against a run of `tell`),
   about 1.5% of the command's 39 million instructions. In a module with no block that runs, LLVM finds the end is
@@ -504,7 +504,8 @@ the switch that is built is the compiler's, and is measured again there).
 - A switch on a Raspberry Pi 4.
 - The stack cancho-db's engine uses, on a system, under its own tests: it decides the default for a program that
   is not a tool.
-- The longest single answer of `ksys` (a file of 2 MB written and read back by `files.store_as`): it is the
+- The longest single answer of `ksys` (a file of 4 MB, the largest draft since 0.0.55
+  (docs/memory.md), written and read back by `files.store_as`): it is the
   least the bound on the shell's answer can be.
 - One pass of the shell's loop with the network up and nothing to do: what every turn of a program pays.
 - The margin of stack the kernel's own answers need (step 1 of section 3). 10,896 bytes is the whole of the
@@ -527,7 +528,7 @@ Each boots in QEMU in CI. The first two are the compiler's and change nothing a 
    the three lines, `fsck.fat -n` for the volume, and the seven tools' answers still the same bytes as on another
    machine.
 
-   *Built* (2026-11-28, 0.0.55; cancho `docs/bare-system.md` 11e). `run.hosted` runs every program in the block of
+   *Built* (2026-11-28, 0.0.56; cancho `docs/bare-system.md` 11e). `run.hosted` runs every program in the block of
    64 MB above the kernel's heap (`progs`, `k[14] + 0x36100000`, below the firmware's memory for the GPU). In QEMU as a Pi 3 from an SD card: `fail trap`,
    `fail memory` and `fail deep` each answered with `programs.trap`, `programs.memory` and `programs.stack`, the board
    not reset (one boot), `hash` after them the SHA-256 `shasum` gives, and the record's three lines followed by

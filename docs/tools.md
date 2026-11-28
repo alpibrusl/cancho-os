@@ -90,7 +90,8 @@ Here those five steps are one write of the disk, and it is not the tool that mak
 - **The lock** (`<name>.lexsys-lock`, opened to add to) is a handle and nothing else. Nothing runs while a program
   does, so it is held by being asked for; no file is made.
 - **The temporary** (`dir_open_new`) is the draft: its bytes wait in memory, where a file sent with `put` waits
-  (2 MB less a little; more is refused, 27). One draft at a time. The disk does not know of it.
+  (4 MB less 1 KB, 4,193,280 bytes, from 0.0.55; until then 1 MB less 1 KB, which this line said was 2 MB less a
+  little; more is refused, 27; docs/memory.md). One draft at a time. The disk does not know of it.
 - **`file_sync` and `dir_sync`** have nothing to do.
 - **The rename** of the draft to a name is the write, done by `files.store_as`, which is `put`'s own writer: the bytes
   go to clusters that were free, are read back from the disk and compared, what the name held is kept in `OLD` under a
@@ -124,8 +125,9 @@ A key that may only read is refused `write`, `replace` and `move` by the shell, 
 - **At the console** it is what is typed after the command, shown as it is typed, until Ctrl-D. Enter is a line feed.
   Nothing else runs meanwhile: the network is not served while a program waits for a key.
 - **Over SSH**, for `ssh host 'write ...' < file`: the shell keeps the line, collects what the client sends until the
-  client closes its side, and then runs the line with those bytes as the program's input. They wait in memory, a
-  megabyte in from where a draft waits: 983,040 bytes at most, and more is refused before the program runs.
+  client closes its side, and then runs the line with those bytes as the program's input. They wait in memory, 4 MB
+  in from where a draft waits: 4,128,768 bytes at most (983,040 until 0.0.55, docs/memory.md), and more is refused
+  before the program runs.
 - A program started from a shell session over SSH (not `ssh host command`) has no input: its first read is the end.
 
 
@@ -134,7 +136,7 @@ tool is").
 
 ## What is not right yet
 
-- **A program that goes wrong ends alone** since 0.0.55 ([`programs.md`](programs.md), slice 2): it runs in a block of
+- **A program that goes wrong ends alone** since 0.0.56 ([`programs.md`](programs.md), slice 2): it runs in a block of
   64 MB of its own, its stack the top quarter, and a trap in it (a check of the language, no memory left in its block,
   no stack left) is answered with what went wrong, has a line in the record, and the board goes on. A trap in the
   kernel's own code, including while it answers a program, is the kernel's as before: on a Pi up ten seconds the
@@ -219,7 +221,7 @@ as the input of `write --create --stdin TRY.TXT` are a file whose SHA-256, by th
 gives them on the Mac; `replace` changes one line of it and `seek` finds the new text at line 1,778; `move` renames
 it; `write --create` on the new name is refused; the record follows, 33 lines; `heap` finds nothing wrong after.
 
-A program that goes wrong (2026-11-27, 0.0.44; since 0.0.55 a program's trap ends it alone, and what follows is how a
+A program that goes wrong (2026-11-27, 0.0.44; since 0.0.56 a program's trap ends it alone, and what follows is how a
 trap in the kernel's own code still goes). In QEMU as a Pi 3 with an SD card: `fail trap` and `fail memory`,
 each after the board had been up twelve seconds, are reported ("cancho trap"), the board resets, and the same card
 then answers `about` and `hash`; `fail trap` in the first seconds leaves it halted. On the Raspberry Pi 4, from its

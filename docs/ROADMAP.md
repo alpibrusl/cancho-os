@@ -11,6 +11,8 @@
   native one allowed to fail until it fits). Measured in QEMU: the image of 0.0.30 boots and logs in over
   SSH, 3.8 times the size of LLVM's, fitting the 2 MB below the tables only with mem2reg (cancho#873);
   the image of 0.0.52 is refused 1,200,936 bytes past them, so it waits for N9's register allocator.
+  2026-11-28, 0.0.55: the tables moved to 8 MB and the stage grew to 8 MB (docs/memory.md, the owner's
+  decision): the native image of cancho's main, 2,842,864 bytes as CI builds it, is placed and boots, measured in QEMU.
 
 ## Tracks
 1. **Pi kernel (this repo, active).**
@@ -62,7 +64,8 @@
 - One `kernel8.img` for Pi 3 and Pi 4: the kernel reads MIDR_EL1 to tell them apart.
 - 2026-11-25: the compiler has `Mmio` (cancho `docs/mmio.md`, edition 13), which closed issue 02: the
   hardware is seven capabilities that share no address, and `cancho authority` lists every address
-  (docs/authority.txt). The translation tables moved to a fixed address (2 MB) so that a bound can name them.
+  (docs/authority.txt). The translation tables moved to a fixed address (2 MB) so that a bound can name them
+  (and to 8 MB on 2026-11-28, 0.0.55, so that the image has 7.5 MB: docs/memory.md).
 - 2026-11-25, later: the compiler has `Cpu` (cancho `docs/cpu.md`, edition 14): system registers, `wfi`
   and the TLB flush are builtins, the row of a function names each register, and the kernel calls no
   foreign code. `cancho authority` says it is bounded. `board/boot.S` exports nothing.
@@ -107,7 +110,7 @@
   before a packet leaves; a line in the record for each connection with the bytes each way; `fetch` is a program.
 - A program's whole answer over SSH (2026-11-28, 0.0.54, epic #60 task #58, its second part): the session's queue is
   sent while the program runs; 5,000 names listed over SSH are the bytes Linux's `list` gives.
-- A program that fails ends alone (2026-11-28, 0.0.55, epic #60, docs/programs.md slice 2, with cancho's `runs`): a
+- A program that fails ends alone (2026-11-28, 0.0.56, epic #60, docs/programs.md slice 2, with cancho's `runs`): a
   program runs in a block of 64 MB of its own; `fail trap`, `fail memory` and `fail deep` are each answered and
   recorded, and the board goes on, a hundred of each in one boot over SSH. `fail draft` is not built yet.
 - What a tool is comes from the compiler (2026-11-27, 0.0.49, epic #60 task #49, the kernel's half): who may run a

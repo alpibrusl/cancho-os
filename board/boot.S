@@ -5,7 +5,7 @@
 // Nothing here is called by cancho: the kernel has no foreign function. What it needs from the link
 // it reads as memory, at two addresses fixed here and named in its capabilities:
 //   image + 0x10   two words, the end of the code and the end of the constants (inside `code`)
-//   __fault_note   one word (2 MB + 32 KB above where RAM starts), the vector of the fault being reported, -1 for none (`fault`)
+//   __fault_note   one word (8 MB + 32 KB above where RAM starts, docs/memory.md), the vector of the fault being reported, -1 for none (`fault`)
 .section .text.boot, "ax"
 .global _start
 _start:
