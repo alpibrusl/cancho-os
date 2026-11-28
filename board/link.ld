@@ -16,23 +16,25 @@ SECTIONS {
     .bss (NOLOAD) : { *(.bss .bss.* COMMON) }
     __bss_end = .;
     /* Eight 4 KB translation tables at an address the kernel can name: the bound of its `tab`
-       capability is this range (src/kernel.cho), and the image below it is what `code` holds. */
-    ASSERT(. <= RAM_BASE + 0x200000, "the kernel image has grown past 2 MB: move the tables, and the bounds in src/kernel.cho")
-    . = RAM_BASE + 0x200000;
+       capability is this range (src/kernel.cho), and the image below it is what `code` holds.
+       7.5 MB for the image, from 0x80000 to 8 MB (docs/memory.md). */
+    ASSERT(. <= RAM_BASE + 0x800000, "the kernel image has grown past 8 MB: move the tables, and the bounds in src/kernel.cho (docs/memory.md)")
+    . = RAM_BASE + 0x800000;
     __tables = .;
     . += 8 * 4096;
-    /* what cancho's runtime takes its region chunks from: the rest of the RAM the kernel maps */
     /* one page after the tables: its first word is the fault note (board/boot.S, `fault` in src/kernel.cho) */
     __fault_note = .;
     . += 4096;
     /* 64 KB a device reads and writes on its own (`dma` in src/kernel.cho): a network card's queues and packets */
-    . = RAM_BASE + 0x210000;
+    . = RAM_BASE + 0x810000;
     . += 0x10000;
-    /* 2 MB where a kernel sent over the serial line waits (`stage` in src/kernel.cho, docs/load.md): a mark,
-       its length, then the image. board/boot.S copies it from here. */
+    /* 8 MB where a kernel sent over the serial line waits (`stage` in src/kernel.cho, docs/load.md): a mark,
+       its length, then the image. board/boot.S copies it from here. A file sent with `put` and a program's
+       draft and input wait here too (docs/update.md, docs/tools.md). */
     __stage = .;
-    . += 0x200000;
+    . += 0x800000;
     __stage_end = .;
+    /* what cancho's runtime takes its region chunks from: the rest of the RAM the kernel maps */
     __mapped_start = RAM_BASE + 0x1000;
     __copier = RAM_BASE + 0x2000;
     __cancho_heap_start = ALIGN(4096);

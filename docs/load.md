@@ -13,7 +13,8 @@ has, and start it.
 ## The shape
 
 - **`load <bytes>`, at the serial console only.** The kernel reads that many bytes from the console
-  into memory set aside for it (2 MB, a new capability, `stage`), and prints how many arrived and their
+  into memory set aside for it (2 MB, a new capability, `stage`; 8 MB since 0.0.55, a kernel of 1 KB to
+  8,388,592 bytes, docs/memory.md), and prints how many arrived and their
   Adler-32 checksum.
 - **Nothing runs until the sender agrees.** The sender computes the same checksum over the file it
   sent and types `go <checksum>`. Anything else, or a mismatch, and the bytes are forgotten.

@@ -185,7 +185,8 @@ What it does not do:
   it; no byte is lost). Cut between a line and its change, the record has a line for a change that did
   not happen: the file does not hold what the line's hash says.
 - **A version's name is a number.** Which file it was of is in the record, not in `OLD`.
-- **A file is written whole.** Nothing adds to one in place; `write` and `replace` take up to a megabyte.
+- **A file is written whole.** Nothing adds to one in place; `write` and `replace` take up to 4 MB (a megabyte until
+  0.0.55; docs/memory.md).
 - **Nothing is ever purged by itself**: a disk that is written over and over fills.
 - **No grants.** An owner's key may still do everything but purge; there are no keys for agents yet.
 

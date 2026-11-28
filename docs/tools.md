@@ -90,7 +90,8 @@ Here those five steps are one write of the disk, and it is not the tool that mak
 - **The lock** (`<name>.lexsys-lock`, opened to add to) is a handle and nothing else. Nothing runs while a program
   does, so it is held by being asked for; no file is made.
 - **The temporary** (`dir_open_new`) is the draft: its bytes wait in memory, where a file sent with `put` waits
-  (2 MB less a little; more is refused, 27). One draft at a time. The disk does not know of it.
+  (4 MB less 1 KB, 4,193,280 bytes, from 0.0.55; until then 1 MB less 1 KB, which this line said was 2 MB less a
+  little; more is refused, 27; docs/memory.md). One draft at a time. The disk does not know of it.
 - **`file_sync` and `dir_sync`** have nothing to do.
 - **The rename** of the draft to a name is the write, done by `files.store_as`, which is `put`'s own writer: the bytes
   go to clusters that were free, are read back from the disk and compared, what the name held is kept in `OLD` under a
@@ -124,8 +125,9 @@ A key that may only read is refused `write`, `replace` and `move` by the shell, 
 - **At the console** it is what is typed after the command, shown as it is typed, until Ctrl-D. Enter is a line feed.
   Nothing else runs meanwhile: the network is not served while a program waits for a key.
 - **Over SSH**, for `ssh host 'write ...' < file`: the shell keeps the line, collects what the client sends until the
-  client closes its side, and then runs the line with those bytes as the program's input. They wait in memory, a
-  megabyte in from where a draft waits: 983,040 bytes at most, and more is refused before the program runs.
+  client closes its side, and then runs the line with those bytes as the program's input. They wait in memory, 4 MB
+  in from where a draft waits: 4,128,768 bytes at most (983,040 until 0.0.55, docs/memory.md), and more is refused
+  before the program runs.
 - A program started from a shell session over SSH (not `ssh host command`) has no input: its first read is the end.
 
 

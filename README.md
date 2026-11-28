@@ -38,6 +38,7 @@ the typing is scripted ([`docs/demo/session.py`](docs/demo/session.py)); re-rend
 | The date, asked of a machine on the network | [docs/clock.md](docs/clock.md) |
 | The arms, read through another machine | [docs/netbus.md](docs/netbus.md) |
 | What the kernel can touch | [docs/authority.txt](docs/authority.txt) |
+| Where the image, the tables, the stage and the heap are | [docs/memory.md](docs/memory.md) |
 
 Raspberry Pi first. Nothing in the design is tied to it: the shell, the servo
 protocol, the kinematics and the safety core are plain cancho, and what is specific to the
@@ -77,7 +78,7 @@ board/put.sh     send a file (a new kernel, say) to a running kernel over SSH
 board/send.py    send a kernel over the serial console
 board/busbridge.py  on a machine that has the servo adapters: pass on packets that read, and no others
 board/link.ld    load at 0x80000; code, constants and data on page boundaries; the
-                 translation tables at 2 MB
+                 translation tables at 8 MB (docs/memory.md)
 build.sh         cancho build --target aarch64-none-elf, assemble boot.S, link twice (Pi, virt), objcopy
 authority.sh     what the kernel can touch is docs/authority.txt, and a function lent one
                  device cannot use another (what CI runs)
@@ -145,8 +146,11 @@ is started for the kernel. It needs a cancho with `--layout`. Measured in QEMU o
 of 0.0.30, built by cancho's main (with mem2reg, cancho#873), boots, runs the shell, reports its
 faults, poses the arm, logs in over SSH with OpenSSH and loads itself (`load.sh`), in 1,335,456
 bytes against 349,232 through LLVM. The kernel of 0.0.52 (the tools, the heap) is 790,888 bytes
-through LLVM and does not fit natively yet: the image is refused 1,200,936 bytes past the 2 MB
-below the tables, since that backend's code is not yet optimised. CI runs it, allowed to fail.
+through LLVM and did not fit natively: the image was refused 1,200,936 bytes past the 2 MB
+below the tables, since that backend's code is not yet optimised. Since 0.0.55 the tables are at
+8 MB and the image has 7.5 MB ([docs/memory.md](docs/memory.md)): built by cancho's main
+natively it is 2,842,864 bytes as CI builds it (746,520 through LLVM), and it boots, loads itself and is `put`
+over SSH. CI runs it, still allowed to fail (docs/memory.md says why).
 
 Shell: `help`, `about`, `echo <text>`, `uptime` (from the ARM counter), `ticks` (timer
 interrupts taken), `mem` (the memory map), and three ways to fault on purpose, each named
