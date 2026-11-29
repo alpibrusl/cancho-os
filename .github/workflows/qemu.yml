@@ -667,6 +667,23 @@ jobs:
           mcopy -i turns.img b.bin ::B.BIN
           python3 tests/turns.py /tmp/sshkey turns.img a.bin b.bin
           python3 tests/turns.py line /tmp/sshkey turns.img a.bin
+      - name: a draft that is never on the disk
+        # docs/programs.md, section 15 (slice 6) and slice 2's `fail draft`: at the console and over SSH a program makes a
+        # draft and traps before its rename; the volume has neither name nor any `lexsys` name, Linux's checker finds
+        # nothing, the record has the two traps and no write, and Python's judge holds its chain. `fail later` then writes.
+        run: |
+          cp fat32.img fd.img
+          MACHINE=virt DISKRW=fd.img SSHKEY=/tmp/sshkey SSHCMD='fail draft S.TXT' ./test.sh 'net up' 'net ssh on' 'fail draft T.TXT' ls 'fail later 500 L.TXT' > fd.txt; cat fd.txt | cut -c1-240
+          test "$(grep -c 'programs.trap' fd.txt)" = 2
+          test "$(grep -c '^written$' fd.txt)" = 1
+          fsck.fat -n fd.img
+          ! mdir -/ -b -i fd.img | grep -E 'T\.TXT|S\.TXT|lexsys'
+          mcopy -i fd.img ::L.TXT fdl.out && grep -q '^written later$' fdl.out
+          mcopy -i fd.img ::LOG.TXT fdlog.out
+          python3 tests/checklog.py fdlog.out > fdlog.txt || { cat fdlog.txt; exit 1; }
+          cat fdlog.txt
+          test "$(grep -c ' fail-trap fail ' fdlog.txt)" = 2
+          test "$(grep -c ' write L.TXT ' fdlog.txt)" = 1
       - name: a program that serves
         # docs/programs.md, section 14 (slice 5). Over one session of OpenSSH's client `start serve 7000`; twenty connections
         # of this machine's stack at once through QEMU's forwarded port, each given back its own 1 KiB, while the session
@@ -801,8 +818,10 @@ jobs:
           for img in fat32 fat16; do
             cp $img.img a-$img.img
             python3 tests/sntp.py 12300 1795790412 & echo $! > sntp.pid
-            SNTP=12300 ./agents.sh a-$img.img /tmp/sshkey /tmp/agentkey > agents-$img.txt 2>&1 || { cat agents-$img.txt; kill "$(cat sntp.pid)"; exit 1; }
-            kill "$(cat sntp.pid)"
+            # and a second machine that says the time three days on: a day that ends while a program runs (programs.md, 15c)
+            python3 tests/sntp.py 12301 1796049612 & echo $! > sntp2.pid
+            SNTP=12300 SNTP2=12301 ./agents.sh a-$img.img /tmp/sshkey /tmp/agentkey > agents-$img.txt 2>&1 || { cat agents-$img.txt; kill "$(cat sntp.pid)" "$(cat sntp2.pid)"; exit 1; }
+            kill "$(cat sntp.pid)" "$(cat sntp2.pid)"
             cat agents-$img.txt
             fsck.fat -n a-$img.img
             rm -rf aout; mkdir -p aout/WORK/OUT aout/DOCS
