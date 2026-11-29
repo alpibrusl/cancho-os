@@ -760,3 +760,83 @@ As 12b and 12c say, with these differences, each found while building it:
 
 **Not measured yet** (section 8 still wants them): a switch on a real Pi 4, and one pass of the shell's loop with
 nothing to do.
+
+## 13. Slice 4 in detail: the kernel's turn at any call (proposed 2026-11-29)
+
+Decision 6 (section 11) says what slice 4 is: the kernel takes its turn after 10 ms, at the program's next call of
+`ksys`, and a program that asks for nothing is still the watchdog's. Slice 3 built the leaving and the coming back for
+two calls; slice 4 makes it every call. Two pull requests again, cancho first, and five choices for the owner (13e).
+
+### 13a. What is there after slice 3 (0.0.57)
+
+- **Two calls may be "later"**: `getchar` and `poller_wait` (cancho `docs/bare-system.md` 11f). Every other call
+  of a program runs to its end inside `ksys`, however long it takes.
+- **A started program is entered once and runs until it waits or ends.** `start hash BIG.BIN` holds the board for
+  the whole file: nothing else is answered until it is done.
+- **A line's program holds its session and the board** until it ends (12e, choice 2).
+- **`hash` reads 64 KiB a call** (cancho-tools `tools/hash/hash.cho`): 256 calls for 16 MB. **`peek`, under `cat`,
+  asks for its whole file in one read** (up to 16 MB, decision 8's note): one call.
+- **One SSH connection at a time** has the shell (`docs/ssh.md`, "The shape"); the console is the other way in.
+- **A program may not wait while it has a draft** (12f): the draft is in `stage`, which is the kernel's, one for all.
+
+### 13b. The compiler (alpibrusl/cancho)
+
+1. **"Later" after every call.** Each function the system block writes for a call (`system_glue`, `system_files`:
+   all 30) checks the answer for the least whole number, as ops 3 and 30 do now, and leaves the block by
+   `@cancho_runs_waiter`; entered again, it asks again from `lent`. `stat` asks three times, so each of its three
+   asks gets its own check. With no program running, or with no `runs` block in the module, nothing changes: the
+   check is a compare and a branch never taken.
+2. **The rule a lent function keeps**: it answers "later" before it has done anything, so that asking again is
+   the same as asking once. That is the kernel's to keep, not the compiler's to check; the compiler's document says
+   it.
+3. **A probe and a test**: `tests/probes/bare_runs_turns.cho`, two programs that each write a letter in a loop of
+   `clock` calls; the system answers "later" every third call; the serial shows the letters interleaved in the
+   order the probe's kernel entered them, and each program's count at the end is its own.
+4. **Measured**: the size of `bare_runs.cho`'s object before and after, and the time of a call with the check, in
+   QEMU, from the counter.
+
+### 13c. The kernel (here)
+
+- **A turn.** When a program is entered, its entry gets the time (`k[e + 13]`, now unused while it is alive). Each
+  lent function of `ksys` begins with `turn(k, now)`: if a program is inside, has had 10 ms, and holds no draft, the
+  function answers "later" and the entry's `until` becomes now, so it is due at once. Nothing else in `ksys`
+  changes.
+- **Whose turn.** The shell's loop is as slice 3 built it: one pass of `getc`, then the due program whose `until` is
+  the oldest. A program that was given a turn is due at once, so two that compute go in turn, with a pass of the
+  shell between each 10 ms.
+- **A line's program gets turns too** (13e, choice 2): it is entered as a program that stays whose output goes to
+  its session (as now), and the session reads its next line only when the program has ended. The console and
+  other programs go on meanwhile. Over SSH the connection is still turned (window, keep-alive), and nothing typed is
+  taken as a line until then.
+- **What does not get a turn**: a program with a draft (until the draft is stored or dropped; 13e, choice 4), and
+  one call that is long (`peek`'s one read of a whole file: 13e, choice 3).
+- **`fail spin`** asks for nothing, so it gets no turn; `watch on` still ends it on a real board.
+
+### 13d. Shown, and judged
+
+- In QEMU as `virt`, a disk with two files of 16 MB made by another machine: `start hash A.BIN` and
+  `start hash B.BIN` answered at once; `programs` lists both as running; both end with the SHA-256 `sha256sum`
+  gives; and while they run, `about` over the same SSH session is answered a hundred times, each answer's time
+  measured by the client (OpenSSH, from a script on the other machine) and the largest written here. The bound
+  expected: two turns of 10 ms and a pass of the shell, about 25 ms.
+- The same with `hash A.BIN` typed as a line over SSH, and `about` at the console meanwhile.
+- `fail spin` on the real Pi 4 with `watch on`: the watchdog still ends it.
+- Everything slice 3 shows, unchanged; the seven tools' answers the same bytes as on another machine.
+- **Measured and written here:** the same two hashes and the bound on the real Pi 4; the time of a turn (leaving
+  and entering again) from the counter, in QEMU and on the board.
+
+### 13e. For the owner
+
+1. **Every call may be "later"**, against a list of the calls that may. Proposed: every call. A list is one more
+   thing to keep in step with the kernel, and the rule of 13b, 2 makes every call safe to ask again.
+2. **A line's program gets turns in slice 4**, against only started ones. Proposed: in slice 4, as 12e, choice 2
+   said it would be. Without it, `hash BIG.BIN` typed over SSH still holds the console.
+3. **A long call is not cut.** `peek`'s one read of a whole file is one call and gets no turn inside it. The
+   other way is a read that answers what it has after 10 ms (a short read, which the language's `file_read`
+   allows); proposed: not now, since `peek` would have to be read for whether it takes a short read, and that is
+   cancho-tools' to change.
+4. **No turn while a draft is open**, against a draft kept in the program's own block. Proposed: no turn, as slice 3
+   has it; a draft in the block is the program's memory changing who owns the bytes, which belongs with `fail draft`
+   (slice 6's row change).
+5. **One SSH connection stays.** Proposed: yes; a second at once is `inet`'s and sshd's change, not this slice's,
+   and the console is the second way in that the bound is measured beside.
