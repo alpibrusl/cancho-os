@@ -1,6 +1,6 @@
 # Programs that stay, and programs that fail
 
-> **Status: slices 1 to 5 built (0.0.59); section 12 is slice 3, section 13 slice 4, section 14 slice 5.** For #52 (a program that keeps running beside the shell) and #53 (a
+> **Status: slices 1 to 6 built (0.0.60); sections 12 to 15 are slices 3 to 6.** For #52 (a program that keeps running beside the shell) and #53 (a
 > program that fails ends alone), of the epic #60. Every number here says how it was got; what was not measured is
 > listed in section 8. The compiler changes it asks for are described, not made. Section 11 was left to the owner,
 > who took what it proposed (2026-11-28); it now says what was decided.
@@ -561,6 +561,8 @@ Each boots in QEMU in CI. The first two are the compiler's and change nothing a 
    program runs. *Shows:* a program started by an agent writes under its grant while an owner's session is being
    served, and the record's line names the agent; the grant taken out of `KEYS.TXT` and the program's next write
    is refused with 13. *Judged by:* `./agents.sh`, `checklog.py`.
+
+   *Built* (2026-11-29, 0.0.60; section 15). See 15f.
 7. **cancho-db's engine** is the epic's own end, not a slice of this.
 
 The epic lists #52 before #53. Slice 2 is #53's and comes first here because a wait is the same leaving as a
@@ -1054,3 +1056,117 @@ slices 3 and 4 pass.
 
 **Not shown yet:** connections forwarded by OpenSSH (#54 names them); `tcp_listen_on`; the capture of the board's
 own network (on the board, the clients' ends are the judge).
+
+## 15. Slice 6 in detail: who a program is (proposed and decided 2026-11-29)
+
+Section 9 gives slice 6: the entry's who and grants in `may` and in the record, and grants read again while a program
+runs; decision 4 (section 11) says a program whose key is taken out of `KEYS.TXT` is ended, why `revoked`. Slice 3 put
+the first half in place (12e, choice 4). What is left is the second half, and `fail draft`, left from slice 2. One pull
+request, here only, and six choices for the owner (15e).
+
+### 15a. What is there after slice 5 (0.0.59)
+
+- **An entry is who started it**: role, whether by a key, the key's fingerprint, the session flag and the grants
+  are copied into it at `start` (or when a line runs) and put in place while it is inside; `may` and the record read
+  them there. `./agents.sh` shows an agent's two `move`s recorded with its key while the owner types.
+- **The copy never changes.** When `KEYS.TXT` is written (by a tool, `put`, `remove`, `copy`), the shell reads the keys
+  again (`load_keys`), but an entry keeps the grants it started with. A key taken out of the file can log in no more,
+  and its programs go on as before.
+- **`until:`** is looked at when the grants are read, so a program started the day before keeps the day's grant.
+- **An entry does not hold its key**, only the fingerprint's first eight bytes, which is not enough to find its line
+  in the file again (`keys.grants_for` takes the 32 bytes).
+- **`fail` is lent nothing to write with**, so `fail draft` (slice 2) is not built.
+- **`ksys.cho` is 1,997 lines**, three short of the rule's 2,000.
+
+### 15b. The kernel (here)
+
+- **The table of programs moves out of `ksys`** into `src/table.cho` (15e, choice 6): where the entries are and what
+  each word is, `due`, `ready` and what they ask. `ksys` keeps only what is lent and imports it.
+- **An entry holds its key** (32 bytes in 4 words) when a key started it.
+- **Grants read again** (15e, choice 1): whenever the shell has read the keys again (`load_keys`, after any change of
+  `KEYS.TXT`), and once a minute while a program a key started is alive, each such entry is given what its key is now:
+  its role and its grants, as `keys.grants_for` reads them at that moment (an `until:` day that is over grants nothing).
+- **A key taken out** (in neither the image nor `KEYS.TXT`): its programs are ended, as `end` ends them (what they hold is
+  reset), the entry's why is `revoked`, and the record has a line for each, `revoke`, naming the key (decision 4).
+- **A key whose role changed**: its programs take the new role at their next entry (15e, choice 3); one that was an
+  owner's and is now an agent's has the agent's grants and no more.
+- **`fail draft <path>`**: `fail` is lent to write (its row gains what a tool that writes performs), makes a draft of
+  `path`, and traps before the rename; nothing of it is left on the disk (15e, choice 4).
+- **`fail later <ms> <path>`**: waits, then writes one line to `path`, so that a grant can be changed while it waits and
+  its write meets what is granted then (15e, choice 5).
+
+### 15c. Shown, and judged
+
+- `./agents.sh`, with new lines:
+  - the agent starts `fail later 3000 WORK/OUT/L.TXT` under its grant; meanwhile the owner writes `KEYS.TXT` with
+    `read:` for `WORK/OUT`; when the program wakes its write is refused with 13, and no `L.TXT` is there;
+  - the same with the grant left as it is: the write is made, and the record's line names the agent's key;
+  - the agent starts `fail wait`; the owner takes the agent's line out of `KEYS.TXT`; `programs` shows it ended, why
+    `revoked`, and the record has `revoke` with the key; `tests/checklog.py` follows the chain.
+- `fail draft T.TXT` at the console and over SSH: answered with `programs.trap`; `ls` shows no `T.TXT` and no name with
+  the draft's marks; `fsck.fat -n` finds nothing; the record has `fail-trap` and no write.
+- A grant with `until:` the day before the board's date, read again within a minute: the program's next write is
+  refused (the date from `tests/sntp.py`, as `./agents.sh` sets it).
+- Everything slices 2 to 5 show, unchanged.
+
+### 15d. Not in this slice
+
+- A grant taken out does not reach into a call already made: a write being stored is finished (it is one call of
+  `files.store_as`); the next one meets the new grant.
+- The keys built into the image cannot be taken out by `KEYS.TXT`: they are the owner's way back.
+
+### 15e. Decided (2026-11-29)
+
+The owner took all six as proposed.
+
+
+1. **When grants are read again.** Proposed: at every change of `KEYS.TXT`, and once a minute for `until:`. The other way
+   is at every entry of a program, which reads the file from the card at every turn (on the Pi 4 a read of a sector is
+   milliseconds).
+2. **A key taken out ends its programs with their connections reset**, as `end` does. Proposed: yes (decision 4 said
+   ended; this says how).
+3. **A role that changed applies to programs already running.** Proposed: yes, at their next entry. The other way keeps
+   the role a program started with, which would let a key demoted from owner keep an owner's program.
+4. **`fail draft` by lending `fail` to write**, against a program of its own for it. Proposed: lend `fail`, since `fail`
+   is the one program whose job is to go wrong, and a reader's key is already refused it.
+5. **A program that writes later, for the test**: proposed `fail later <ms> <path>`, under `fail` for the same reason.
+6. **`ksys.cho` split**: proposed the table of programs into `src/table.cho`. The other way is to raise the 2,000-line rule,
+   which `CLAUDE.md` says not to.
+
+### 15f. Built (2026-11-29, 0.0.60)
+
+As 15b says, with these differences, each found while building it:
+
+- **The key goes into the entry from `k`**: sshd packs the 32 bytes of the key that logged in into `k[4165..4168]` when
+  the session begins, and `fill` copies them; an entry started at the console has none, and is never read again.
+- **`regrant`** runs in the shell's loop when `load_keys` has marked that the keys were read (`k[4169]`), or a minute after
+  it last ran (`k[4181]`) while a program a key started is alive. A key is found in the kernel's own table of keys (the
+  image's and `KEYS.TXT`'s, `sx` from 352): not found, its programs are stopped; found, they take its role (owner, agent,
+  reader) and, for an agent, its grants as `keys.grants_for` reads them at the board's date.
+- **A revocation is the kernel's line in the record**: `kernel kernel revoke key:<fingerprint> - <program> <block>`,
+  and the entry says `"why":"revoked"`. `end` and a revocation are one function, `run.stop`.
+- **An agent may run `fail later`**, and no other `fail`: it writes only through what the key is granted, which is what
+  15c tries. `run.agent_runs` says so, for a line and for `start`.
+- **`fail draft`'s draft is the `write` tool's**: a new file `<name>.lexsys-tmp` beside the name, written, then the trap
+  before its rename. The trap is after the directory is closed (a value of the language cannot be left open by it).
+- **`src/table.cho`** holds the handles' layout, the table of programs and what the shell's loop asks of it (`due`,
+  `ready`); `ksys.cho` is 1,767 lines.
+- **The image** is 3,401,176 bytes.
+
+**Shown, in QEMU as `virt`** (`./agents.sh` with two machines that say the time, and the step "a draft that is never on
+the disk" in CI):
+- the agent's `fail later 1500 WORK/OUT/L1.TXT` under its grant: `written`, and the record's line names the agent's key;
+- its `fail later 6000 WORK/OUT/L2.TXT`, with the grant narrowed to `read:WORK/OUT` while it waits: `refused: 13`, the
+  program ends with 13, and there is no `L2.TXT`;
+- its `fail later 60000 DOCS/L3.TXT`, and the owner's `remove KEYS.TXT` meanwhile: the program is ended, `"why":"revoked"`,
+  the record has `kernel kernel revoke key:…` with its number, and the key logs in no more;
+- its `fail later 65000 WORK/OUT/L4.TXT` under `write:WORK/OUT until:2026-11-27`, and the board then told a date three days
+  on: within the minute the program is given nothing, and its write is `refused: 13`, with `KEYS.TXT` not changed;
+- `fail draft T.TXT` at the console and `fail draft S.TXT` over SSH: both `programs.trap` (status 1 over SSH); neither
+  name nor any `lexsys` name on the volume; macOS's `fsck_msdos` finds nothing; the record has the two `fail-trap` and
+  no write. `fail later 500 L.TXT`: written, and recorded.
+- The same with cancho's own backend; and `tests/serve.py`, `tests/turns.py` in both ways, `./netout.sh`, `./keys.sh`,
+  `./authority.sh` and every check of slices 3 to 5.
+
+**Not shown yet:** a key whose role changed (owner to agent) while its program runs, which `regrant` handles as it
+handles grants; on the real Pi 4, which runs 0.0.59.

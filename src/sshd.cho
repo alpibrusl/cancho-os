@@ -233,10 +233,22 @@ pub fn step[&s, &t, &g, &h, &l, &w, &i, &b, &x](k: &!s [int], tcp: &!t [int], bu
                 }
                 who = who + 1;
             }
-            // the key itself, for the kernel to find the line that says what it is granted
+            // the key itself, for the kernel to find the line that says what it is granted; and in four words of `k`, for
+            // a program it starts to hold (docs/programs.md, 15b)
             var kb = 0;
             while kb < 32 && 608 + kb < len(sx) {
                 sx[608 + kb] = ssh.auth_key(si, sb)[kb];
+                kb = kb + 1;
+            }
+            kb = 0;
+            while kb < 4 {
+                var word = 0;
+                var j = 0;
+                while j < 8 {
+                    word = word << 8 | int_of(ssh.auth_key(si, sb)[kb * 8 + j]);
+                    j = j + 1;
+                }
+                k[4165 + kb] = word;
                 kb = kb + 1;
             }
             // and which key: the start of the SHA-256 OpenSSH shows for it, for the record's lines
