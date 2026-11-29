@@ -150,7 +150,9 @@ through LLVM and did not fit natively: the image was refused 1,200,936 bytes pas
 below the tables, since that backend's code is not yet optimised. Since 0.0.55 the tables are at
 8 MB and the image has 7.5 MB ([docs/memory.md](docs/memory.md)): built by cancho's main
 natively it is 2,842,864 bytes as CI builds it (746,520 through LLVM), and it boots, loads itself and is `put`
-over SSH. CI runs it, still allowed to fail (docs/memory.md says why).
+over SSH. With N9's smaller code (cancho#879) it is 1,466,608 bytes; since a program runs in a block of its own (`runs`, which
+that backend builds since cancho#881) it is 1,482,992 bytes, measured in QEMU. CI runs it, and since 2026-11-28 a
+failure of the native run fails CI as the LLVM run's does.
 
 Shell: `help`, `about`, `echo <text>`, `uptime` (from the ARM counter), `ticks` (timer
 interrupts taken), `mem` (the memory map), and three ways to fault on purpose, each named

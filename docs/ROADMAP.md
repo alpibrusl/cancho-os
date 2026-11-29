@@ -8,11 +8,13 @@
   with our own link script. Since 2026-11-28 also `BACKEND=native ./build.sh`: cancho's own backend
   assembles the boot stub and writes the image from `board/*.layout`, with no other tool (cancho
   epic #840, task N8; CI runs the whole session both ways, the
-  native one allowed to fail until it fits). Measured in QEMU: the image of 0.0.30 boots and logs in over
+  native one allowed to fail until it fitted). Measured in QEMU: the image of 0.0.30 boots and logs in over
   SSH, 3.8 times the size of LLVM's, fitting the 2 MB below the tables only with mem2reg (cancho#873);
   the image of 0.0.52 is refused 1,200,936 bytes past them, so it waits for N9's register allocator.
   2026-11-28, 0.0.55: the tables moved to 8 MB and the stage grew to 8 MB (docs/memory.md, the owner's
   decision): the native image of cancho's main, 2,842,864 bytes as CI builds it, is placed and boots, measured in QEMU.
+  With cancho#879 (N9, slice 3) it is 1,466,608 bytes, and CI's native run is required, no longer allowed to fail.
+  The `runs` block of #71 was refused by the native backend until cancho#881: with it the native image is 1,482,992 bytes.
 
 ## Tracks
 1. **Pi kernel (this repo, active).**

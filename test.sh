@@ -106,6 +106,14 @@ for line in "$@"; do
     fi
     first=
 done
+# The last line's answer: each line is given a second, which a slow answer outlasts (the native kernel's `hash` of a file
+# on the Pi 3's SD card). Wait until the shell's prompt is back, as the console ends with it when nothing is running, for
+# at most SETTLE seconds (10 when not set).
+waited=0
+while [ "$waited" -lt "${SETTLE:-10}" ] && [ "$(tail -c 3 build/uart.out | od -An -c | tr -d ' ')" != '\n>' ]; do
+    sleep 1
+    waited=$((waited + 1))
+done
 exec 3>&-
 kill $QEMU 2>/dev/null
 wait $QEMU 2>/dev/null
