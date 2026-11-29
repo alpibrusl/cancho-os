@@ -152,47 +152,51 @@ ul.why span { color: var(--muted); font-size: .95rem; }
     <h1>An operating system written in cancho, where the compiler lists everything the kernel can touch.</h1>
     <p class="lead">A kernel for the Raspberry Pi: the firmware loads one image, a page of assembly calls <code>main</code>, and everything after that is cancho, drivers included.</p>
     <p class="sub">Before the kernel runs, the compiler says every address and every processor register it is able to touch, and which function holds which device. That list is checked on every change.</p>
-    <div class="cta"><a class="btn primary" href="#video">Watch it on a real Pi 4 (37 s)</a><a class="btn ghost" href="#pi4">Put it on yours</a><a class="btn ghost" href="https://github.com/alpibrusl/cancho-os">Source</a></div>
+    <div class="cta"><a class="btn primary" href="#video">Watch it on a real Pi 4 (52 s)</a><a class="btn ghost" href="#pi4">Put it on yours</a><a class="btn ghost" href="https://github.com/alpibrusl/cancho-os">Source</a></div>
   </div>
-  <div class="term" role="img" aria-label="The console of a real Raspberry Pi 4 running cancho-os, reading its card and a robot arm"><div class="bar"><i></i><i></i><i></i></div>
-<pre><span class="c"># what a real Raspberry Pi 4 answered on 2026-11-26, running cancho-os from its own
-# card with a robot arm on a second board. Shortened; put together from two sessions.</span>
+  <div class="term" role="img" aria-label="A session over SSH with a real Raspberry Pi 4 running cancho-os: three programs go wrong, each is answered, and the board goes on"><div class="bar"><i></i><i></i><i></i></div>
+<pre><span class="c"># a Mac; a Raspberry Pi 4 running cancho-os from its own card. Shortened from the recording below.</span>
+$ ssh -J pi cancho@10.42.0.169
 &gt; about
-cancho-os 0.0.30: a kernel written in cancho (Raspberry Pi 4)
-&gt; disk
-an SD card of 249737216 sectors (121942 MB); a FAT32 volume at sector 8192, ...
-&gt; record
-the record: 8 lines, each following from the one before (`cat LOG.TXT` shows them)
-&gt; servo via 10.42.0.1 6000
-the servo bus is the one at 10.42.0.1 port 6000: packets that read, passed on by that machine
-&gt; servo pos
-servo 1: position 2555
-servo 2: position 609
-servo 3: position 3035
+cancho-os 0.0.56: a kernel written in cancho (Raspberry Pi 4)
+&gt; uptime
+16341.008 s
+&gt; fail trap
+reading past the end of four bytes
+{"ok":false,"command":"fail","schema":"program.v1","error":{"code":"FAILED","rule":"programs.trap", <span class="c">...</span>
+&gt; fail memory
+asking for memory until there is none
+{"ok":false, <span class="c">...</span> "rule":"programs.memory","message":"the program asked for more memory than its block has", <span class="c">...</span>
+&gt; fail deep
+calling itself until the stack ends
+{"ok":false, <span class="c">...</span> "rule":"programs.stack", <span class="c">...</span>
+&gt; hash TEST.TXT
+{"type":"hash","path":"TEST.TXT","algo":"sha256","hex":"6fcabf9fc74c6760<span class="c">...</span>","bytes":17}
+&gt; uptime
+16373.498 s
+&gt; exit
+$ ssh -J pi cancho@10.42.0.169 'fail memory'; echo $?
 <span class="c">...</span>
-&gt; arm pose
-gripper at x -63873 y 66990 z 109883 um
-&gt; restart
-<span class="r">restarting: the firmware starts the board again, and loads the kernel from the card</span></pre></div>
+<span class="r">1</span></pre></div>
 </section>
 
 <div class="stats">
   <div><b>0</b><span>lines of C, and no foreign function the kernel calls</span></div>
-  <div><b>373 KB</b><span>the whole image, <code>kernel8.img</code>, SSH and its cryptography included</span></div>
-  <div><b>15 + 36</b><span>processor registers and address ranges it can touch, each listed</span></div>
+  <div><b>846 KB</b><span>the whole image, <code>kernel8.img</code>, SSH and its cryptography included</span></div>
+  <div><b>15 + 38</b><span>processor registers and address ranges it can touch, each listed</span></div>
   <div><b>1</b><span>real board it has run on, a Pi 4; the Pi 5's code has never run</span></div>
 </div>
 
 <section id="video">
   <h2>On a real board</h2>
-  <p class="sub">A Mac logs in over SSH to the kernel on a Raspberry Pi 4, cabled to a home router. The board got its address from the router, looked a name up and pinged it; the random numbers are the chip's own. The recording is of version 0.0.23, from the morning of the same day: the board had no disk yet, which is what its last answer says.</p>
+  <p class="sub">A Mac logs in over SSH to the kernel on a Raspberry Pi 4. Three programs go wrong in three ways: one reads past the end of what it has, one asks for memory until there is none, one calls itself until its stack ends. Each runs in a block of memory of its own, so each failure ends only that program: the one who ran it gets an answer in JSON that says why, the board's record gets a line, and the same session goes on to list a directory and hash a file. The uptime before and after shows the board never started again. Over <code>ssh host command</code>, the failure is the session's exit status, which is what a script or an agent branches on.</p>
   <div class="vid">
-    <video controls preload="none" playsinline poster="demo/pi4-ssh.poster.jpg" aria-label="A 37-second recording of an SSH session on cancho-os on a Raspberry Pi 4">
-      <source src="demo/pi4-ssh.mp4" type="video/mp4">
-      <source src="demo/pi4-ssh.webm" type="video/webm">
-      Your browser cannot play this video: <a href="demo/pi4-ssh.mp4">download the recording</a>.
+    <video controls preload="none" playsinline poster="demo/pi4-programs.poster.jpg" aria-label="A 52-second recording of a session with cancho-os on a Raspberry Pi 4: three programs fail and the board goes on">
+      <source src="demo/pi4-programs.mp4" type="video/mp4">
+      <source src="demo/pi4-programs.webm" type="video/webm">
+      Your browser cannot play this video: <a href="demo/pi4-programs.mp4">download the recording</a>.
     </video>
-    <p class="caption">A real session, recorded on 2026-11-26 (<a href="demo/pi4-ssh.mp4">download</a>, or the <a href="demo/pi4-ssh.cast">asciinema cast</a> it was rendered from). What the kernel answers is whatever it answered; only the typing is scripted (<a href="https://github.com/alpibrusl/cancho-os/blob/main/docs/demo/session.py"><code>session.py</code></a>), and the ssh options that skip the host-key question are not shown: the kernel's key is new at every start, because it has nowhere to keep one yet.</p>
+    <p class="caption">A real session with version 0.0.56, recorded on 2026-11-29 (<a href="demo/pi4-programs.mp4">download</a>, or the <a href="demo/pi4-programs.cast">asciinema cast</a> it was rendered from). What the kernel answers is whatever it answered; only the typing is scripted (<a href="https://github.com/alpibrusl/cancho-os/blob/main/docs/demo/session.py"><code>session.py</code></a>), and two ssh options are passed and not shown: the key, and the file of host keys this Mac knows the board by. The board keeps its own host key on its card. It is reached through a second board (<code>-J pi</code>). The SHA-256 the board gives for <code>TEST.TXT</code> is the one <code>shasum</code> gives for the same 17 bytes.</p>
   </div>
 </section>
 
@@ -209,7 +213,7 @@ gripper at x -63873 y 66990 z 109883 um
 
 <section id="today">
   <h2>What it does today</h2>
-  <p class="sub">On a real Raspberry Pi 4 (since 2026-11-26): it boots from its own SD card, joins a network through its own Ethernet card, is logged in to over SSH, keeps files with their versions and a record, takes a new kernel over SSH and restarts into it, and reads two real robot arms. Everything is also booted in QEMU on every change, as a Pi 3 and QEMU's own <code>virt</code> board.</p>
+  <p class="sub">On a real Raspberry Pi 4 (since 2026-11-26): it boots from its own SD card, joins a network through its own Ethernet card, is logged in to over SSH, keeps files with their versions and a record, takes a new kernel over SSH and restarts into it, runs each program in a block of memory of its own so that one that goes wrong ends alone, and reads two real robot arms. Everything is also booted in QEMU on every change, as a Pi 3 and QEMU's own <code>virt</code> board.</p>
   <div class="cols">
     <div><h3>Built</h3><ul>
       <li>A serial console and a small shell</li>
@@ -226,11 +230,14 @@ gripper at x -63873 y 66990 z 109883 um
       <li><code>restart</code>, through the board's watchdog: with the line above, an update with nobody at the board</li>
       <li>The Feetech servo bus, read only: <code>servo scan</code>, <code>servo pos</code>; the SO-101 arm's pose from its servos; a safety check that judges a motion and sends nothing</li>
       <li>Two real arms read, through a second board that has their USB adapters and passes on only packets that read</li>
+      <li>Nine of <a href="https://github.com/alpibrusl/cancho-tools">cancho-tools</a> inside the kernel, each lent only what its own row of effects names (the clock, random bytes, connections out, files), and answering the same bytes as on a Mac</li>
+      <li>A program that traps, runs out of memory or out of stack ends alone, in its own 64 MB block: its caller is told why in JSON, the SSH session ends with a failing status, the record gets a line, and the board goes on</li>
+      <li>Keys for agents: a line of <code>KEYS.TXT</code> says what a key may read and write, by directory, with a day it ends (in QEMU)</li>
     </ul></div>
     <div class="no"><h3>Not built</h3><ul>
       <li>Moving a servo (waits for the safety core's side that sends)</li>
-      <li>Separate programs: one image does everything</li>
-      <li>Keys for agents, with grants, and approval by a person's key (designed; keys, two roles, versions and the record are built)</li>
+      <li>Programs that keep running beside the shell, and a program that serves connections</li>
+      <li>Grants signed by a person's key, and approval</li>
       <li>USB: the arms' adapters are USB, so the kernel does not yet hold their bus itself</li>
       <li>Falling back from a kernel that arrives whole and does not boot</li>
       <li>Preemption, and more than one core</li>

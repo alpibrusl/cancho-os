@@ -2,21 +2,27 @@
 
 Site: https://alpibrusl.github.io/cancho-os/
 
-[![A 37-second recording: SSH into cancho-os on a real Raspberry Pi 4](docs/demo/pi4-ssh.poster.jpg)](docs/demo/pi4-ssh.mp4)
-*A real session, 2026-11-26: a Mac logs in over SSH to the kernel on a Raspberry Pi 4 on a home network. Only
-the typing is scripted ([`docs/demo/session.py`](docs/demo/session.py)); re-render with `agg` and `ffmpeg` from
-[`docs/demo/pi4-ssh.cast`](docs/demo/pi4-ssh.cast).*
+[![A 52-second recording: on a real Raspberry Pi 4, three programs go wrong over SSH, each is answered with why, and the board goes on](docs/demo/pi4-programs.poster.jpg)](docs/demo/pi4-programs.mp4)
+*A real session with 0.0.56, 2026-11-29: a Mac logs in over SSH to the kernel on a Raspberry Pi 4. Three programs
+fail (a trap, no memory left, the stack at its end), each in a block of its own; each is answered in JSON with why,
+and the same session lists a directory and hashes a file, with the board's uptime unbroken. Run as
+`ssh host 'fail memory'`, the failure is the session's exit status. Only the typing is scripted
+([`docs/demo/session.py`](docs/demo/session.py)); re-render with `agg` and `ffmpeg` from
+[`docs/demo/pi4-programs.cast`](docs/demo/pi4-programs.cast).*
 
-**Where it stands** (2026-11-26):
+**Where it stands** (2026-11-29):
 
 - **On a real Raspberry Pi 4** (one board, one card, one day of sessions):
   - it boots from its own SD card, joins a network through its own Ethernet card, and gives its shell over SSH;
   - it reads and writes that card: every change to a file leaves the old version and a line in a record that says
     who made it, and the SSH host key is the same after a restart;
   - a new kernel is sent to it over SSH and it restarts into it, with nobody at the board;
+  - every program runs in a 64 MB block of its own: one that traps, runs out of memory or out of stack ends alone,
+    its caller is told why and the record gets a line, and the board goes on ([docs/programs.md](docs/programs.md));
   - it reads two real SO-101 arms (which servos are there, where each is), through a second board that has their
     USB adapters. It cannot move them.
-- **In QEMU, on every change:** all of that, as a Pi 3 and QEMU's `virt` machine.
+- **In QEMU, on every change:** all of that, as a Pi 3 and QEMU's `virt` machine; and programs lent the clock,
+  random bytes and connections out, each only if its own row of effects names them.
 - **Tools an agent calls:** nine of [cancho-tools](https://github.com/alpibrusl/cancho-tools) are built into the
   kernel as they are written, and answer the same bytes as on a Mac ([docs/tools.md](docs/tools.md)). `hash`, `peek`,
   `seek` and `list` read, and run on the board. `replace` changes a file, through the same writer as `put` (the old
@@ -25,7 +31,7 @@ the typing is scripted ([`docs/demo/session.py`](docs/demo/session.py)); re-rend
 - **An agent's key:** a line of `KEYS.TXT` gives a key what it may read and what it may write, by directory. Its
   session runs only the tools, and everything they touch is asked about in one place
   ([docs/permissions.md](docs/permissions.md)). In QEMU, with OpenSSH; not yet on the board.
-- **Not yet:** separate programs, moving a servo, signed grants and approval, USB, the Pi 5 (its code is written
+- **Not yet:** programs that keep running beside the shell, moving a servo, signed grants and approval, USB, the Pi 5 (its code is written
   from the board's device tree and has never run).
 
 | | |
