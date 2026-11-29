@@ -28,7 +28,7 @@ pub fn tell[&i, &g](io: &!i Io, args: &g Args) -> [io_write, args] int {
     return n - 1;
 }
 
-// `fail trap|spin|memory`: a program that goes wrong in one of the three ways a program can, so that what the kernel
+// `fail trap|spin|memory|deep|wait`: a program that goes wrong in one of the ways a program can, so that what the kernel
 // does then can be seen (docs/tools.md): it reads past the end of what it has, which is a trap; or never ends; or
 // asks for memory until there is none, which is a trap too. An owner's command, and the console's.
 fn greedy[&h](heap: &!h Heap, depth: int) -> [heap] int {
@@ -48,7 +48,7 @@ fn deep(n: int) -> [] int {
     return 1 + deep(n - 1) + deep(0);
 }
 
-pub fn fail[&h, &i, &g](heap: &!h Heap, args: &g Args, io: &!i Io) -> [heap, io_write, args] int {
+pub fn fail[&h, &i, &g](heap: &!h Heap, args: &g Args, io: &!i Io) -> [heap, io_write, args, poll] int {
     var how = 0;
     if arg_count(args) > 1 {
         how = int_of(arg(args, 1)[0]);
@@ -74,8 +74,58 @@ pub fn fail[&h, &i, &g](heap: &!h Heap, args: &g Args, io: &!i Io) -> [heap, io_
         write_bytes(io, "calling itself until the stack ends\n");
         return deep(arg_count(args) * 1000000);
     }
-    write_bytes(io, "fail trap|spin|memory|deep\n");
+    if how == 'w' {
+        // `fail wait <ms>`: a wait that does end, after so many milliseconds
+        var ms = 0 - 1;
+        if arg_count(args) > 2 {
+            ms = 0;
+            let given = arg(args, 2);
+            var i = 0;
+            while i < len(given) && int_of(given[i]) >= '0' && int_of(given[i]) <= '9' && ms < 100000000 {
+                ms = ms * 10 + int_of(given[i]) - '0';
+                i = i + 1;
+            }
+        }
+        return wait_ever(heap, io, ms);
+    }
+    write_bytes(io, "fail trap|spin|memory|deep|wait\n");
     return 1;
+}
+
+// `fail wait`: a wait for a time that never comes, on a poller with nothing in it (docs/programs.md, 12c). Started with
+// `start`, it waits in its block until `end` ends it; run as a line it is refused, since nothing could end it then.
+// `fail wait <ms>` waits that long and ends: a program that stays is entered again when the time has come.
+fn wait_ever[&h, &i](heap: &!h Heap, io: &!i Io, ms: int) -> [heap, io_write, poll] int {
+    if ms < 0 {
+        write_bytes(io, "waiting for a time that never comes\n");
+    } else {
+        write_bytes(io, "waiting\n");
+    }
+    flush_out(io);
+    match poller_new() {
+        Polling::Failed(e) => {
+            write_bytes(io, "no poller\n");
+            return e;
+        }
+        Polling::Ok(p) => {
+            var poller = p;
+            var pairs = box_slice(heap, 2, 0);
+            var n = 0;
+            borrow mut poller as &!ph in {
+                borrow mut pairs as &!eb in {
+                    n = poller_wait(ph, contents(eb), ms);
+                }
+            }
+            poller_close(poller);
+            unbox_slice(heap, pairs);
+            if n < 0 {
+                write_bytes(io, "refused: a program run as a line may not wait with no end of time (`start fail wait`)\n");
+                return 0 - n;
+            }
+            write_bytes(io, "the wait ended\n");
+            return 0;
+        }
+    }
 }
 
 // `now`: the clock, as a program sees it (docs/clock.md): `clock_ms` and `clock_unix_ms`, answered by `ksys`. A program

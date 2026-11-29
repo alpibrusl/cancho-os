@@ -1,6 +1,6 @@
 # Programs that stay, and programs that fail
 
-> **Status: design, decided, nothing built.** For #52 (a program that keeps running beside the shell) and #53 (a
+> **Status: slices 1 and 2 built (0.0.56); slices 1 to 3 built (0.0.57); section 12 is slice 3.** For #52 (a program that keeps running beside the shell) and #53 (a
 > program that fails ends alone), of the epic #60. Every number here says how it was got; what was not measured is
 > listed in section 8. The compiler changes it asks for are described, not made. Section 11 was left to the owner,
 > who took what it proposed (2026-11-28); it now says what was decided.
@@ -543,6 +543,8 @@ Each boots in QEMU in CI. The first two are the compiler's and change nothing a 
    `fail wait` waits for a key that never comes. *Shows:* it is listed as waiting while `ls` answers at the
    console and over SSH; `end` ends it, and the same `end` again says so and changes nothing; an agent's key is
    refused another key's program. *Judged by:* OpenSSH; `./agents.sh` and `./keys.sh` with the new lines.
+
+   *Built* (2026-11-29, 0.0.57; section 12; cancho `docs/bare-system.md` 11f). See 12f.
 4. **The kernel's turn at any call** (cancho for the word, here for the slice). *Shows:* two `hash` of 16 MB
    files started together both end with the SHA-256 `sha256sum` gives, and while they run a third session's
    `about` is answered within a bound; the bound is measured from the other machine, a hundred times, and written
@@ -603,3 +605,158 @@ is the one stated, and the reason.
 9. **The native backend** (cancho#840) writes the switch and the check when it builds this target with a `runs`
    block; until then it refuses such a block (`unsupported-by-backend`), and the kernel's programs that stay are
    built and tested with LLVM.
+
+## 12. Slice 3 in detail: a program that waits (proposed 2026-11-29)
+
+Section 9 gives slice 3 as "here", but slice 2 left two things in the compiler that a program which waits needs,
+and the range of section 6 holds one block. What follows is what slice 3 builds, in two pull requests (cancho
+first), and four choices the owner took as proposed (12e).
+
+### 12a. What is there after slice 2 (0.0.56)
+
+- **One block.** `progs` is 64 MB, `0x36100000..0x3a100000` above `k[14]`, and `run.block_size()` is the whole of
+  it. A second program alive at once has nowhere to be.
+- **The statement knows four states**: fresh, running, ended, failed (cancho `docs/bare-system.md` 11e). A block
+  that is reached while its program is in the middle of something is not one of them.
+- **Every wait is a loop inside `ksys`.** `key` turns until the console has a key; `receive`, `dial` and `send`
+  turn the network until the connection answers or ten seconds pass (`wait_patience`). None returns until it is
+  done, so a program waiting holds the board, as section 1 says.
+- **Nothing a program can be lent waits for a time.** The system block answers `getchar`, the files, the clock,
+  and `tcp_connect`, `conn_read`, `conn_write`. cancho's own way of waiting, a `Poller` (`poller_new`,
+  `poller_add_conn`, `poller_wait` with a time, `std/net.cho`), is not lent on this target. It is what cancho-db
+  waits with (section 2).
+- **The arguments are the kernel's.** `@cancho_sys_args` (16,384 bytes) and `@cancho_argc` are globals of the
+  module: a program that keeps an argument across a wait would find another program's there (section 2).
+- **Who is running is the session's.** `may` reads the role at `k[4179]` and the grants the shell put at
+  `k[4280..]` for the line just typed.
+
+### 12b. The compiler (alpibrusl/cancho)
+
+1. **"Later".** A function of the module that answers the least whole number (`-9223372036854775808`) to a call
+   the compiler marks as one that may wait makes the compiler's function leave the block: the state word becomes
+   4, *waiting*, the program's registers are kept in its block (the switch slice 2 built), and the kernel goes on
+   after the statement. Reaching the statement again with a block whose state is 4 lends again and switches back
+   into the program, whose compiler function asks the same function again with the same arguments. The calls
+   that may wait are `poller_wait` and `getchar` (12e, choice 3). Every other call is as today.
+2. **A poller, lent.** `poller_new`, `poller_add_conn` and `poller_wait` are answered by the system block on this
+   target, as the files are: three more functions of the module, `@lexs_poller_new` and so on. A poller is a
+   handle in the program's table like a file; what it holds is handles of connections. `poller_wait` with nothing
+   added and a time is how a program waits for a time.
+3. **The arguments move into the block.** `@cancho_sys_args` and `@cancho_argc` become words of the block's head
+   (section 6 already counted 16,384 bytes for them), read through `@cancho_sys_block` as the allocator's record
+   is. A module with no `runs` keeps the globals as they are.
+4. **A probe and a test**, as slice 2 had: `tests/probes/bare_runs.cho` gains a program that waits twice and one
+   that waits and then traps; the command test checks the order of what the two print against the order the
+   probe's kernel entered them.
+
+### 12c. The kernel (here)
+
+- **Four blocks of 64 MB.** The range grows to 256 MB, `0x2a100000..0x3a100000`, and the heap ends at
+  `0x2a100000` (`board/link.ld`, `pi.layout`, `virt.layout`): 688,783,360 bytes of heap where there are 890,109,952
+  (from `0x1020000`, `docs/memory.md`). Blocks are slots: the
+  first free one is taken, and `start` with none free answers `NO_ROOM` (section 4) before anything runs.
+- **The table of programs**, four entries in the kernel's state: the fields of section 4's table, and for each a
+  table of handles of its own (`ksys.handle_room()`, 2,619 whole numbers with eight handles). `programs` and
+  `end` read it.
+- **`start <line>`** makes an entry and enters it once; the answer (`start.v1`) comes when the program first
+  waits or ends. **`programs`**, **`end <n>`** and **`said <n>`** answer as in section 4. A started program has no
+  input; what it writes goes to the last 4,096 bytes of its block (decision 7), not to a session.
+- **A line that names a program runs as today**: the session waits for it to end, and its waits are loops in
+  `ksys` (12e, choice 2).
+- **The shell's loop.** After one pass of what `getc` does (the console, the network, SSH) it enters one waiting
+  program whose time has come or whose connection has something, the one that has waited longest. `getc` does not
+  `wfi` while one of them can go on; while all wait for a time, it sleeps no longer than until the nearest.
+- **Who is running is the entry's.** Before a program is entered, its role, its key's fingerprint and its grants
+  are put at `k[4179]`, where the record reads who, and `k[4280..]`; after, the session's are put back (12e,
+  choice 4). Grants read again while a program runs, and a key taken out (decision 4), stay in slice 6.
+- **`fail wait`** waits on a poller with nothing in it, with no end of time. **`fail draft`** (left from slice 2)
+  comes with it.
+- **The record** gains `start` and `end` (section 4's lines); `tests/checklog.py` learns them first.
+
+### 12d. Shown, and judged
+
+- In QEMU as `virt`, over one session of OpenSSH's client: `start fail wait` answers at once with its number;
+  `programs` lists it as waiting; `ls` and `hash` answer in the same session and at the console; `end` ends it,
+  and the same `end` again says `"changed":false`; a second `start` takes the block back.
+- Four started at once are listed; a fifth is refused with `NO_ROOM`; `end` of one lets the fifth start.
+- An agent's key starts one, does not see an owner's in `programs`, and is refused `end` of it
+  (`programs.not-yours`): `./agents.sh` and `./keys.sh` with new lines.
+- A started program that writes a file under an agent's grant, entered while an owner's session is being served:
+  the record's line names the agent, and `tests/checklog.py` follows it.
+- Everything slice 2 shows, unchanged; the seven tools' answers the same bytes as on another machine.
+- **Measured and written here:** the switch on a real Pi 4 (section 8 wants it), and one pass of the shell's loop
+  with nothing to do, from the counter, in QEMU and on the board; and, before the heap is made smaller, the most of
+  it the kernel has used in CI's runs (the allocator's `cancho_bare_next` at the end of each), which is not known.
+
+### 12e. Decided (2026-11-29)
+
+The owner took all four as proposed.
+
+
+1. **Four fixed blocks of 64 MB**, the range 256 MB and the heap 192 MB smaller, against blocks of the size
+   `start --memory` asks for (#57). Proposed: four fixed now; sizes are #57's, and the table already says how
+   large each is.
+2. **Only `start` waits in slice 3.** A program run as a line keeps its session and the board until it ends, as
+   today, and the session goes on with the next line when it has. Proposed, because a line that waits beside the
+   shell is the same work as the kernel's turn at any call, and slice 4 is that.
+3. **What a program waits on is cancho's `Poller`**, lent by the compiler (12b, 2), and not a word of the
+   kernel's. Proposed, because it is what cancho-db waits with, so slice 5 adds connections to the same poller
+   instead of a second way of waiting. `fail wait` waits on an empty one, not for a key (section 9 said a key: a
+   started program has no input, so its first key is the end).
+4. **Who a program is comes into slice 3** from slice 6, only as far as putting the entry's role, key and grants in
+   place while it runs. Proposed, because a started program is entered while another key's session is served,
+   and without it would act as that key.
+
+### 12f. Built (2026-11-29, 0.0.57)
+
+As 12b and 12c say, with these differences, each found while building it:
+
+- **`fail wait` waits for a time, not a key** (12e, choice 3), and `fail wait <ms>` for so many milliseconds, so that
+  a program entered again when its time has come is shown. Run as a line, a wait with no end of time is refused
+  (22: nothing could end it), and a timed one waits in `ksys.wait`, the network turned meanwhile.
+- **Watching a connection answers 95** (not supported) until slice 5; `poller_add_conn` is lent, and refused by the
+  kernel, not the compiler.
+- **A program may not wait while it has a draft** (16): the draft's bytes are in `stage`, which a program run meanwhile
+  may need.
+- **`k` is on the heap.** With the table (four entries of 7,245 words: the line, the 4,096 bytes kept, the grants,
+  the handles) it is 265 KB, more than a region's chunk of 64 KiB; a region asked for more traps, and LLVM, seeing the
+  allocation always trap, left out the whole kernel (an image of 8,424 bytes). `kernel` boxes it now.
+- **A function that ends straight after a `runs` block** has its row refused by the checker (the block's effects are
+  not counted when nothing follows it). `run.inside` reads the block's state after it and returns it. A note for the
+  compiler, not a change made here.
+- **`fail draft` is not built**: `fail` is lent nothing to write with, and lending it that is a change of its row
+  that belongs with slice 6.
+- **The image** is 892,608 bytes.
+
+**Shown, in QEMU as `virt`:**
+- At the console:
+  - `start fail wait` answers at once with `start.v1` and its number;
+  - `programs` lists it as waiting while `about` answers;
+  - `said` shows what each wrote;
+  - `end 1` ends it, and `end 1` again says `"changed":false`;
+  - `end 9` answers `programs.no-such`;
+  - four are alive at once, and a fifth is refused with `NO_ROOM`.
+- Two programs that wait 2,500 and 1,200 ms are entered again when their time comes. Each has ended 2,509 and
+  1,205 ms after it started, while the console answered.
+- Over one session of OpenSSH's client (the step "a program that waits, beside the shell" in CI):
+  - five starts, one `NO_ROOM`, and `end` twice;
+  - in the same session, the volume is listed and `hash` gives the SHA-256 `shasum` gives;
+  - the console then lists four programs waiting.
+- `./agents.sh`, with new lines:
+  - an agent's key starts two `move`s, which are under its grant and recorded with its key;
+  - it sees its two programs and not the owner's;
+  - it is refused `end` of the owner's (`programs.not-yours`) and `start fail wait`;
+  - the owner sees all three and ends its own;
+  - the record has `start` and `end` with who.
+- `./keys.sh` and `./authority.sh` pass, the latter with the new range in `docs/authority.txt`.
+
+**On the real Pi 4** (2026-11-29, over SSH through the second board):
+- `start fail wait`, `start fail wait 3000` and `start hash TEST.TXT` were answered at once;
+- `programs` listed two waiting and one ended, while `ls` and a `fail trap` were answered beside them;
+- the timed one had ended after 3,130 ms;
+- `said` showed what each wrote, and `hash`'s SHA-256 is the one `shasum` gives;
+- `end` ended the first, and `end` again changed nothing;
+- the record said all of its 109 lines follow.
+
+**Not measured yet** (section 8 still wants them): a switch on a real Pi 4, and one pass of the shell's loop with
+nothing to do.

@@ -117,6 +117,12 @@
   before a packet leaves; a line in the record for each connection with the bytes each way; `fetch` is a program.
 - A program's whole answer over SSH (2026-11-28, 0.0.54, epic #60 task #58, its second part): the session's queue is
   sent while the program runs; 5,000 names listed over SSH are the bytes Linux's `list` gives.
+- Programs that stay (2026-11-29, 0.0.57, epic #60 task #52, docs/programs.md section 12, slice 3, with cancho's "later"):
+  `start <line>` answers at once and the program waits in one of four blocks of 64 MB while the shell, SSH and the
+  network go on; `programs`, `end <n>` (the same again changes nothing) and `said <n>`; a fifth is refused with
+  NO_ROOM. While it runs, a program is who started it (role, key, grants), not whoever is typing. It waits on
+  cancho's `Poller` for a time; `fail wait [ms]`. Not yet: a wait on a connection (slice 5), grants read again
+  while a program runs and a key taken out (slice 6), `fail draft`.
 - A program that fails ends alone (2026-11-28, 0.0.56, epic #60, docs/programs.md slice 2, with cancho's `runs`): a
   program runs in a block of 64 MB of its own; `fail trap`, `fail memory` and `fail deep` are each answered and
   recorded, and the board goes on, a hundred of each in one boot over SSH. `fail draft` is not built yet.

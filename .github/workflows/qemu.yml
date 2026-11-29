@@ -623,6 +623,35 @@ jobs:
           MACHINE=virt DISK=cmp.img ./test.sh 'check netpeer.cho inet.cho' 'echo still here' > cmp-big.txt; cat cmp-big.txt
           grep -q '^{"ok":false,"command":"cancho",.*"rule":"programs.memory"' cmp-big.txt
           grep -q "^still here" cmp-big.txt
+      - name: a program that waits, beside the shell
+        # docs/programs.md, section 12 (slice 3). Over one session of OpenSSH's client: `start fail wait` answers at once
+        # with the program's number while the program waits in its block; the same session lists the volume and hashes a
+        # file; four are alive at once and a fifth is refused with NO_ROOM; `end` ends one, the same `end` again says it
+        # changed nothing, and the block is taken by the next. The console then sees the four. A program that waits for
+        # 1.5 s is entered again when its time has come and ends, while the console answers. The record has the lines,
+        # and Python's judge holds its chain.
+        run: |
+          cp fat32.img w.img
+          MACHINE=virt DISKRW=w.img SSHKEY=/tmp/sshkey SSHIN="start fail wait\\nprograms\\nls\\nhash hello.txt\\nstart fail wait\\nstart fail wait\\nstart fail wait\\nstart fail wait\\nend 1\\nend 1\\nstart fail wait\\nprograms\\nexit\\n" ./test.sh 'net up' 'net ssh on' 'echo console' programs > waits.txt; cat waits.txt | cut -c1-240
+          test "$(grep -c '"command":"start","schema":"start.v1","data"' waits.txt)" = 5
+          test "$(grep -c '"code":"NO_ROOM"' waits.txt)" = 1
+          grep -q '"program":1,"changed":true,"was":"waiting"' waits.txt
+          grep -q '"program":1,"changed":false' waits.txt
+          grep -qi "^ssh: .*hello.txt" waits.txt
+          grep -q "\"hex\":\"$(sha256sum hello.txt | cut -d' ' -f1)\"" waits.txt
+          test "$(grep -v '^ssh: ' waits.txt | grep -c '"type":"program".*"state":"waiting"')" = 4
+          test "$(grep -c "^cancho-os booted" waits.txt)" = 1
+          fsck.fat -n w.img
+          mkdir -p wout && mcopy -o -i w.img ::LOG.TXT wout/LOG.TXT
+          python3 tests/checklog.py wout/LOG.TXT > wlog.txt || { cat wlog.txt; exit 1; }
+          cat wlog.txt
+          test "$(grep -c " owner start fail - " wlog.txt)" = 5
+          test "$(grep -c " owner end fail - 1 " wlog.txt)" = 1
+          MACHINE=virt ./test.sh 'start fail wait 1500' 'echo a' 'echo b' programs 'said 1' 'fail wait' > timed.txt; cat timed.txt | cut -c1-240
+          grep -q '"program":1,"line":"fail wait 1500".*"state":"waiting"' timed.txt
+          grep -q '"type":"program","program":1,.*"state":"ended","value":0' timed.txt
+          grep -q "^the wait ended" timed.txt
+          grep -q "^refused: a program run as a line may not wait with no end of time" timed.txt
       - name: the date
         # docs/clock.md. A machine on the network is asked what time it is (SNTP; tests/sntp.py here, saying a fixed
         # moment): the kernel then says the date, dates the files it writes, and its record has a line for it. mtools

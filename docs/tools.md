@@ -136,6 +136,9 @@ tool is").
 
 ## What is not right yet
 
+- **A program that stays** since 0.0.57 ([`programs.md`](programs.md), section 12): `start <line>` runs it in one of four
+  blocks and answers at once; it waits there while everything else goes on, and `programs`, `end` and `said` see it,
+  end it and show what it wrote. A program run as a line still holds its session until it ends (slice 4 changes that).
 - **A program that goes wrong ends alone** since 0.0.56 ([`programs.md`](programs.md), slice 2): it runs in a block of
   64 MB of its own, its stack the top quarter, and a trap in it (a check of the language, no memory left in its block,
   no stack left) is answered with what went wrong, has a line in the record, and the board goes on. A trap in the
