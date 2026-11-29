@@ -3,6 +3,7 @@ edition 14;
 module run;
 
 import base;
+import keys;
 import ksys;
 import ledger;
 import programs;
@@ -93,8 +94,14 @@ pub fn reading[&r](line: &r [byte], n: int) -> [] bool {
 // The one place the kernel lends itself as a system: for the length of the block, what a hosted program asks of
 // its `Io`, its `Args` and its `Fs` is answered by `ksys`, with the console, the disk, the kernel's state, the line
 // and what is open. `which` is what `program` answered.
-pub fn hosted[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu, &nn, &nf, &nr, &nw, &nt, &ng, &nh, &ni, &nb, &no, &ps](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), stage: &!mg Mmio("0x820000..0x1020000,0x40820000..0x41020000"), pm: &!mk Mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028"), cpu: &!cq Cpu, k: &!s [int], line: &!l [byte], h: &!hd [int], io: &!i Io, args: &g Args, fs: &f Fs(""), heap: &!hp Heap, which: int, clk: &ck Clock, bus: &!nu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), ns: &!nn [int], frame: &!nf [byte], reply: &!nr [byte], wire: &!nw [byte], tcp: &!nt [int], bufs: &!ng [byte], inbox: &!nh [byte], si: &!ni [int], sb: &!nb [byte], up: &no Out(""), progs: &!ps Mmio("0x36100000..0x3a100000,0x76100000..0x7a100000")) -> [mmio("0x36100000..0x3a100000,0x76100000..0x7a100000"), heap, mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028"), cpu("cntfrq_el0"), cpu("cntvct_el0")] int {
-    var said = 0;
+pub fn hosted[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu, &nn, &nf, &nr, &nw, &nt, &ng, &nh, &ni, &nb, &no, &ps](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), stage: &!mg Mmio("0x820000..0x1020000,0x40820000..0x41020000"), pm: &!mk Mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028"), cpu: &!cq Cpu, k: &!s [int], line: &!l [byte], h: &!hd [int], io: &!i Io, args: &g Args, fs: &f Fs(""), heap: &!hp Heap, which: int, clk: &ck Clock, bus: &!nu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), ns: &!nn [int], frame: &!nf [byte], reply: &!nr [byte], wire: &!nw [byte], tcp: &!nt [int], bufs: &!ng [byte], inbox: &!nh [byte], si: &!ni [int], sb: &!nb [byte], up: &no Out(""), progs: &!ps Mmio("0x2a100000..0x3a100000,0x6a100000..0x7a100000")) -> [mmio("0x2a100000..0x3a100000,0x6a100000..0x7a100000"), heap, mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028"), cpu("cntfrq_el0"), cpu("cntvct_el0")] int {
+    // a block for it: a line runs in one of the four, as a program that stays does (docs/programs.md, 12c)
+    let slot = free_slot(k);
+    if slot < 0 {
+        return no_room(con, k, line);
+    }
+    let e = ksys.entry_at(slot);
+    k[e] = 5;
     // nothing is open before a program starts: one that ended without closing left nothing behind
     var j = 0;
     while j < len(h) {
@@ -104,16 +111,33 @@ pub fn hosted[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &
     // (and at the console its input has not ended)
     k[4271] = 0;
     // what the program is lent to change: files, only if its own row says it writes them (ksys.cho refuses the rest)
-    k[4278] = 0;
-    if which >= first_tool() && tool_rows.writes(which - first_tool()) {
-        k[4278] = 1;
-    }
+    k[4278] = writes(which);
     // a program that never ends would stop the board: the watchdog counts while one runs (ksys.cho)
     base.watchdog(pm, k, base.patience());
-    // The program runs in a block of its own (docs/programs.md, sections 5 and 6): 64 MB above the kernel's heap, its stack the
-    // top quarter. A trap in it ends it and not the board, and what happened is read from the block's first words.
-    let at = k[14] + 0x36100000;
+    let at = block_at(k, slot);
     mmio_write64(progs, at, 0);
+    inside(con, vio, dma, stage, pm, cpu, k, line, h, io, args, fs, heap, which, clk, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, up, progs, at);
+    var said = 0;
+    let state = mmio_read64(progs, at);
+    if state == 2 {
+        said = mmio_read64(progs, at + 8);
+    } else if state == 3 {
+        said = failed(con, vio, dma, k, line, mmio_read64(progs, at + 8), mmio_read64(progs, at + 16), mmio_read64(progs, at + 192) - (at + heap_from()), true);
+    }
+    k[e] = 0;
+    base.watchdog(pm, k, 0);
+    // what it left open is closed, and every connection it asked for is in the record (docs/network-out.md)
+    ksys.close_connections(h, tcp);
+    note_connections(con, vio, dma, k, h);
+    return said;
+}
+
+// The one place the kernel lends itself as a system: for the length of the block, what a hosted program asks of its
+// `Io`, its `Args` and its `Fs` is answered by `ksys`, with the console, the disk, the kernel's state, the line and what
+// is open. The program runs in the block at `at` (docs/programs.md, sections 5, 6 and 12): a trap in it ends it and not
+// the board, a wait it is told to wait for leaves it there to be entered again, and what happened is read from the
+// block's first words.
+fn inside[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu, &nn, &nf, &nr, &nw, &nt, &ng, &nh, &ni, &nb, &no, &ps](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), stage: &!mg Mmio("0x820000..0x1020000,0x40820000..0x41020000"), pm: &!mk Mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028"), cpu: &!cq Cpu, k: &!s [int], line: &!l [byte], h: &!hd [int], io: &!i Io, args: &g Args, fs: &f Fs(""), heap: &!hp Heap, which: int, clk: &ck Clock, bus: &!nu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), ns: &!nn [int], frame: &!nf [byte], reply: &!nr [byte], wire: &!nw [byte], tcp: &!nt [int], bufs: &!ng [byte], inbox: &!nh [byte], si: &!ni [int], sb: &!nb [byte], up: &no Out(""), progs: &!ps Mmio("0x2a100000..0x3a100000,0x6a100000..0x7a100000"), at: int) -> [mmio("0x2a100000..0x3a100000,0x6a100000..0x7a100000"), heap, mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028"), cpu("cntfrq_el0"), cpu("cntvct_el0")] int {
     system ksys(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb) runs (progs, at, block_size()) as (heap: Heap, args: Args, fs: Fs(""), io: Io, clk: Clock, up: Out("")) in {
         if which == 2 {
             return programs.now(io, clk);
@@ -132,17 +156,44 @@ pub fn hosted[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &
         }
         return programs.tell(io, args);
     }
-    let state = mmio_read64(progs, at);
-    if state == 2 {
-        said = mmio_read64(progs, at + 8);
-    } else if state == 3 {
-        said = failed(con, vio, dma, k, line, mmio_read64(progs, at + 8), mmio_read64(progs, at + 16), mmio_read64(progs, at + 192) - (at + 1024));
+    return mmio_read64(progs, at);
+}
+
+// What program `which` is lent to change: 1 if it may write files.
+fn writes(which: int) -> [] int {
+    if which >= first_tool() && tool_rows.writes(which - first_tool()) {
+        return 1;
     }
-    base.watchdog(pm, k, 0);
-    // what it left open is closed, and every connection it asked for is in the record (docs/network-out.md)
-    ksys.close_connections(h, tcp);
-    note_connections(con, vio, dma, k, h);
-    return said;
+    return 0;
+}
+
+// Where a block's heap begins, after the compiler's words and the program's arguments (cancho docs/bare-system.md, 11f).
+fn heap_from() -> [] int {
+    return 17408;
+}
+
+// The four blocks programs run in: 64 MB each, from 0x2a100000 above where RAM starts, below the firmware's memory for
+// the GPU (docs/programs.md, 12c).
+fn block_at[&s](k: &!s [int], slot: int) -> [] int {
+    return k[14] + 0x2a100000 + slot * block_size();
+}
+
+// A block no program is alive in: one never used, or the one whose program ended longest ago (what it said is kept until
+// then). -1 if a program is alive in every one.
+fn free_slot[&s](k: &!s [int]) -> [] int {
+    var best = 0 - 1;
+    var slot = 0;
+    while slot < ksys.entries() {
+        let e = ksys.entry_at(slot);
+        if k[e] == 0 {
+            return slot;
+        }
+        if k[e] >= 2 && k[e] <= 4 && (best < 0 || k[e + 14] < k[ksys.entry_at(best) + 14]) {
+            best = slot;
+        }
+        slot = slot + 1;
+    }
+    return best;
 }
 
 // The size of a program's block: 64 MB, of which the stack is the top quarter (docs/programs.md, section 11, decision 8 as
@@ -154,44 +205,47 @@ pub fn block_size() -> [] int {
 // A program that failed (docs/programs.md, section 4): the answer in place of its last line, in the form of cancho-tools, and
 // a line in the record. `why` is the block's: 1 a check of the language, 2 no memory left, 3 no stack left; `where` the address
 // the trap was called from; `used` how much of the block's heap it had taken. Answers 1, the status of a program that failed.
-fn failed[&mc, &mv, &md, &s, &l](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], line: &l [byte], why: int, at: int, used: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+// A program that stays has nobody to tell (`tell` false): `programs` and `said` say how it ended.
+fn failed[&mc, &mv, &md, &s, &l](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], line: &l [byte], why: int, at: int, used: int, tell: bool) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
     var word = 0;
     while word < k[4266] && word < len(line) && int_of(line[word]) != ' ' {
         word = word + 1;
     }
-    base.puts(con, k, "{\"ok\":false,\"command\":\"");
-    var i = 0;
-    while i < word {
-        base.putc(con, k, int_of(line[i]));
-        i = i + 1;
+    if tell {
+        base.puts(con, k, "{\"ok\":false,\"command\":\"");
+        var i = 0;
+        while i < word {
+            base.putc(con, k, int_of(line[i]));
+            i = i + 1;
+        }
+        base.puts(con, k, "\",\"schema\":\"program.v1\",\"error\":{\"code\":\"FAILED\",\"rule\":\"");
+        if why == 2 {
+            base.puts(con, k, "programs.memory\",\"message\":\"the program asked for more memory than its block has");
+        } else if why == 3 {
+            base.puts(con, k, "programs.stack\",\"message\":\"the program's stack reached the end of its block");
+        } else {
+            base.puts(con, k, "programs.trap\",\"message\":\"the program trapped: a check of the language failed");
+        }
+        base.puts(con, k, "\",\"hint\":\"the board goes on; nothing the program had open is left open\",\"why\":\"");
+        if why == 2 {
+            base.puts(con, k, "memory");
+        } else if why == 3 {
+            base.puts(con, k, "stack");
+        } else {
+            base.puts(con, k, "trap");
+        }
+        base.puts(con, k, "\",\"at\":\"0x");
+        base.put_hex(con, k, at);
+        base.puts(con, k, "\",\"memory\":{\"block\":");
+        base.put_dec(con, k, block_size());
+        base.puts(con, k, ",\"used\":");
+        if used > 0 {
+            base.put_dec(con, k, used);
+        } else {
+            base.put_dec(con, k, 0);
+        }
+        base.puts(con, k, "}}}\n");
     }
-    base.puts(con, k, "\",\"schema\":\"program.v1\",\"error\":{\"code\":\"FAILED\",\"rule\":\"");
-    if why == 2 {
-        base.puts(con, k, "programs.memory\",\"message\":\"the program asked for more memory than its block has");
-    } else if why == 3 {
-        base.puts(con, k, "programs.stack\",\"message\":\"the program's stack reached the end of its block");
-    } else {
-        base.puts(con, k, "programs.trap\",\"message\":\"the program trapped: a check of the language failed");
-    }
-    base.puts(con, k, "\",\"hint\":\"the board goes on; nothing the program had open is left open\",\"why\":\"");
-    if why == 2 {
-        base.puts(con, k, "memory");
-    } else if why == 3 {
-        base.puts(con, k, "stack");
-    } else {
-        base.puts(con, k, "trap");
-    }
-    base.puts(con, k, "\",\"at\":\"0x");
-    base.put_hex(con, k, at);
-    base.puts(con, k, "\",\"memory\":{\"block\":");
-    base.put_dec(con, k, block_size());
-    base.puts(con, k, ",\"used\":");
-    if used > 0 {
-        base.put_dec(con, k, used);
-    } else {
-        base.put_dec(con, k, 0);
-    }
-    base.puts(con, k, "}}}\n");
     var who = 0;
     if k[26] != 0 {
         who = 1;
@@ -235,4 +289,493 @@ fn note_connections[&mc, &mv, &md, &s, &hd](con: &!mc Mmio("0x9000000..0x9000048
         i = i + 1;
     }
     return i;
+}
+
+// ---- programs that stay (docs/programs.md, section 12) ----------------------------------------------------------
+
+// The program in block `slot` is entered: started, or again where it waited. For as long as it is inside, who it is is
+// the entry's (its role, its key, its grants, whether it was started over SSH), not the session's, and what it writes is
+// kept in its entry (ksys.keep); it has no input. After, the shell's own are put back. Answers the block's state: 4 it
+// waits, 2 it ended, 3 it failed.
+fn enter[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu, &nn, &nf, &nr, &nw, &nt, &ng, &nh, &ni, &nb, &no, &ps](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), stage: &!mg Mmio("0x820000..0x1020000,0x40820000..0x41020000"), pm: &!mk Mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028"), cpu: &!cq Cpu, k: &!s [int], line: &!l [byte], h: &!hd [int], io: &!i Io, args: &g Args, fs: &f Fs(""), heap: &!hp Heap, slot: int, clk: &ck Clock, bus: &!nu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), ns: &!nn [int], frame: &!nf [byte], reply: &!nr [byte], wire: &!nw [byte], tcp: &!nt [int], bufs: &!ng [byte], inbox: &!nh [byte], si: &!ni [int], sb: &!nb [byte], up: &no Out(""), progs: &!ps Mmio("0x2a100000..0x3a100000,0x6a100000..0x7a100000")) -> [mmio("0x2a100000..0x3a100000,0x6a100000..0x7a100000"), heap, mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028"), cpu("cntfrq_el0"), cpu("cntvct_el0")] int {
+    let e = ksys.entry_at(slot);
+    let sv = ksys.saved_at();
+    k[sv] = k[4179];
+    k[sv + 1] = k[4153];
+    k[sv + 2] = k[4184];
+    k[sv + 3] = k[4185];
+    k[sv + 4] = k[26];
+    k[sv + 5] = k[4266];
+    k[sv + 6] = k[4268];
+    k[sv + 7] = k[4269];
+    k[sv + 8] = k[4270];
+    k[sv + 9] = k[4271];
+    k[sv + 10] = k[4278];
+    var g = 0;
+    while g < keys.grant_room() {
+        k[sv + 16 + g] = k[4280 + g];
+        k[4280 + g] = k[ksys.grants_of(e) + g];
+        g = g + 1;
+    }
+    k[4179] = k[e + 3];
+    k[4153] = k[e + 4];
+    k[4184] = k[e + 5];
+    k[4185] = k[e + 6];
+    k[26] = k[e + 7];
+    k[4266] = k[e + 15];
+    var i = 0;
+    while i < k[e + 15] && i < len(line) {
+        line[i] = byte_of(k[e + 16 + i]);
+        i = i + 1;
+    }
+    k[4268] = 0;
+    k[4271] = 1;
+    k[4278] = writes(k[e + 2]);
+    let hs = ksys.handles_of(e);
+    i = 0;
+    while i < len(h) {
+        h[i] = k[hs + i];
+        i = i + 1;
+    }
+    k[ksys.running_at()] = slot + 1;
+    base.watchdog(pm, k, base.patience());
+    let at = block_at(k, slot);
+    inside(con, vio, dma, stage, pm, cpu, k, line, h, io, args, fs, heap, k[e + 2], clk, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, up, progs, at);
+    k[ksys.running_at()] = 0;
+    base.watchdog(pm, k, 0);
+    let state = mmio_read64(progs, at);
+    if state != 4 {
+        k[e + 9] = 0 - 2;
+        k[e + 13] = 1;
+        k[e + 14] = base.uptime_ms(cpu);
+        if state == 2 {
+            k[e] = 2;
+            k[e + 10] = mmio_read64(progs, at + 8);
+        } else {
+            k[e] = 3;
+            k[e + 11] = mmio_read64(progs, at + 8);
+            k[e + 12] = mmio_read64(progs, at + 16);
+            failed(con, vio, dma, k, line, k[e + 11], k[e + 12], 0, false);
+        }
+        ksys.close_connections(h, tcp);
+        note_connections(con, vio, dma, k, h);
+        i = 0;
+        while i < len(h) {
+            h[i] = 0;
+            i = i + 1;
+        }
+    }
+    i = 0;
+    while i < len(h) {
+        k[hs + i] = h[i];
+        i = i + 1;
+    }
+    k[4179] = k[sv];
+    k[4153] = k[sv + 1];
+    k[4184] = k[sv + 2];
+    k[4185] = k[sv + 3];
+    k[26] = k[sv + 4];
+    k[4266] = k[sv + 5];
+    k[4268] = k[sv + 6];
+    k[4269] = k[sv + 7];
+    k[4270] = k[sv + 8];
+    k[4271] = k[sv + 9];
+    k[4278] = k[sv + 10];
+    g = 0;
+    while g < keys.grant_room() {
+        k[4280 + g] = k[sv + 16 + g];
+        g = g + 1;
+    }
+    return state;
+}
+
+// One program that waits and whose time has come is entered again (the shell's loop, when `getc` says one can go on);
+// 1 if one was.
+pub fn go_on[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu, &nn, &nf, &nr, &nw, &nt, &ng, &nh, &ni, &nb, &no, &ps](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), stage: &!mg Mmio("0x820000..0x1020000,0x40820000..0x41020000"), pm: &!mk Mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028"), cpu: &!cq Cpu, k: &!s [int], line: &!l [byte], h: &!hd [int], io: &!i Io, args: &g Args, fs: &f Fs(""), heap: &!hp Heap, clk: &ck Clock, bus: &!nu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), ns: &!nn [int], frame: &!nf [byte], reply: &!nr [byte], wire: &!nw [byte], tcp: &!nt [int], bufs: &!ng [byte], inbox: &!nh [byte], si: &!ni [int], sb: &!nb [byte], up: &no Out(""), progs: &!ps Mmio("0x2a100000..0x3a100000,0x6a100000..0x7a100000")) -> [mmio("0x2a100000..0x3a100000,0x6a100000..0x7a100000"), heap, mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028"), cpu("cntfrq_el0"), cpu("cntvct_el0")] int {
+    let slot = ksys.due(k, base.uptime_ms(cpu));
+    if slot < 0 {
+        return 0;
+    }
+    enter(con, vio, dma, stage, pm, cpu, k, line, h, io, args, fs, heap, slot, clk, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, up, progs);
+    return 1;
+}
+
+// `start <line>`, `programs`, `end <n>` and `said <n>` (docs/programs.md, section 4): 1 if the line was one of them.
+pub fn command[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu, &nn, &nf, &nr, &nw, &nt, &ng, &nh, &ni, &nb, &no, &ps, &pl](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), stage: &!mg Mmio("0x820000..0x1020000,0x40820000..0x41020000"), pm: &!mk Mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028"), cpu: &!cq Cpu, k: &!s [int], line: &!l [byte], h: &!hd [int], io: &!i Io, args: &g Args, fs: &f Fs(""), heap: &!hp Heap, clk: &ck Clock, bus: &!nu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), ns: &!nn [int], frame: &!nf [byte], reply: &!nr [byte], wire: &!nw [byte], tcp: &!nt [int], bufs: &!ng [byte], inbox: &!nh [byte], si: &!ni [int], sb: &!nb [byte], up: &no Out(""), progs: &!ps Mmio("0x2a100000..0x3a100000,0x6a100000..0x7a100000"), n: int, pline: &!pl [byte]) -> [mmio("0x2a100000..0x3a100000,0x6a100000..0x7a100000"), heap, mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028"), cpu("cntfrq_el0"), cpu("cntvct_el0")] int {
+    if same(line, n, "programs") {
+        return listed(con, k, cpu);
+    }
+    if n > 5 && same(line, 5, "said ") {
+        return said(con, k, line, n);
+    }
+    if n > 4 && same(line, 4, "end ") {
+        let slot = found(k, line, 4, n);
+        if slot < 0 {
+            return none_such(con, k, "end", line, 4, n);
+        }
+        let e = ksys.entry_at(slot);
+        if !mine(k, e) {
+            return not_yours(con, k, "end", e);
+        }
+        if k[e] != 1 {
+            base.puts(con, k, "{\"ok\":true,\"command\":\"end\",\"schema\":\"end.v1\",\"data\":{\"program\":");
+            base.put_dec(con, k, k[e + 1]);
+            base.puts(con, k, ",\"changed\":false,\"was\":\"");
+            put_state(con, k, e);
+            base.puts(con, k, "\"}}\r\n");
+            return 1;
+        }
+        // nothing of the program runs: what it holds is closed, and its block is free
+        let hs = ksys.handles_of(e);
+        var i = 0;
+        while i < len(h) {
+            h[i] = k[hs + i];
+            i = i + 1;
+        }
+        ksys.close_connections(h, tcp);
+        note_connections(con, vio, dma, k, h);
+        i = 0;
+        while i < len(h) {
+            h[i] = 0;
+            k[hs + i] = 0;
+            i = i + 1;
+        }
+        k[e] = 4;
+        k[e + 9] = 0 - 2;
+        k[e + 13] = 2;
+        k[e + 14] = base.uptime_ms(cpu);
+        mmio_write64(progs, block_at(k, slot), 0);
+        note_program(con, vio, dma, k, "end", e);
+        base.puts(con, k, "{\"ok\":true,\"command\":\"end\",\"schema\":\"end.v1\",\"data\":{\"program\":");
+        base.put_dec(con, k, k[e + 1]);
+        base.puts(con, k, ",\"changed\":true,\"was\":\"waiting\",\"memory\":");
+        base.put_dec(con, k, block_size());
+        base.puts(con, k, "}}\r\n");
+        return 1;
+    }
+    if n > 6 && same(line, 6, "start ") {
+        let m = n - 6;
+        var w = 0;
+        while w < m {
+            pline[w] = line[6 + w];
+            w = w + 1;
+        }
+        let which = program(pline, m);
+        if which < 0 {
+            base.puts(con, k, "{\"ok\":false,\"command\":\"start\",\"schema\":\"start.v1\",\"error\":{\"code\":\"INVALID_ARGS\",\"rule\":\"programs.no-program\",\"message\":\"no program is called that\",\"hint\":\"`help` lists the programs and the tools\"}}\r\n");
+            return 1;
+        }
+        let slot = free_slot(k);
+        if slot < 0 {
+            base.puts(con, k, "{\"ok\":false,\"command\":\"start\",\"schema\":\"start.v1\",\"error\":{\"code\":\"NO_ROOM\",\"rule\":\"programs.memory\",\"message\":\"a program is alive in every block\",\"hint\":\"end a program: `programs` lists them\",\"asked\":");
+            base.put_dec(con, k, block_size());
+            base.puts(con, k, ",\"largest\":0}}\r\n");
+            return 1;
+        }
+        let e = ksys.entry_at(slot);
+        k[ksys.running_at() + 1] = k[ksys.running_at() + 1] + 1;
+        k[e] = 1;
+        k[e + 1] = k[ksys.running_at() + 1];
+        k[e + 2] = which;
+        k[e + 3] = k[4179];
+        k[e + 4] = k[4153];
+        k[e + 5] = k[4184];
+        k[e + 6] = k[4185];
+        k[e + 7] = k[26];
+        if k[26] == 0 {
+            // at the console: the board's owner, whoever logged in last over SSH
+            k[e + 3] = 2;
+            k[e + 4] = 0;
+        }
+        k[e + 8] = base.uptime_ms(cpu);
+        k[e + 9] = 0 - 2;
+        var f = 10;
+        while f < 15 {
+            k[e + f] = 0;
+            f = f + 1;
+        }
+        k[e + 15] = m;
+        var i = 0;
+        while i < m && i < 256 {
+            k[e + 16 + i] = int_of(pline[i]);
+            i = i + 1;
+        }
+        k[ksys.said_at(e)] = 0;
+        var g = 0;
+        while g < keys.grant_room() {
+            k[ksys.grants_of(e) + g] = k[4280 + g];
+            g = g + 1;
+        }
+        let hs = ksys.handles_of(e);
+        i = 0;
+        while i < ksys.handle_room() {
+            k[hs + i] = 0;
+            i = i + 1;
+        }
+        mmio_write64(progs, block_at(k, slot), 0);
+        note_program(con, vio, dma, k, "start", e);
+        enter(con, vio, dma, stage, pm, cpu, k, pline, h, io, args, fs, heap, slot, clk, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, up, progs);
+        base.puts(con, k, "{\"ok\":true,\"command\":\"start\",\"schema\":\"start.v1\",\"data\":{");
+        put_entry(con, k, e, cpu);
+        base.puts(con, k, "}}\r\n");
+        return 1;
+    }
+    return 0;
+}
+
+// Is `line` one of the four, and may a key that may only read, or an agent's, give it? `programs`, `said` and `end`: each
+// shows or ends only the key's own. `start`: a line the key could run itself.
+pub fn table_line[&r](line: &r [byte], n: int, agent: bool) -> [] bool {
+    if same(line, n, "programs") || n > 5 && same(line, 5, "said ") || n > 4 && same(line, 4, "end ") {
+        return true;
+    }
+    if n > 6 && same(line, 6, "start ") {
+        let which = program(line[6..n], n - 6);
+        if agent {
+            return which >= 0 && which != 1;
+        }
+        return which >= 0 && !changes(which);
+    }
+    return false;
+}
+
+// May whoever gave this line see or end the program of entry `e`? The console and an owner's key, any; another key, its own.
+fn mine[&s](k: &!s [int], e: int) -> [] bool {
+    if k[26] == 0 || k[4153] != 1 || k[4179] == 2 {
+        return true;
+    }
+    return k[e + 4] == 1 && k[e + 5] == k[4184] && k[e + 6] == k[4185];
+}
+
+// The block whose program has the number written in `line[from..n]`; -1.
+fn found[&s, &r](k: &!s [int], line: &r [byte], from: int, n: int) -> [] int {
+    var v = 0;
+    var i = from;
+    while i < n && int_of(line[i]) >= '0' && int_of(line[i]) <= '9' && v < 100000000 {
+        v = v * 10 + int_of(line[i]) - '0';
+        i = i + 1;
+    }
+    if i != n || i == from {
+        return 0 - 1;
+    }
+    var slot = 0;
+    while slot < ksys.entries() {
+        let e = ksys.entry_at(slot);
+        if k[e] >= 1 && k[e] <= 4 && k[e + 1] == v {
+            return slot;
+        }
+        slot = slot + 1;
+    }
+    return 0 - 1;
+}
+
+fn none_such[&mc, &s, &r](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], command: &static [byte], line: &r [byte], from: int, n: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+    base.puts(con, k, "{\"ok\":false,\"command\":\"");
+    base.puts(con, k, command);
+    base.puts(con, k, "\",\"schema\":\"");
+    base.puts(con, k, command);
+    base.puts(con, k, ".v1\",\"error\":{\"code\":\"NOT_FOUND\",\"rule\":\"programs.no-such\",\"message\":\"no program has that number\",\"hint\":\"`programs` lists the numbers\"}}\r\n");
+    return 1;
+}
+
+fn not_yours[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], command: &static [byte], e: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+    base.puts(con, k, "{\"ok\":false,\"command\":\"");
+    base.puts(con, k, command);
+    base.puts(con, k, "\",\"schema\":\"");
+    base.puts(con, k, command);
+    base.puts(con, k, ".v1\",\"error\":{\"code\":\"DENIED\",\"rule\":\"programs.not-yours\",\"message\":\"program ");
+    base.put_dec(con, k, k[e + 1]);
+    base.puts(con, k, " was started by another key\",\"hint\":\"the key that started it, an owner's key or the console can\",\"program\":");
+    base.put_dec(con, k, k[e + 1]);
+    base.puts(con, k, "}}\r\n");
+    return 1;
+}
+
+fn put_state[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], e: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+    if k[e] == 1 {
+        base.puts(con, k, "waiting");
+    } else if k[e] == 3 {
+        base.puts(con, k, "failed");
+    } else {
+        base.puts(con, k, "ended");
+    }
+    return 0;
+}
+
+// What entry `e` is, as the fields of `start.v1` and `programs.v1` (docs/programs.md, section 4).
+fn put_entry[&mc, &s, &f](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], e: int, cpu: &!f Cpu) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+    base.puts(con, k, "\"program\":");
+    base.put_dec(con, k, k[e + 1]);
+    base.puts(con, k, ",\"line\":\"");
+    var i = 0;
+    while i < k[e + 15] && i < 256 {
+        let c = k[e + 16 + i];
+        if c == '"' || c == 92 {
+            base.putc(con, k, 92);
+        }
+        base.putc(con, k, c);
+        i = i + 1;
+    }
+    base.puts(con, k, "\",\"by\":\"");
+    if k[e + 4] == 1 {
+        base.puts(con, k, "key:");
+        var d = 0;
+        while d < 16 {
+            var v = 0;
+            if d < 8 {
+                v = k[e + 5] >> 28 - d * 4 & 15;
+            } else {
+                v = k[e + 6] >> 28 - (d - 8) * 4 & 15;
+            }
+            if v < 10 {
+                base.putc(con, k, '0' + v);
+            } else {
+                base.putc(con, k, 'a' + v - 10);
+            }
+            d = d + 1;
+        }
+    } else {
+        base.puts(con, k, "console");
+    }
+    base.puts(con, k, "\",\"role\":\"");
+    if k[e + 3] == 3 {
+        base.puts(con, k, "agent");
+    } else if k[e + 3] == 2 || k[e + 4] != 1 {
+        base.puts(con, k, "owner");
+    } else {
+        base.puts(con, k, "reader");
+    }
+    base.puts(con, k, "\",\"state\":\"");
+    put_state(con, k, e);
+    base.puts(con, k, "\"");
+    if k[e] == 1 {
+        base.puts(con, k, ",\"waits\":{\"for\":\"time\",\"until_ms\":");
+        if k[e + 9] >= 0 {
+            base.put_dec(con, k, k[e + 9]);
+        } else {
+            base.puts(con, k, "null");
+        }
+        base.puts(con, k, "}");
+    } else if k[e] == 2 {
+        base.puts(con, k, ",\"value\":");
+        if k[e + 10] < 0 {
+            base.putc(con, k, '-');
+            base.put_dec(con, k, 0 - k[e + 10]);
+        } else {
+            base.put_dec(con, k, k[e + 10]);
+        }
+    } else if k[e] == 3 {
+        base.puts(con, k, ",\"why\":\"");
+        if k[e + 11] == 2 {
+            base.puts(con, k, "memory");
+        } else if k[e + 11] == 3 {
+            base.puts(con, k, "stack");
+        } else {
+            base.puts(con, k, "trap");
+        }
+        base.puts(con, k, "\"");
+    } else if k[e] == 4 {
+        base.puts(con, k, ",\"why\":\"asked\"");
+    }
+    base.puts(con, k, ",\"for_ms\":");
+    if k[e] == 1 {
+        base.put_dec(con, k, base.uptime_ms(cpu) - k[e + 8]);
+    } else {
+        base.put_dec(con, k, k[e + 14] - k[e + 8]);
+    }
+    base.puts(con, k, ",\"said\":");
+    base.put_dec(con, k, k[ksys.said_at(e)]);
+    base.puts(con, k, ",\"memory\":{\"block\":");
+    base.put_dec(con, k, block_size());
+    base.puts(con, k, ",\"stack\":");
+    base.put_dec(con, k, block_size() / 4);
+    base.puts(con, k, "}");
+    return 0;
+}
+
+// `programs`: a line for each program the one who asks may see, alive or ended and not yet forgotten, then how many and
+// how much of the memory for programs is free.
+fn listed[&mc, &s, &f](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], cpu: &!f Cpu) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+    var shown = 0;
+    var free = 0;
+    var slot = 0;
+    while slot < ksys.entries() {
+        let e = ksys.entry_at(slot);
+        if k[e] != 1 && k[e] != 5 {
+            free = free + 1;
+        }
+        if k[e] >= 1 && k[e] <= 4 && mine(k, e) {
+            base.puts(con, k, "{\"type\":\"program\",");
+            put_entry(con, k, e, cpu);
+            base.puts(con, k, "}\r\n");
+            shown = shown + 1;
+        }
+        slot = slot + 1;
+    }
+    base.puts(con, k, "{\"type\":\"end\",\"ok\":true,\"command\":\"programs\",\"schema\":\"programs.v1\",\"programs\":");
+    base.put_dec(con, k, shown);
+    base.puts(con, k, ",\"memory\":{\"all\":");
+    base.put_dec(con, k, ksys.entries() * block_size());
+    base.puts(con, k, ",\"free\":");
+    base.put_dec(con, k, free * block_size());
+    base.puts(con, k, ",\"largest\":");
+    if free > 0 {
+        base.put_dec(con, k, block_size());
+    } else {
+        base.put_dec(con, k, 0);
+    }
+    base.puts(con, k, "}}\r\n");
+    return 1;
+}
+
+// `said <n>`: what program n wrote, the last 4,096 bytes of it, as it wrote them.
+fn said[&mc, &s, &r](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], line: &r [byte], n: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+    let slot = found(k, line, 5, n);
+    if slot < 0 {
+        return none_such(con, k, "said", line, 5, n);
+    }
+    let e = ksys.entry_at(slot);
+    if !mine(k, e) {
+        return not_yours(con, k, "said", e);
+    }
+    let s = ksys.said_at(e);
+    var from = 0;
+    if k[s] > ksys.kept() {
+        from = k[s] - ksys.kept();
+    }
+    var i = from;
+    while i < k[s] {
+        let c = k[s + 1 + i % ksys.kept()];
+        if c == 10 {
+            base.putc(con, k, 13);
+        }
+        base.putc(con, k, c);
+        i = i + 1;
+    }
+    return 1;
+}
+
+// A line in the record for `start` or `end` of entry `e`: who gave the line, the program's word, its number where a
+// version's is, and its block's size.
+fn note_program[&mc, &mv, &md, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], action: &static [byte], e: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+    var who = 0;
+    if k[26] != 0 {
+        who = 1;
+    }
+    region r {
+        let word = alloc_slice[r](64, byte_of(0));
+        var n = 0;
+        while n < k[e + 15] && n < 64 && k[e + 16 + n] != ' ' {
+            word[n] = byte_of(k[e + 16 + n]);
+            n = n + 1;
+        }
+        ledger.note_counts(con, vio, dma, k, who, action, word[0..n], k[e + 1], block_size());
+    }
+    return 0;
+}
+
+// A line that could not be run: a program is alive in every block.
+fn no_room[&mc, &s, &l](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], line: &!l [byte]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+    base.puts(con, k, "{\"ok\":false,\"command\":\"run\",\"schema\":\"program.v1\",\"error\":{\"code\":\"NO_ROOM\",\"rule\":\"programs.memory\",\"message\":\"a program is alive in every block\",\"hint\":\"end a program: `programs` lists them\"}}\r\n");
+    return 1;
 }

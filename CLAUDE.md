@@ -151,6 +151,16 @@ Rules of the road
   heap, board/link.ld and both layouts; `progs` is the Mmio over it). A trap in the program ends it alone: `run.failed`
   answers `programs.trap|memory|stack` and records `fail-trap|fail-memory|fail-stack`. `fail deep` calls itself until
   the stack ends. A trap in the kernel's own code still goes as below.
+- Programs that stay (docs/programs.md, section 12, slice 3; cancho docs/bare-system.md 11f): four blocks of 64 MB from
+  `k[14] + 0x2a100000` (the heap ends there now). The statement is in `run.inside`, the one `system` block of the
+  image; `run.hosted` runs a line in a free block, `run.enter` a program that stays (started, or again after a wait).
+  The table of programs is in `k` after the grants (`ksys.table_at`, four entries of `ksys.entry_size()`), which is why
+  `k` is on the heap (`kernel` boxes it: a region's chunk is 64 KiB, and a larger `alloc_slice` traps, which LLVM then
+  takes as the whole kernel being unreachable: an image of 8 KB). While a program that stays is inside, its role, key,
+  grants and session flag are put in k[4179], k[4153], k[4184..4185], k[4280..] and k[26], and put back after. A
+  `poller_wait` is "later" for it (`ksys.wait`), and `getc` answers -8 when one's time has come (`run.go_on`).
+  `start`, `programs`, `end`, `said` are `run.command`; `fail wait [ms]`. A function that ends straight after a `runs`
+  block is refused by the checker (its effects are not counted): `inside` returns the state it reads after it.
 - A trap in the kernel (docs/tools.md): after `report_fault` a Pi up for ten seconds resets itself by its watchdog
   (`restart`), and BOOT.TXT brings it back; sooner than that it halts. `watch on` (console or BOOT.TXT, k[4274]) makes
   `hosted` count the watchdog while a program runs, and five functions of ksys start the count again. It cannot be

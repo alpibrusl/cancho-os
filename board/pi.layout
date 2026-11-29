@@ -32,6 +32,6 @@ symbol __mapped_start = 0x1000
 symbol __copier = 0x2000
 align 4096
 symbol __cancho_heap_start
-symbol __cancho_heap_end = 0x36100000
-symbol __programs_end = 0x3a100000   # 64 MB where a program runs (docs/programs.md, section 6), below the GPU's memory
+symbol __cancho_heap_end = 0x2a100000
+symbol __programs_end = 0x3a100000   # 256 MB where programs run, four blocks of 64 MB (docs/programs.md, sections 6 and 12), below the GPU's memory
 entry _start

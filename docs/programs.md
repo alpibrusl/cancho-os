@@ -1,6 +1,6 @@
 # Programs that stay, and programs that fail
 
-> **Status: slices 1 and 2 built (0.0.56); slice 3 decided in section 12, not built.** For #52 (a program that keeps running beside the shell) and #53 (a
+> **Status: slices 1 and 2 built (0.0.56); slices 1 to 3 built (0.0.57); section 12 is slice 3.** For #52 (a program that keeps running beside the shell) and #53 (a
 > program that fails ends alone), of the epic #60. Every number here says how it was got; what was not measured is
 > listed in section 8. The compiler changes it asks for are described, not made. Section 11 was left to the owner,
 > who took what it proposed (2026-11-28); it now says what was decided.
@@ -543,6 +543,8 @@ Each boots in QEMU in CI. The first two are the compiler's and change nothing a 
    `fail wait` waits for a key that never comes. *Shows:* it is listed as waiting while `ls` answers at the
    console and over SSH; `end` ends it, and the same `end` again says so and changes nothing; an agent's key is
    refused another key's program. *Judged by:* OpenSSH; `./agents.sh` and `./keys.sh` with the new lines.
+
+   *Built* (2026-11-29, 0.0.57; section 12; cancho `docs/bare-system.md` 11f). See 12f.
 4. **The kernel's turn at any call** (cancho for the word, here for the slice). *Shows:* two `hash` of 16 MB
    files started together both end with the SHA-256 `sha256sum` gives, and while they run a third session's
    `about` is answered within a bound; the bound is measured from the other machine, a hundred times, and written
@@ -704,3 +706,49 @@ The owner took all four as proposed.
 4. **Who a program is comes into slice 3** from slice 6, only as far as putting the entry's role, key and grants in
    place while it runs. Proposed, because a started program is entered while another key's session is served,
    and without it would act as that key.
+
+### 12f. Built (2026-11-29, 0.0.57)
+
+As 12b and 12c say, with these differences, each found while building it:
+
+- **`fail wait` waits for a time, not a key** (12e, choice 3), and `fail wait <ms>` for so many milliseconds, so that
+  a program entered again when its time has come is shown. Run as a line, a wait with no end of time is refused
+  (22: nothing could end it), and a timed one waits in `ksys.wait`, the network turned meanwhile.
+- **Watching a connection answers 95** (not supported) until slice 5; `poller_add_conn` is lent, and refused by the
+  kernel, not the compiler.
+- **A program may not wait while it has a draft** (16): the draft's bytes are in `stage`, which a program run meanwhile
+  may need.
+- **`k` is on the heap.** With the table (four entries of 7,245 words: the line, the 4,096 bytes kept, the grants,
+  the handles) it is 265 KB, more than a region's chunk of 64 KiB; a region asked for more traps, and LLVM, seeing the
+  allocation always trap, left out the whole kernel (an image of 8,424 bytes). `kernel` boxes it now.
+- **A function that ends straight after a `runs` block** has its row refused by the checker (the block's effects are
+  not counted when nothing follows it). `run.inside` reads the block's state after it and returns it. A note for the
+  compiler, not a change made here.
+- **`fail draft` is not built**: `fail` is lent nothing to write with, and lending it that is a change of its row
+  that belongs with slice 6.
+- **The image** is 892,608 bytes.
+
+**Shown, in QEMU as `virt`:**
+- At the console:
+  - `start fail wait` answers at once with `start.v1` and its number;
+  - `programs` lists it as waiting while `about` answers;
+  - `said` shows what each wrote;
+  - `end 1` ends it, and `end 1` again says `"changed":false`;
+  - `end 9` answers `programs.no-such`;
+  - four are alive at once, and a fifth is refused with `NO_ROOM`.
+- Two programs that wait 2,500 and 1,200 ms are entered again when their time comes. Each has ended 2,509 and
+  1,205 ms after it started, while the console answered.
+- Over one session of OpenSSH's client (the step "a program that waits, beside the shell" in CI):
+  - five starts, one `NO_ROOM`, and `end` twice;
+  - in the same session, the volume is listed and `hash` gives the SHA-256 `shasum` gives;
+  - the console then lists four programs waiting.
+- `./agents.sh`, with new lines:
+  - an agent's key starts two `move`s, which are under its grant and recorded with its key;
+  - it sees its two programs and not the owner's;
+  - it is refused `end` of the owner's (`programs.not-yours`) and `start fail wait`;
+  - the owner sees all three and ends its own;
+  - the record has `start` and `end` with who.
+- `./keys.sh` and `./authority.sh` pass, the latter with the new range in `docs/authority.txt`.
+
+**Not measured yet** (section 8 still wants them): a switch on a real Pi 4, and one pass of the shell's loop with
+nothing to do.
