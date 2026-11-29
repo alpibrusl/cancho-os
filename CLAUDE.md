@@ -134,7 +134,7 @@ Rules of the road
   `network.net_pump` while they wait (kind 7; `close` is the files' own). `may_connect` is the one place a connection is
   allowed: console and owner any, reader none, agent its `net:` grants (`keys.net_allows`; `covers`/`reaches` skip
   kind 3). The log of connections is at `ksys.log_at()` in `h`; `hosted` closes what is left and writes a record line
-  each (`ledger.note_counts`). Program 4 is `fetch`, 5 `cancho`; tools start at `first_tool()` (6). The TCP table has 8 places.
+  each (`ledger.note_counts`). Program 4 is `fetch`, 5 `cancho`, 6 `serve`; tools start at `first_tool()` (7). The TCP table has 32 places.
   `./netout.sh` is the test; its capture (filter-dump) is the judge of "refused before a packet leaves".
 - How a program is run lives in `src/run.cho` (program numbers, `hosted`, the connection log into the record);
   kernel.cho was split to stay under 2,000 lines. The block also lends SSH's `si`/`sb` (19 values of the 20): over SSH
@@ -172,6 +172,12 @@ Rules of the road
   an entry of the table (`run.fill`, `run.hosted`), with its output to its session and its input in the entry
   (`ksys.input_of`); while it is away its session is held: `k[4178]` the console (getc leaves the keys), `k[4159]` SSH (sshd
   neither takes nor drops typing, nor ends the session). `tests/turns.py` is the judge, in QEMU, timed from the client.
+- A program that serves (docs/programs.md, section 14, slice 5; cancho docs/bare-system.md 11h): `ksys.listener`/`take` answer
+  `tcp_listen`/`tcp_accept`; a listener is handle kind 9; the ports listened on are the last `network.listen_room()` words of
+  `k` (`network.listen_at`), passed to `inet.serve_on`. A program that waits says what for in its entry (`ksys.waits_of`), and
+  `ksys.ready` answers it for the shell's loop from the entry's copy of its handles: a new kind of wait goes in both.
+  `end` resets (`inet.tcp_reset`, state 9); a program's own end closes. Thirty-two places in the TCP table and twenty-four
+  handles a program, both on the heap. `tests/serve.py` is the judge; `listen:<port>` grants are `keys.listen_allows`.
 - A trap in the kernel (docs/tools.md): after `report_fault` a Pi up for ten seconds resets itself by its watchdog
   (`restart`), and BOOT.TXT brings it back; sooner than that it halts. `watch on` (console or BOOT.TXT, k[4274]) makes
   `hosted` count the watchdog while a program runs, and five functions of ksys start the count again. It cannot be

@@ -667,6 +667,18 @@ jobs:
           mcopy -i turns.img b.bin ::B.BIN
           python3 tests/turns.py /tmp/sshkey turns.img a.bin b.bin
           python3 tests/turns.py line /tmp/sshkey turns.img a.bin
+      - name: a program that serves
+        # docs/programs.md, section 14 (slice 5). Over one session of OpenSSH's client `start serve 7000`; twenty connections
+        # of this machine's stack at once through QEMU's forwarded port, each given back its own 1 KiB, while the session
+        # lists the volume, hashes a file of 16 MB (Python's hashlib the judge) and is timed answering `about`; the time to
+        # echo 1 KiB with nineteen more open; then `end` of it: every connection sees its end, and QEMU's capture of its
+        # network has a RST from port 7000 for each (tests/serve.py reads the pcap; tcpdump reads it too, below).
+        run: |
+          python3 tests/serve.py /tmp/sshkey turns.img a.bin
+          sudo apt-get install -y -qq tcpdump > /dev/null 2>&1 || true
+          if command -v tcpdump > /dev/null; then
+            test "$(tcpdump -nr build/serve.pcap 'src host 10.0.0.2 and src port 7000 and tcp[tcpflags] & tcp-rst != 0' 2> /dev/null | awk '{print $5}' | sort -u | wc -l)" -ge 20
+          fi
       - name: the date
         # docs/clock.md. A machine on the network is asked what time it is (SNTP; tests/sntp.py here, saying a fixed
         # moment): the kernel then says the date, dates the files it writes, and its record has a line for it. mtools

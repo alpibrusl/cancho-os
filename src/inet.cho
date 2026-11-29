@@ -424,7 +424,7 @@ fn eth_wrap[&o](out: &!o [byte], length: int, to: int, mac: int, kind: int) -> [
 // The ints of connection c, at tcp[c * 20 ..]:
 //    0 state: 0 free, 1 opening (our SYN is out), 2 open, 3 the other end has finished and we have not
 //      (the caller's port only), 4 the other end has finished and our FIN is out, 5 we have finished and
-//      the other end has not, 6 we are opening it (our SYN is out, and it has not been answered)
+//      the other end has not, 6 we are opening it (our SYN is out, and it has not been answered), 9 to be reset (`tcp_reset`)
 //    1 the other end's address   2 its port   3 our port
 //    4 the first sequence number of ours not acknowledged   5 the next not yet sent   6 the next we expect
 //    7 how many bytes of data are out (they are in `bufs`)   8 what else is out: 1 a FIN after them, 2 a SYN
@@ -636,7 +636,7 @@ fn tcp_slot[&t](tcp: &!t [int], count: int, now: int) -> [] int {
 // send back, written to `out[o..]`; 0 if the segment was taken and there is nothing to say; or a `drop_*`.
 // `iss` is the sequence number a new connection starts from: the caller should make it hard to guess.
 // `via` is the card the packet came from, kept for `eth_tick`.
-fn tcp_at[&p, &t, &b, &i, &o](pkt: &p [byte], at: int, ours: int, tcp: &!t [int], bufs: &!b [byte], inbox: &!i [byte], port: int, now: int, iss: int, via: int, out: &!o [byte], o: int) -> [] int {
+fn tcp_at[&p, &t, &b, &i, &o, &q](pkt: &p [byte], at: int, ours: int, tcp: &!t [int], bufs: &!b [byte], inbox: &!i [byte], ports: &q [int], now: int, iss: int, via: int, out: &!o [byte], o: int) -> [] int {
     let ihl = int_of(pkt[at]) % 16 * 4;
     let from = at + ihl;
     let body = get16(pkt, at + 2) - ihl;
@@ -673,7 +673,7 @@ fn tcp_at[&p, &t, &b, &i, &o](pkt: &p [byte], at: int, ours: int, tcp: &!t [int]
             return 0;
         }
         var slot = -1;
-        if (dport == 7 || port != 0 && dport == port) && syn != 0 && acks == 0 {
+        if (dport == 7 || listens(ports, dport)) && syn != 0 && acks == 0 {
             slot = tcp_slot(tcp, count, now);
         }
         if slot < 0 {
@@ -895,28 +895,61 @@ fn tcp_at[&p, &t, &b, &i, &o](pkt: &p [byte], at: int, ours: int, tcp: &!t [int]
 // `answer_at`, and TCP besides: a segment for port 7, or for `port` if that is not 0, is taken into `tcp`,
 // `bufs` and `inbox`. Answers what `answer_at` does, or 0 when a segment was taken and there is nothing to
 // send back.
-pub fn serve_at[&p, &t, &b, &i, &o](pkt: &p [byte], at: int, n: int, ours: int, tcp: &!t [int], bufs: &!b [byte], inbox: &!i [byte], port: int, now: int, iss: int, via: int, out: &!o [byte], o: int) -> [] int {
+pub fn serve_at[&p, &t, &b, &i, &o, &q](pkt: &p [byte], at: int, n: int, ours: int, tcp: &!t [int], bufs: &!b [byte], inbox: &!i [byte], ports: &q [int], now: int, iss: int, via: int, out: &!o [byte], o: int) -> [] int {
     let m = answer_at(pkt, at, n, ours, out, o);
     // `answer_at` says "unsupported" only of a packet whose header it has checked
     if m != drop_unsupported() || int_of(pkt[at + 9]) != 6 {
         return m;
     }
-    return tcp_at(pkt, at, ours, tcp, bufs, inbox, port, now, iss, via, out, o);
+    return tcp_at(pkt, at, ours, tcp, bufs, inbox, ports, now, iss, via, out, o);
 }
 
 pub fn serve[&p, &t, &b, &i, &o](pkt: &p [byte], n: int, ours: int, tcp: &!t [int], bufs: &!b [byte], inbox: &!i [byte], port: int, now: int, iss: int, out: &!o [byte]) -> [] int {
-    return serve_at(pkt, 0, n, ours, tcp, bufs, inbox, port, now, iss, 0, out, 0);
+    var m = 0;
+    region r {
+        let ports = alloc_slice[r](1, port);
+        m = serve_at(pkt, 0, n, ours, tcp, bufs, inbox, ports, now, iss, 0, out, 0);
+    }
+    return m;
+}
+
+// `serve` with the caller's ports, several: a SYN to any of them (or to 7) is taken (docs/programs.md, 14c). A 0 in
+// the list is no port.
+pub fn serve_on[&p, &t, &b, &i, &o, &q](pkt: &p [byte], n: int, ours: int, tcp: &!t [int], bufs: &!b [byte], inbox: &!i [byte], ports: &q [int], now: int, iss: int, out: &!o [byte]) -> [] int {
+    return serve_at(pkt, 0, n, ours, tcp, bufs, inbox, ports, now, iss, 0, out, 0);
+}
+
+// Is `port` one of `ports` (and not 0)?
+fn listens[&q](ports: &q [int], port: int) -> [] bool {
+    var i = 0;
+    while i < len(ports) {
+        if ports[i] != 0 && ports[i] == port {
+            return true;
+        }
+        i = i + 1;
+    }
+    return false;
 }
 
 // `eth_answer`, and TCP besides.
 pub fn eth_serve[&p, &t, &b, &i, &o](frame: &p [byte], n: int, mac: int, ours: int, tcp: &!t [int], bufs: &!b [byte], inbox: &!i [byte], port: int, now: int, iss: int, out: &!o [byte]) -> [] int {
+    var m = 0;
+    region r {
+        let ports = alloc_slice[r](1, port);
+        m = eth_serve_on(frame, n, mac, ours, tcp, bufs, inbox, ports, now, iss, out);
+    }
+    return m;
+}
+
+// `eth_serve` with several ports of the caller's, as `serve_on`.
+pub fn eth_serve_on[&p, &t, &b, &i, &o, &q](frame: &p [byte], n: int, mac: int, ours: int, tcp: &!t [int], bufs: &!b [byte], inbox: &!i [byte], ports: &q [int], now: int, iss: int, out: &!o [byte]) -> [] int {
     let m = eth_answer(frame, n, mac, ours, out);
     // "unsupported" of an IPv4 packet sent to this card: its header has been checked
     if m != drop_unsupported() || n < 34 || get16(frame, 12) != 2048 || get48(frame, 0) != mac || int_of(frame[23]) != 6 {
         return m;
     }
     let sender = get48(frame, 6);
-    let t = tcp_at(frame, 14, ours, tcp, bufs, inbox, port, now, iss, sender, out, 14);
+    let t = tcp_at(frame, 14, ours, tcp, bufs, inbox, ports, now, iss, sender, out, 14);
     if t <= 0 {
         return t;
     }
@@ -1007,6 +1040,17 @@ pub fn tcp_close[&t](tcp: &!t [int], c: int) -> [] int {
     return 1;
 }
 
+// Connection `c` is to be reset (docs/programs.md, 14c: `end` of the program that holds it): the next `tcp_flush` sends a
+// RST with an ACK, at the next sequence number and acknowledging what has come, and the place is free after it. 1 if the
+// connection was there, 0 if not.
+pub fn tcp_reset[&t](tcp: &!t [int], c: int) -> [] int {
+    if !tcp_mine(tcp, c) && !(c >= 0 && c * 20 + 20 <= len(tcp) && tcp[c * 20 + 3] != 7 && tcp[c * 20] >= 4 && tcp[c * 20] <= 6) {
+        return 0;
+    }
+    tcp[c * 20] = 9;
+    return 1;
+}
+
 // How long connection `c` has heard nothing, in the caller's milliseconds.
 pub fn tcp_quiet[&t](tcp: &!t [int], c: int, now: int) -> [] int {
     if c < 0 || c * 20 + 20 > len(tcp) || tcp[c * 20] == 0 {
@@ -1054,6 +1098,18 @@ pub fn tcp_flush[&t, &b, &o](tcp: &!t [int], bufs: &!b [byte], c: int, now: int,
         return 0;
     }
     let b = c * 20;
+    if tcp[b] == 9 {
+        // reset (`tcp_reset`): what is out is given up, and the place is free
+        let m = segment(out, o, ours, tcp[b + 1], tcp[b + 3], tcp[b + 2], tcp[b + 5], tcp[b + 6], 20, 0, 0, bufs, 0, 0);
+        tcp[b] = 0;
+        tcp[b + 7] = 0;
+        tcp[b + 8] = 0;
+        tcp[b + 14] = 0;
+        if m < 0 {
+            return 0;
+        }
+        return m;
+    }
     let sent = past(tcp[b + 5], tcp[b + 4]);
     var whole = tcp[b + 7];
     if tcp[b + 8] != 0 {

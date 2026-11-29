@@ -117,6 +117,11 @@
   before a packet leaves; a line in the record for each connection with the bytes each way; `fetch` is a program.
 - A program's whole answer over SSH (2026-11-28, 0.0.54, epic #60 task #58, its second part): the session's queue is
   sent while the program runs; 5,000 names listed over SSH are the bytes Linux's `list` gives.
+- A program that serves (2026-11-29, 0.0.59, epic #60 task #54, docs/programs.md section 14, slice 5, with cancho's
+  listening lent): `serve <port>` answers every connection on its port; twenty at once from Linux's (and macOS's) stack
+  are each echoed, while the shell, a hash and SSH go on; `end` resets every one. A program waits on its poller, and
+  the shell's loop looks at what it watches without entering it. `listen:<port>` grants for an agent's key. On the real
+  Pi 4, 1 KiB is echoed in 1.5 ms with nineteen more connections open.
 - The kernel's turn at any call (2026-11-29, 0.0.58, epic #60, docs/programs.md section 13, slice 4, with cancho's
   "later" at every call): a program that has run 10 ms is told "later" at its next call and is due again at once, so
   two programs that compute go in turn with the shell between. A line's program gets turns too, and holds only its

@@ -46,7 +46,7 @@ for d in DOCS WORK WORK/OUT WORK/OTHER; do say "mkdir $d"; done
 say 'write --create --stdin DOCS/README.TXT'; say 'what the agent may read'; printf '\004' >&3; sleep 1
 say 'write --create --stdin SECRET.TXT'; say 'not for the agent'; printf '\004' >&3; sleep 1
 say 'write --create --stdin WORK/OTHER/MINE.TXT'; say 'beside what is granted'; printf '\004' >&3; sleep 1
-say 'write --create --stdin KEYS.TXT'; say "agent ssh-ed25519 $akey read:DOCS write:WORK/OUT the builder"; printf '\004' >&3; sleep 1
+say 'write --create --stdin KEYS.TXT'; say "agent ssh-ed25519 $akey read:DOCS write:WORK/OUT listen:7001 the builder"; printf '\004' >&3; sleep 1
 say 'net up'
 say 'net ssh on' 4
 {
@@ -103,8 +103,23 @@ as "$AGENT" programs > build/agents-theirs.out
     as "$OWNER" "end $first"
     as "$OWNER" 'cat LOG.TXT'
 } > build/agents-owner.out
+# a program that serves (docs/programs.md, 14d): the agent may listen on the port its line grants (7001) and on no other;
+# no key may listen on the kernel's own port (22)
+{
+    as "$AGENT" 'start serve 7001' > build/agents-serve1.out
+    cat build/agents-serve1.out
+    as "$AGENT" 'start serve 7002' > build/agents-serve2.out
+    cat build/agents-serve2.out
+    as "$OWNER" 'start serve 22' > build/agents-serve3.out
+    cat build/agents-serve3.out
+    sleep 1
+    as "$AGENT" "said $(number build/agents-serve2.out)"
+    as "$OWNER" "said $(number build/agents-serve3.out)"
+    as "$AGENT" programs
+    as "$AGENT" "end $(number build/agents-serve1.out)"
+} > build/agents-serve.out
 # the grant to write is taken away: the owner writes the file again with `read:` where `write:` was
-sent "$OWNER" "agent ssh-ed25519 $akey read:DOCS read:WORK/OUT the builder" "write --if-sha256 $(printf '%s\n' "agent ssh-ed25519 $akey read:DOCS write:WORK/OUT the builder" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1) --max-diff-lines 0 --stdin KEYS.TXT" > build/agents-change.out
+sent "$OWNER" "agent ssh-ed25519 $akey read:DOCS read:WORK/OUT the builder" "write --if-sha256 $(printf '%s\n' "agent ssh-ed25519 $akey read:DOCS write:WORK/OUT listen:7001 the builder" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1) --max-diff-lines 0 --stdin KEYS.TXT" > build/agents-change.out
 {
     sent "$AGENT" 'again' 'write --create --stdin WORK/OUT/R2.TXT'
     as "$AGENT" 'hash WORK/OUT/DONE.TXT'
@@ -129,7 +144,7 @@ if [ -n "${SNTP:-}" ]; then
     as "$AGENT" 'list DOCS' > build/agents-dated.out
 fi
 stop
-cat build/agents-yes.out build/agents-no.out build/agents-shell.out build/agents-log.out build/agents-programs.out build/agents-theirs.out build/agents-owner.out build/agents-change.out build/agents-after.out build/agents-ls.out build/agents-until.out build/agents-dated.out | cut -c1-240
+cat build/agents-yes.out build/agents-no.out build/agents-shell.out build/agents-log.out build/agents-programs.out build/agents-theirs.out build/agents-owner.out build/agents-serve.out build/agents-change.out build/agents-after.out build/agents-ls.out build/agents-until.out build/agents-dated.out | cut -c1-240
 ok=0
 # what is granted
 [ "$(grep -c '"ok":true' build/agents-yes.out)" = 6 ] || ok=1
@@ -164,6 +179,12 @@ grep -q "\"program\":$first,\"changed\":false" build/agents-owner.out || ok=1
 [ "$(grep -c ' key:[0-9a-f]* agent start move ' build/agents-owner.out)" = 2 ] || ok=1
 grep -q ' key:[0-9a-f]* agent move WORK/OUT/D2.TXT WORK/OUT/DONE.TXT ' build/agents-owner.out || ok=1
 grep -q ' key:[0-9a-f]* owner end fail ' build/agents-owner.out || ok=1
+# serving: 7001 is listened on; 7002 and 22 are refused where the program asks for them, and end
+grep -q '"line":"serve 7001".*"listens":\[7001\]' build/agents-serve.out || ok=1
+[ "$(grep -c '^ *refused: listen.not-granted 7002' build/agents-serve.out)" = 1 ] || ok=1
+[ "$(grep -c '^ *refused: listen.not-granted 22' build/agents-serve.out)" = 1 ] || ok=1
+grep -q '"line":"serve 7002".*"state":"ended","value":1' build/agents-serve.out || ok=1
+grep -q '"changed":true,"was":"waiting"' build/agents-serve.out || ok=1
 # after the grant is narrowed: the write is refused, the read still answered, and nothing was made
 grep -q '"path":"KEYS.TXT","changed":true' build/agents-change.out || ok=1
 grep -q '"ok":false' build/agents-after.out || ok=1
