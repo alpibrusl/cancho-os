@@ -835,3 +835,46 @@ fn test_no_damage_to_a_syn_makes_serve_trap() -> [] int {
     }
     return 0;
 }
+
+// ── several ports of the caller's, and a reset (docs/programs.md, 14c) ──
+
+// `says`, with a list of the caller's ports
+fn says_on[&t, &b, &i, &p, &q, &r](tcp: &!t [int], bufs: &!b [byte], inbox: &!i [byte], ports: &p [int], now: int, request: &q [byte], reply: &r [byte]) -> [] int {
+    region a {
+        let pkt = alloc_slice[a](1100, byte_of(0));
+        let want = alloc_slice[a](1100, byte_of(0));
+        let out = alloc_slice[a](1100, byte_of(0));
+        let n = set(pkt, request);
+        let m = set(want, reply);
+        test.assert_eq(inet.serve_on(pkt, n, ours(), tcp, bufs, inbox, ports, now, iss(), out), m);
+        test.assert(same(out, want, m));
+    }
+    return 0;
+}
+
+fn test_a_syn_to_any_listed_port_is_taken_and_a_reset_frees_its_place() -> [] int {
+    region a {
+        let tcp = alloc_slice[a](4 * inet.tcp_conn(), 0);
+        let bufs = alloc_slice[a](4 * inet.tcp_segment_max(), byte_of(0));
+        let inbox = alloc_slice[a](4 * inet.tcp_inbox(), byte_of(0));
+        let ports = alloc_slice[a](3, 0);
+        ports[0] = 22;
+        ports[1] = 7000;
+        // a SYN to 7000, the second port listed: answered as on the caller's port, and open when acknowledged
+        says_on(tcp, bufs, inbox, ports, 100, "4500002c11110000400655b90a0000010a000002a0281b58fffffffa000000006002faf0cdb70000020405b4", "4500002c00000000400666ca0a0000020a0000011b58a028fffffffdfffffffb60120100c9870000020403c6");
+        says_on(tcp, bufs, inbox, ports, 101, "4500002811110000400655bd0a0000010a000002a0281b58fffffffbfffffffe5010faf0e5650000", "");
+        test.assert_eq(inet.tcp_port(tcp, 0), 7000);
+        test.assert_eq(inet.tcp_state(tcp, 0), 2);
+        // reset: a RST with an ACK at our next number, and the place is free
+        test.assert_eq(inet.tcp_reset(tcp, 0), 1);
+        flushes(tcp, bufs, 0, 102, "4500002800000000400666ce0a0000020a0000011b58a028fffffffefffffffb50140000e0520000");
+        test.assert_eq(inet.tcp_state(tcp, 0), 0);
+        test.assert_eq(inet.tcp_open(tcp, bufs, inbox), 0);
+        flushes(tcp, bufs, 0, 103, "");
+        test.assert_eq(inet.tcp_reset(tcp, 0), 0);
+        // a port not listed is answered with a reset, as before
+        says_on(tcp, bufs, inbox, ports, 104, "4500002c11110000400655b90a0000010a000002a0281b59fffffffa000000006002faf0cdb60000020405b4", "4500002800000000400666ce0a0000020a0000011b59a02800000000fffffffb50140000e0500000");
+        test.assert_eq(inet.tcp_open(tcp, bufs, inbox), 0);
+    }
+    return 0;
+}

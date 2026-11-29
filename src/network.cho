@@ -812,11 +812,14 @@ pub fn net_take[&mu, &mv, &md, &s, &a, &b, &w, &t, &g, &h](bus: &!mu Mmio("0x3f2
         first = k[4136 + k[37] - 1];
     }
     var at = 0;
+    // the ports a connection is taken on: the shell's, and those programs listen on (docs/programs.md, 14c)
+    let la = listen_at(k);
+    k[la] = k[30];
     if k[10] == 2 {
         at = 14;
-        m = inet.eth_serve(frame, n, k[19], k[4154], tcp, bufs, inbox, k[30], now, first, reply);
+        m = inet.eth_serve_on(frame, n, k[19], k[4154], tcp, bufs, inbox, k[la..la + 1 + listeners()], now, first, reply);
     } else {
-        m = inet.serve(frame, n, k[4154], tcp, bufs, inbox, k[30], now, first, reply);
+        m = inet.serve_on(frame, n, k[4154], tcp, bufs, inbox, k[la..la + 1 + listeners()], now, first, reply);
     }
     if k[37] > 0 && m >= at + 40 && int_of(reply[at + 9]) == 6 && int_of(reply[at + 33]) == 18 {
         // the reply opens a connection (SYN and ACK): it began at that word, which is not used again
@@ -1793,3 +1796,18 @@ pub fn put_net[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201
     return 0;
 }
 
+// ---- ports programs listen on (docs/programs.md, 14c) ----
+// The last `listen_room()` words of `k`: 0 the shell's port (k[30], put there before each frame is served), then the
+// port of each of `listeners()` listeners (0 none), then for each the program's slot plus one. `ksys` fills them.
+
+pub fn listeners() -> [] int {
+    return 8;
+}
+
+pub fn listen_room() -> [] int {
+    return 1 + 2 * listeners();
+}
+
+pub fn listen_at[&s](k: &!s [int]) -> [] int {
+    return len(k) - listen_room();
+}

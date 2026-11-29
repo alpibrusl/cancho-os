@@ -411,3 +411,60 @@ fn test_what_is_not_a_net_grant_is_not_one() -> [] int {
     }
     return 0;
 }
+
+// A `listen:` grant names one port a program may answer on, from 1024; it is no file and no machine.
+fn test_a_listen_grant_names_one_port_and_nothing_else() -> [] int {
+    region a {
+        let key = alloc_slice[a](32, byte_of(0));
+        let gr = alloc_slice[a](keys.grant_room(), 0);
+        let f = "agent ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ9IxfNjM2SnUvQB+IWaJ0yLTkq0mozBPdgGMSd8GJ0F listen:7001 read:DOCS listen:65535 listen:80\n";
+        test.assert_eq(key_of(1, key), keys.agent());
+        // three grants; `listen:80` is below 1024 and ends them
+        test.assert_eq(keys.grants_for(f, len(f), key, gr, 0), 3);
+        test.assert(keys.listen_allows(gr, 7001));
+        test.assert(keys.listen_allows(gr, 65535));
+        test.assert(!keys.listen_allows(gr, 7002));
+        test.assert(!keys.listen_allows(gr, 80));
+        test.assert(!keys.listen_allows(gr, 700));
+        test.assert(!keys.net_allows(gr, "7001", 7001));
+        test.assert(keys.covers(gr, 1, "DOCS/a.txt"));
+        test.assert(!keys.covers(gr, 1, "7001"));
+        test.assert(!keys.reaches(gr, "7001"));
+    }
+    region b {
+        let gr = alloc_slice[b](keys.grant_room(), 0);
+        let key = alloc_slice[b](32, byte_of(0));
+        test.assert_eq(key_of(1, key), keys.agent());
+        let head = "agent ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ9IxfNjM2SnUvQB+IWaJ0yLTkq0mozBPdgGMSd8GJ0F ";
+        let line = alloc_slice[b](200, byte_of(0));
+        var i = 0;
+        while i < 6 {
+            var w = "listen:";
+            if i == 1 {
+                w = "listen:1023";
+            } else if i == 2 {
+                w = "listen:65536";
+            } else if i == 3 {
+                w = "listen:70x1";
+            } else if i == 4 {
+                w = "listen:123456";
+            } else if i == 5 {
+                w = "listen:-7001";
+            }
+            var n = 0;
+            while n < len(head) {
+                line[n] = head[n];
+                n = n + 1;
+            }
+            var j = 0;
+            while j < len(w) {
+                line[n] = w[j];
+                n = n + 1;
+                j = j + 1;
+            }
+            test.assert_eq(keys.grants_for(line, n, key, gr, 0), 0);
+            i = i + 1;
+        }
+    }
+    return 0;
+}

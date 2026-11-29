@@ -32,12 +32,12 @@ fn same[&r, &s](line: &r [byte], n: int, word: &s [byte]) -> [] bool {
 // Which of the programs built into the image the line asks for (`hosted` runs it), or -1: 0 `tell`, the kernel's own
 // check of a lent system; 1 `fail`, which goes wrong on purpose; 2 `now`, the clock as a program sees it; 3 `random`, bytes of the board's generator;
 // 4 `fetch`, a page from another machine (docs/network-out.md); 5 `cancho`, the compiler's `check` and `authority`
-// (cancho's `compiler/clifront.cho`, docs/compile.md); and from `first_tool()` the tools of cancho-tools, in the order
+// (cancho's `compiler/clifront.cho`, docs/compile.md); 6 `serve`, a port answered (docs/programs.md, 14); and from `first_tool()` the tools of cancho-tools, in the order
 // build.sh lists them. Nothing about a tool is written here: its name, whether it can change a file and whether it
 // reads its input are in `tool_rows`, which build.sh makes from what the compiler says each tool performs
 // (docs/tools.md).
 pub fn first_tool() -> [] int {
-    return 6;
+    return 7;
 }
 
 pub fn program[&r](line: &r [byte], n: int) -> [] int {
@@ -58,6 +58,9 @@ pub fn program[&r](line: &r [byte], n: int) -> [] int {
     }
     if same(line, n, "cancho") || n > 7 && same(line, 7, "cancho ") {
         return 5;
+    }
+    if same(line, n, "serve") || n > 6 && same(line, 6, "serve ") {
+        return 6;
     }
     var i = 0;
     while i < tool_rows.count() {
@@ -132,7 +135,7 @@ pub fn hosted[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &
 // the board, a wait it is told to wait for leaves it there to be entered again, and what happened is read from the
 // block's first words.
 fn inside[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu, &nn, &nf, &nr, &nw, &nt, &ng, &nh, &ni, &nb, &no, &ps](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), stage: &!mg Mmio("0x820000..0x1020000,0x40820000..0x41020000"), pm: &!mk Mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028"), cpu: &!cq Cpu, k: &!s [int], line: &!l [byte], h: &!hd [int], io: &!i Io, args: &g Args, fs: &f Fs(""), heap: &!hp Heap, which: int, clk: &ck Clock, bus: &!nu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), ns: &!nn [int], frame: &!nf [byte], reply: &!nr [byte], wire: &!nw [byte], tcp: &!nt [int], bufs: &!ng [byte], inbox: &!nh [byte], si: &!ni [int], sb: &!nb [byte], up: &no Out(""), progs: &!ps Mmio("0x2a100000..0x3a100000,0x6a100000..0x7a100000"), at: int) -> [mmio("0x2a100000..0x3a100000,0x6a100000..0x7a100000"), heap, mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028"), cpu("cntfrq_el0"), cpu("cntvct_el0")] int {
-    system ksys(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb) runs (progs, at, block_size()) as (heap: Heap, args: Args, fs: Fs(""), io: Io, clk: Clock, up: Out("")) in {
+    system ksys(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb) runs (progs, at, block_size()) as (heap: Heap, args: Args, fs: Fs(""), io: Io, clk: Clock, up: Out(""), lp: Ports("")) in {
         if which == 2 {
             return programs.now(io, clk);
         }
@@ -147,6 +150,9 @@ fn inside[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu, 
         }
         if which == 5 {
             return clifront.run(heap, args, fs, io);
+        }
+        if which == 6 {
+            return programs.serve(heap, io, args, lp);
         }
         if which >= first_tool() {
             return tool_rows.run(which - first_tool(), heap, args, fs, io);
@@ -258,7 +264,8 @@ fn failed[&mc, &mv, &md, &s, &l](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000
 }
 
 // The log of connections a program asked for (ksys.cho), one line each in the record: `net` and the bytes sent and
-// received where the line's version and size are, or `net-refused`, or `net-failed`.
+// received where the line's version and size are, or `net-refused`, or `net-failed`; and for a port it listened on,
+// `net-in`, `*:<port>`, with how many connections it took and the bytes they brought there.
 fn note_connections[&mc, &mv, &md, &s, &hd](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], h: &!hd [int]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
     let at = ksys.log_at();
     var who = 0;
@@ -275,7 +282,10 @@ fn note_connections[&mc, &mv, &md, &s, &hd](con: &!mc Mmio("0x9000000..0x9000048
                 target[n] = byte_of(h[e + 4 + n]);
                 n = n + 1;
             }
-            if h[e] == 2 {
+            if h[e] == 4 {
+                // a port it listened on (docs/programs.md, 14c): how many connections it took, and the bytes they brought
+                ledger.note_counts(con, vio, dma, k, who, "net-in", target[0..n], h[e + 67], h[e + 2]);
+            } else if h[e] == 2 {
                 ledger.note_counts(con, vio, dma, k, who, "net-refused", target[0..n], 0 - 1, 0 - 1);
             } else if h[e] == 1 {
                 ledger.note_counts(con, vio, dma, k, who, "net", target[0..n], h[e + 1], h[e + 2]);
@@ -368,7 +378,7 @@ fn enter[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu, &
             k[e + 12] = mmio_read64(progs, at + 16);
             failed(con, vio, dma, k, line, k[e + 11], k[e + 12], 0, k[ksys.line_of(e)] != 0);
         }
-        ksys.close_connections(h, tcp);
+        ksys.close_connections(k, h, tcp, false);
         note_connections(con, vio, dma, k, h);
         i = 0;
         while i < len(h) {
@@ -433,6 +443,9 @@ fn fill[&s, &l, &f](k: &!s [int], e: int, which: int, line: &l [byte], m: int, c
     k[ksys.said_at(e)] = 0;
     k[ksys.turns_of(e)] = 0;
     k[ksys.line_of(e)] = held;
+    k[ksys.waits_of(e)] = 0;
+    k[ksys.waits_of(e) + 1] = 0;
+    k[ksys.waits_of(e) + 2] = 0;
     let input = ksys.input_of(e);
     k[input] = k[4268];
     k[input + 1] = k[4269];
@@ -510,7 +523,7 @@ fn line_ended[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f2010
 // One program that waits and whose time has come is entered again (the shell's loop, when `getc` says one can go on);
 // 1 if one was.
 pub fn go_on[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu, &nn, &nf, &nr, &nw, &nt, &ng, &nh, &ni, &nb, &no, &ps](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), stage: &!mg Mmio("0x820000..0x1020000,0x40820000..0x41020000"), pm: &!mk Mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028"), cpu: &!cq Cpu, k: &!s [int], line: &!l [byte], h: &!hd [int], io: &!i Io, args: &g Args, fs: &f Fs(""), heap: &!hp Heap, clk: &ck Clock, bus: &!nu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), ns: &!nn [int], frame: &!nf [byte], reply: &!nr [byte], wire: &!nw [byte], tcp: &!nt [int], bufs: &!ng [byte], inbox: &!nh [byte], si: &!ni [int], sb: &!nb [byte], up: &no Out(""), progs: &!ps Mmio("0x2a100000..0x3a100000,0x6a100000..0x7a100000")) -> [mmio("0x2a100000..0x3a100000,0x6a100000..0x7a100000"), heap, mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028"), cpu("cntfrq_el0"), cpu("cntvct_el0")] int {
-    let slot = ksys.due(k, base.uptime_ms(cpu));
+    let slot = ksys.due(k, tcp, base.uptime_ms(cpu));
     if slot < 0 {
         return 0;
     }
@@ -554,7 +567,7 @@ pub fn command[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, 
             h[i] = k[hs + i];
             i = i + 1;
         }
-        ksys.close_connections(h, tcp);
+        ksys.close_connections(k, h, tcp, true);
         note_connections(con, vio, dma, k, h);
         i = 0;
         while i < len(h) {
@@ -572,6 +585,7 @@ pub fn command[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, 
         k[e] = 4;
         k[e + 9] = 0 - 2;
         k[e + 13] = 2;
+        k[ksys.waits_of(e)] = 0;
         k[e + 14] = base.uptime_ms(cpu);
         mmio_write64(progs, block_at(k, slot), 0);
         note_program(con, vio, dma, k, "end", e);
@@ -749,7 +763,21 @@ fn put_entry[&mc, &s, &f](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f2
     put_state(con, k, e);
     base.puts(con, k, "\"");
     if k[e] == 1 && k[e + 13] != 3 {
-        base.puts(con, k, ",\"waits\":{\"for\":\"time\",\"until_ms\":");
+        // what it waits for (docs/programs.md, 14c), and until when
+        let w = k[ksys.waits_of(e)];
+        if w == 1 {
+            base.puts(con, k, ",\"waits\":{\"for\":\"connection\",\"until_ms\":");
+        } else if w == 2 {
+            base.puts(con, k, ",\"waits\":{\"for\":\"bytes\",\"until_ms\":");
+        } else if w == 3 {
+            base.puts(con, k, ",\"waits\":{\"for\":\"poller\",\"until_ms\":");
+        } else if w == 4 {
+            base.puts(con, k, ",\"waits\":{\"for\":\"room\",\"until_ms\":");
+        } else if w == 5 {
+            base.puts(con, k, ",\"waits\":{\"for\":\"dial\",\"until_ms\":");
+        } else {
+            base.puts(con, k, ",\"waits\":{\"for\":\"time\",\"until_ms\":");
+        }
         if k[e + 9] >= 0 {
             base.put_dec(con, k, k[e + 9]);
         } else {
@@ -782,6 +810,32 @@ fn put_entry[&mc, &s, &f](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f2
         base.put_dec(con, k, base.uptime_ms(cpu) - k[e + 8]);
     } else {
         base.put_dec(con, k, k[e + 14] - k[e + 8]);
+    }
+    // what it listens on and how many connections it holds (docs/programs.md, 14c)
+    let hs = ksys.handles_of(e);
+    var held = 0;
+    var listens = 0;
+    var i = 0;
+    while i < ksys.handles() {
+        if k[hs + i * 6] == 7 {
+            held = held + 1;
+        } else if k[hs + i * 6] == 9 {
+            if listens == 0 {
+                base.puts(con, k, ",\"listens\":[");
+            } else {
+                base.puts(con, k, ",");
+            }
+            base.put_dec(con, k, k[hs + i * 6 + 1]);
+            listens = listens + 1;
+        }
+        i = i + 1;
+    }
+    if listens > 0 {
+        base.puts(con, k, "]");
+    }
+    if held > 0 {
+        base.puts(con, k, ",\"connections\":");
+        base.put_dec(con, k, held);
     }
     base.puts(con, k, ",\"turns\":");
     base.put_dec(con, k, k[ksys.turns_of(e)]);

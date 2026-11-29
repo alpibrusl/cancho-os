@@ -178,11 +178,12 @@ pub fn load[&t, &b, &r, &s](text: &t [byte], n: int, table: &!b [byte], roles: &
 // ---- grants (docs/permissions.md, slice 5) ---------------------------------------------------------
 // An agent's line has, after its key, what it is granted: words `read:<path>` and `write:<path>`, a path being a
 // directory of the disk and everything under it (`/` is the whole disk), and `net:<host>:<port>`, a machine a program
-// may connect to (docs/network-out.md). `write` is `read` too; `net` is neither. The first word that is not one of
+// may connect to (docs/network-out.md), and `listen:<port>`, a port a program may answer on (docs/programs.md, 14c).
+// `write` is `read` too; `net` and `listen` are neither. The first word that is not one of
 // those ends them: the rest of the line is for people to read.
 //
-// Grants are kept as whole numbers, `gr[0]` how many and then 64 for each: 1 read, 2 write or 3 net, the length of
-// what follows, and its bytes (62 at most): a path without a `/` at either end, or `host:port`.
+// Grants are kept as whole numbers, `gr[0]` how many and then 64 for each: 1 read, 2 write, 3 net or 4 listen, the length
+// of what follows, and its bytes (62 at most): a path without a `/` at either end, `host:port`, or a port.
 
 pub fn grant_room() -> [] int {
     return 1 + 4 * 64;
@@ -208,6 +209,8 @@ fn grant_word[&t, &g](text: &t [byte], at: int, end: int, gr: &!g [int], e: int)
         from = at + 6;
     } else if is(text, at, end, "net:") {
         return net_word(text, at + 4, end, gr, e);
+    } else if is(text, at, end, "listen:") {
+        return listen_word(text, at + 7, end, gr, e);
     } else {
         return false;
     }
@@ -244,6 +247,61 @@ fn grant_word[&t, &g](text: &t [byte], at: int, end: int, gr: &!g [int], e: int)
         i = i + 1;
     }
     return true;
+}
+
+// `listen:` then `text[from..end]` as a grant (docs/programs.md, 14c): a port from 1024 to 65535 a program may listen on,
+// in decimal and nothing else. Kept as kind 4 with the port's digits.
+fn listen_word[&t, &g](text: &t [byte], from: int, end: int, gr: &!g [int], e: int) -> [] bool {
+    if end - from < 4 || end - from > 5 {
+        return false;
+    }
+    var port = 0;
+    var i = from;
+    while i < end {
+        let c = int_of(text[i]);
+        if c < 48 || c > 57 {
+            return false;
+        }
+        port = port * 10 + c - 48;
+        i = i + 1;
+    }
+    if port < 1024 || port > 65535 {
+        return false;
+    }
+    let base = 1 + e * 64;
+    gr[base] = 4;
+    gr[base + 1] = end - from;
+    i = from;
+    while i < end {
+        gr[base + 2 + i - from] = int_of(text[i]);
+        i = i + 1;
+    }
+    return true;
+}
+
+// Is `port` one an agent's grants let a program listen on (a `listen:` word naming it)?
+pub fn listen_allows[&g](gr: &g [int], port: int) -> [] bool {
+    if len(gr) < 1 {
+        return false;
+    }
+    var e = 0;
+    while e < gr[0] && 1 + (e + 1) * 64 <= len(gr) {
+        let base = 1 + e * 64;
+        let n = gr[base + 1];
+        if gr[base] == 4 && n >= 1 && n <= 5 {
+            var p = 0;
+            var i = 0;
+            while i < n {
+                p = p * 10 + gr[base + 2 + i] - 48;
+                i = i + 1;
+            }
+            if p == port {
+                return true;
+            }
+        }
+        e = e + 1;
+    }
+    return false;
 }
 
 // `net:` then `text[from..end]` as a grant: a host (letters, digits, `.`, `-`, and `*.` in front for one label), a `:`,
