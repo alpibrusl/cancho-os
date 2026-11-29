@@ -910,3 +910,89 @@ after about 15 seconds, BOOT.TXT brought it back on 0.0.58, and the record said 
 
 **Not measured yet:** a turn from the counter on the board (the least `about` above is SSH's time and the shell's
 together); the SHA-256 of the board's two files by another machine.
+
+## 14. Slice 5 in detail: a program that serves (proposed 2026-11-29)
+
+Section 9 gives slice 5 with #54: a program that answers on a port, twenty connections of Linux's `nc` at once, while
+files are listed over SSH and a second program runs; and `end` of it closes every one. Two pull requests again,
+cancho first, and six choices for the owner (14e).
+
+### 14a. What is there after slice 4 (0.0.58)
+
+- **The kernel's TCP takes a connection on two ports**: 7 (its own echo, `inet`) and the one the shell passes
+  (`k[30]`, 22 while SSH is on). A SYN to any other port is answered with a reset (`inet.serve`).
+- **Eight places** in the connection table (`tcp`, `bufs`, `inbox` of the shell, `inet.tcp_count`): SSH's and the
+  ones programs dialled share them.
+- **Eight handles a program**, files and connections and pollers together (`ksys.handles`).
+- **A connection out** (`ksys.dial`, `receive`, `send`) waits inside `ksys`, turning the network, for up to ten
+  seconds (`wait_patience`). A turn comes at the next call, not during that wait.
+- **A poller watches nothing**: `watch` answers 95 (12f), so `poller_wait` is a wait for a time.
+- **The compiler lends none of `tcp_listen`, `tcp_accept`, `poller_add_listener`, `listener_close`** on this target
+  (cancho `compiler/bare.cho`, `served`).
+
+### 14b. The compiler (alpibrusl/cancho)
+
+1. **Listening, lent.** `tcp_listen` (and `tcp_listen_on`, whose address the system may refuse), `tcp_accept`,
+   `poller_add_listener` and `listener_close` answered by the system block on this target, as `tcp_connect` is:
+   four more functions of the module, `listen` (a port and a backlog: a handle, or minus why), `accept` (a listener:
+   a connection's handle, or minus why, or "later"), `watch` again for a listener, and `close`. The port is held to
+   the `net_in` bound first, as a host is held to `net_out`'s, on every target the same.
+2. **"Later" where a wait is.** `tcp_accept` with nobody waiting, and `conn_read` with nothing come, may answer
+   "later" (11g already lets every call); the compiler's part is only that the answers are laid out as the
+   runtime's (`Accepted`, `Received`), and that `Again` is never answered, since a program here is entered again
+   instead.
+3. **A probe**: a program that listens, is told "later" by `accept` twice, then accepts one connection and reads
+   what the probe's system hands it; booted in QEMU as `virt`, by LLVM and by cancho's own backend.
+
+### 14c. The kernel (here)
+
+- **Ports a program listens on.** `inet.serve` takes a list of ports instead of one (the shell's, 22, and the
+  programs'), so that a SYN to a port a program listens on is taken. A connection taken on a program's port waits in
+  the table until the program accepts it; a listener has as many as its backlog, and a SYN past that is reset.
+- **Thirty-two places** in the table (14e, choice 3), and **twenty-four handles a program** (a listener, a poller,
+  twenty connections and two files).
+- **Who owns a place**: a word for each place of the table saying which entry's handle holds it (SSH's, a program's,
+  or one waiting to be accepted), so that `accept` takes only a connection on its own port that nobody holds.
+- **A wait the kernel watches** (14e, choice 2): `watch` records a connection or a listener and what is wanted in the
+  poller's handle; `poller_wait` answers what is ready, or "later". While the program is away the shell's loop asks,
+  at each pass, whether any of what its poller watches is ready (data in `inbox`, a connection to accept, the other
+  end closed, room to write), and the program is due when one is or when its time comes. `conn_read` with nothing
+  come and `accept` with nobody waiting are "later" in the same way, without a poller.
+- **A connection out waits outside too.** `receive`, `send` and `dial` of a program that stays are "later" while
+  they wait, instead of turning the network inside `ksys` (the turn of slice 4 comes during them).
+- **`serve <port>`** in `src/programs.cho`: answers each connection with what it is sent, on one poller, until it is
+  ended. Its row is `net_in("")`, `poll`, `io_write`.
+- **Grants.** An agent's key may listen only on a port its line grants (`listen:<port>`, a new word of `KEYS.TXT`,
+  read by `keys.cho`); an owner and the console on any port above 1023 that the kernel does not use (22, 7); a key
+  that may only read on none.
+- **`programs`** lists the ports a program listens on, and how many connections it holds.
+- **`end`** of a program that serves resets every connection it holds and every one waiting to be accepted on its
+  ports (14e, choice 4); the record has a line for each, as for a connection out.
+
+### 14d. Shown, and judged
+
+- In QEMU as `virt`: `start serve 7000`; twenty connections of Linux's `nc` (or Python's sockets, on macOS) at once
+  through QEMU's forwarded port, each sending its own bytes and given back the same; meanwhile `ls` over SSH and a
+  `hash` of 16 MB started, both answered right, and `about` timed by the client as in 13d.
+- `end` of it: every client sees its connection reset, and the capture of QEMU's network (filter-dump, read by
+  `tcpdump` or Python) has a RST for each; the record has the lines.
+- An agent's key: `start serve 7001` with a grant for 7001 answers; `start serve 7002` is refused before anything
+  listens (`programs.not-granted`), and a SYN to 7002 is reset. `start serve 22` is refused for every key.
+- Everything slice 4 shows, unchanged.
+- **Measured and written here**: the time to echo 1 KiB on one connection while nineteen are open, from the client;
+  the same on the real Pi 4.
+
+### 14e. For the owner
+
+1. **Which ports.** Proposed: an owner and the console any port from 1024 that the kernel does not use, an agent only
+   what `listen:` grants, a reader none. The other way: no grants for listening, owners only.
+2. **How a waiting program learns that something is ready.** Proposed: the kernel looks, at each pass of the shell,
+   at what the program's poller watches, without entering it. The other way is to enter it at each pass and let it
+   ask (simpler, but a switch each pass for every program that serves).
+3. **The table's size.** Proposed: thirty-two places (about 60 KB more of the kernel's memory), against growing it
+   when asked, which `inet`'s fixed slices do not allow.
+4. **`end` resets** what a program holds (a RST each), against closing each as the program would (a FIN, and waiting
+   for the other end). Proposed: a reset, since `end` is the owner taking it away, not the program finishing.
+5. **A connection out waits outside `ksys` too** (14c), in this slice. Proposed: yes, since `serve` and a program that
+   dials are the same wait; without it a started program that dials holds the board for up to ten seconds.
+6. **One echo program, `serve`**, and not cancho-db, which is the epic's own end (section 9, 7). Proposed: `serve`.
