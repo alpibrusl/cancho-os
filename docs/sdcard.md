@@ -98,6 +98,38 @@ with the power cut and restored:
 | `net ssh on` | "read from the disk: the same as before the restart", and the key of the first session |
 | `sum KERNEL8.IMG` over SSH | 368,832 bytes, and the Adler-32 Python gives the file that was copied there |
 
+## Speed (2026-11-29)
+
+**Measured on the real Pi 4** (its own 128 GB card, FAT32 with clusters of 512 bytes), with `disk speed`, which reads
+256 sectors from the start of the disk one by one, as everything above reads them, timed from the counter:
+
+| | a sector | 128 KB | a file of 2,228,800 bytes (`hash`) |
+|---|---|---|---|
+| one data line, 25 MHz (the controller at 100 MHz, divided by 4), one block a command (CMD17) | 866 us | 576 KB/s | 10 to 11 s |
+| four data lines (ACMD6), the same clock and commands | 845 us | 591 KB/s | 7 s |
+| and four windows of 16 sectors, each filled by one CMD18 (below) | 125 us | 3,983 KB/s | 1 s |
+
+At 25 MHz a block of 512 bytes is 164 us of data on one line and 41 us on four, so neither is where the time goes:
+about 800 us of each read is the card's own wait before it answers a command for one block. Four lines are kept
+(a card that refuses ACMD6 stays on one).
+
+**What follows: a block read once, for several.** CMD18 reads from a sector until it is told to stop (CMD12, sent by
+the controller itself: "auto CMD12"), and the card's wait is paid once for all of them. `disk.read` keeps four windows
+of 16 consecutive sectors in `k` (the last before the ports listened on): a sector in one is copied from it; a sector
+in none fills the window used longest ago, from that sector on, with one CMD18. A file read through FAT reads its own
+sectors and the FAT's in turn, so the windows are several, not one. A write of a sector changes it in a window that
+holds it too, after the card has stored it, so a window is never older than the card. A CMD18 that fails is not
+retried as such: the sector is read with CMD17, as before.
+
+The gain expected, from the numbers above: a window of 16 is one wait and 16 blocks of 41 us, about 1.5 ms, where 16
+single reads are 13.5 ms.
+
+**Built, and measured on the board** (0.0.61, 2026-11-29): `disk speed` 256 sectors in 32,133 us, 125 us a sector, 3,983
+KB/s; `hash start4.elf` 1 s (it was 10 to 11 s), with the same SHA-256 as every read of it before. The record's 131
+lines follow. In QEMU a window is slower than single reads (83 against 46 us a sector), which is QEMU's to say, not a
+card's: the CI's steps on a Pi 3's card (read, write over a file, copy, remove, read back; `fsck.fat` and `mcopy` the
+judges) go through the windows.
+
 ## What was not done
 
 - **No command writes a kernel to the card.** The kernel the board boots from was put there by another machine.

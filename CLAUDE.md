@@ -61,6 +61,8 @@ Rules of the road
   puts one on `emmc2`. `SD=image ./test.sh` is the Pi 3 in QEMU, which CI runs. The real card is the one
   the board boots from: a wrong write there can stop it booting, so change the write path only after
   QEMU and a checker have passed it, and never write `KERNEL8.IMG` or the firmware's files in a test.
+  Reads go through four windows of 16 sectors in `k` (`disk.cached`, one CMD18 each: docs/sdcard.md, "Speed"); a
+  write updates a window that holds its sector (`disk.written`): any new way of writing the card must go through `disk.write`.
 - Who may do what (docs/permissions.md): a session's role is k[4179] (2 an owner's key, 1 a reader's); a
   new shell command must be put on the reader's list in `reading` (kernel.cho) only if it changes nothing
   and reaches nowhere. `HOSTKEY.BIN` is never shown, copied or changed by the shell (`secret` in files.cho).

@@ -2,6 +2,7 @@ edition 14;
 
 module table;
 
+import disk;
 import inet;
 import keys;
 import network;
@@ -126,7 +127,7 @@ pub fn saved_at() -> [] int {
 }
 
 pub fn table_room() -> [] int {
-    return entries() * entry_size() + 8 + 16 + keys.grant_room() + network.listen_room();
+    return entries() * entry_size() + 8 + 16 + keys.grant_room() + disk.cache_room() + network.listen_room();
 }
 
 // Which program that waits can go on at `now`: the entry whose time came first, or one whose connection or poller has
