@@ -989,7 +989,9 @@ pub fn speed[&f, &mc, &mv, &md, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9
         base.put_dec(con, k, k[4253]);
         base.puts(con, k, " Hz, card at ");
         base.put_dec(con, k, sdcard.card_hz(k));
-        base.puts(con, k, " Hz");
+        base.puts(con, k, " Hz on ");
+        base.put_dec(con, k, k[4183]);
+        base.puts(con, k, " data lines");
     }
     return base.puts(con, k, "\r\n");
 }

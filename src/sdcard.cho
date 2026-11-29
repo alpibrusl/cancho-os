@@ -16,10 +16,9 @@ module sdcard;
 //   +0x30 what has happened: bit 0 command done, bit 1 data done, bit 4 room to write, bit 5 data to read,
 //         bit 15 an error   +0x34 which of those are noted   +0x38 which interrupt (none: they are polled)
 //
-// One data line, one block a command, no DMA: the slowest way the card has, and the one with least to get
-// wrong. In the kernel's state: k[4172] the registers   k[4253] the controller's clock, in Hz, as the
+// Four data lines when the card takes them (one if not), one block a command, no DMA (docs/sdcard.md, "Speed"). In the kernel's state: k[4172] the registers   k[4253] the controller's clock, in Hz, as the
 // firmware gave it   k[4255] the step at which starting failed   k[4256] the card's address
-// k[4257] whether it counts in sectors (1) or in bytes (0)
+// k[4257] whether it counts in sectors (1) or in bytes (0)   k[4183] how many data lines it is given (1 or 4)
 
 // Wait until none of `mask` is set in the register at `at`. 0, or 1 if that never came.
 fn clear[&mv](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), at: int, mask: int, turns: int) -> [mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
@@ -196,6 +195,14 @@ fn step[&mv, &s](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xf
     // CMD7: the card chosen, which makes it ready to move data
     if command(vio, k, 0x071b0000, k[4256] << 16) != 0 || clear(vio, b + 0x24, 2, 5000000) != 0 {
         return 11;
+    }
+    mmio_write32(vio, b + 0x30, 0xffffffff);
+    // four data lines (docs/sdcard.md, "Speed"): ACMD6 with 2, then the controller's width (bit 1 of +0x28). A card
+    // that does not take it is used on one line, as before; k[4183] says how many
+    k[4183] = 1;
+    if command(vio, k, 0x371a0000, k[4256] << 16) == 0 && command(vio, k, 0x061a0000, 2) == 0 {
+        mmio_write32(vio, b + 0x28, mmio_read32(vio, b + 0x28) | 2);
+        k[4183] = 4;
     }
     mmio_write32(vio, b + 0x30, 0xffffffff);
     if clock(vio, k, 25000000) != 0 {

@@ -45,6 +45,14 @@ was sent with `load` (docs/load.md): five builds, about 12 s each.
 | from a Mac on the network: `nc 192.168.1.69 7` | a line back unchanged; then 200,000 random bytes back unchanged in 1 s |
 | the same Mac, `nc 192.168.1.69 23` after `net shell on` | the kernel's shell: `about`, `uptime`, `mem`, `exit` |
 
+### The time a frame waited (2026-11-29)
+
+A ping from the second board, on the same cable, took 1 to 12 ms (100 of them: 1.0 at least, 6.0 the median, 12.0 at
+most, in steps of about a millisecond), where that board answers its own in 0.03 ms. The receive ring had no
+"buffers done" threshold set (its +0x24, which the send ring has as 1): with it at 0 the card said a frame was there
+only when its own time ran out. With 1 (`genet_start`), 100 pings: 0.126 ms at least, 0.133 the median, 0.158 at most.
+A `put` of the kernel (3,396,984 bytes over SSH) took 450 s before and 30 s after: the connection was waiting on it.
+
 ## What it took, besides the driver
 
 - **The card had no address.** The firmware on this card (April 2021) leaves the controller's address

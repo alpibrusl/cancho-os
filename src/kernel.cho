@@ -184,7 +184,7 @@ fn tick[&f, &s](cpu: &!f Cpu, k: &!s [int]) -> [cpu("cntv_cval_el0")] int {
 }
 
 // What the interrupt controller has pending, handled here and now.
-fn poll[&f, &mi, &s](cpu: &!f Cpu, irq: &!mi Mmio("0x8000000..0x8000420,0x8010000..0x8010014,0x40000040..0x40000064,0xff841000..0xff842014,0x107fff9000..0x107fffa014"), k: &!s [int]) -> [cpu("cntv_cval_el0"), mmio("0x8000000..0x8000420,0x8010000..0x8010014,0x40000040..0x40000064,0xff841000..0xff842014,0x107fff9000..0x107fffa014")] int {
+fn poll[&f, &mi, &s](cpu: &!f Cpu, irq: &!mi Mmio("0x8000000..0x8000420,0x8010000..0x8010014,0x40000040..0x40000064,0xff841000..0xff842014,0x107fff9000..0x107fffa014"), k: &!s [int]) -> [cpu("cntv_cval_el0"), cpu("cntvct_el0"), mmio("0x8000000..0x8000420,0x8010000..0x8010014,0x40000040..0x40000064,0xff841000..0xff842014,0x107fff9000..0x107fffa014")] int {
     if k[4] == 0 {
         return 0;
     }
@@ -198,6 +198,11 @@ fn poll[&f, &mi, &s](cpu: &!f Cpu, irq: &!mi Mmio("0x8000000..0x8000420,0x801000
             mmio_write32(irq, k[2] + 0x10, iar);
         }
     } else if mmio_read32(irq, 0x40000060) & 8 != 0 {
+        tick(cpu, k);
+    }
+    // a deadline more than a tick past with no interrupt seen for it: it is ticked anyway, so that the count goes on
+    // (on a real Pi 4 the interrupts once stopped coming after 6,240 s, and with them `restart`, which counts ticks)
+    if cpu_read(cpu, "cntvct_el0") - cpu_read(cpu, "cntv_cval_el0") > k[4] {
         tick(cpu, k);
     }
     return 0;
