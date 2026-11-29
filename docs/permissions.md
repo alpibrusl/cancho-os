@@ -248,6 +248,8 @@ What this part is not:
   ever. Whoever can answer for the time server's address can still make a day end early, or late by any date after
   the record's.
 - **Two rights of the six.** There is no `append`, `delete`, `purge` or `control` for an agent: no tool does them.
+  (Since 0.0.62 a third word, `own:<dir>`, names a directory whose files a program changes in place, with no versions:
+  [`own-files.md`](own-files.md).)
 - **No approval step** for what cannot be undone: an agent can do nothing of that kind yet.
 - **Owners and readers are not asked about grants.** Their sessions are as they were; a reader still may not write.
 - **A directory's short alias is another name.** A grant on `long-directory-name` does not cover the same directory

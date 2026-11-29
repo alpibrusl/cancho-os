@@ -133,8 +133,40 @@ pub fn read[&mv, &md, &s, &b](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0
 }
 
 // Sector `n` of the disk, written from `from`. 0, or 1.
+// ---- a power cut, made on purpose (docs/own-files.md, "Shown when") ------------------------------------------------
+// `disk cut <n>`, at the console: after `n` more sectors are written, every write is refused, as a card with no power
+// refuses it, and the kernel says so once. Two words before the read cache: 0 whether a cut is set (1) or has happened (2),
+// 1 the count of sectors written (k[4175]) at which it happens.
+pub fn cut_room() -> [] int {
+    return 2;
+}
+
+fn cut_at[&s](k: &!s [int]) -> [] int {
+    return cache_at(k) - cut_room();
+}
+
+pub fn cut_set[&s](k: &!s [int], n: int) -> [] int {
+    let c = cut_at(k);
+    k[c] = 1;
+    k[c + 1] = k[4175] + n;
+    return 0;
+}
+
+// Has the cut happened? Then nothing more reaches the disk until the board starts again.
+pub fn cut_done[&s](k: &!s [int]) -> [] bool {
+    return k[cut_at(k)] == 2;
+}
+
+fn cut_now[&s](k: &!s [int]) -> [] bool {
+    let c = cut_at(k);
+    if k[c] == 1 && k[4175] >= k[c + 1] {
+        k[c] = 2;
+    }
+    return k[c] == 2;
+}
+
 pub fn write[&mv, &md, &s, &b](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], n: int, from: &!b [byte]) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
-    if k[4170] == 0 || n < 0 || n >= k[4171] || len(from) < 512 {
+    if k[4170] == 0 || n < 0 || n >= k[4171] || len(from) < 512 || cut_now(k) {
         return 1;
     }
     if k[4170] == 2 {

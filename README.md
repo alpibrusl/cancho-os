@@ -36,12 +36,17 @@ and the same session lists a directory and hashes a file, with the board's uptim
 - **An agent's key:** a line of `KEYS.TXT` gives a key what it may read and what it may write, by directory. Its
   session runs only the tools, and everything they touch is asked about in one place
   ([docs/permissions.md](docs/permissions.md)). In QEMU, with OpenSSH; not yet on the board.
+- **A program's own files:** under a directory an `own:` word of `KEYS.TXT` names, a program changes its files in place,
+  as a database changes its pages, with no versions and a line in the record when one is made or removed. A power cut
+  after any sector it writes leaves the volume whole, by fsck's judgement ([docs/own-files.md](docs/own-files.md)). In
+  QEMU; not yet on the board.
 - **Not yet:** programs that keep running beside the shell, moving a servo, signed grants and approval, USB, the Pi 5 (its code is written
   from the board's device tree and has never run).
 
 | | |
 |---|---|
 | Files, versions, the record | [docs/permissions.md](docs/permissions.md), [docs/storage.md](docs/storage.md) |
+| A program's own files, changed in place | [docs/own-files.md](docs/own-files.md) |
 | The SD card | [docs/sdcard.md](docs/sdcard.md) |
 | A kernel sent over SSH; restart | [docs/update.md](docs/update.md), [docs/restart.md](docs/restart.md) |
 | SSH, the network, the Pi 4's Ethernet | [docs/ssh.md](docs/ssh.md), [docs/network.md](docs/network.md), [docs/genet.md](docs/genet.md) |

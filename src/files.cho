@@ -5,6 +5,7 @@ module files;
 import base;
 import fat;
 import disk;
+import keys;
 import ledger;
 import ssh_sha256 as sha;
 
@@ -276,6 +277,22 @@ fn put_version[&mc, &s, &v](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3
 // program, cancho-tools' `write`, through `store_as` below: the shell has no command that writes one blind.)
 // What a file held is never lost by the first three: `remove` leaves it in `OLD`
 // under a number, and the name is changed last. `purge` is the one that gives clusters back.
+// Is the path `text[from..to]` under a directory an `own:` word of KEYS.TXT names (docs/own-files.md)? Then it is a program's
+// own: no version is kept of it, and the shell's writer does not change it.
+pub fn own_name[&mv, &md, &s, &r](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], text: &r [byte], from: int, to: int) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] bool {
+    if from < 0 || to > len(text) || to <= from {
+        return false;
+    }
+    var yes = false;
+    region r {
+        let file = alloc_slice[r](2048, byte_of(0));
+        let gr = alloc_slice[r](keys.grant_room(), 0);
+        let n = get(vio, dma, k, "KEYS.TXT", file);
+        yes = n > 0 && keys.own_lines(file, n, gr) > 0 && keys.owns(gr, text[from..to]);
+    }
+    return yes;
+}
+
 fn change[&mc, &mv, &md, &s, &r](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], text: &r [byte], n: int, what: int, who: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
     region r {
         let sec = alloc_slice[r](512, byte_of(0));
@@ -309,6 +326,8 @@ fn change[&mc, &mv, &md, &s, &r](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000
             disk.put_why(con, k, why);
         } else if what < 4 && (mid >= n - 1 || mid == first) {
             base.puts(con, k, "usage: copy <from> <to>\r\n");
+        } else if what < 4 && own_name(vio, dma, k, text, mid + 1, n) || what == 4 && own_name(vio, dma, k, text, first, n) {
+            base.puts(con, k, "that is a program's own: it is changed by the program, not by the shell (docs/own-files.md)\r\n");
         } else if ledger.ready(con, vio, dma, k, sec, tab, rtab, info, name, out, o, w, who) != 0 {
             // `ready` said why
         } else if what != 5 && paths(con, vio, dma, k, sec, rtab, info, name, out, o, text, first, mid, n, what, pd) != 0 {
@@ -583,6 +602,10 @@ pub fn store[&mc, &mv, &md, &mg, &s, &r, &h](con: &!mc Mmio("0x9000000..0x900004
 // bytes in memory are taken as they are (`want` is not read): they are still read back from the disk and compared
 // before the name means them.
 pub fn store_as[&mc, &mv, &md, &mg, &s, &r, &h, &a](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), stage: &!mg Mmio("0x820000..0x1020000,0x40820000..0x41020000"), k: &!s [int], text: &r [byte], from: int, to: int, at: int, size: int, want: &h [byte], who: int, action: &a [byte], check: bool) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+    if own_name(vio, dma, k, text, from, to) {
+        base.puts(con, k, "that is a program's own: it is changed by the program, not by the shell (docs/own-files.md)\r\n");
+        return 1;
+    }
     var done = 1;
     region r {
         let sec = alloc_slice[r](512, byte_of(0));

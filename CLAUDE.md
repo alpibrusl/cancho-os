@@ -136,7 +136,7 @@ Rules of the road
   `network.net_pump` while they wait (kind 7; `close` is the files' own). `may_connect` is the one place a connection is
   allowed: console and owner any, reader none, agent its `net:` grants (`keys.net_allows`; `covers`/`reaches` skip
   kind 3). The log of connections is at `ksys.log_at()` in `h`; `hosted` closes what is left and writes a record line
-  each (`ledger.note_counts`). Program 4 is `fetch`, 5 `cancho`, 6 `serve`; tools start at `first_tool()` (7). The TCP table has 32 places.
+  each (`ledger.note_counts`). Program 4 is `fetch`, 5 `cancho`, 6 `serve`, 7 `pages`; tools start at `first_tool()` (8). The TCP table has 32 places.
   `./netout.sh` is the test; its capture (filter-dump) is the judge of "refused before a packet leaves".
 - How a program is run lives in `src/run.cho` (program numbers, `hosted`, the connection log into the record);
   kernel.cho was split to stay under 2,000 lines. The block also lends SSH's `si`/`sb` (19 values of the 20): over SSH
@@ -202,8 +202,13 @@ Rules of the road
   the shell has no `write` or `append` (do not bring them back: they wrote over a file blind). A program never
   writes the disk: it makes a draft in memory and the rename of the draft is one call of `files.store_as`, `put`'s
   writer (read back, old contents to OLD, a line in the record, the name last). `move` is `files.rename`, a name changed and never over
-  another. Do not give `ksys` a third way to change the disk; what it refuses (renaming or removing a file of the disk, adding to one, the kernel's own names)
-  is listed in the doc. `k[4267]` silences `putc` while that writer runs. A program's input is `ksys.key`: typed until Ctrl-D at the
+  another. Do not give `ksys` a fourth way to change the disk; what it refuses (renaming or removing a file of the disk, adding to one, the kernel's own names)
+  is listed in the doc. The third way is the one exception, decided by the owner (docs/own-files.md, cancho-os#55): a file under a
+  directory an `own:` word of KEYS.TXT names is a program's own, changed in place by `src/own.cho` (no versions, `own-make` and
+  `own-remove` in the record, every sector on the disk before a call answers, the length written last when a file grows and first
+  when it shrinks). `ksys` asks `own.owned` before it takes that path, and nothing outside such a directory is changed in place.
+  `files.own_name` makes the shell's writer refuse one. `tests/own.py` and `./own-cut.sh` (a power cut after every sector, `disk
+  cut <n>` at the console) are the judges; a change to own.cho is believed when both pass. `k[4267]` silences `putc` while that writer runs. A program's input is `ksys.key`: typed until Ctrl-D at the
   console (`'^D'` in test.sh), or collected by the shell from an `ssh host command` until the client closes its side
   (`k[4268]`..`k[4272]`, `takes_input` in kernel.cho); stage memory is cut in three: a draft, the input, the kept line. A tool that writes must not be in
   `reading` (kernel.cho): a key that may only read is refused it by the shell.
