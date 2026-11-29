@@ -82,20 +82,25 @@ say 'net ssh on' 4
 } > build/agents-shell.out
 as "$OWNER" 'cat LOG.TXT' > build/agents-log.out
 # programs that stay (docs/programs.md, 12d): the owner starts one that waits; the agent starts two tools, sees only
-# its own, may not end the owner's or start `fail`; what its tools change is under its grant, and the record names it
+# its own, may not end the owner's or start `fail`; what its tools change is under its grant, and the record names it.
+# Every line that runs a program is given a number too (docs/programs.md, 13c): the numbers are read from the answers.
+number() { grep -o '"program":[0-9]*' "$1" | head -1 | cut -d: -f2; }
+as "$OWNER" 'start fail wait' > build/agents-start.out
+first=$(number build/agents-start.out)
 {
-    as "$OWNER" 'start fail wait'
-    as "$AGENT" 'start move WORK/OUT/DONE.TXT D2.TXT'
+    cat build/agents-start.out
+    as "$AGENT" 'start move WORK/OUT/DONE.TXT D2.TXT' > build/agents-move.out
+    cat build/agents-move.out
     as "$AGENT" 'start move WORK/OUT/D2.TXT DONE.TXT'
     as "$AGENT" 'start fail wait'
-    as "$AGENT" 'end 1'
-    as "$AGENT" 'said 2'
+    as "$AGENT" "end $first"
+    as "$AGENT" "said $(number build/agents-move.out)"
 } > build/agents-programs.out
 as "$AGENT" programs > build/agents-theirs.out
 {
     as "$OWNER" programs
-    as "$OWNER" 'end 1'
-    as "$OWNER" 'end 1'
+    as "$OWNER" "end $first"
+    as "$OWNER" "end $first"
     as "$OWNER" 'cat LOG.TXT'
 } > build/agents-owner.out
 # the grant to write is taken away: the owner writes the file again with `read:` where `write:` was
@@ -154,8 +159,8 @@ grep -q '"path":"WORK/OUT/DONE.TXT","to":"WORK/OUT/D2.TXT","changed":true' build
 [ "$(grep -c '"type":"program"' build/agents-theirs.out)" = 2 ] || ok=1
 grep -q '"line":"fail wait"' build/agents-theirs.out && ok=1
 [ "$(grep -c '"type":"program"' build/agents-owner.out)" = 3 ] || ok=1
-grep -q '"program":1,"changed":true,"was":"waiting"' build/agents-owner.out || ok=1
-grep -q '"program":1,"changed":false' build/agents-owner.out || ok=1
+grep -q "\"program\":$first,\"changed\":true,\"was\":\"waiting\"" build/agents-owner.out || ok=1
+grep -q "\"program\":$first,\"changed\":false" build/agents-owner.out || ok=1
 [ "$(grep -c ' key:[0-9a-f]* agent start move ' build/agents-owner.out)" = 2 ] || ok=1
 grep -q ' key:[0-9a-f]* agent move WORK/OUT/D2.TXT WORK/OUT/DONE.TXT ' build/agents-owner.out || ok=1
 grep -q ' key:[0-9a-f]* owner end fail ' build/agents-owner.out || ok=1

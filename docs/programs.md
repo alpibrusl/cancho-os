@@ -1,6 +1,6 @@
 # Programs that stay, and programs that fail
 
-> **Status: slices 1 and 2 built (0.0.56); slices 1 to 3 built (0.0.57); section 12 is slice 3.** For #52 (a program that keeps running beside the shell) and #53 (a
+> **Status: slices 1 to 4 built (0.0.58); section 12 is slice 3, section 13 slice 4.** For #52 (a program that keeps running beside the shell) and #53 (a
 > program that fails ends alone), of the epic #60. Every number here says how it was got; what was not measured is
 > listed in section 8. The compiler changes it asks for are described, not made. Section 11 was left to the owner,
 > who took what it proposed (2026-11-28); it now says what was decided.
@@ -549,6 +549,8 @@ Each boots in QEMU in CI. The first two are the compiler's and change nothing a 
    files started together both end with the SHA-256 `sha256sum` gives, and while they run a third session's
    `about` is answered within a bound; the bound is measured from the other machine, a hundred times, and written
    here. `fail spin` is still ended by the watchdog, on a real board.
+
+   *Built* (2026-11-29, 0.0.58; section 13; cancho `docs/bare-system.md` 11g). See 13f.
 5. **A program that serves** (with #54). A program in `src/programs.cho` that answers what it is sent, on a port.
    *Shows:* twenty connections of Linux's `nc` at once, each given back its bytes, while files are listed over
    SSH and a second program runs; the shell's bound measured again. `end` of it: every `nc` sees its connection
@@ -760,3 +762,151 @@ As 12b and 12c say, with these differences, each found while building it:
 
 **Not measured yet** (section 8 still wants them): a switch on a real Pi 4, and one pass of the shell's loop with
 nothing to do.
+
+## 13. Slice 4 in detail: the kernel's turn at any call (proposed and decided 2026-11-29)
+
+Decision 6 (section 11) says what slice 4 is: the kernel takes its turn after 10 ms, at the program's next call of
+`ksys`, and a program that asks for nothing is still the watchdog's. Slice 3 built the leaving and the coming back for
+two calls; slice 4 makes it every call. Two pull requests again, cancho first, and five choices for the owner (13e).
+
+### 13a. What is there after slice 3 (0.0.57)
+
+- **Two calls may be "later"**: `getchar` and `poller_wait` (cancho `docs/bare-system.md` 11f). Every other call
+  of a program runs to its end inside `ksys`, however long it takes.
+- **A started program is entered once and runs until it waits or ends.** `start hash BIG.BIN` holds the board for
+  the whole file: nothing else is answered until it is done.
+- **A line's program holds its session and the board** until it ends (12e, choice 2).
+- **`hash` reads 64 KiB a call** (cancho-tools `tools/hash/hash.cho`): 256 calls for 16 MB. **`peek`, under `cat`,
+  asks for its whole file in one read** (up to 16 MB, decision 8's note): one call.
+- **One SSH connection at a time** has the shell (`docs/ssh.md`, "The shape"); the console is the other way in.
+- **A program may not wait while it has a draft** (12f): the draft is in `stage`, which is the kernel's, one for all.
+
+### 13b. The compiler (alpibrusl/cancho)
+
+1. **"Later" after every call.** Each function the system block writes for a call (`system_glue`, `system_files`:
+   all 30) checks the answer for the least whole number, as ops 3 and 30 do now, and leaves the block by
+   `@cancho_runs_waiter`; entered again, it asks again from `lent`. `stat` asks three times, so each of its three
+   asks gets its own check. With no program running, or with no `runs` block in the module, nothing changes: the
+   check is a compare and a branch never taken.
+2. **The rule a lent function keeps**: it answers "later" before it has done anything, so that asking again is
+   the same as asking once. That is the kernel's to keep, not the compiler's to check; the compiler's document says
+   it.
+3. **A probe and a test**: `tests/probes/bare_runs_turns.cho`, two programs that each write a letter in a loop of
+   `clock` calls; the system answers "later" every third call; the serial shows the letters interleaved in the
+   order the probe's kernel entered them, and each program's count at the end is its own.
+4. **Measured**: the size of `bare_runs.cho`'s object before and after, and the time of a call with the check, in
+   QEMU, from the counter.
+
+### 13c. The kernel (here)
+
+- **A turn.** When a program is entered, its entry gets the time (`k[e + 13]`, now unused while it is alive). Each
+  lent function of `ksys` begins with `turn(k, now)`: if a program is inside, has had 10 ms, and holds no draft, the
+  function answers "later" and the entry's `until` becomes now, so it is due at once. Nothing else in `ksys`
+  changes.
+- **Whose turn.** The shell's loop is as slice 3 built it: one pass of `getc`, then the due program whose `until` is
+  the oldest. A program that was given a turn is due at once, so two that compute go in turn, with a pass of the
+  shell between each 10 ms.
+- **A line's program gets turns too** (13e, choice 2): it is entered as a program that stays whose output goes to
+  its session (as now), and the session reads its next line only when the program has ended. The console and
+  other programs go on meanwhile. Over SSH the connection is still turned (window, keep-alive), and nothing typed is
+  taken as a line until then.
+- **What does not get a turn**: a program with a draft (until the draft is stored or dropped; 13e, choice 4), and
+  one call that is long (`peek`'s one read of a whole file: 13e, choice 3).
+- **`fail spin`** asks for nothing, so it gets no turn; `watch on` still ends it on a real board.
+
+### 13d. Shown, and judged
+
+- In QEMU as `virt`, a disk with two files of 16 MB made by another machine: `start hash A.BIN` and
+  `start hash B.BIN` answered at once; `programs` lists both as running; both end with the SHA-256 `sha256sum`
+  gives; and while they run, `about` over the same SSH session is answered a hundred times, each answer's time
+  measured by the client (OpenSSH, from a script on the other machine) and the largest written here. The bound
+  expected: two turns of 10 ms and a pass of the shell, about 25 ms.
+- The same with `hash A.BIN` typed as a line over SSH, and `about` at the console meanwhile.
+- `fail spin` on the real Pi 4 with `watch on`: the watchdog still ends it.
+- Everything slice 3 shows, unchanged; the seven tools' answers the same bytes as on another machine.
+- **Measured and written here:** the same two hashes and the bound on the real Pi 4; the time of a turn (leaving
+  and entering again) from the counter, in QEMU and on the board.
+
+### 13e. Decided (2026-11-29)
+
+The owner took all five as proposed.
+
+
+1. **Every call may be "later"**, against a list of the calls that may. Proposed: every call. A list is one more
+   thing to keep in step with the kernel, and the rule of 13b, 2 makes every call safe to ask again.
+2. **A line's program gets turns in slice 4**, against only started ones. Proposed: in slice 4, as 12e, choice 2
+   said it would be. Without it, `hash BIG.BIN` typed over SSH still holds the console.
+3. **A long call is not cut.** `peek`'s one read of a whole file is one call and gets no turn inside it. The
+   other way is a read that answers what it has after 10 ms (a short read, which the language's `file_read`
+   allows); proposed: not now, since `peek` would have to be read for whether it takes a short read, and that is
+   cancho-tools' to change.
+4. **No turn while a draft is open**, against a draft kept in the program's own block. Proposed: no turn, as slice 3
+   has it; a draft in the block is the program's memory changing who owns the bytes, which belongs with `fail draft`
+   (slice 6's row change).
+5. **One SSH connection stays.** Proposed: yes; a second at once is `inet`'s and sshd's change, not this slice's,
+   and the console is the second way in that the bound is measured beside.
+
+### 13f. Built (2026-11-29, 0.0.58)
+
+As 13b and 13c say, with these differences, each found while building it:
+
+- **A line's program is an entry of the table**, filled as `start` fills one (`run.fill`), entered by `run.enter`,
+  and freed when it ends. Its output goes to its session; its input (the console's keys, or what an SSH client sent)
+  is kept in the entry across its turns (`ksys.input_of`). So a line is given a number too: `programs` lists it while
+  it is away, and `end` ends it (its session is then given the status of a program that failed).
+- **The holds** are two words: `k[4178]` the console's, `k[4159]` SSH's (sshd.cho reads it, and does not import the
+  table). While the console is held `getc` leaves the keys in the UART for the program; while SSH is held sshd
+  neither takes nor throws away what is typed, and a `ssh host command` session does not end until the program has.
+  If the SSH connection goes while its program is away, the program stays as a started one does (`run.loose`).
+- **`key` at the console, with nothing typed**, is "later" too, so that a line that reads its input does not hold
+  the board while a person thinks.
+- **A turn waits for nothing.** A program given a turn is due at once (`ksys.soon`); `enter` clears the mark, so
+  that a `poller_wait` asked again is a new wait, not one whose time has come. `programs` shows it as `running`,
+  with the turns it was given.
+- **`getc` asks for a program that can go on after its pass of the network**, not before, so that two programs
+  that are always due do not keep the SSH session from being served.
+- **An entry holds 1,024 bytes of its line** (an SSH line's length), against 256: a line's program entered again
+  has all of it. `start` with a line longer than its room is refused (`programs.line-too-long`); before, it trapped
+  in the kernel's own code.
+- **The image** is 3,377,208 bytes, of which slice 4 is 4,112 bytes and more: it was 3,368,792 bytes with the same
+  compiler before slice 4. The rest since 0.0.57's 892,608 is cancho's own compiler, which grew on its main (program
+  5, `cancho`).
+
+**Shown, in QEMU as `virt`** (`tests/turns.py`, the step "the kernel's turn at any call" in CI), two files of 16 MB
+of random bytes on a FAT16 volume another machine made:
+
+| | LLVM | cancho's own backend |
+|---|---|---|
+| `start hash A.BIN`, `start hash B.BIN` | answered at once, `running` | the same |
+| `about` over the same SSH session, 100 times, timed by the client | min 22.2, median 23.5, p95 24.8, max 27.6 ms | min 19.5, median 35.5, p95 37.7, max 38.7 ms |
+| each hash | 3.0 s, 128 turns, the SHA-256 `hashlib` gives | 4.7 s, 142 and 144 turns, the same |
+| `ssh host 'hash A.BIN'` with `about` typed at the console meanwhile | 11 answers at the console, the longest 12.6 ms; status 0, the right hash | 69 answers, the longest 19.8 ms; the same |
+
+The bound 13d expected (two turns of 10 ms and a pass of the shell, about 25 ms) is what LLVM's kernel gives. A
+turn, leaving and entering again with a pass of the shell between, is at most the 2.2 ms over 20 ms of the least
+`about`, measured from the client and so with SSH's own time in it. Also shown: a line at the console that reads
+its input (`write --stdin`, typed and ended with Ctrl-D); a line over SSH that reads 266,669 bytes and writes them,
+whose SHA-256 is `shasum`'s; `./agents.sh`, `./keys.sh` and `./authority.sh` (with `docs/authority.txt` unchanged);
+every check of slice 3's step.
+
+**On the real Pi 4** (2026-11-29, over SSH through the second board), with the two files already on its card that
+are the same 2,228,800 bytes (`start4.elf` and its copy), against 16 MB in QEMU, so as not to write 32 MB to the
+card the board boots from:
+
+| | |
+|---|---|
+| `about`, 100 times, nothing running | min 4.8, median 6.2, p95 11.0, max 15.8 ms |
+| `about`, 100 times, both hashes running | min 4.8, median 7.4, p95 369.1, max 491.6 ms |
+| each hash | 11.5 and 10.9 s, 34 turns each; the two SHA-256 the same |
+
+**What the board shows that QEMU did not:** a turn comes between two calls, and on the board one call, a read of
+64 KiB from the SD card, takes about 330 ms (2,228,800 bytes in 34 turns of one read each). So the bound on a real
+board is the longest call, not the 10 ms: 13e's choice 3 (a long call is not cut), measured. A read that answers
+what it has after 10 ms, which the language's `file_read` allows, is what would bring it down; `hash` reads until
+the end, so it would take a short read, and `peek` would have to be read for it first (cancho-tools).
+
+`fail spin` with `watch on` (BOOT.TXT) on the board: the session stopped answering, the watchdog reset the board
+after about 15 seconds, BOOT.TXT brought it back on 0.0.58, and the record said all of its 115 lines follow.
+
+**Not measured yet:** a turn from the counter on the board (the least `about` above is SSH's time and the shell's
+together); the SHA-256 of the board's two files by another machine.
