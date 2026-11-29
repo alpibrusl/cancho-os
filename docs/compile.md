@@ -140,7 +140,9 @@ as data, a file with no `main`, a file not there, no file at all):
   prompt against the same;
 - `check netpeer.cho inet.cho` is answered `programs.memory`, and the console goes on.
 
-Locally, with `COMPILER=/path/to/cancho` and the stamped compiler of N10: both backends passed every comparison.
+Locally, with `COMPILER=/path/to/cancho` and the stamped compiler of N10: both backends passed every comparison,
+and the steps around programs and tools (the lent system, the disk, the tools against this machine's, writing,
+renaming, a program that goes wrong, a whole answer over SSH, the keys, an agent's key) still pass, both ways.
 
 ## 8. What is left, for the next step
 
@@ -150,5 +152,6 @@ Locally, with `COMPILER=/path/to/cancho` and the stamped compiler of N10: both b
   next step's first.
 - `--std-dir` would read the library from the card instead of the image (886 KB of constants); with the state as
   it is it changes nothing, so it is not done.
-- Not tried: `./keys.sh` and `./agents.sh` with the compiler (a reader's key and an agent's run it by the rules
-  above); a real board.
+- `./keys.sh` has a reader's key run `check` over SSH (it is not refused; the file it names is not cancho, and
+  the compiler says so). An agent's key running it is not tested: `./agents.sh` passes, without it.
+- Not tried on a real board.
