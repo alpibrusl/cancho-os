@@ -761,7 +761,7 @@ As 12b and 12c say, with these differences, each found while building it:
 **Not measured yet** (section 8 still wants them): a switch on a real Pi 4, and one pass of the shell's loop with
 nothing to do.
 
-## 13. Slice 4 in detail: the kernel's turn at any call (proposed 2026-11-29)
+## 13. Slice 4 in detail: the kernel's turn at any call (proposed and decided 2026-11-29)
 
 Decision 6 (section 11) says what slice 4 is: the kernel takes its turn after 10 ms, at the program's next call of
 `ksys`, and a program that asks for nothing is still the watchdog's. Slice 3 built the leaving and the coming back for
@@ -825,7 +825,10 @@ two calls; slice 4 makes it every call. Two pull requests again, cancho first, a
 - **Measured and written here:** the same two hashes and the bound on the real Pi 4; the time of a turn (leaving
   and entering again) from the counter, in QEMU and on the board.
 
-### 13e. For the owner
+### 13e. Decided (2026-11-29)
+
+The owner took all five as proposed.
+
 
 1. **Every call may be "later"**, against a list of the calls that may. Proposed: every call. A list is one more
    thing to keep in step with the kernel, and the rule of 13b, 2 makes every call safe to ask again.
