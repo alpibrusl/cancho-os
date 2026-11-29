@@ -14,7 +14,8 @@ jobs:
     # alpibrusl/cancho#849). Both are required. Until 0.0.54 the kernel built natively was past the 2 MB below the tables
     # (board/*.layout's `limit`); since 0.0.55 the tables are at 8 MB (docs/memory.md). The native run was allowed to fail
     # until a whole run of it passed on this runner (cancho-os#70's push run, 2026-11-28) and cancho's main had N9's smaller
-    # code (cancho#879: the kernel 1,466,608 bytes natively).
+    # code (cancho#879: the kernel 1,466,608 bytes natively). A program's own block (#71, `runs`) was refused by that backend
+    # until cancho#881; with it the kernel of 0.0.55 is 1,482,992 bytes natively.
     name: boot in qemu (${{ matrix.backend }})
     runs-on: ubuntu-24.04
     strategy:

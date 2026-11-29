@@ -14,6 +14,7 @@
   2026-11-28, 0.0.55: the tables moved to 8 MB and the stage grew to 8 MB (docs/memory.md, the owner's
   decision): the native image of cancho's main, 2,842,864 bytes as CI builds it, is placed and boots, measured in QEMU.
   With cancho#879 (N9, slice 3) it is 1,466,608 bytes, and CI's native run is required, no longer allowed to fail.
+  The `runs` block of #71 was refused by the native backend until cancho#881: with it the native image is 1,482,992 bytes.
 
 ## Tracks
 1. **Pi kernel (this repo, active).**
