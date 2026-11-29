@@ -911,7 +911,7 @@ after about 15 seconds, BOOT.TXT brought it back on 0.0.58, and the record said 
 **Not measured yet:** a turn from the counter on the board (the least `about` above is SSH's time and the shell's
 together); the SHA-256 of the board's two files by another machine.
 
-## 14. Slice 5 in detail: a program that serves (proposed 2026-11-29)
+## 14. Slice 5 in detail: a program that serves (proposed and decided 2026-11-29)
 
 Section 9 gives slice 5 with #54: a program that answers on a port, twenty connections of Linux's `nc` at once, while
 files are listed over SSH and a second program runs; and `end` of it closes every one. Two pull requests again,
@@ -982,7 +982,10 @@ cancho first, and six choices for the owner (14e).
 - **Measured and written here**: the time to echo 1 KiB on one connection while nineteen are open, from the client;
   the same on the real Pi 4.
 
-### 14e. For the owner
+### 14e. Decided (2026-11-29)
+
+The owner took all six as proposed.
+
 
 1. **Which ports.** Proposed: an owner and the console any port from 1024 that the kernel does not use, an agent only
    what `listen:` grants, a reader none. The other way: no grants for listening, owners only.
