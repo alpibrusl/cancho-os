@@ -107,6 +107,7 @@ with the power cut and restored:
 |---|---|---|---|
 | one data line, 25 MHz (the controller at 100 MHz, divided by 4), one block a command (CMD17) | 866 us | 576 KB/s | 10 to 11 s |
 | four data lines (ACMD6), the same clock and commands | 845 us | 591 KB/s | 7 s |
+| and four windows of 16 sectors, each filled by one CMD18 (below) | 125 us | 3,983 KB/s | 1 s |
 
 At 25 MHz a block of 512 bytes is 164 us of data on one line and 41 us on four, so neither is where the time goes:
 about 800 us of each read is the card's own wait before it answers a command for one block. Four lines are kept
@@ -122,6 +123,12 @@ retried as such: the sector is read with CMD17, as before.
 
 The gain expected, from the numbers above: a window of 16 is one wait and 16 blocks of 41 us, about 1.5 ms, where 16
 single reads are 13.5 ms.
+
+**Built, and measured on the board** (0.0.61, 2026-11-29): `disk speed` 256 sectors in 32,133 us, 125 us a sector, 3,983
+KB/s; `hash start4.elf` 1 s (it was 10 to 11 s), with the same SHA-256 as every read of it before. The record's 131
+lines follow. In QEMU a window is slower than single reads (83 against 46 us a sector), which is QEMU's to say, not a
+card's: the CI's steps on a Pi 3's card (read, write over a file, copy, remove, read back; `fsck.fat` and `mcopy` the
+judges) go through the windows.
 
 ## What was not done
 

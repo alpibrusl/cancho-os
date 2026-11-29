@@ -118,7 +118,7 @@ pub fn read[&mv, &md, &s, &b](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0
         return 1;
     }
     if k[4170] == 2 {
-        return sdcard.read(vio, k, n, into);
+        return cached(vio, k, n, into);
     }
     if request(vio, dma, k, n, false) != 0 {
         return 1;
@@ -139,7 +139,11 @@ pub fn write[&mv, &md, &s, &b](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..
     }
     if k[4170] == 2 {
         k[4175] = k[4175] + 1;
-        return sdcard.write(vio, k, n, from);
+        let w = sdcard.write(vio, k, n, from);
+        if w == 0 {
+            written(k, n, from);
+        }
+        return w;
     }
     let q = k[14] + 0x817000;
     var i = 0;
@@ -994,5 +998,93 @@ pub fn speed[&f, &mc, &mv, &md, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9
         base.puts(con, k, " data lines");
     }
     return base.puts(con, k, "\r\n");
+}
+
+// ---- the SD card's sectors, read for several at once (docs/sdcard.md, "Speed") ----
+// Four windows of `window()` consecutive sectors, in the words of `k` before the ports listened on: for each, its first
+// sector, how many it holds (0: none), and when it was last used; then a count of uses; then the sectors, 128 words each.
+
+pub fn windows() -> [] int {
+    return 4;
+}
+
+pub fn window() -> [] int {
+    return 16;
+}
+
+pub fn cache_room() -> [] int {
+    return 3 * windows() + 1 + windows() * window() * 128;
+}
+
+fn cache_at[&s](k: &!s [int]) -> [] int {
+    return len(k) - network.listen_room() - cache_room();
+}
+
+// Sector `n` from a window that holds it, or into the window used longest ago, filled from `n` on with one command; if
+// that fails, read alone as before.
+fn cached[&mv, &s, &b](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), k: &!s [int], n: int, into: &!b [byte]) -> [mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+    let c = cache_at(k);
+    let uses = c + 3 * windows();
+    var w = 0;
+    var oldest = 0;
+    while w < windows() {
+        let first = k[c + w * 3];
+        let count = k[c + w * 3 + 1];
+        if count > 0 && n >= first && n < first + count {
+            k[uses] = k[uses] + 1;
+            k[c + w * 3 + 2] = k[uses];
+            return copy_out(k, uses + 1 + (w * window() + n - first) * 128, into);
+        }
+        if k[c + w * 3 + 2] < k[c + oldest * 3 + 2] {
+            oldest = w;
+        }
+        w = w + 1;
+    }
+    var count = window();
+    if n + count > k[4171] {
+        count = k[4171] - n;
+    }
+    k[c + oldest * 3 + 1] = 0;
+    if count < 2 || sdcard.read_many(vio, k, n, count, uses + 1 + oldest * window() * 128) != 0 {
+        return sdcard.read(vio, k, n, into);
+    }
+    k[c + oldest * 3] = n;
+    k[c + oldest * 3 + 1] = count;
+    k[uses] = k[uses] + 1;
+    k[c + oldest * 3 + 2] = k[uses];
+    return copy_out(k, uses + 1 + oldest * window() * 128, into);
+}
+
+fn copy_out[&s, &b](k: &!s [int], at: int, into: &!b [byte]) -> [] int {
+    var i = 0;
+    while i < 128 {
+        let v = k[at + i];
+        into[i * 4] = byte_of(v & 255);
+        into[i * 4 + 1] = byte_of(v >> 8 & 255);
+        into[i * 4 + 2] = byte_of(v >> 16 & 255);
+        into[i * 4 + 3] = byte_of(v >> 24 & 255);
+        i = i + 1;
+    }
+    return 0;
+}
+
+// Sector `n` was written, as `from` has it: a window that holds it holds that now.
+fn written[&s, &b](k: &!s [int], n: int, from: &!b [byte]) -> [] int {
+    let c = cache_at(k);
+    let uses = c + 3 * windows();
+    var w = 0;
+    while w < windows() {
+        let first = k[c + w * 3];
+        if k[c + w * 3 + 1] > 0 && n >= first && n < first + k[c + w * 3 + 1] {
+            let at = uses + 1 + (w * window() + n - first) * 128;
+            var i = 0;
+            while i < 128 {
+                k[at + i] = int_of(from[i * 4]) | int_of(from[i * 4 + 1]) << 8 | int_of(from[i * 4 + 2]) << 16 | int_of(from[i * 4 + 3]) << 24;
+                i = i + 1;
+            }
+        }
+        w = w + 1;
+    }
+    return 0;
 }
 

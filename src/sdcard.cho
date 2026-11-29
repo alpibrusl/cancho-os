@@ -253,6 +253,43 @@ pub fn read[&mv, &s, &b](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f30
     return 0;
 }
 
+// `count` sectors from `n` with one command (CMD18, stopped by the controller's own CMD12), each into 128 words of `k`
+// from `to`, four bytes a word as the data register gives them (docs/sdcard.md, "Speed"). 0, or 1.
+pub fn read_many[&mv, &s](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), k: &!s [int], n: int, count: int, to: int) -> [mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+    let b = k[4172];
+    var at = n;
+    if k[4257] == 0 {
+        at = n * 512;
+    }
+    mmio_write32(vio, b + 0x04, count << 16 | 512);
+    // CMD18, with the count of blocks, more than one, read, and CMD12 sent by the controller after the last
+    if command(vio, k, 0x123a0036, at) != 0 {
+        return 1;
+    }
+    var blk = 0;
+    while blk < count {
+        let got = happened(vio, b, 0x8020, 50000000);
+        if got == 0 || got & 0x8000 != 0 {
+            again(vio, b, 26);
+            return 1;
+        }
+        mmio_write32(vio, b + 0x30, 0x20);
+        var i = 0;
+        while i < 128 {
+            k[to + blk * 128 + i] = mmio_read32(vio, b + 0x20);
+            i = i + 1;
+        }
+        blk = blk + 1;
+    }
+    let done = happened(vio, b, 0x8002, 50000000);
+    if done == 0 || done & 0x8000 != 0 {
+        again(vio, b, 26);
+        return 1;
+    }
+    mmio_write32(vio, b + 0x30, 2);
+    return 0;
+}
+
 // Sector `n`, written from `from`. 0 when the card has finished storing it, or 1.
 pub fn write[&mv, &s, &b](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), k: &!s [int], n: int, from: &!b [byte]) -> [mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
     let b = k[4172];
