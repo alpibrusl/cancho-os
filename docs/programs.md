@@ -1055,7 +1055,7 @@ slices 3 and 4 pass.
 **Not shown yet:** connections forwarded by OpenSSH (#54 names them); `tcp_listen_on`; the capture of the board's
 own network (on the board, the clients' ends are the judge).
 
-## 15. Slice 6 in detail: who a program is (proposed 2026-11-29)
+## 15. Slice 6 in detail: who a program is (proposed and decided 2026-11-29)
 
 Section 9 gives slice 6: the entry's who and grants in `may` and in the record, and grants read again while a program
 runs; decision 4 (section 11) says a program whose key is taken out of `KEYS.TXT` is ended, why `revoked`. Slice 3 put
@@ -1113,7 +1113,10 @@ request, here only, and six choices for the owner (15e).
   `files.store_as`); the next one meets the new grant.
 - The keys built into the image cannot be taken out by `KEYS.TXT`: they are the owner's way back.
 
-### 15e. For the owner
+### 15e. Decided (2026-11-29)
+
+The owner took all six as proposed.
+
 
 1. **When grants are read again.** Proposed: at every change of `KEYS.TXT`, and once a minute for `until:`. The other way
    is at every entry of a program, which reads the file from the card at every turn (on the Pi 4 a read of a sector is
