@@ -1,0 +1,280 @@
+edition 14;
+
+module table;
+
+import inet;
+import keys;
+import network;
+
+// table.cho -- where a program's state is (docs/programs.md, sections 12 to 15): the handles a hosted program has open
+// (`h`, and a copy of them in each entry), the table of programs in `k` after the grants, and what the shell's loop asks
+// of it (`due`, `ready`) without entering a program. It lends nothing: `ksys` does, and imports this. Moved out of
+// `ksys.cho` in slice 6, which had come to the rule's 2,000 lines.
+
+pub fn handles() -> [] int {
+    return 24;
+}
+
+// After the handles, in `h`: for each, the path of what it is from the top of the disk, its length and then 256
+// bytes (`paths`); and the draft (`draft`), a file a program is writing that the disk does not have yet.
+pub fn handle_room() -> [] int {
+    return log_at() + 1 + connections_logged() * 68;
+}
+
+pub fn paths() -> [] int {
+    return handles() * 6;
+}
+
+// The draft: place 0 is whether there is one, 1 how many bytes it has, 2 how long its path is, and from 3 its path.
+// Its bytes wait in `stage`, where a file sent with `put` waits (docs/update.md).
+pub fn draft() -> [] int {
+    return paths() + handles() * 257;
+}
+
+pub fn connections_logged() -> [] int {
+    return 32;
+}
+
+pub fn log_at() -> [] int {
+    return draft() + 3 + 512;
+}
+
+// ---- programs that stay (docs/programs.md, section 12) ----------------------------------------------------------
+// After the grants, `k` has the table of programs: four entries, one for each block of 64 MB (run.cho), each of
+// `entry_size()` words. In an entry: 0 its state (0 never used, 1 alive, 2 ended, 3 failed, 4 ended by `end`, 5 held by
+// a line being run), 1 its number, 2 which program (`run.program`), 3 the role of who started it (k[4179]), 4 whether
+// that was a key (k[4153]), 5 6 the key (k[4184], k[4185]), 7 whether it was over SSH (k[26]), 8 when it started (ms),
+// 9 what it waits for (-2 nothing, -1 no end of time, else the time it waits until, ms), 10 the value it ended with,
+// 11 why it failed (1 trap, 2 memory, 3 stack), 12 where, 13 who ended it (1 the program itself, 2 `end`), 14 when it
+// ended (ms), 15 how long its line is; from 16 its line (256 bytes, one a word); then what it wrote, kept: how many bytes
+// it wrote in all, and the last `kept()` of them; then its grants (as k[4280..]); then its handles (as `h`).
+// After the four: which entry is inside the block now (plus one; 0 none), the last number given, and from 8 what the
+// shell's own were while a program that stays is entered (16 words, then its grants).
+pub fn table_at() -> [] int {
+    return 40 + 4096 + 16 + 128 + keys.grant_room();
+}
+
+pub fn entries() -> [] int {
+    return 4;
+}
+
+pub fn kept() -> [] int {
+    return 4096;
+}
+
+pub fn said_at(e: int) -> [] int {
+    return e + 16 + line_room();
+}
+
+pub fn grants_of(e: int) -> [] int {
+    return said_at(e) + 1 + kept();
+}
+
+pub fn handles_of(e: int) -> [] int {
+    return grants_of(e) + keys.grant_room();
+}
+
+pub fn entry_size() -> [] int {
+    return 16 + line_room() + 1 + kept() + keys.grant_room() + handle_room() + 13;
+}
+
+// How long a program's line may be in its entry: as long as a line over SSH (`rline`, 1,024 bytes), so that a line's
+// program entered again has all of it (docs/programs.md, 13c).
+pub fn line_room() -> [] int {
+    return 1024;
+}
+
+// Whose line the program is (docs/programs.md, 13c): 0 a program that stays, 1 a line typed at the console, 2 a line
+// over SSH. A line's program writes to its session and has its input; one that stays keeps what it writes.
+pub fn line_of(e: int) -> [] int {
+    return turns_of(e) + 1;
+}
+
+// A line's input, kept across its turns: k[4268], k[4269], k[4270] and k[4271] while it is inside.
+pub fn input_of(e: int) -> [] int {
+    return line_of(e) + 1;
+}
+
+// What a program that waits waits for, besides a time (docs/programs.md, 14c): 0 nothing, 1 a connection to take on
+// port [1], 2 bytes on connection [1] (its place in the TCP table), 3 what poller [1] watches, 4 room on connection
+// [1], 5 connection [1] being opened (and [2] its handle). The shell's loop asks `ready` of it without entering it.
+pub fn waits_of(e: int) -> [] int {
+    return input_of(e) + 4;
+}
+
+// The key that started it, its 32 bytes in four words (8 a word, the first the highest), when one did (docs/programs.md,
+// 15b): who it is is read again from it while it runs.
+pub fn key_of(e: int) -> [] int {
+    return waits_of(e) + 3;
+}
+
+// How many turns the kernel has taken while the program was alive (docs/programs.md, 13c).
+pub fn turns_of(e: int) -> [] int {
+    return handles_of(e) + handle_room();
+}
+
+pub fn entry_at(slot: int) -> [] int {
+    return table_at() + slot * entry_size();
+}
+
+pub fn running_at() -> [] int {
+    return table_at() + entries() * entry_size();
+}
+
+pub fn saved_at() -> [] int {
+    return running_at() + 8;
+}
+
+pub fn table_room() -> [] int {
+    return entries() * entry_size() + 8 + 16 + keys.grant_room() + network.listen_room();
+}
+
+// Which program that waits can go on at `now`: the entry whose time came first, or one whose connection or poller has
+// something (`ready`), counted as come at its time of starting to wait; -1 if none.
+pub fn due[&s, &t](k: &!s [int], tcp: &!t [int], now: int) -> [] int {
+    var best = 0 - 1;
+    var when = 0;
+    var slot = 0;
+    while slot < entries() {
+        let e = entry_at(slot);
+        if k[e] == 1 {
+            var at = 0 - 1;
+            if k[e + 9] >= 0 && now >= k[e + 9] {
+                at = k[e + 9];
+            } else if k[waits_of(e)] != 0 && ready(k, tcp, e) {
+                at = k[e + 8];
+                if k[e + 9] >= 0 && k[e + 9] < at {
+                    at = k[e + 9];
+                }
+            }
+            if at >= 0 && (best < 0 || at < when) {
+                best = slot;
+                when = at;
+            }
+        }
+        slot = slot + 1;
+    }
+    return best;
+}
+
+// Is what entry `e` waits for there (`waits_of`)? Read from its handles as they were when it left.
+pub fn ready[&s, &t](k: &!s [int], tcp: &!t [int], e: int) -> [] bool {
+    let w = waits_of(e);
+    let hs = handles_of(e);
+    if k[w] == 1 {
+        return waiting_on(k, tcp, k[w + 1]);
+    }
+    if k[w] == 2 {
+        return readable(tcp, k[w + 1]);
+    }
+    if k[w] == 4 {
+        return writable(tcp, k[w + 1]);
+    }
+    if k[w] == 5 {
+        return inet.tcp_state(tcp, k[w + 1]) != 6;
+    }
+    if k[w] == 3 {
+        let p = k[w + 1];
+        if p < 3 || p >= 3 + handles() {
+            return false;
+        }
+        let list = hs + paths() + (p - 3) * 257;
+        var i = 0;
+        while i < k[list] && i < watches() {
+            let fd = k[list + 1 + i * 3];
+            let wants = k[list + 3 + i * 3];
+            if fd >= 3 && fd < 3 + handles() {
+                let kind = k[hs + (fd - 3) * 6];
+                let a = k[hs + (fd - 3) * 6 + 1];
+                if kind == 7 && (wants & 1 != 0 && readable(tcp, a) || wants & 2 != 0 && writable(tcp, a)) {
+                    return true;
+                }
+                if kind == 9 && wants & 1 != 0 && waiting_on(k, tcp, a) {
+                    return true;
+                }
+            }
+            i = i + 1;
+        }
+    }
+    return false;
+}
+
+// Has a connection come on `port` that nobody holds, with no program inside?
+pub fn waiting_on[&s, &t](k: &!s [int], tcp: &!t [int], port: int) -> [] bool {
+    var found = false;
+    region r {
+        let none = alloc_slice[r](1, 0);
+        found = pending(k, none, tcp, port, 0 - 1) >= 0;
+    }
+    return found;
+}
+
+// Bytes have come on connection `c`, or its other end has finished, or it is gone: a read answers now.
+pub fn readable[&t](tcp: &!t [int], c: int) -> [] bool {
+    if c < 0 || c * 20 + 20 > len(tcp) {
+        return true;
+    }
+    let state = inet.tcp_state(tcp, c);
+    return tcp[c * 20 + 14] > 0 || state != 2 && state != 5;
+}
+
+// Connection `c` has nothing out, or is gone: a write answers now.
+pub fn writable[&t](tcp: &!t [int], c: int) -> [] bool {
+    if c < 0 || c * 20 + 20 > len(tcp) {
+        return true;
+    }
+    let state = inet.tcp_state(tcp, c);
+    return tcp[c * 20 + 7] == 0 || state != 2 && state != 3;
+}
+
+// A connection that came on `port` and nobody holds yet: its place in the TCP table, or -1. A place is held by the SSH
+// session, or by a handle of a program (in its entry, or in `h` while it is inside: `inside` is its slot, -1 none).
+pub fn pending[&s, &hd, &t](k: &!s [int], h: &!hd [int], tcp: &!t [int], port: int, inside: int) -> [] int {
+    var c = 0;
+    while c * 20 + 20 <= len(tcp) {
+        let state = inet.tcp_state(tcp, c);
+        if (state == 2 || state == 3) && inet.tcp_port(tcp, c) == port && c != k[29] - 1 && !owned(k, c, inside) && !(inside >= 0 && holds(h, c)) {
+            return c;
+        }
+        c = c + 1;
+    }
+    return 0 - 1;
+}
+
+// Does a handle of `h` (the program inside) hold place `c`?
+pub fn holds[&hd](h: &!hd [int], c: int) -> [] bool {
+    var i = 0;
+    while i < handles() {
+        if h[i * 6] == 7 && h[i * 6 + 1] == c {
+            return true;
+        }
+        i = i + 1;
+    }
+    return false;
+}
+
+// Does a program's handle hold place `c`? The entries' handles, but the one inside (`inside`), whose are in `h`.
+pub fn owned[&s](k: &!s [int], c: int, inside: int) -> [] bool {
+    var slot = 0;
+    while slot < entries() {
+        let e = entry_at(slot);
+        if slot != inside && (k[e] == 1 || k[e] == 5) {
+            let hs = handles_of(e);
+            var i = 0;
+            while i < handles() {
+                if k[hs + i * 6] == 7 && k[hs + i * 6 + 1] == c {
+                    return true;
+                }
+                i = i + 1;
+            }
+        }
+        slot = slot + 1;
+    }
+    return false;
+}
+
+// How many a poller watches at most: three whole numbers each (a handle, a token, what is wanted) after a count, in the
+// 257 its handle has for a path.
+pub fn watches() -> [] int {
+    return 85;
+}

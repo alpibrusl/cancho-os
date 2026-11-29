@@ -118,16 +118,25 @@ as "$AGENT" programs > build/agents-theirs.out
     as "$AGENT" programs
     as "$AGENT" "end $(number build/agents-serve1.out)"
 } > build/agents-serve.out
+# who a program is, read again while it runs (docs/programs.md, 15c): one that writes later, with its grant as it is, writes,
+# recorded with the agent's key; another, still waiting when the grant is narrowed below, is refused its write
+as "$AGENT" 'start fail later 1500 WORK/OUT/L1.TXT' > build/agents-later1.out
+sleep 3
+as "$AGENT" "said $(number build/agents-later1.out)" >> build/agents-later1.out
+as "$AGENT" 'start fail later 6000 WORK/OUT/L2.TXT' > build/agents-later2.out
 # the grant to write is taken away: the owner writes the file again with `read:` where `write:` was
 sent "$OWNER" "agent ssh-ed25519 $akey read:DOCS read:WORK/OUT the builder" "write --if-sha256 $(printf '%s\n' "agent ssh-ed25519 $akey read:DOCS write:WORK/OUT listen:7001 the builder" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1) --max-diff-lines 0 --stdin KEYS.TXT" > build/agents-change.out
 {
     sent "$AGENT" 'again' 'write --create --stdin WORK/OUT/R2.TXT'
     as "$AGENT" 'hash WORK/OUT/DONE.TXT'
 } > build/agents-after.out
+sleep 9
+as "$AGENT" "said $(number build/agents-later2.out)" >> build/agents-later2.out
 as "$OWNER" 'ls WORK/OUT' > build/agents-ls.out
 # a grant that ends on a day (docs/permissions.md): one whose day is over grants nothing; one whose day is to come
 # grants nothing either while the board has not been told the date; and once it has (SNTP names the port of a machine
-# that says what time it is, tests/sntp.py: without it this part is left out), it grants what it says.
+# that says what time it is, tests/sntp.py: without it this part is left out), it grants what it says. SNTP2, a second one
+# three days on, is the day that ends while a program runs (docs/programs.md, 15c).
 sha() { { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1; }
 line2="agent ssh-ed25519 $akey read:DOCS read:WORK/OUT the builder"
 line3="agent ssh-ed25519 $akey read:DOCS until:2020-01-01 the builder"
@@ -143,8 +152,31 @@ if [ -n "${SNTP:-}" ]; then
     say "net time 10.0.0.1 $SNTP" 3
     as "$AGENT" 'list DOCS' > build/agents-dated.out
 fi
+# the agent's key taken out while a program it started waits: the program is ended, why `revoked`, and the record says so
+{
+    as "$AGENT" 'start fail later 60000 DOCS/L3.TXT' > build/agents-later3.out
+    cat build/agents-later3.out
+    as "$OWNER" 'remove KEYS.TXT'
+    sleep 1
+    as "$OWNER" programs
+    as "$OWNER" 'cat LOG.TXT'
+    as "$AGENT" programs
+} > build/agents-revoke.out
+# a day that ends while a program runs: its grant `until:` the board's date, and then the date told to the board is three
+# days on (a second machine that says the time, SNTP2); within a minute the program is given nothing, and its write is refused
+: > build/agents-expired.out
+if [ -n "${SNTP2:-}" ]; then
+    {
+        sent "$OWNER" "agent ssh-ed25519 $akey write:WORK/OUT until:2026-11-27 the builder" 'write --create --stdin KEYS.TXT'
+        as "$AGENT" 'start fail later 65000 WORK/OUT/L4.TXT' > build/agents-later4.out
+        cat build/agents-later4.out
+    } > build/agents-expired.out
+    say "net time 10.0.0.1 $SNTP2" 3
+    sleep 70
+    as "$AGENT" "said $(number build/agents-later4.out)" >> build/agents-expired.out
+fi
 stop
-cat build/agents-yes.out build/agents-no.out build/agents-shell.out build/agents-log.out build/agents-programs.out build/agents-theirs.out build/agents-owner.out build/agents-serve.out build/agents-change.out build/agents-after.out build/agents-ls.out build/agents-until.out build/agents-dated.out | cut -c1-240
+cat build/agents-yes.out build/agents-no.out build/agents-shell.out build/agents-log.out build/agents-programs.out build/agents-theirs.out build/agents-owner.out build/agents-serve.out build/agents-change.out build/agents-after.out build/agents-ls.out build/agents-until.out build/agents-dated.out build/agents-later1.out build/agents-later2.out build/agents-revoke.out build/agents-expired.out | cut -c1-240
 ok=0
 # what is granted
 [ "$(grep -c '"ok":true' build/agents-yes.out)" = 6 ] || ok=1
@@ -179,6 +211,18 @@ grep -q "\"program\":$first,\"changed\":false" build/agents-owner.out || ok=1
 [ "$(grep -c ' key:[0-9a-f]* agent start move ' build/agents-owner.out)" = 2 ] || ok=1
 grep -q ' key:[0-9a-f]* agent move WORK/OUT/D2.TXT WORK/OUT/DONE.TXT ' build/agents-owner.out || ok=1
 grep -q ' key:[0-9a-f]* owner end fail ' build/agents-owner.out || ok=1
+# read again while it runs: written under the grant it had; refused under the grant it was narrowed to, and not made
+grep -q '^ *written$' build/agents-later1.out || ok=1
+grep -q ' key:[0-9a-f]* agent write WORK/OUT/L1.TXT ' build/agents-revoke.out || ok=1
+grep -q '^ *refused: 13$' build/agents-later2.out || ok=1
+grep -q 'L2.TXT' build/agents-ls.out && ok=1
+# taken out: ended, revoked, with a line; and the key logs in no more
+grep -q "\"program\":$(number build/agents-later3.out),.*\"state\":\"ended\",\"why\":\"revoked\"" build/agents-revoke.out || ok=1
+grep -q ' kernel kernel revoke key:[0-9a-f]* ' build/agents-revoke.out || ok=1
+grep -q 'Permission denied' build/agents-revoke.out || ok=1
+if [ -n "${SNTP2:-}" ]; then
+    grep -q '^ *refused: 13$' build/agents-expired.out || ok=1
+fi
 # serving: 7001 is listened on; 7002 and 22 are refused where the program asks for them, and end
 grep -q '"line":"serve 7001".*"listens":\[7001\]' build/agents-serve.out || ok=1
 [ "$(grep -c '^ *refused: listen.not-granted 7002' build/agents-serve.out)" = 1 ] || ok=1

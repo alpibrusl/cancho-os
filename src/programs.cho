@@ -49,10 +49,26 @@ fn deep(n: int) -> [] int {
     return 1 + deep(n - 1) + deep(0);
 }
 
-pub fn fail[&h, &i, &g](heap: &!h Heap, args: &g Args, io: &!i Io) -> [heap, io_write, args, poll] int {
+pub fn fail[&h, &i, &g, &f](heap: &!h Heap, args: &g Args, io: &!i Io, fs: &f Fs("")) -> [heap, io_write, args, poll, fs_read(""), dir_write, file_write] int {
     var how = 0;
     if arg_count(args) > 1 {
         how = int_of(arg(args, 1)[0]);
+    }
+    if arg_count(args) == 3 && same_word(arg(args, 1), "draft") {
+        // `fail draft <path>`: a draft of <path> is made, and the program traps before it is renamed (docs/programs.md, 15b)
+        write_bytes(io, "a draft, then a trap before its rename\n");
+        return write_later(heap, io, fs, arg(args, 2), 0, true);
+    }
+    if arg_count(args) == 4 && same_word(arg(args, 1), "later") {
+        // `fail later <ms> <path>`: waits, then writes one line to <path>, meeting what is granted then (15b)
+        var ms = 0;
+        let given = arg(args, 2);
+        var i = 0;
+        while i < len(given) && int_of(given[i]) >= '0' && int_of(given[i]) <= '9' && ms < 100000000 {
+            ms = ms * 10 + int_of(given[i]) - '0';
+            i = i + 1;
+        }
+        return write_later(heap, io, fs, arg(args, 3), ms, false);
     }
     if how == 't' {
         write_bytes(io, "reading past the end of four bytes\n");
@@ -89,8 +105,115 @@ pub fn fail[&h, &i, &g](heap: &!h Heap, args: &g Args, io: &!i Io) -> [heap, io_
         }
         return wait_ever(heap, io, ms);
     }
-    write_bytes(io, "fail trap|spin|memory|deep|wait\n");
+    write_bytes(io, "fail trap|spin|memory|deep|wait|draft <path>|later <ms> <path>\n");
     return 1;
+}
+
+fn same_word[&a](word: &a [byte], want: &static [byte]) -> [] bool {
+    if len(word) != len(want) {
+        return false;
+    }
+    var i = 0;
+    while i < len(word) {
+        if int_of(word[i]) != int_of(want[i]) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// After `ms` milliseconds, `path` is written with one line, as a tool writes a file: a new file beside it (its name and
+// `.lexsys-tmp`), then renamed over it. With `trap`, the program traps after the new file is written and before the
+// rename, so that what it wrote is a draft that was never on the disk. Answers 0, or why it was refused.
+fn write_later[&h, &i, &f, &p](heap: &!h Heap, io: &!i Io, fs: &f Fs(""), path: &p [byte], ms: int, trap: bool) -> [heap, io_write, poll, fs_read(""), dir_write, file_write] int {
+    if ms > 0 {
+        match poller_new() {
+            Polling::Failed(e) => {
+                return e;
+            }
+            Polling::Ok(p) => {
+                var poller = p;
+                var pairs = box_slice(heap, 2, 0);
+                borrow mut poller as &!ph in {
+                    borrow mut pairs as &!eb in {
+                        poller_wait(ph, contents(eb), ms);
+                    }
+                }
+                poller_close(poller);
+                unbox_slice(heap, pairs);
+            }
+        }
+    }
+    var cut = len(path);
+    while cut > 0 && int_of(path[cut - 1]) != '/' {
+        cut = cut - 1;
+    }
+    var parent = 0;
+    if cut > 0 {
+        parent = cut - 1;
+    }
+    let name = path[cut..len(path)];
+    var why = 0;
+    region r {
+        let temp = alloc_slice[r](len(name) + 11, byte_of(0));
+        var n = put(temp, 0, name);
+        n = put(temp, n, ".lexsys-tmp");
+        match open_dir(fs, path[0..parent]) {
+            DirOpened::Failed(e) => {
+                why = e;
+            }
+            DirOpened::Ok(opened) => {
+                var dir = opened;
+                borrow dir as &d in {
+                    match dir_open_new(d, temp[0..n]) {
+                        Opened::Failed(e) => {
+                            why = e;
+                        }
+                        Opened::Ok(made) => {
+                            var file = made;
+                            borrow mut file as &!fh in {
+                                match file_write(fh, "written later\n") {
+                                    Done::Ok(w) => {
+                                    }
+                                    Done::Failed(e) => {
+                                        why = e;
+                                    }
+                                }
+                            }
+                            file_close(file);
+                            if trap && why == 0 {
+                                // not renamed: the program traps below, with its draft never on the disk
+                                why = 0 - 1;
+                            }
+                            if why == 0 {
+                                match dir_rename(d, temp[0..n], name) {
+                                    Done::Ok(w) => {
+                                    }
+                                    Done::Failed(e) => {
+                                        why = e;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                dir_close(dir);
+            }
+        }
+    }
+    if why == 0 - 1 {
+        let four = "four";
+        return int_of(four[len(path) + 8]);
+    }
+    if why != 0 {
+        write_bytes(io, "refused: ");
+        put_number(io, why);
+        write_bytes(io, "\n");
+        return why;
+    }
+    write_bytes(io, "written\n");
+    return 0;
 }
 
 // `fail wait`: a wait for a time that never comes, on a poller with nothing in it (docs/programs.md, 12c). Started with

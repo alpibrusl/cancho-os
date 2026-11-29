@@ -117,6 +117,10 @@
   before a packet leaves; a line in the record for each connection with the bytes each way; `fetch` is a program.
 - A program's whole answer over SSH (2026-11-28, 0.0.54, epic #60 task #58, its second part): the session's queue is
   sent while the program runs; 5,000 names listed over SSH are the bytes Linux's `list` gives.
+- Who a program is (2026-11-29, 0.0.60, epic #60, docs/programs.md section 15, slice 6): a program a key started holds the
+  key, and is given what the key is now whenever `KEYS.TXT` changes and once a minute: a narrowed grant refuses its next
+  write, a day that ends gives it nothing, and a key taken out ends it (`revoked`, a `revoke` line by the kernel).
+  `fail draft` traps before its draft's rename and leaves nothing; `fail later` writes after a wait.
 - A program that serves (2026-11-29, 0.0.59, epic #60 task #54, docs/programs.md section 14, slice 5, with cancho's
   listening lent): `serve <port>` answers every connection on its port; twenty at once from Linux's (and macOS's) stack
   are each echoed, while the shell, a hash and SSH go on; `end` resets every one. A program waits on its poller, and

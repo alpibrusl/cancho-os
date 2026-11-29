@@ -178,6 +178,11 @@ Rules of the road
   `ksys.ready` answers it for the shell's loop from the entry's copy of its handles: a new kind of wait goes in both.
   `end` resets (`inet.tcp_reset`, state 9); a program's own end closes. Thirty-two places in the TCP table and twenty-four
   handles a program, both on the heap. `tests/serve.py` is the judge; `listen:<port>` grants are `keys.listen_allows`.
+- Who a program is (docs/programs.md, section 15, slice 6): an entry keyed by an SSH key holds it (`table.key_of`, from
+  `k[4165..4168]`, which sshd fills at login). `run.regrant` gives each such entry its key's role and grants as they are now,
+  from the shell's loop after `load_keys` (`k[4169]`) and once a minute (`k[4181]`); a key in neither the image nor `KEYS.TXT`
+  has its programs stopped (`run.stop`, as `end`, recorded `revoke` by the kernel). The table of programs and the handles'
+  layout are `src/table.cho` (moved out of `ksys.cho`): a word of an entry goes there.
 - A trap in the kernel (docs/tools.md): after `report_fault` a Pi up for ten seconds resets itself by its watchdog
   (`restart`), and BOOT.TXT brings it back; sooner than that it halts. `watch on` (console or BOOT.TXT, k[4274]) makes
   `hosted` count the watchdog while a program runs, and five functions of ksys start the count again. It cannot be

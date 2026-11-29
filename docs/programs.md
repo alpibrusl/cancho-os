@@ -1,6 +1,6 @@
 # Programs that stay, and programs that fail
 
-> **Status: slices 1 to 5 built (0.0.59); section 12 is slice 3, section 13 slice 4, section 14 slice 5.** For #52 (a program that keeps running beside the shell) and #53 (a
+> **Status: slices 1 to 6 built (0.0.60); sections 12 to 15 are slices 3 to 6.** For #52 (a program that keeps running beside the shell) and #53 (a
 > program that fails ends alone), of the epic #60. Every number here says how it was got; what was not measured is
 > listed in section 8. The compiler changes it asks for are described, not made. Section 11 was left to the owner,
 > who took what it proposed (2026-11-28); it now says what was decided.
@@ -561,6 +561,8 @@ Each boots in QEMU in CI. The first two are the compiler's and change nothing a 
    program runs. *Shows:* a program started by an agent writes under its grant while an owner's session is being
    served, and the record's line names the agent; the grant taken out of `KEYS.TXT` and the program's next write
    is refused with 13. *Judged by:* `./agents.sh`, `checklog.py`.
+
+   *Built* (2026-11-29, 0.0.60; section 15). See 15f.
 7. **cancho-db's engine** is the epic's own end, not a slice of this.
 
 The epic lists #52 before #53. Slice 2 is #53's and comes first here because a wait is the same leaving as a
@@ -1130,3 +1132,41 @@ The owner took all six as proposed.
 5. **A program that writes later, for the test**: proposed `fail later <ms> <path>`, under `fail` for the same reason.
 6. **`ksys.cho` split**: proposed the table of programs into `src/table.cho`. The other way is to raise the 2,000-line rule,
    which `CLAUDE.md` says not to.
+
+### 15f. Built (2026-11-29, 0.0.60)
+
+As 15b says, with these differences, each found while building it:
+
+- **The key goes into the entry from `k`**: sshd packs the 32 bytes of the key that logged in into `k[4165..4168]` when
+  the session begins, and `fill` copies them; an entry started at the console has none, and is never read again.
+- **`regrant`** runs in the shell's loop when `load_keys` has marked that the keys were read (`k[4169]`), or a minute after
+  it last ran (`k[4181]`) while a program a key started is alive. A key is found in the kernel's own table of keys (the
+  image's and `KEYS.TXT`'s, `sx` from 352): not found, its programs are stopped; found, they take its role (owner, agent,
+  reader) and, for an agent, its grants as `keys.grants_for` reads them at the board's date.
+- **A revocation is the kernel's line in the record**: `kernel kernel revoke key:<fingerprint> - <program> <block>`,
+  and the entry says `"why":"revoked"`. `end` and a revocation are one function, `run.stop`.
+- **An agent may run `fail later`**, and no other `fail`: it writes only through what the key is granted, which is what
+  15c tries. `run.agent_runs` says so, for a line and for `start`.
+- **`fail draft`'s draft is the `write` tool's**: a new file `<name>.lexsys-tmp` beside the name, written, then the trap
+  before its rename. The trap is after the directory is closed (a value of the language cannot be left open by it).
+- **`src/table.cho`** holds the handles' layout, the table of programs and what the shell's loop asks of it (`due`,
+  `ready`); `ksys.cho` is 1,767 lines.
+- **The image** is 3,401,176 bytes.
+
+**Shown, in QEMU as `virt`** (`./agents.sh` with two machines that say the time, and the step "a draft that is never on
+the disk" in CI):
+- the agent's `fail later 1500 WORK/OUT/L1.TXT` under its grant: `written`, and the record's line names the agent's key;
+- its `fail later 6000 WORK/OUT/L2.TXT`, with the grant narrowed to `read:WORK/OUT` while it waits: `refused: 13`, the
+  program ends with 13, and there is no `L2.TXT`;
+- its `fail later 60000 DOCS/L3.TXT`, and the owner's `remove KEYS.TXT` meanwhile: the program is ended, `"why":"revoked"`,
+  the record has `kernel kernel revoke key:…` with its number, and the key logs in no more;
+- its `fail later 65000 WORK/OUT/L4.TXT` under `write:WORK/OUT until:2026-11-27`, and the board then told a date three days
+  on: within the minute the program is given nothing, and its write is `refused: 13`, with `KEYS.TXT` not changed;
+- `fail draft T.TXT` at the console and `fail draft S.TXT` over SSH: both `programs.trap` (status 1 over SSH); neither
+  name nor any `lexsys` name on the volume; macOS's `fsck_msdos` finds nothing; the record has the two `fail-trap` and
+  no write. `fail later 500 L.TXT`: written, and recorded.
+- The same with cancho's own backend; and `tests/serve.py`, `tests/turns.py` in both ways, `./netout.sh`, `./keys.sh`,
+  `./authority.sh` and every check of slices 3 to 5.
+
+**Not shown yet:** a key whose role changed (owner to agent) while its program runs, which `regrant` handles as it
+handles grants; on the real Pi 4, which runs 0.0.59.

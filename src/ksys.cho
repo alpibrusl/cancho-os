@@ -10,6 +10,7 @@ import inet;
 import keys;
 import network;
 import sshd;
+import table;
 import ssh_sha256 as sha;
 
 // ksys.cho -- the system the kernel lends to a program that was written for one (cancho docs/bare-system.md).
@@ -25,10 +26,10 @@ pub fn out[&mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr, &nw, &
     if turn(cpu, k, h) {
         return later();
     }
-    if k[running_at()] > 0 {
+    if k[table.running_at()] > 0 {
         // a program that stays keeps what it writes; so does a line's whose SSH session has gone meanwhile
-        let e = entry_at(k[running_at()] - 1);
-        if k[line_of(e)] == 0 || k[line_of(e)] == 2 && k[29] == 0 {
+        let e = table.entry_at(k[table.running_at()] - 1);
+        if k[table.line_of(e)] == 0 || k[table.line_of(e)] == 2 && k[29] == 0 {
             return keep(k, p);
         }
     }
@@ -89,7 +90,7 @@ pub fn key[&mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr, &nw, &
         return 0 - 1;
     }
     let uart = k[0];
-    if k[running_at()] > 0 && mmio_read32(con, uart + 0x18) & 16 != 0 {
+    if k[table.running_at()] > 0 && mmio_read32(con, uart + 0x18) & 16 != 0 {
         // nothing typed yet: the program leaves, and is entered again when the shell has had its turn (13c)
         soon(cpu, k);
         return later();
@@ -208,33 +209,17 @@ pub fn argument[&mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr, &
 // numbers Linux gives them: 2 no such name, 5 the disk failed, 9 not an open handle, 13 not allowed, 20 not a
 // directory, 21 a directory, 24 too many open, 30 the files are only read.
 
-pub fn handles() -> [] int {
-    return 24;
-}
 
-// After the handles, in `h`: for each, the path of what it is from the top of the disk, its length and then 256
-// bytes (`paths`); and the draft (`draft`), a file a program is writing that the disk does not have yet.
-pub fn handle_room() -> [] int {
-    return log_at() + 1 + connections_logged() * 68;
-}
 
-fn paths() -> [] int {
-    return handles() * 6;
-}
 
-// The draft: place 0 is whether there is one, 1 how many bytes it has, 2 how long its path is, and from 3 its path.
-// Its bytes wait in `stage`, where a file sent with `put` waits (docs/update.md).
-fn draft() -> [] int {
-    return paths() + handles() * 257;
-}
 
 // The path of handle `fd` becomes the path of `parent` (-1: the top), a `/` if that is not empty, and
 // `text[from..to]`. False if it is longer than 255 bytes.
 fn path_join[&hd, &r](h: &!hd [int], fd: int, parent: int, text: &r [byte], from: int, to: int) -> [] bool {
-    let mine = paths() + (fd - 3) * 257;
+    let mine = table.paths() + (fd - 3) * 257;
     var n = 0;
     if parent >= 3 {
-        let theirs = paths() + (parent - 3) * 257;
+        let theirs = table.paths() + (parent - 3) * 257;
         while n < h[theirs] {
             h[mine + 1 + n] = h[theirs + 1 + n];
             n = n + 1;
@@ -274,7 +259,7 @@ fn ends[&r](name: &r [byte], word: &static [byte]) -> [] bool {
 
 fn fresh[&hd](h: &!hd [int], kind: int, cluster: int, size: int) -> [] int {
     var i = 0;
-    while i < handles() {
+    while i < table.handles() {
         if h[i * 6] == 0 {
             h[i * 6] = kind;
             h[i * 6 + 1] = cluster;
@@ -282,7 +267,7 @@ fn fresh[&hd](h: &!hd [int], kind: int, cluster: int, size: int) -> [] int {
             h[i * 6 + 3] = 0;
             h[i * 6 + 4] = cluster;
             h[i * 6 + 5] = 0;
-            h[paths() + i * 257] = 0;
+            h[table.paths() + i * 257] = 0;
             return i + 3;
         }
         i = i + 1;
@@ -292,7 +277,7 @@ fn fresh[&hd](h: &!hd [int], kind: int, cluster: int, size: int) -> [] int {
 
 // The place in `h` of handle `fd` if it is open and is a `kind`; -1.
 fn held[&hd](h: &!hd [int], fd: int, kind: int) -> [] int {
-    if fd < 3 || fd >= 3 + handles() || h[(fd - 3) * 6] != kind {
+    if fd < 3 || fd >= 3 + table.handles() || h[(fd - 3) * 6] != kind {
         return 0 - 1;
     }
     return (fd - 3) * 6;
@@ -436,7 +421,7 @@ pub fn step[&mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr, &nw, 
             // a file sent with `put` is waiting where the draft would
             return 0 - 16;
         }
-        if h[draft()] != 0 {
+        if h[table.draft()] != 0 {
             return 0 - 24;
         }
         let there = stat(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, dir, name, 0);
@@ -451,15 +436,15 @@ pub fn step[&mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr, &nw, 
             h[(fd - 3) * 6] = 0;
             return 0 - 36;
         }
-        let mine = paths() + (fd - 3) * 257;
+        let mine = table.paths() + (fd - 3) * 257;
         var i = 0;
         while i < h[mine] {
-            h[draft() + 3 + i] = h[mine + 1 + i];
+            h[table.draft() + 3 + i] = h[mine + 1 + i];
             i = i + 1;
         }
-        h[draft()] = 1;
-        h[draft() + 1] = 0;
-        h[draft() + 2] = h[mine];
+        h[table.draft()] = 1;
+        h[table.draft() + 1] = 0;
+        h[table.draft() + 2] = h[mine];
         return fd;
     }
     if which != 0 && which != 1 {
@@ -702,7 +687,7 @@ pub fn close[&mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr, &nw,
     if turn(cpu, k, h) {
         return later();
     }
-    if handle < 3 || handle >= 3 + handles() || h[(handle - 3) * 6] == 0 {
+    if handle < 3 || handle >= 3 + table.handles() || h[(handle - 3) * 6] == 0 {
         return 0 - 9;
     }
     if h[(handle - 3) * 6] == 7 {
@@ -714,7 +699,7 @@ pub fn close[&mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr, &nw,
     h[(handle - 3) * 6] = 0;
     // and no poller watches it any more
     var i = 0;
-    while i < handles() {
+    while i < table.handles() {
         if h[i * 6] == 8 {
             unwatch_in(h, i + 3, handle);
         }
@@ -872,30 +857,30 @@ pub fn stat[&mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr, &nw, 
 
 // Is the draft `name` under directory handle `dir`?
 fn drafted[&hd, &r](h: &!hd [int], dir: int, name: &r [byte]) -> [] bool {
-    if h[draft()] == 0 {
+    if h[table.draft()] == 0 {
         return false;
     }
-    let theirs = paths() + (dir - 3) * 257;
+    let theirs = table.paths() + (dir - 3) * 257;
     var n = h[theirs];
     var i = 0;
     while i < n {
-        if i >= h[draft() + 2] || h[draft() + 3 + i] != h[theirs + 1 + i] {
+        if i >= h[table.draft() + 2] || h[table.draft() + 3 + i] != h[theirs + 1 + i] {
             return false;
         }
         i = i + 1;
     }
     if n > 0 {
-        if n >= h[draft() + 2] || h[draft() + 3 + n] != '/' {
+        if n >= h[table.draft() + 2] || h[table.draft() + 3 + n] != '/' {
             return false;
         }
         n = n + 1;
     }
-    if h[draft() + 2] != n + len(name) {
+    if h[table.draft() + 2] != n + len(name) {
         return false;
     }
     i = 0;
     while i < len(name) {
-        if h[draft() + 3 + n + i] != int_of(name[i]) {
+        if h[table.draft() + 3 + n + i] != int_of(name[i]) {
             return false;
         }
         i = i + 1;
@@ -905,10 +890,10 @@ fn drafted[&hd, &r](h: &!hd [int], dir: int, name: &r [byte]) -> [] bool {
 
 // The path of `name` under directory handle `dir`, into `full`: its length, or -1 if it is longer than `full`.
 fn pathed[&hd, &r, &f](h: &!hd [int], dir: int, name: &r [byte], full: &!f [byte]) -> [] int {
-    var theirs = paths();
+    var theirs = table.paths();
     var n = 0;
     if dir >= 3 {
-        theirs = paths() + (dir - 3) * 257;
+        theirs = table.paths() + (dir - 3) * 257;
     }
     while dir >= 3 && n < h[theirs] && n < len(full) {
         full[n] = byte_of(h[theirs + 1 + n]);
@@ -935,10 +920,10 @@ pub fn write[&mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr, &nw,
         return later();
     }
     base.watchdog(pm, k, base.patience());
-    if held(h, file, 4) < 0 || h[draft()] == 0 || k[4278] == 0 {
+    if held(h, file, 4) < 0 || h[table.draft()] == 0 || k[4278] == 0 {
         return 0 - 9;
     }
-    let size = h[draft() + 1];
+    let size = h[table.draft() + 1];
     if size + len(bytes) > input_at() - 1024 {
         return 0 - 27;
     }
@@ -947,7 +932,7 @@ pub fn write[&mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr, &nw,
         mmio_write8(stage, k[14] + 0x820000 + 16 + size + i, int_of(bytes[i]));
         i = i + 1;
     }
-    h[draft() + 1] = size + len(bytes);
+    h[table.draft() + 1] = size + len(bytes);
     return len(bytes);
 }
 
@@ -1027,7 +1012,7 @@ pub fn rename[&mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr, &nw
     var answer = 0 - 5;
     region r {
         let full = alloc_slice[r](512, byte_of(0));
-        let theirs = paths() + (dir - 3) * 257;
+        let theirs = table.paths() + (dir - 3) * 257;
         var n = 0;
         while n < h[theirs] {
             full[n] = byte_of(h[theirs + 1 + n]);
@@ -1057,10 +1042,10 @@ pub fn rename[&mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr, &nw
                     who = 1;
                 }
                 k[4267] = 1;
-                let done = files.store_as(con, vio, dma, stage, k, full, 0, n, k[14] + 0x820000 + 16, h[draft() + 1], full, who, "write", false);
+                let done = files.store_as(con, vio, dma, stage, k, full, 0, n, k[14] + 0x820000 + 16, h[table.draft() + 1], full, who, "write", false);
                 k[4267] = 0;
                 if done == 0 {
-                    h[draft()] = 0;
+                    h[table.draft()] = 0;
                     answer = 0;
                 }
             }
@@ -1084,7 +1069,7 @@ pub fn remove[&mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr, &nw
         return 0 - 13;
     }
     if drafted(h, dir, name) {
-        h[draft()] = 0;
+        h[table.draft()] = 0;
         return 0;
     }
     if stat(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, dir, name, 0) >= 0 {
@@ -1100,13 +1085,7 @@ pub fn remove[&mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr, &nw
 // program ends (`kernel.hosted`): 0 how it went (1 made, 2 refused by a rule, 3 not made), 1 the bytes sent, 2 the
 // bytes received, 3 how long its name is, and from 4 `host:port` as it was asked.
 
-pub fn connections_logged() -> [] int {
-    return 32;
-}
 
-pub fn log_at() -> [] int {
-    return draft() + 3 + 512;
-}
 
 // The most connections a program holds at once.
 fn connections_open() -> [] int {
@@ -1116,15 +1095,15 @@ fn connections_open() -> [] int {
 // A connection a program that stays opened (`dial`, asked again): its handle when it is open; still "later" while it is
 // opening and there is time; else it is given up, as `dial` gives one up.
 fn dialled[&cq, &s, &hd, &t](cpu: &!cq Cpu, k: &!s [int], h: &!hd [int], tcp: &!t [int], en: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0")] int {
-    let fd = k[waits_of(en) + 2];
-    let c = k[waits_of(en) + 1];
+    let fd = k[table.waits_of(en) + 2];
+    let c = k[table.waits_of(en) + 1];
     let state = inet.tcp_state(tcp, c);
     if state == 6 && base.uptime_ms(cpu) < k[en + 9] {
         return later();
     }
     waited(k);
-    k[waits_of(en) + 2] = 0;
-    if fd < 3 || fd >= 3 + handles() || h[(fd - 3) * 6] != 7 {
+    k[table.waits_of(en) + 2] = 0;
+    if fd < 3 || fd >= 3 + table.handles() || h[(fd - 3) * 6] != 7 {
         return 0 - 9;
     }
     if state == 2 || state == 3 {
@@ -1151,8 +1130,8 @@ fn wait_patience() -> [] int {
 // A line for `host:port` in the log: its place, or -1 if the log is full (then the connection is not made either:
 // what is not recorded is not done).
 fn log_entry[&hd, &n](h: &!hd [int], host: &n [byte], port: int) -> [] int {
-    let at = log_at();
-    if h[at] >= connections_logged() {
+    let at = table.log_at();
+    if h[at] >= table.connections_logged() {
         return 0 - 1;
     }
     let e = at + 1 + h[at] * 68;
@@ -1209,8 +1188,8 @@ pub fn dial[&mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr, &nw, 
     }
     base.watchdog(pm, k, base.patience());
     if inside(k) {
-        let en = entry_at(k[running_at()] - 1);
-        if k[waits_of(en)] == 5 {
+        let en = table.entry_at(k[table.running_at()] - 1);
+        if k[table.waits_of(en)] == 5 {
             // asked again while its connection opens (14c): how it went, or still "later" while there is time
             return dialled(cpu, k, h, tcp, en);
         }
@@ -1239,7 +1218,7 @@ pub fn dial[&mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr, &nw, 
     }
     var open = 0;
     var i = 0;
-    while i < handles() {
+    while i < table.handles() {
         if h[i * 6] == 7 {
             open = open + 1;
         }
@@ -1284,8 +1263,8 @@ pub fn dial[&mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr, &nw, 
     h[fd * 6 - 17] = c;
     // a program that stays, or a line's, leaves while the connection opens, and is asked again when it has (or the
     // time is over): what was done is the entry's, and `dialled` answers (14c)
-    let en = entry_at(k[running_at()] - 1);
-    k[waits_of(en) + 2] = fd;
+    let en = table.entry_at(k[table.running_at()] - 1);
+    k[table.waits_of(en) + 2] = fd;
     return wait_for(k, 5, c, base.uptime_ms(cpu) + connect_patience());
 }
 
@@ -1355,7 +1334,7 @@ pub fn send[&mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr, &nw, 
 pub fn close_connections[&s, &hd, &t](k: &!s [int], h: &!hd [int], tcp: &!t [int], reset: bool) -> [] int {
     var i = 0;
     var closed = 0;
-    while i < handles() {
+    while i < table.handles() {
         if h[i * 6] == 7 {
             // a program that ended closes what it held; one that was ended (`end`) has it reset (14e, choice 4)
             if reset {
@@ -1385,11 +1364,11 @@ fn unlisten[&s, &hd, &t](k: &!s [int], h: &!hd [int], tcp: &!t [int], fd: int, a
         k[la + 1 + network.listeners() + slot] = 0;
     }
     var reset = 0;
-    var c = pending(k, h, tcp, port, k[running_at()] - 1);
+    var c = table.pending(k, h, tcp, port, k[table.running_at()] - 1);
     while c >= 0 && reset < 64 {
         inet.tcp_reset(tcp, c);
         reset = reset + 1;
-        c = pending(k, h, tcp, port, k[running_at()] - 1);
+        c = table.pending(k, h, tcp, port, k[table.running_at()] - 1);
     }
     return reset;
 }
@@ -1456,7 +1435,7 @@ pub fn listener[&mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr, &
     }
     h[(fd - 3) * 6 + 3] = free;
     k[la + 1 + free] = port;
-    k[la + 1 + network.listeners() + free] = k[running_at()];
+    k[la + 1 + network.listeners() + free] = k[table.running_at()];
     return fd;
 }
 
@@ -1489,7 +1468,7 @@ pub fn take[&mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr, &nw, 
     }
     let port = h[p + 1];
     let e = h[p + 2];
-    let c = pending(k, h, tcp, port, k[running_at()] - 1);
+    let c = table.pending(k, h, tcp, port, k[table.running_at()] - 1);
     if c < 0 {
         if inside(k) {
             return wait_for(k, 1, port, 0 - 1);
@@ -1498,7 +1477,7 @@ pub fn take[&mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr, &nw, 
     }
     var open = 0;
     var i = 0;
-    while i < handles() {
+    while i < table.handles() {
         if h[i * 6] == 7 {
             open = open + 1;
         }
@@ -1517,257 +1496,48 @@ pub fn take[&mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr, &nw, 
 }
 
 
-// ---- programs that stay (docs/programs.md, section 12) ----------------------------------------------------------
-// After the grants, `k` has the table of programs: four entries, one for each block of 64 MB (run.cho), each of
-// `entry_size()` words. In an entry: 0 its state (0 never used, 1 alive, 2 ended, 3 failed, 4 ended by `end`, 5 held by
-// a line being run), 1 its number, 2 which program (`run.program`), 3 the role of who started it (k[4179]), 4 whether
-// that was a key (k[4153]), 5 6 the key (k[4184], k[4185]), 7 whether it was over SSH (k[26]), 8 when it started (ms),
-// 9 what it waits for (-2 nothing, -1 no end of time, else the time it waits until, ms), 10 the value it ended with,
-// 11 why it failed (1 trap, 2 memory, 3 stack), 12 where, 13 who ended it (1 the program itself, 2 `end`), 14 when it
-// ended (ms), 15 how long its line is; from 16 its line (256 bytes, one a word); then what it wrote, kept: how many bytes
-// it wrote in all, and the last `kept()` of them; then its grants (as k[4280..]); then its handles (as `h`).
-// After the four: which entry is inside the block now (plus one; 0 none), the last number given, and from 8 what the
-// shell's own were while a program that stays is entered (16 words, then its grants).
-pub fn table_at() -> [] int {
-    return 40 + 4096 + 16 + 128 + keys.grant_room();
-}
 
-pub fn entries() -> [] int {
-    return 4;
-}
 
-pub fn kept() -> [] int {
-    return 4096;
-}
 
-pub fn said_at(e: int) -> [] int {
-    return e + 16 + line_room();
-}
 
-pub fn grants_of(e: int) -> [] int {
-    return said_at(e) + 1 + kept();
-}
 
-pub fn handles_of(e: int) -> [] int {
-    return grants_of(e) + keys.grant_room();
-}
 
-pub fn entry_size() -> [] int {
-    return 16 + line_room() + 1 + kept() + keys.grant_room() + handle_room() + 9;
-}
 
-// How long a program's line may be in its entry: as long as a line over SSH (`rline`, 1,024 bytes), so that a line's
-// program entered again has all of it (docs/programs.md, 13c).
-pub fn line_room() -> [] int {
-    return 1024;
-}
 
-// Whose line the program is (docs/programs.md, 13c): 0 a program that stays, 1 a line typed at the console, 2 a line
-// over SSH. A line's program writes to its session and has its input; one that stays keeps what it writes.
-pub fn line_of(e: int) -> [] int {
-    return turns_of(e) + 1;
-}
 
-// A line's input, kept across its turns: k[4268], k[4269], k[4270] and k[4271] while it is inside.
-pub fn input_of(e: int) -> [] int {
-    return line_of(e) + 1;
-}
 
-// What a program that waits waits for, besides a time (docs/programs.md, 14c): 0 nothing, 1 a connection to take on
-// port [1], 2 bytes on connection [1] (its place in the TCP table), 3 what poller [1] watches, 4 room on connection
-// [1], 5 connection [1] being opened (and [2] its handle). The shell's loop asks `ready` of it without entering it.
-pub fn waits_of(e: int) -> [] int {
-    return input_of(e) + 4;
-}
 
-// How many turns the kernel has taken while the program was alive (docs/programs.md, 13c).
-pub fn turns_of(e: int) -> [] int {
-    return handles_of(e) + handle_room();
-}
 
-pub fn entry_at(slot: int) -> [] int {
-    return table_at() + slot * entry_size();
-}
 
-pub fn running_at() -> [] int {
-    return table_at() + entries() * entry_size();
-}
 
-pub fn saved_at() -> [] int {
-    return running_at() + 8;
-}
 
-pub fn table_room() -> [] int {
-    return entries() * entry_size() + 8 + 16 + keys.grant_room() + network.listen_room();
-}
 
 // What a program that stays writes is kept in its entry, not sent anywhere: `said` shows it.
 fn keep[&s, &p](k: &!s [int], p: &p [byte]) -> [] int {
-    let s = said_at(entry_at(k[running_at()] - 1));
+    let s = table.said_at(table.entry_at(k[table.running_at()] - 1));
     var i = 0;
     while i < len(p) {
-        k[s + 1 + k[s] % kept()] = int_of(p[i]);
+        k[s + 1 + k[s] % table.kept()] = int_of(p[i]);
         k[s] = k[s] + 1;
         i = i + 1;
     }
     return i;
 }
 
-// Which program that waits can go on at `now`: the entry whose time came first, or one whose connection or poller has
-// something (`ready`), counted as come at its time of starting to wait; -1 if none.
-pub fn due[&s, &t](k: &!s [int], tcp: &!t [int], now: int) -> [] int {
-    var best = 0 - 1;
-    var when = 0;
-    var slot = 0;
-    while slot < entries() {
-        let e = entry_at(slot);
-        if k[e] == 1 {
-            var at = 0 - 1;
-            if k[e + 9] >= 0 && now >= k[e + 9] {
-                at = k[e + 9];
-            } else if k[waits_of(e)] != 0 && ready(k, tcp, e) {
-                at = k[e + 8];
-                if k[e + 9] >= 0 && k[e + 9] < at {
-                    at = k[e + 9];
-                }
-            }
-            if at >= 0 && (best < 0 || at < when) {
-                best = slot;
-                when = at;
-            }
-        }
-        slot = slot + 1;
-    }
-    return best;
-}
 
-// Is what entry `e` waits for there (`waits_of`)? Read from its handles as they were when it left.
-pub fn ready[&s, &t](k: &!s [int], tcp: &!t [int], e: int) -> [] bool {
-    let w = waits_of(e);
-    let hs = handles_of(e);
-    if k[w] == 1 {
-        return waiting_on(k, tcp, k[w + 1]);
-    }
-    if k[w] == 2 {
-        return readable(tcp, k[w + 1]);
-    }
-    if k[w] == 4 {
-        return writable(tcp, k[w + 1]);
-    }
-    if k[w] == 5 {
-        return inet.tcp_state(tcp, k[w + 1]) != 6;
-    }
-    if k[w] == 3 {
-        let p = k[w + 1];
-        if p < 3 || p >= 3 + handles() {
-            return false;
-        }
-        let list = hs + paths() + (p - 3) * 257;
-        var i = 0;
-        while i < k[list] && i < watches() {
-            let fd = k[list + 1 + i * 3];
-            let wants = k[list + 3 + i * 3];
-            if fd >= 3 && fd < 3 + handles() {
-                let kind = k[hs + (fd - 3) * 6];
-                let a = k[hs + (fd - 3) * 6 + 1];
-                if kind == 7 && (wants & 1 != 0 && readable(tcp, a) || wants & 2 != 0 && writable(tcp, a)) {
-                    return true;
-                }
-                if kind == 9 && wants & 1 != 0 && waiting_on(k, tcp, a) {
-                    return true;
-                }
-            }
-            i = i + 1;
-        }
-    }
-    return false;
-}
 
-// Has a connection come on `port` that nobody holds, with no program inside?
-fn waiting_on[&s, &t](k: &!s [int], tcp: &!t [int], port: int) -> [] bool {
-    var found = false;
-    region r {
-        let none = alloc_slice[r](1, 0);
-        found = pending(k, none, tcp, port, 0 - 1) >= 0;
-    }
-    return found;
-}
 
-// Bytes have come on connection `c`, or its other end has finished, or it is gone: a read answers now.
-fn readable[&t](tcp: &!t [int], c: int) -> [] bool {
-    if c < 0 || c * 20 + 20 > len(tcp) {
-        return true;
-    }
-    let state = inet.tcp_state(tcp, c);
-    return tcp[c * 20 + 14] > 0 || state != 2 && state != 5;
-}
 
-// Connection `c` has nothing out, or is gone: a write answers now.
-fn writable[&t](tcp: &!t [int], c: int) -> [] bool {
-    if c < 0 || c * 20 + 20 > len(tcp) {
-        return true;
-    }
-    let state = inet.tcp_state(tcp, c);
-    return tcp[c * 20 + 7] == 0 || state != 2 && state != 3;
-}
 
-// A connection that came on `port` and nobody holds yet: its place in the TCP table, or -1. A place is held by the SSH
-// session, or by a handle of a program (in its entry, or in `h` while it is inside: `inside` is its slot, -1 none).
-fn pending[&s, &hd, &t](k: &!s [int], h: &!hd [int], tcp: &!t [int], port: int, inside: int) -> [] int {
-    var c = 0;
-    while c * 20 + 20 <= len(tcp) {
-        let state = inet.tcp_state(tcp, c);
-        if (state == 2 || state == 3) && inet.tcp_port(tcp, c) == port && c != k[29] - 1 && !owned(k, c, inside) && !(inside >= 0 && holds(h, c)) {
-            return c;
-        }
-        c = c + 1;
-    }
-    return 0 - 1;
-}
 
-// Does a handle of `h` (the program inside) hold place `c`?
-fn holds[&hd](h: &!hd [int], c: int) -> [] bool {
-    var i = 0;
-    while i < handles() {
-        if h[i * 6] == 7 && h[i * 6 + 1] == c {
-            return true;
-        }
-        i = i + 1;
-    }
-    return false;
-}
 
-// Does a program's handle hold place `c`? The entries' handles, but the one inside (`inside`), whose are in `h`.
-fn owned[&s](k: &!s [int], c: int, inside: int) -> [] bool {
-    var slot = 0;
-    while slot < entries() {
-        let e = entry_at(slot);
-        if slot != inside && (k[e] == 1 || k[e] == 5) {
-            let hs = handles_of(e);
-            var i = 0;
-            while i < handles() {
-                if k[hs + i * 6] == 7 && k[hs + i * 6 + 1] == c {
-                    return true;
-                }
-                i = i + 1;
-            }
-        }
-        slot = slot + 1;
-    }
-    return false;
-}
 
-// How many a poller watches at most: three whole numbers each (a handle, a token, what is wanted) after a count, in the
-// 257 its handle has for a path.
-fn watches() -> [] int {
-    return 85;
-}
 
 // The program inside waits for `what` (as `waits_of`) on `on`, with no end of time unless `until` (ms) is not -1.
 fn wait_for[&s](k: &!s [int], what: int, on: int, until: int) -> [] int {
-    let e = entry_at(k[running_at()] - 1);
-    k[waits_of(e)] = what;
-    k[waits_of(e) + 1] = on;
+    let e = table.entry_at(k[table.running_at()] - 1);
+    k[table.waits_of(e)] = what;
+    k[table.waits_of(e) + 1] = on;
     k[e + 9] = until;
     if until < 0 {
         k[e + 9] = 0 - 1;
@@ -1777,10 +1547,10 @@ fn wait_for[&s](k: &!s [int], what: int, on: int, until: int) -> [] int {
 
 // What it waited for came: it waits for nothing now.
 fn waited[&s](k: &!s [int]) -> [] int {
-    if k[running_at()] > 0 {
-        let e = entry_at(k[running_at()] - 1);
-        k[waits_of(e)] = 0;
-        k[waits_of(e) + 1] = 0;
+    if k[table.running_at()] > 0 {
+        let e = table.entry_at(k[table.running_at()] - 1);
+        k[table.waits_of(e)] = 0;
+        k[table.waits_of(e) + 1] = 0;
         k[e + 9] = 0 - 2;
     }
     return 0;
@@ -1788,7 +1558,7 @@ fn waited[&s](k: &!s [int]) -> [] int {
 
 // Is a program that stays, or a line's, inside (and not the kernel's own call of a program, which has no entry)?
 fn inside[&s](k: &!s [int]) -> [] bool {
-    return k[running_at()] > 0;
+    return k[table.running_at()] > 0;
 }
 
 // The kernel's turn (docs/programs.md, 13c): a program that stays and has been inside for 10 ms is told "later" at the
@@ -1796,10 +1566,10 @@ fn inside[&s](k: &!s [int]) -> [] bool {
 // other programs go between. Not while it has a draft (its bytes are in `stage`, which another may need). The entry's
 // word 13 is 3 while a turn is being given: `run.enter` clears it, and the time it waits for, when it enters it again.
 fn turn[&cq, &s, &hd](cpu: &!cq Cpu, k: &!s [int], h: &!hd [int]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0")] bool {
-    if k[running_at()] <= 0 || h[draft()] != 0 {
+    if k[table.running_at()] <= 0 || h[table.draft()] != 0 {
         return false;
     }
-    if base.uptime_ms(cpu) - k[running_at() + 2] < turn_ms() {
+    if base.uptime_ms(cpu) - k[table.running_at() + 2] < turn_ms() {
         return false;
     }
     return soon(cpu, k);
@@ -1807,10 +1577,10 @@ fn turn[&cq, &s, &hd](cpu: &!cq Cpu, k: &!s [int], h: &!hd [int]) -> [cpu("cntfr
 
 // The program inside is given a turn: due again at once, and counted.
 fn soon[&cq, &s](cpu: &!cq Cpu, k: &!s [int]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0")] bool {
-    let e = entry_at(k[running_at()] - 1);
+    let e = table.entry_at(k[table.running_at()] - 1);
     k[e + 9] = base.uptime_ms(cpu);
     k[e + 13] = 3;
-    k[turns_of(e)] = k[turns_of(e)] + 1;
+    k[table.turns_of(e)] = k[table.turns_of(e)] + 1;
     return true;
 }
 
@@ -1838,10 +1608,10 @@ pub fn watch[&mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr, &nw,
     if turn(cpu, k, h) {
         return later();
     }
-    if held(h, p, 8) < 0 || handle < 3 || handle >= 3 + handles() || h[(handle - 3) * 6] != 7 && h[(handle - 3) * 6] != 9 {
+    if held(h, p, 8) < 0 || handle < 3 || handle >= 3 + table.handles() || h[(handle - 3) * 6] != 7 && h[(handle - 3) * 6] != 9 {
         return 9;
     }
-    let list = paths() + (p - 3) * 257;
+    let list = table.paths() + (p - 3) * 257;
     var i = 0;
     while i < h[list] && h[list + 1 + i * 3] != handle {
         i = i + 1;
@@ -1857,7 +1627,7 @@ pub fn watch[&mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr, &nw,
     if modify != 0 {
         return 2;
     }
-    if h[list] >= watches() {
+    if h[list] >= table.watches() {
         return 28;
     }
     h[list + 1 + i * 3] = handle;
@@ -1882,7 +1652,7 @@ pub fn unwatch[&mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr, &n
 
 // `handle` taken out of what poller `p` watches: true if it was there.
 fn unwatch_in[&hd](h: &!hd [int], p: int, handle: int) -> [] bool {
-    let list = paths() + (p - 3) * 257;
+    let list = table.paths() + (p - 3) * 257;
     var i = 0;
     while i < h[list] && h[list + 1 + i * 3] != handle {
         i = i + 1;
@@ -1903,28 +1673,28 @@ fn unwatch_in[&hd](h: &!hd [int], p: int, handle: int) -> [] bool {
 // What poller `p` watches that is ready, into `pairs` (a token and what happened: 1 it may be read, 2 written, 16 the
 // other end hung up), as many as fit: how many.
 fn ready_pairs[&s, &hd, &t, &q](k: &!s [int], h: &!hd [int], tcp: &!t [int], p: int, pairs: &!q [int]) -> [] int {
-    let list = paths() + (p - 3) * 257;
+    let list = table.paths() + (p - 3) * 257;
     var n = 0;
     var i = 0;
-    while i < h[list] && i < watches() && n * 2 + 1 < len(pairs) {
+    while i < h[list] && i < table.watches() && n * 2 + 1 < len(pairs) {
         let fd = h[list + 1 + i * 3];
         let wants = h[list + 3 + i * 3];
         var got = 0;
-        if fd >= 3 && fd < 3 + handles() {
+        if fd >= 3 && fd < 3 + table.handles() {
             let kind = h[(fd - 3) * 6];
             let a = h[(fd - 3) * 6 + 1];
             if kind == 7 {
-                if wants & 1 != 0 && readable(tcp, a) {
+                if wants & 1 != 0 && table.readable(tcp, a) {
                     got = got | 1;
                 }
-                if wants & 2 != 0 && writable(tcp, a) {
+                if wants & 2 != 0 && table.writable(tcp, a) {
                     got = got | 2;
                 }
                 let state = inet.tcp_state(tcp, a);
                 if state != 2 && state != 5 && state != 3 {
                     got = got | 16;
                 }
-            } else if kind == 9 && wants & 1 != 0 && pending(k, h, tcp, a, k[running_at()] - 1) >= 0 {
+            } else if kind == 9 && wants & 1 != 0 && table.pending(k, h, tcp, a, k[table.running_at()] - 1) >= 0 {
                 got = 1;
             }
         }
@@ -1953,10 +1723,10 @@ pub fn wait[&mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr, &nw, 
         return 0 - 22;
     }
     let now = base.uptime_ms(cpu);
-    let list = paths() + (p - 3) * 257;
-    if k[running_at()] > 0 {
-        let e = entry_at(k[running_at()] - 1);
-        if k[line_of(e)] != 0 && timeout < 0 && h[list] == 0 {
+    let list = table.paths() + (p - 3) * 257;
+    if k[table.running_at()] > 0 {
+        let e = table.entry_at(k[table.running_at()] - 1);
+        if k[table.line_of(e)] != 0 && timeout < 0 && h[list] == 0 {
             // a line's program may not wait for nothing with no end of time: its session would be held for ever
             return 0 - 22;
         }
@@ -1970,7 +1740,7 @@ pub fn wait[&mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr, &nw, 
             if timeout == 0 {
                 return 0;
             }
-            if h[draft()] != 0 {
+            if h[table.draft()] != 0 {
                 return 0 - 16;
             }
             var until = 0 - 1;
