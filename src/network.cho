@@ -433,6 +433,9 @@ pub fn genet_start[&f, &mv, &md, &mw, &s](cpu: &!f Cpu, vio: &!mv Mmio("0xa00000
     mmio_write32(vio, rx + 0x10, 16 << 16 | 2048);
     mmio_write32(vio, rx + 0x14, 0);
     mmio_write32(vio, rx + 0x1c, 16 * 3 - 1);
+    // a frame is said to be there as soon as it is (one buffer done), as the sending ring says it of one sent: with 0
+    // here the card said so only when its time ran out, and a ping from the next machine took 1 to 12 ms (docs/genet.md)
+    mmio_write32(vio, rx + 0x24, 1);
     mmio_write32(vio, rx + 0x28, 5 << 16 | 1);
     mmio_write32(vio, rx + 0x2c, 0);
     mmio_write32(vio, g + 0x3040, 1 << 16);

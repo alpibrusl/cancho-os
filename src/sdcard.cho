@@ -76,6 +76,15 @@ fn clock[&mv, &s](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0x
     return 0;
 }
 
+// The clock the card is given while it moves data (25 MHz or the nearest below it the divider gives): as `clock` reckons it.
+pub fn card_hz[&s](k: &!s [int]) -> [] int {
+    var n = 1;
+    while k[4253] / (2 * n) > 25000000 && n < 512 {
+        n = n * 2;
+    }
+    return k[4253] / (2 * n);
+}
+
 // One command. `code` is the whole of register +0x0c for it. 0 when the card has answered.
 fn command[&mv, &s](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), k: &!s [int], code: int, arg: int) -> [mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
     let b = k[4172];

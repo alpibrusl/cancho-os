@@ -1671,6 +1671,8 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                         }
                     }
                     k[4268] = 0;
+                } else if same(cmd, k[31], "disk speed") {
+                    disk.speed(cpu, con, vio, dma, k);
                 } else if same(cmd, k[31], "heap") {
                     heap_try(con, k, heap);
                 } else if same(cmd, k[31], "restart") {
@@ -1733,6 +1735,8 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                         // (a file was changed: it may be the one that says who may log in)
                         load_keys(vio, dma, k, sx);
                     }
+                } else if same(line, n, "disk speed") {
+                    disk.speed(cpu, con, vio, dma, k);
                 } else if same(line, n, "heap") {
                     heap_try(con, k, heap);
                 } else if same(line, n, "restart") {
