@@ -28,6 +28,11 @@ and the same session lists a directory and hashes a file, with the board's uptim
   `seek` and `list` read, and run on the board. `replace` changes a file, through the same writer as `put` (the old
   contents kept, a line in the record), and `move` a name, and `write` makes one from what it is sent; all run on the board. The build needs a checkout of them:
   `git clone https://github.com/alpibrusl/cancho-tools ../cancho-tools`.
+- **The compiler, a first step:** `check` and `authority` are cancho's own (its `compiler/clifront.cho`), built into
+  the kernel, and answer the same bytes as `cancho check` and `cancho authority` on another machine, measured in QEMU,
+  for programs of a few KB with no `--std`: the compiler asks for its whole state at once and a bigger one does not
+  fit a program's block ([docs/compile.md](docs/compile.md)). The build needs a checkout of cancho:
+  `git clone https://github.com/alpibrusl/cancho ../cancho` (or `COMPILER=`).
 - **An agent's key:** a line of `KEYS.TXT` gives a key what it may read and what it may write, by directory. Its
   session runs only the tools, and everything they touch is asked about in one place
   ([docs/permissions.md](docs/permissions.md)). In QEMU, with OpenSSH; not yet on the board.
@@ -41,6 +46,7 @@ and the same session lists a directory and hashes a file, with the board's uptim
 | A kernel sent over SSH; restart | [docs/update.md](docs/update.md), [docs/restart.md](docs/restart.md) |
 | SSH, the network, the Pi 4's Ethernet | [docs/ssh.md](docs/ssh.md), [docs/network.md](docs/network.md), [docs/genet.md](docs/genet.md) |
 | Programs written for a system, and cancho-tools, inside the kernel | [docs/tools.md](docs/tools.md) |
+| The compiler's `check` and `authority`, on the board | [docs/compile.md](docs/compile.md) |
 | The date, asked of a machine on the network | [docs/clock.md](docs/clock.md) |
 | The arms, read through another machine | [docs/netbus.md](docs/netbus.md) |
 | What the kernel can touch | [docs/authority.txt](docs/authority.txt) |

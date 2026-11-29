@@ -1,0 +1,23 @@
+// tests/compile: a program the compiler on the board checks (docs/compile.md). It writes a line, reads its arguments and nothing
+// else, so `authority` has two labels to say.
+
+import greet;
+
+fn main(world: World) -> [] int {
+    let Split { io, ffi, fs, heap, args } = split(world);
+    release(ffi);
+    release(fs);
+    release(heap);
+    var written = 0;
+    borrow mut io as &!i in {
+        borrow args as &a in {
+            written = greet.hello(i, arg_count(a));
+        }
+    }
+    release(args);
+    release(io);
+    if written > 0 {
+        return 0;
+    }
+    return 1;
+}

@@ -14,6 +14,8 @@ SOURCES="src/feetech.cho src/calibration.cho src/kinematics.cho src/so101.cho sr
 # cancho-tools, as build.sh left them in build/tools (run it first), and what they share
 TOOLS=$(cd "${TOOLS:-../cancho-tools}" 2>/dev/null && pwd)
 SOURCES="$SOURCES $(ls build/tools/*.cho "$TOOLS"/contract/*.cho | tr '\n' ' ')"
+# and the compiler's front end, the files build.sh followed from cancho's compiler/clifront.cho (docs/compile.md)
+SOURCES="$SOURCES $(tr '\n' ' ' < build/compiler.files)"
 mkdir -p build
 "$CANCHO" authority src/kernel.cho $SOURCES --std --target aarch64-none-elf | sed '/^provably pure/,$d' > build/authority.txt
 if ! diff docs/authority.txt build/authority.txt; then

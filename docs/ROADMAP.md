@@ -16,6 +16,11 @@
   With cancho#879 (N9, slice 3) it is 1,466,608 bytes, and CI's native run is required, no longer allowed to fail.
   The `runs` block of #71 was refused by the native backend until cancho#881: with it the native image is 1,482,992 bytes.
 
+- **The compiler on the board, step 1 (2026-11-29, issue #35):** `check` and `authority` built into the image as a
+  program (docs/compile.md): it fits (native image 4.3 MB of 7.5), the memory does not, except for programs of about
+  10 KB with no `--std`, because cancho's driver asks for its state in one piece, 7 KB a token. The next step is
+  the compiler's, not the kernel's. Measured in QEMU only.
+
 ## Tracks
 1. **Pi kernel (this repo, active).**
 2. **LG Gram (x86-64, later):** cancho as a UEFI application (PE/COFF). UEFI ConIn/ConOut give a

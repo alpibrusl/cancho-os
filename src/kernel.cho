@@ -855,7 +855,7 @@ fn run[&f, &mc, &mu, &mt, &mx, &mz, &s, &r, &nv, &nd, &nn, &na, &nb, &nw, &nt, &
         return 0;
     }
     if same(line, n, "help") {
-        base.puts(con, k, "commands: help, about, echo <text>, uptime, ticks, mem, board, random [n], now, fetch <host> <port> [path], disk, ls [path], cat <path>, sum <path> (list, peek and hash, in text), copy <from> <to>, remove <name>, mkdir <path>, ls <path>, versions, purge <number>, record, put <name> <bytes> <sha256> (over SSH), restart, heap, tell <words>, fail trap|spin|memory|deep, watch on|off (at the console), net [up|down|eth|dhcp], net ssh [on|off], net time <address> [port] [back], time, lookup <name>, ping <address or name>, http <address or name> <port>, servo via <address> <port>|off, servo scan, servo pos, arm zero, arm pose, arm check <5 angles>, crash [null|write], load <bytes>\r\n");
+        base.puts(con, k, "commands: help, about, echo <text>, uptime, ticks, mem, board, random [n], now, fetch <host> <port> [path], disk, ls [path], cat <path>, sum <path> (list, peek and hash, in text), copy <from> <to>, remove <name>, mkdir <path>, ls <path>, versions, purge <number>, record, put <name> <bytes> <sha256> (over SSH), restart, heap, tell <words>, check <files> and authority <files> (cancho check and cancho authority, docs/compile.md), fail trap|spin|memory|deep, watch on|off (at the console), net [up|down|eth|dhcp], net ssh [on|off], net time <address> [port] [back], time, lookup <name>, ping <address or name>, http <address or name> <port>, servo via <address> <port>|off, servo scan, servo pos, arm zero, arm pose, arm check <5 angles>, crash [null|write], load <bytes>\r\n");
         // the tools are not listed by hand: their names, and which of them change a file, are the compiler's word
         base.puts(con, k, "tools, of cancho-tools (each says how it is used if it is run with nothing):");
         var t = 0;
@@ -977,8 +977,9 @@ fn load_keys[&mv, &md, &s, &x](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..
     return k[4164];
 }
 
-// The shell's three short names for tools (docs/tools.md): `ls [path]`, `cat <path>` and `sum <path>` are cancho-tools'
-// `list`, `peek` and `hash`, asked to answer in text for a person. The line is written out in full where it stands,
+// The shell's short names for programs (docs/tools.md): `ls [path]`, `cat <path>` and `sum <path>` are cancho-tools'
+// `list`, `peek` and `hash`, asked to answer in text for a person; `check ...` and `authority ...` are the compiler's,
+// `cancho check ...` and `cancho authority ...` with nothing added (docs/compile.md). The line is written out in full where it stands,
 // and what runs is the tool: there is one program that lists a directory, and it is the one that asks about grants.
 // The line's new length; the line as it was if there is no room for it written out.
 fn short(which: int) -> [] &static [byte] {
@@ -987,6 +988,12 @@ fn short(which: int) -> [] &static [byte] {
     }
     if which == 2 {
         return "peek --format text --lines 1: --max-bytes 16777216 ";
+    }
+    if which == 4 {
+        return "cancho check ";
+    }
+    if which == 5 {
+        return "cancho authority ";
     }
     return "hash --format text ";
 }
@@ -1006,13 +1013,23 @@ fn alias[&r](line: &!r [byte], n: int) -> [] int {
     } else if n > 4 && same(line, 4, "sum ") {
         which = 3;
         cut = 4;
+    } else if same(line, n, "check") || same(line, n, "authority") {
+        // (alone: the compiler says what it lacks)
+        which = 4 + n / 9;
+        cut = n;
+    } else if n > 6 && same(line, 6, "check ") {
+        which = 4;
+        cut = 6;
+    } else if n > 10 && same(line, 10, "authority ") {
+        which = 5;
+        cut = 10;
     } else {
         return n;
     }
     let full = short(which);
     var rest = n - cut;
     // (`ls` alone is the top directory)
-    let top = rest == 0;
+    let top = rest == 0 && which == 1;
     if top {
         rest = 1;
     }
@@ -1031,6 +1048,10 @@ fn alias[&r](line: &!r [byte], n: int) -> [] int {
     while i < len(full) {
         line[i] = full[i];
         i = i + 1;
+    }
+    if rest == 0 {
+        // (and `check` alone, its last space)
+        return len(full) - 1;
     }
     return len(full) + rest;
 }
