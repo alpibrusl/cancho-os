@@ -750,5 +750,13 @@ As 12b and 12c say, with these differences, each found while building it:
   - the record has `start` and `end` with who.
 - `./keys.sh` and `./authority.sh` pass, the latter with the new range in `docs/authority.txt`.
 
+**On the real Pi 4** (2026-11-29, over SSH through the second board):
+- `start fail wait`, `start fail wait 3000` and `start hash TEST.TXT` were answered at once;
+- `programs` listed two waiting and one ended, while `ls` and a `fail trap` were answered beside them;
+- the timed one had ended after 3,130 ms;
+- `said` showed what each wrote, and `hash`'s SHA-256 is the one `shasum` gives;
+- `end` ended the first, and `end` again changed nothing;
+- the record said all of its 109 lines follow.
+
 **Not measured yet** (section 8 still wants them): a switch on a real Pi 4, and one pass of the shell's loop with
 nothing to do.
