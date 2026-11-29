@@ -44,7 +44,7 @@ jobs:
         # with a key made here as the one that may log in over SSH
         run: |
           ssh-keygen -q -t ed25519 -N "" -C "cancho-os CI" -f /tmp/sshkey
-          SSH=/tmp/cancho-ssh TOOLS=/tmp/cancho-tools AUTHORIZED=/tmp/sshkey.pub CANCHO=/tmp/cancho-out/cancho BACKEND=${{ matrix.backend }} ./build.sh
+          SSH=/tmp/cancho-ssh TOOLS=/tmp/cancho-tools COMPILER=/tmp/cancho AUTHORIZED=/tmp/sshkey.pub CANCHO=/tmp/cancho-out/cancho BACKEND=${{ matrix.backend }} ./build.sh
       - name: the network stack, on this machine
         # src/inet.cho holds no hardware, so its tests run here: published checksum vectors, packets a
         # second implementation built, and every one-byte damage to a packet (nothing traps)
@@ -589,6 +589,40 @@ jobs:
           grep -q "^fail trap|spin|memory|deep" watch.txt
           MACHINE=virt ./test.sh 'watch on' > watch-virt.txt; cat watch-virt.txt
           grep -q "^this machine has no watchdog here" watch-virt.txt
+      - name: the compiler, on the board and on this machine
+        # docs/compile.md. cancho's `check` and `authority` (its compiler/clifront.cho and what that imports) are built into
+        # the image as a program, as the tools are. The same commands are run by the compiler on this machine, in a copy
+        # of the volume's files, and on the board, over SSH (every byte and the exit status) and at the Pi 3's console
+        # (the lines between two prompts): the answers must be the same. A program bigger than the compiler's state fits
+        # in a program's block is answered by the block, and the board goes on.
+        run: |
+          rm -rf cmp && mkdir cmp && cp tests/compile/*.cho src/clock.cho src/inet.cho sim/netpeer.cho cmp/
+          mkfs.fat -F 32 -s 1 -C cmp.img 65536 > /dev/null
+          mcopy -i cmp.img cmp/* ::
+          set -- 'check hello.cho greet.cho' 'authority hello.cho greet.cho' 'authority --output json hello.cho greet.cho' \
+              'authority --target aarch64-none-elf hello.cho greet.cho' 'check hello.cho greet.cho wrong.cho' \
+              'check --output json wrong.cho hello.cho greet.cho' 'check clock.cho' 'check nothere.cho' 'check'
+          for c in "$@"; do
+            case $c in check*) (cd cmp && /tmp/cancho-out/cancho check ${c#check} > ../cmp-want.raw 2>&1; echo "exit status $?" >> ../cmp-want.raw) || true ;;
+              *) (cd cmp && /tmp/cancho-out/cancho authority ${c#authority} > ../cmp-want.raw 2>&1; echo "exit status $?" >> ../cmp-want.raw) || true ;;
+            esac
+            sed 's/^/ssh: /' cmp-want.raw > cmp-want.txt
+            MACHINE=virt DISK=cmp.img SSHKEY=/tmp/sshkey SSHCMD="$c" ./test.sh 'net up' 'net ssh on' | tr -d '\r' | grep '^ssh: ' > cmp-got.txt
+            echo "== $c"; cat cmp-got.txt
+            diff cmp-want.txt cmp-got.txt
+          done
+          # at the console, all of them in one boot of the Pi 3, from its SD card: what is between a command and the next prompt
+          cp cmp.img cmp-sd.img
+          SD=cmp-sd.img ./test.sh "$@" 'echo end' | tr -d '\r' > cmp-sd.raw; cat cmp-sd.raw
+          for c in "$@"; do
+            case $c in check*) (cd cmp && /tmp/cancho-out/cancho check ${c#check}) ;; *) (cd cmp && /tmp/cancho-out/cancho authority ${c#authority}) ;; esac > cmp-want.txt 2>&1 || true
+            awk -v c="> $c" '$0 == c { on = 1; next } on && /^> / { exit } on { print }' cmp-sd.raw > cmp-got.txt
+            diff cmp-want.txt cmp-got.txt
+          done
+          # too big for the block: the compiler asks for its whole state at once (docs/compile.md), and is answered
+          MACHINE=virt DISK=cmp.img ./test.sh 'check netpeer.cho inet.cho' 'echo still here' > cmp-big.txt; cat cmp-big.txt
+          grep -q '^{"ok":false,"command":"cancho",.*"rule":"programs.memory"' cmp-big.txt
+          grep -q "^still here" cmp-big.txt
       - name: a program that waits, beside the shell
         # docs/programs.md, section 12 (slice 3). Over one session of OpenSSH's client: `start fail wait` answers at once
         # with the program's number while the program waits in its block; the same session lists the volume and hashes a

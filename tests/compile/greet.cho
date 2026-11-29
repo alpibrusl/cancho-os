@@ -1,0 +1,19 @@
+module greet;
+
+// tests/compile: the second file of hello.cho's program.
+
+fn put[&r, &i](io: &!i Io, s: &r [byte]) -> [io_write] int {
+    var n = 0;
+    while n < len(s) {
+        putchar(io, int_of(s[n]));
+        n = n + 1;
+    }
+    return len(s);
+}
+
+pub fn hello[&i](io: &!i Io, words: int) -> [io_write] int {
+    if words > 1 {
+        return put(io, "hello, with words\n");
+    }
+    return put(io, "hello\n");
+}

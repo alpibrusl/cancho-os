@@ -7,6 +7,7 @@ import keys;
 import ksys;
 import ledger;
 import programs;
+import selfhost.clifront;
 import tool_rows;
 
 // run.cho -- how the kernel runs a program: which word of a line names one (`program`), what it may do (`changes`,
@@ -30,12 +31,13 @@ fn same[&r, &s](line: &r [byte], n: int, word: &s [byte]) -> [] bool {
 
 // Which of the programs built into the image the line asks for (`hosted` runs it), or -1: 0 `tell`, the kernel's own
 // check of a lent system; 1 `fail`, which goes wrong on purpose; 2 `now`, the clock as a program sees it; 3 `random`, bytes of the board's generator;
-// 4 `fetch`, a page from another machine (docs/network-out.md); and from `first_tool()` the tools of cancho-tools, in the order
+// 4 `fetch`, a page from another machine (docs/network-out.md); 5 `cancho`, the compiler's `check` and `authority`
+// (cancho's `compiler/clifront.cho`, docs/compile.md); and from `first_tool()` the tools of cancho-tools, in the order
 // build.sh lists them. Nothing about a tool is written here: its name, whether it can change a file and whether it
 // reads its input are in `tool_rows`, which build.sh makes from what the compiler says each tool performs
 // (docs/tools.md).
 pub fn first_tool() -> [] int {
-    return 5;
+    return 6;
 }
 
 pub fn program[&r](line: &r [byte], n: int) -> [] int {
@@ -53,6 +55,9 @@ pub fn program[&r](line: &r [byte], n: int) -> [] int {
     }
     if same(line, n, "fetch") || n > 6 && same(line, 6, "fetch ") {
         return 4;
+    }
+    if same(line, n, "cancho") || n > 7 && same(line, 7, "cancho ") {
+        return 5;
     }
     var i = 0;
     while i < tool_rows.count() {
@@ -150,6 +155,9 @@ fn inside[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu, 
         }
         if which == 4 {
             return programs.fetch(io, args, up);
+        }
+        if which == 5 {
+            return clifront.run(heap, args, fs, io);
         }
         if which >= first_tool() {
             return tool_rows.run(which - first_tool(), heap, args, fs, io);

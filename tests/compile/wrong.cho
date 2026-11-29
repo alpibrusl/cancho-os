@@ -1,0 +1,13 @@
+module wrong;
+
+// tests/compile: a module with a mistake in it, on its twelfth line: a `bool` where an `int` is returned. What the
+// compiler says of it, the file, the line and the column, must be what it says on another machine.
+
+pub fn twice(n: int) -> [] int {
+    let doubled = n + n;
+    return doubled;
+}
+
+pub fn wrong(n: int) -> [] int {
+    return n > 1;
+}

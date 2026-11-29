@@ -50,6 +50,7 @@ say 'net ssh on' 4
     as "$READER" 'replace --old owner --new reader O.TXT'
     as "$READER" 'ping 10.0.0.1'
     as "$READER" 'tally O.TXT'
+    as "$READER" 'check O.TXT'
     as "$READER" 'cat HOSTKEY.BIN'
     as "$OWNER" 'copy HOSTKEY.BIN STOLEN.BIN'
     as "$OWNER" 'cat O.TXT'
@@ -88,6 +89,8 @@ grep -q "^    peek: io.permission-denied" build/keys-ssh.out || ok=1
 grep -q "Permission denied" build/keys-ssh.out || ok=1
 # a tool the kernel has no line for (docs/tools.md): the compiler says `tally` only reads, so a reader may run it
 grep -q '^    {"ok":true,"command":"tally"' build/keys-ssh.out || ok=1
+# and the compiler's `check` (docs/compile.md), which changes nothing and reaches nowhere: O.TXT is not cancho
+grep -q '^    O.TXT:1:1: error: ' build/keys-ssh.out || ok=1
 # and neither refused write left a file behind
 cat build/keys-ls.out
 grep -q "[[:space:]]O.TXT$" build/keys-ls.out || ok=1

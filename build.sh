@@ -81,6 +81,27 @@ done
     echo "}"
 } > build/tools/rows.cho
 TOOL_FILES="$TOOL_FILES build/tools/rows.cho"
+# The compiler's front end (docs/compile.md): `cancho check` and `cancho authority`, built into the image as a program
+# the way the tools are. cancho's `compiler/clifront.cho` is the entry (no `Exec`, no `Clock`); the files are it and
+# every module it imports, followed here from the `import selfhost.` lines of a checkout of cancho (`../cancho`, or
+# COMPILER=), which is the same tree the compiler in CANCHO was built from in CI.
+COMPILER=$(cd "${COMPILER:-../cancho}" 2>/dev/null && pwd)
+[ -f "$COMPILER/compiler/clifront.cho" ] || { echo "build.sh: no cancho with compiler/clifront.cho at $COMPILER (git clone https://github.com/alpibrusl/cancho, or COMPILER=path)" >&2; exit 1; }
+grep -H '^module selfhost\.' "$COMPILER"/compiler/*.cho "$COMPILER"/compiler/native/*.cho | sed 's/^\(.*\):module selfhost\.\([a-z0-9_]*\);.*/\2 \1/' > build/compiler.modules
+FRONT_FILES=
+todo=clifront; seen=" "
+while [ -n "$todo" ]; do
+    set -- $todo; m=$1; shift; todo="$*"
+    case "$seen" in *" $m "*) continue ;; esac
+    seen="$seen$m "
+    f=$(awk -v m="$m" '$1 == m { print $2; exit }' build/compiler.modules)
+    [ -n "$f" ] || { echo "build.sh: cancho's module selfhost.$m is not in $COMPILER/compiler" >&2; exit 1; }
+    FRONT_FILES="$FRONT_FILES $f"
+    todo="$todo $(sed -n 's/^import selfhost\.\([a-z0-9_]*\).*/\1/p' "$f" | tr '\n' ' ')"
+    todo=$(echo $todo)
+done
+echo "$FRONT_FILES" | tr ' ' '\n' | grep . > build/compiler.files
+TOOL_FILES="$TOOL_FILES$FRONT_FILES"
 # Who may log in over SSH is built in: the 32 bytes of each ssh-ed25519 key in the file AUTHORIZED names
 # (a .pub file, or an authorized_keys). With none, nobody can.
 {

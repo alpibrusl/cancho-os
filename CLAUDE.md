@@ -134,12 +134,17 @@ Rules of the road
   `network.net_pump` while they wait (kind 7; `close` is the files' own). `may_connect` is the one place a connection is
   allowed: console and owner any, reader none, agent its `net:` grants (`keys.net_allows`; `covers`/`reaches` skip
   kind 3). The log of connections is at `ksys.log_at()` in `h`; `hosted` closes what is left and writes a record line
-  each (`ledger.note_counts`). Program 4 is `fetch`; tools start at `first_tool()` (5). The TCP table has 8 places.
+  each (`ledger.note_counts`). Program 4 is `fetch`, 5 `cancho`; tools start at `first_tool()` (6). The TCP table has 8 places.
   `./netout.sh` is the test; its capture (filter-dump) is the judge of "refused before a packet leaves".
 - How a program is run lives in `src/run.cho` (program numbers, `hosted`, the connection log into the record);
   kernel.cho was split to stay under 2,000 lines. The block also lends SSH's `si`/`sb` (19 values of the 20): over SSH
   `ksys.out` empties the session's queue with `sshd.drain` when it nears 4,096 bytes, so a program's answer is not
   cut (bounded by the client's 2 MB window, since the connection is not read while a program runs).
+- The compiler (docs/compile.md): program 5, `cancho`, is cancho's `compiler/clifront.cho` (`check` and `authority`,
+  no `Exec`), with every module it imports, followed by build.sh from `../cancho` (or `COMPILER=`) into `build/compiler.files`:
+  change it in cancho, never copy it here. `check ...`/`authority ...` are `cancho check ...`/`cancho authority ...` with
+  nothing added (`alias`), so what CI compares with the host compiler is what was typed. Its state is asked for in one
+  piece (7 KB a token): more than ~10 KB of source, or any `--std`, is `programs.memory`, by design of the compiler today.
 - The date (docs/clock.md): `src/clock.cho` is pure (SNTP's question and answer, seconds to a date) with
   `tests/clock_test.cho` against Python's dates. `net time <address> [port]` sets k[4275], the time the board started
   at; the shell puts the time a line was typed at in k[4276], and `disk.touch`/`touch_new` date what is written with
