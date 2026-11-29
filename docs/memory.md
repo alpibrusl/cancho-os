@@ -149,6 +149,10 @@ On the runner it then did: cancho-os#70's push run passed every step of the nati
 (2026-11-28). The PR that made it so is the first run that judges it. Its first runs failed in the build, not the boot:
 #71 gave a program a block of its own (`system ... runs`), which cancho's native backend refused until cancho#881
 (2026-11-29). With it the native kernel of 0.0.55 is 1,482,992 bytes, and boots and passes the session's steps, measured in QEMU.
+On the runner the next run then failed at the line of the table above: `hash TEXT.TXT` after a `replace` on the Pi 3's
+SD card had not answered when test.sh stopped QEMU, one second after typing it. test.sh now waits after the last line
+until the shell's prompt is back, at most `SETTLE` seconds (10): a 3 MB `hash` on the SD card, natively, is lost with
+`SETTLE=0` and answered, the right digest, three seconds later with the wait. A short session ends as soon as before.
 
 (QEMU here has no `efi-virtio.rom`, which virt's default card asks for: `load.sh` on virt was run from a copy with
 `-nic none`, which is not committed. `ping over Ethernet` ran, as root, and passed for each.)
