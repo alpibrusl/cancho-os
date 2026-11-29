@@ -166,6 +166,12 @@ Rules of the road
   `poller_wait` is "later" for it (`ksys.wait`), and `getc` answers -8 when one's time has come (`run.go_on`).
   `start`, `programs`, `end`, `said` are `run.command`; `fail wait [ms]`. A function that ends straight after a `runs`
   block is refused by the checker (its effects are not counted): `inside` returns the state it reads after it.
+- The kernel's turn at any call (docs/programs.md, section 13, slice 4; cancho docs/bare-system.md 11g): every lent function
+  of `ksys` begins with `turn(cpu, k, h)`, which answers "later" once a program has been inside for 10 ms (not while it has a
+  draft): a NEW lent function must begin with it too, and must answer "later" before it has done anything. A line's program is
+  an entry of the table (`run.fill`, `run.hosted`), with its output to its session and its input in the entry
+  (`ksys.input_of`); while it is away its session is held: `k[4178]` the console (getc leaves the keys), `k[4159]` SSH (sshd
+  neither takes nor drops typing, nor ends the session). `tests/turns.py` is the judge, in QEMU, timed from the client.
 - A trap in the kernel (docs/tools.md): after `report_fault` a Pi up for ten seconds resets itself by its watchdog
   (`restart`), and BOOT.TXT brings it back; sooner than that it halts. `watch on` (console or BOOT.TXT, k[4274]) makes
   `hosted` count the watchdog while a program runs, and five functions of ksys start the count again. It cannot be

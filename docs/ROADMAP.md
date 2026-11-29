@@ -117,6 +117,11 @@
   before a packet leaves; a line in the record for each connection with the bytes each way; `fetch` is a program.
 - A program's whole answer over SSH (2026-11-28, 0.0.54, epic #60 task #58, its second part): the session's queue is
   sent while the program runs; 5,000 names listed over SSH are the bytes Linux's `list` gives.
+- The kernel's turn at any call (2026-11-29, 0.0.58, epic #60, docs/programs.md section 13, slice 4, with cancho's
+  "later" at every call): a program that has run 10 ms is told "later" at its next call and is due again at once, so
+  two programs that compute go in turn with the shell between. A line's program gets turns too, and holds only its
+  own session. In QEMU, `about` over SSH while two hashes of 16 MB run: at most 27.6 ms. On the real Pi 4 the bound
+  is one SD read of 64 KiB (about 330 ms, at most 492 ms measured): a long call is not cut (13e, choice 3).
 - Programs that stay (2026-11-29, 0.0.57, epic #60 task #52, docs/programs.md section 12, slice 3, with cancho's "later"):
   `start <line>` answers at once and the program waits in one of four blocks of 64 MB while the shell, SSH and the
   network go on; `programs`, `end <n>` (the same again changes nothing) and `said <n>`; a fifth is refused with

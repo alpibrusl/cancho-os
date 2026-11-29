@@ -24,6 +24,7 @@ import ssh_sha256 as sha;
 //    k[4179] what the key that logged in may do: 2 an owner's, 1 a reader's, 3 an agent's (k[4273]: which keys are agents')
 //    k[4258] bytes of a file still to come (`put`; 0: none is being received)   k[4259] bytes of it that came
 //    k[4260] how many of them `step` has just left in `rline` (it then answers 4)
+//    k[4159] a line's program that is away holds the session (docs/programs.md, 13c): nothing typed is taken, nor does it end
 //    k[4279] what the session ends with: what the program it ran ended with, 126 for a line the key may not run, else 0
 //    k[4268] 1: what is being received is a program's input, which ends when the client closes its side (kernel.cho)
 //    k[4184] k[4185] the first eight bytes of that key's SHA-256 fingerprint, as two 32-bit numbers
@@ -322,8 +323,13 @@ pub fn step[&s, &t, &g, &h, &l, &w, &i, &b, &x](k: &!s [int], tcp: &!t [int], bu
                 return 4;
             }
             var used = have;
+            if k[4159] != 0 {
+                // (held by a line's program that is away: nothing typed is taken, nor thrown away)
+                used = 0;
+            }
             var whole = false;
-            if k[4163] != 0 && k[4152] == 0 {
+            if k[4163] != 0 && k[4152] == 0 && k[4159] == 0 {
+                // (while a line's program is away the session's typing waits unread: docs/programs.md, 13c)
                 // a client that asked for a terminal echoes nothing itself: the kernel does
                 let echo = ssh.terminal(si);
                 used = 0;
@@ -397,7 +403,8 @@ pub fn step[&s, &t, &g, &h, &l, &w, &i, &b, &x](k: &!s [int], tcp: &!t [int], bu
             // the client will send no more (its input was a file, say): the session ends
             k[4152] = 1;
         }
-        if k[4163] != 0 && k[4152] != 0 && k[27] == 0 {
+        if k[4163] != 0 && k[4152] != 0 && k[27] == 0 && k[4159] == 0 {
+            // (not while the line's program is away: the session ends with what it ends with)
             if ssh.exit_session(si, sb, k[4279]) == 0 {
                 k[4163] = 0;
                 k[4152] = 0;

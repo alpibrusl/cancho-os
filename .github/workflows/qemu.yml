@@ -652,6 +652,21 @@ jobs:
           grep -q '"type":"program","program":1,.*"state":"ended","value":0' timed.txt
           grep -q "^the wait ended" timed.txt
           grep -q "^refused: a program run as a line may not wait with no end of time" timed.txt
+      - name: the kernel's turn at any call
+        # docs/programs.md, section 13 (slice 4). Two files of 16 MB made here, on a volume Linux's mkfs.fat made. Over one
+        # session of OpenSSH's client, `start hash` of each is answered at once, as running; `about` is answered a hundred
+        # times while both run, each answer timed by the client (tests/turns.py prints the times); both end with the SHA-256
+        # Python's hashlib gives, and each was given turns. Then `hash` typed as a line over SSH (`ssh host 'hash A.BIN'`)
+        # while `about` is typed at the console: the console answers meanwhile, and the session ends with status 0 and the
+        # right hash.
+        run: |
+          head -c 16777216 /dev/urandom > a.bin
+          head -c 16777216 /dev/urandom > b.bin
+          mkfs.fat -F 16 -C turns.img 81920 > /dev/null
+          mcopy -i turns.img a.bin ::A.BIN
+          mcopy -i turns.img b.bin ::B.BIN
+          python3 tests/turns.py /tmp/sshkey turns.img a.bin b.bin
+          python3 tests/turns.py line /tmp/sshkey turns.img a.bin
       - name: the date
         # docs/clock.md. A machine on the network is asked what time it is (SNTP; tests/sntp.py here, saying a fixed
         # moment): the kernel then says the date, dates the files it writes, and its record has a line for it. mtools
