@@ -81,6 +81,23 @@ say 'net ssh on' 4
     as "$AGENT" 'fail trap'
 } > build/agents-shell.out
 as "$OWNER" 'cat LOG.TXT' > build/agents-log.out
+# programs that stay (docs/programs.md, 12d): the owner starts one that waits; the agent starts two tools, sees only
+# its own, may not end the owner's or start `fail`; what its tools change is under its grant, and the record names it
+{
+    as "$OWNER" 'start fail wait'
+    as "$AGENT" 'start move WORK/OUT/DONE.TXT D2.TXT'
+    as "$AGENT" 'start move WORK/OUT/D2.TXT DONE.TXT'
+    as "$AGENT" 'start fail wait'
+    as "$AGENT" 'end 1'
+    as "$AGENT" 'said 2'
+} > build/agents-programs.out
+as "$AGENT" programs > build/agents-theirs.out
+{
+    as "$OWNER" programs
+    as "$OWNER" 'end 1'
+    as "$OWNER" 'end 1'
+    as "$OWNER" 'cat LOG.TXT'
+} > build/agents-owner.out
 # the grant to write is taken away: the owner writes the file again with `read:` where `write:` was
 sent "$OWNER" "agent ssh-ed25519 $akey read:DOCS read:WORK/OUT the builder" "write --if-sha256 $(printf '%s\n' "agent ssh-ed25519 $akey read:DOCS write:WORK/OUT the builder" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1) --max-diff-lines 0 --stdin KEYS.TXT" > build/agents-change.out
 {
@@ -107,7 +124,7 @@ if [ -n "${SNTP:-}" ]; then
     as "$AGENT" 'list DOCS' > build/agents-dated.out
 fi
 stop
-cat build/agents-yes.out build/agents-no.out build/agents-shell.out build/agents-log.out build/agents-change.out build/agents-after.out build/agents-ls.out build/agents-until.out build/agents-dated.out | cut -c1-240
+cat build/agents-yes.out build/agents-no.out build/agents-shell.out build/agents-log.out build/agents-programs.out build/agents-theirs.out build/agents-owner.out build/agents-change.out build/agents-after.out build/agents-ls.out build/agents-until.out build/agents-dated.out | cut -c1-240
 ok=0
 # what is granted
 [ "$(grep -c '"ok":true' build/agents-yes.out)" = 6 ] || ok=1
@@ -128,6 +145,20 @@ grep -q 'not for the agent' build/agents-shell.out && ok=1
 [ "$(grep -c ' key:[0-9a-f]* agent ' build/agents-log.out)" = 3 ] || ok=1
 grep -q ' agent move WORK/OUT/DONE.TXT WORK/OUT/R.TXT ' build/agents-log.out || ok=1
 grep -q 'NEW.TXT\|TOP.TXT\|GONE.TXT' build/agents-log.out && ok=1
+# programs that stay: the agent's two are started and end; it sees two programs, not the owner's, which it may not
+# end; `fail` is not its to start; the owner sees all three and ends its own once; the record names the agent
+[ "$(grep -c '"command":"start","schema":"start.v1","data"' build/agents-programs.out)" = 3 ] || ok=1
+grep -q "this key is an agent's" build/agents-programs.out || ok=1
+grep -q '"rule":"programs.not-yours"' build/agents-programs.out || ok=1
+grep -q '"path":"WORK/OUT/DONE.TXT","to":"WORK/OUT/D2.TXT","changed":true' build/agents-programs.out || ok=1
+[ "$(grep -c '"type":"program"' build/agents-theirs.out)" = 2 ] || ok=1
+grep -q '"line":"fail wait"' build/agents-theirs.out && ok=1
+[ "$(grep -c '"type":"program"' build/agents-owner.out)" = 3 ] || ok=1
+grep -q '"program":1,"changed":true,"was":"waiting"' build/agents-owner.out || ok=1
+grep -q '"program":1,"changed":false' build/agents-owner.out || ok=1
+[ "$(grep -c ' key:[0-9a-f]* agent start move ' build/agents-owner.out)" = 2 ] || ok=1
+grep -q ' key:[0-9a-f]* agent move WORK/OUT/D2.TXT WORK/OUT/DONE.TXT ' build/agents-owner.out || ok=1
+grep -q ' key:[0-9a-f]* owner end fail ' build/agents-owner.out || ok=1
 # after the grant is narrowed: the write is refused, the read still answered, and nothing was made
 grep -q '"path":"KEYS.TXT","changed":true' build/agents-change.out || ok=1
 grep -q '"ok":false' build/agents-after.out || ok=1
