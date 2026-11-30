@@ -76,6 +76,25 @@ jobs:
           MACHINE=virt ./test.sh about ticks > boot.txt; cat boot.txt
           grep -q "a kernel written in cancho (QEMU virt)" boot.txt
           grep -Eq "^[1-9][0-9]* ticks" boot.txt
+      - name: in a container, under QEMU (container/Dockerfile), with an owner's key given at its start
+        # the kernel is the one taken out of the image; the card is made by the container; the key is only in KEYS.TXT
+        run: |
+          docker build -t cancho-os-qemu -f container/Dockerfile .
+          ssh-keygen -q -t ed25519 -N "" -C "a container's owner" -f /tmp/ownerkey
+          docker run -d --name cos -p 2222:22 -e OWNER_KEY="$(cat /tmp/ownerkey.pub)" cancho-os-qemu
+          opts="-p 2222 -i /tmp/ownerkey -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=10"
+          ok=0
+          for i in $(seq 1 30); do
+            if ssh $opts cancho@127.0.0.1 about > about.txt 2>&1 && grep -q "QEMU virt" about.txt; then ok=1; break; fi
+            sleep 2
+          done
+          docker logs cos | tail -20
+          cat about.txt
+          test "$ok" = 1
+          # its owner's write is kept on the card in the container, and two sessions are served at once
+          echo "from the owner" | ssh $opts cancho@127.0.0.1 'write --create --stdin O.TXT'
+          ssh $opts cancho@127.0.0.1 'cat O.TXT' | grep -q "from the owner"
+          docker rm -f cos
       - uses: actions/upload-artifact@v4
         with:
           name: cancho-os-oci-layout

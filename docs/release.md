@@ -48,6 +48,21 @@ fb59bdb: the kernel built twice had the same SHA-256, and the image built from e
 `SHA256SUMS`; the labels carry the version and the commit. The workflow does the same on every push and adds skopeo,
 Docker and a boot of the QEMU kernel taken out of the image.
 
+## In a container (option 1)
+
+`container/Dockerfile` adds QEMU to the QEMU kernel taken out of the image, and `container/start.sh` boots it:
+
+```
+docker run -it -p 2222:22 -e OWNER_KEY="$(cat ~/.ssh/id_ed25519.pub)" -v cancho-card:/card cancho-os-qemu
+ssh -p 2222 cancho@localhost
+```
+
+The terminal is the kernel's serial console. The first start makes a FAT card in `/card` (a volume, so its files and
+`LOG.TXT` are kept), with `BOOT.TXT` turning on the network and SSH and `OWNER_KEY` as an `owner` line of `KEYS.TXT`. On
+Linux on arm64 with `/dev/kvm` passed in, QEMU uses the processor's own virtualisation; elsewhere it emulates. The base is
+Debian with QEMU, not a `FROM scratch` image of cancho-oci's: QEMU is a C program with libraries. The workflow builds it,
+starts it with a key made there, logs in, writes a file and reads it back.
+
 ## Steps
 
 1. The entrypoint program `cancho-os` (in `release/`), and `scripts/release.sh` that lays the files out and calls
