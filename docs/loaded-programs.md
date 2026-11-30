@@ -18,11 +18,14 @@ do anything.
 
 ## 2. The shape
 
-- **A program file** (`.CPG`, "cancho program"): made on any machine by cancho, `cancho build prog.cho --target
-  aarch64-none-elf --program -o PROG.CPG`. Its header says what it is, how big its parts are, where it starts, and **its
-  row**: the text `cancho authority` gives for it. Then its code, its constants, its data, and a list of the words the
-  loader must add the block's address to. It holds no kernel: a builtin (`file_read`, `tcp_connect`, ...) compiles to
-  `svc #n` with its arguments in registers, the numbers fixed by one table (section 5).
+- **A program file**: an ELF executable made on any machine by cancho, `cancho build prog.cho --target aarch64-none-elf
+  --program --emit obj` and `ld.lld -T board/program.ld` (cancho's `docs/program-target.md`, built 2026-11-30, alpibrusl/cancho#921).
+  It is linked at **one virtual address for every program**, since each has a translation table of its own: nothing is moved and
+  no relocation is applied. It holds no kernel: the functions of the runtime are a lent system's, and where a lent system calls the
+  kernel's function, a program calls `@cancho_svc(OP, args...)`, which moves OP to x8 and the arguments to x0..x6 and does `svc #0`.
+  OP is the operation's number in cancho's `syscode` (1 `out` ... 34 `cut`), the one table of both sides: `ksys` already has one
+  function per operation, and it is given the same arguments (section 5). **Its row** (what `cancho authority` says
+  of it) travels beside it, with the signature (section 4).
 - **It runs at EL0**, the processor's level for programs, with a translation table of its own: its block is the only
   memory it can reach, code read-and-execute, the rest read-and-write and never executed. The kernel's memory and every
   device are in the table but marked for EL1 alone, so a load or a store there is a fault, which ends the program
@@ -56,37 +59,39 @@ do anything.
    and its row says so.
 4. **Both backends** eventually; the native one first (cancho-os builds with it by default since 0.0.62).
 
-## 4. The file
+## 4. The files
 
-```
-0     "CPG1"                         magic and version
-4     header length, code length, constants length, data length, bss length    (u32 each, little-endian)
-24    entry (offset in code), stack wanted, memory wanted (0: the block's)
-36    row length, then the row's text (what `cancho authority` printed for this program)
-...   code | constants | data | relocations (u32 offsets into data, each a word to add the base to)
-```
+*Revised 2026-11-30, when cancho's side was designed: the custom container first written here became a plain ELF.*
 
-The signature is **not** in the file: it is the file's `ssh-keygen -Y sign -n cancho-os-program` output beside it,
-`PROG.CPG.SIG` (OpenSSH's SSHSIG: SHA-512 of the file, Ed25519). So the owner signs with the key they log in with and
-no tool of ours is needed, and `ssh-keygen -Y verify` on any machine checks what the kernel checks.
+| on the card | what |
+|---|---|
+| `NAME.ELF` | the program: an ELF executable for AArch64, linked at the address `board/program.layout` gives, entry `@cancho_program_start` |
+| `NAME.ROW` | its row: the text `cancho authority` printed for it, one label a line |
+| `NAME.SIG` | `ssh-keygen -Y sign -n cancho-os-program` of the two together (the SHA-256 of `NAME.ELF`, a new line, then `NAME.ROW`) |
+
+The loader reads only the ELF's program headers (`PT_LOAD`: where each part goes, its length, whether it is code). The signature
+is OpenSSH's SSHSIG, so the owner signs with the key they log in with, no tool of ours is needed, and `ssh-keygen -Y verify` on
+any machine checks what the kernel checks. A row changed after signing, or an ELF, and the program runs unsigned (section 6).
 
 ## 5. The kernel
 
-- **`src/user.cho`** (new, pure where it can be): reads a header (no trap on any bytes, like `fat` and `inet`, and
-  tested against files a second implementation made: Python's `struct`), lays the parts out in a block, applies the
-  relocations, and answers `span(block, ptr, len)`: whether `[ptr, ptr+len)` is inside the block's memory.
+- **`src/user.cho`** (new, pure where it can be): reads an ELF's program headers (no trap on any bytes, like `fat` and `inet`,
+  and tested against files other tools made: `llvm-readelf`'s reading of the same files), lays the parts out in a block, and
+  answers `span(block, ptr, len)`: whether `[ptr, ptr+len)` is inside the program's address range, and where that is in the
+  block's physical memory (the program's addresses are its table's, not the kernel's).
 - **Tables per program**: one more first-level and second-level table each, and third-level pages for the block's
   first 2 MB (code, constants and data at page granularity, so code is never writable); the rest of the block in 2 MB
   entries, EL0 read-write, never executable. Built when the program starts, freed with its block. The `tab` capability
   grows to hold four programs' tables.
-- **The table of calls** (`svc` numbers): the builtins the lent system answers today, one number each, in the order
-  of `compiler/bare.cho`'s "served" list, so the two cannot drift: the compiler and the kernel both read that list.
+- **The table of calls** (`svc` numbers, in x8): the operation's number in cancho's `syscode` (`system_files`, `system_glue`), the
+  numbers the lent system's functions already have, so the compiler and the kernel read one table; 1000 is "the program has ended",
+  its value in x0, and 1001 "how many arguments".
   `ksys` answers each as it does now; what changes is where the arguments come from (registers, checked spans) and that
   a call whose label is not in the program's granted row is answered "not permitted" before anything is done.
-- **The shell**: a word that is not a command and names `NAME.CPG` on the card (in the session's directory, then
+- **The shell**: a word that is not a command and names `NAME.ELF` on the card (in the session's directory, then
   `PROGRAMS/`) runs it, as a line's program is run now (programs.md 13): `run`, `start`, `programs`, `end`, `said` work
-  on it unchanged. A file is written with `put` or `write`, as any file is; `put` of `.CPG.SIG` is the signing.
-- **The record**: a line `load PROG.CPG <sha256> signed:<key>|unsigned` when one starts.
+  on it unchanged. A file is written with `put` or `write`, as any file is; `put` of `NAME.ROW` and `NAME.SIG` beside it is the signing.
+- **The record**: a line `load NAME.ELF <sha256> signed:<key>|unsigned` when one starts.
 
 ## 6. What a loaded program is granted
 
@@ -102,8 +107,9 @@ for `WORK/X` is refused as if it had no grant. `programs` shows each loaded prog
 
 ## 7. Slices, each with what shows it
 
-1. **The compiler's program target** (cancho): `--program`, the file, the stubs. Shown by a Python reader of the file
-   (the header, the relocations) and by the `svc` numbers in the disassembly matching `bare.cho`'s list.
+1. **The compiler's program target** (cancho, `docs/program-target.md`, alpibrusl/cancho#921): `--program`, `@cancho_svc`, the
+   entry. Shown by every operation's number in the module, the same ten instructions from both backends (`llvm-objdump`), the
+   refusals, and cancho-os's kernel images unchanged by it.
 2. **Down to EL0 and back** (both repositories): `cpu_run_el0`, the vectors, the tables. Shown in QEMU: an unsigned
    program prints; one that reads a kernel address, writes its own code, or runs a device's register is ended with
    the fault named and the kernel goes on; one that loops forever is taken back by the timer and `end`ed, with `watch

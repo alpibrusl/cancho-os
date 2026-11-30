@@ -37,7 +37,7 @@ holds in that sense, and the design says so rather than claiming more.
 - **Core 0's loop** (`getc`'s turn, beside the network and the sessions): for each core whose mailbox says "asked",
   answer the call as `ksys` would and set "answered"; for each that says "stopped", end or account the program; for each
   that is idle while a program waits for a core, give it one.
-- **Which core a program runs on**: a loaded program (EL0, a `.CPG`) starts on a free core of 1 to 3 if there is one,
+- **Which core a program runs on**: a loaded program (EL0, a program file) starts on a free core of 1 to 3 if there is one,
   else on core 0 in turns as today. Built-in programs (EL1) stay on core 0: they are not kept apart by the processor,
   so they never leave the core that holds the kernel.
 - **Time**: each core has its own timer. A program on core N is taken back every 10 ms by its own core's timer, only to
