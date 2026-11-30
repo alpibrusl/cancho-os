@@ -71,10 +71,21 @@ jobs:
           cat out.txt
           grep -q "a kernel written in cancho (Raspberry Pi 3)" out.txt
           grep -q "^ci" out.txt
-          # milestone 2: the timer interrupt fires, and a cancho trap is reported, then the core halts
-          grep -Eq "^[1-9][0-9]* timer interrupts" out.txt
+          # milestone 2: the timer ticks, and a cancho trap is reported, then the core halts
+          grep -Eq "^[1-9][0-9]* ticks" out.txt
           grep -q "cancho trap" out.txt
           test "$(grep -c "a kernel written in cancho" out.txt)" = 1
+          # the tick follows the counter (docs/clock.md, "The tick"): with the timer off and its deadline an hour ahead,
+          # as the real Pi 4 once had it, the shell still answers and the count goes on, at a hundred a second
+          ./test.sh ticks 'timer stop' 'echo a' 'echo b' ticks uptime > tick.txt; cat tick.txt
+          python3 - tick.txt <<'PY'
+          import re, sys
+          t = open(sys.argv[1]).read()
+          n = [int(x) for x in re.findall(r"^([0-9]+) ticks", t, re.M)]
+          s = [float(x) for x in re.findall(r"^([0-9]+\.[0-9]+) s", t, re.M)]
+          assert "the count must go on" in t and len(n) == 2 and len(s) == 1, t
+          assert n[1] > n[0] + 100, n
+          PY
           # milestone 3: the MMU is on: page 0 is unmapped and kernel code is read-only
           ./test.sh mem 'crash null' > null.txt; cat null.txt
           grep -q "r-x  kernel code" null.txt
@@ -935,7 +946,7 @@ jobs:
           # the same kernel linked for a board whose RAM starts at 1 GB: the shell, the timer, the MMU, a fault
           MACHINE=virt ./test.sh about ticks mem 'crash null' > virt.txt; cat virt.txt
           grep -q "a kernel written in cancho (QEMU virt)" virt.txt
-          grep -Eq "^[1-9][0-9]* timer interrupts" virt.txt
+          grep -Eq "^[1-9][0-9]* ticks" virt.txt
           grep -q "0x40080000 - .*r-x  kernel code" virt.txt
           grep -q "data abort: address not mapped" virt.txt
           # the card: a datagram from this machine through QEMU's network, which asks who has 10.0.0.2 first
@@ -982,7 +993,7 @@ jobs:
           grep -q "^ssh host key (it is another after every restart): ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI" ssh.txt
           grep -q "^ssh: cancho-os .* a kernel written in cancho (QEMU virt)" ssh.txt
           grep -q "^ssh: exit status 0" ssh.txt
-          grep -Eq "^ssh: > [1-9][0-9]* timer interrupts" ssh.txt
+          grep -Eq "^ssh: > [1-9][0-9]* ticks" ssh.txt
           grep -q "^ssh:   0x40080000 - .*r-x  kernel code" ssh.txt
           grep -q "^ssh: > bye" ssh.txt
           test "$(grep -c "a kernel written in cancho" ssh.txt)" = 1
@@ -1024,7 +1035,7 @@ jobs:
           # there, and the command that used to open the shell on port 23
           MACHINE=virt SSHKEY=/tmp/sshkey SSHIN='about\nticks\nnet\nnet ssh on\nping 10.0.0.1\nmem\nnet shell on\n' ./test.sh 'net up' 'net ssh on' net > rsh.txt; cat rsh.txt
           grep -q "^ssh: > cancho-os .* a kernel written in cancho (QEMU virt)" rsh.txt
-          grep -Eq "^ssh: > [1-9][0-9]* timer interrupts" rsh.txt
+          grep -Eq "^ssh: > [1-9][0-9]* ticks" rsh.txt
           grep -q "^ssh: ssh on port 22: a session is open" rsh.txt
           grep -q "^ssh: > only from the serial console" rsh.txt
           grep -q "^ssh: > reply from 10.0.0.1 in " rsh.txt

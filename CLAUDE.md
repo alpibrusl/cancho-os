@@ -217,6 +217,9 @@ Rules of the road
 - BOOT.TXT (docs/boot.md): `src/boot.cho` (pure) holds the list of lines the kernel may type to itself at its
   start. Adding a command to that list is a decision: nothing that changes the disk, loads a kernel or restarts.
   The file is written at the console only (`files.boot_name`, `files.put_name`). A key in the first second stops it.
+- The tick (docs/clock.md, "The tick"): `src/timer.cho` makes `k[5]` from the counter at every poll and writes the
+  timer's deadline and control again, BEFORE `getc`'s `wfi` (the timer is what wakes it). Do not go back to counting
+  interrupts: on the real Pi 4 they stopped twice. `timer stop` (console) is the test of it.
 - `restart` (docs/restart.md) holds the `pm` capability, the watchdog's two registers; no other function may.
   It is due 50 ticks after it is asked (k[4261]; `getc` answers -6), so that what was said has left.
 - All shell output goes through `putc`: never write to the UART elsewhere. Over SSH it is queued in `k`.

@@ -141,7 +141,7 @@ pub fn cut_room() -> [] int {
     return 2;
 }
 
-fn cut_at[&s](k: &!s [int]) -> [] int {
+pub fn cut_at[&s](k: &!s [int]) -> [] int {
     return cache_at(k) - cut_room();
 }
 

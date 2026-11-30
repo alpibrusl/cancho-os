@@ -113,3 +113,37 @@ Measured, in QEMU as `virt`: `now` before `net time` gives `"unix_ms":null`, aft
 24 readings of 256 bytes are all different, 49.9% of their bits are ones, and the 256 values come as often as chance
 has them (chi-squared 277.8 with 255 degrees of freedom); on QEMU's Pi 3 the same, from its own generator; with no
 generator, "no random bytes: this machine has no generator".
+
+## The tick (0.0.63)
+
+`k[5]`, the count of ticks (a hundred a second), is what `restart` waits on (50 ticks after it is asked), what the
+record's lines carry, and what `ticks` shows. Until 0.0.63 it was a count of the timer's interrupts: each one added one
+and moved the deadline (`cntv_cval_el0`) on by a tick. On the real Pi 4 the interrupts stopped coming twice, after
+6,240 s and after about fourteen hours up. The first time, 0.0.61 added a catch-up (a deadline more than a tick past
+was ticked anyway); the second time that did not tick either, so `restart` never came. (A `put` took 8 minutes then
+instead of 30 s; nothing in the network reads the count, so that is not explained by it, and is still open.)
+`uptime`, read from the counter, was right both times: the counter went on, the interrupts did not.
+
+What the registers held is not known, so the fix does not depend on it. `src/timer.cho`:
+
+- **The count is the counter's.** At each poll, `k[5]` is how many whole ticks the counter (`cntvct_el0`) has gone
+  since the tick began (kept in two words of `k`, with the length of a tick). It cannot stop while the counter goes on,
+  and it cannot run ahead of it.
+- **The deadline and the control are written again at each poll**, from the counter: the deadline is the next tick
+  after now, and the control is set back to "on, not masked" if it is anything else. No value either held can keep
+  the next interrupt from coming, so nothing either held is kept for more than one poll.
+- **The poll is before the core sleeps** (`wfi` in `getc`), not after it. With the network down the core sleeps
+  between keys, and only the timer wakes it: a timer that did not fire would have left the shell asleep for good,
+  which is what the first run of the test below showed (the shell stopped answering after `timer stop`).
+- The interrupt controller's pending interrupt is still taken (the GIC's acknowledge and end), so that it does not
+  wake `wfi` again at once; it no longer counts.
+
+`timer stop`, at the console only, turns the timer off and puts its deadline an hour ahead: the worst state the board's
+could have been in. `ticks` shows the count, then the counter, the deadline (both from the start of the tick), the
+control and the length of a tick, so that if the count ever stops again, what the timer held is on the screen.
+
+Measured in QEMU at 0.0.63, on the Pi 3, the Pi 4 and `virt`: `ticks`, `timer stop`, then about five seconds later 400
+ticks and ten seconds later about 905, with the deadline less than a tick from the counter and the control 5 (on, and
+firing). Before the poll was moved before `wfi`, the same lines left the shell answering nothing after `timer stop`.
+CI runs it ("boot and drive the shell"). Not yet seen on the board through fourteen hours: that is the test that
+counts.

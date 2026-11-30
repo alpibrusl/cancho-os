@@ -1,0 +1,105 @@
+edition 14;
+
+module timer;
+
+import base;
+import disk;
+
+// timer.cho -- the tick: the ARM generic timer, polled (docs/clock.md, "The tick"). Moved out of kernel.cho.
+//
+// Interrupts stay masked in the CPU. The timer still raises its line through the board's interrupt controller, which
+// is what wakes `wfi`; the kernel then asks the controller what happened. No handler runs behind cancho's back, so
+// there is no state shared with one.
+//
+// The count of ticks (k[5]) is the counter's, not the interrupts': at each poll it is how many whole ticks the counter
+// has gone since `start`, and the deadline is written again as the next tick after now. Until 0.0.63 each interrupt
+// added one and moved the deadline on by one; on the real Pi 4 the interrupts stopped coming twice (after 6,240 s, and
+// after about fourteen hours), and the second time 0.0.61's catch-up, which ticked when the deadline was a tick past,
+// did not tick either. Whatever the register or the controller held then, the count now follows the counter, which
+// went on (`uptime` was right), and the deadline and the timer's control are written from the counter at every poll,
+// so no value either held can stop the next one coming. `timer stop` (the console) puts them in the worst state there
+// is, and the count must go on (the test in CI).
+//
+// Two words of `k`, before `disk cut`'s: 0 the counter when the tick began, 1 counter units a tick.
+
+pub fn room() -> [] int {
+    return 2;
+}
+
+fn at[&s](k: &!s [int]) -> [] int {
+    return disk.cut_at(k) - room();
+}
+
+pub fn start[&f, &mi, &s](cpu: &!f Cpu, irq: &!mi Mmio("0x8000000..0x8000420,0x8010000..0x8010014,0x40000040..0x40000064,0xff841000..0xff842014,0x107fff9000..0x107fffa014"), k: &!s [int], hz: int) -> [cpu("cntfrq_el0"), cpu("cntv_ctl_el0"), cpu("cntv_cval_el0"), cpu("cntvct_el0"), mmio("0x8000000..0x8000420,0x8010000..0x8010014,0x40000040..0x40000064,0xff841000..0xff842014,0x107fff9000..0x107fffa014")] int {
+    k[4] = cpu_read(cpu, "cntfrq_el0") / hz;
+    if k[2] != 0 {
+        // GIC-400: virtual timer is private interrupt 27
+        let gicd = k[3];
+        mmio_write32(irq, gicd, 0);
+        let prio = mmio_read32(irq, gicd + 0x400 + 24) & 0xffffff;
+        mmio_write32(irq, gicd + 0x400 + 24, prio | 0xa0 << 24);
+        mmio_write32(irq, gicd + 0x100, 1 << 27);
+        mmio_write32(irq, gicd, 1);
+        mmio_write32(irq, k[2] + 4, 0xff);
+        mmio_write32(irq, k[2], 1);
+    } else {
+        // BCM2836 per-core block: route the virtual timer to core 0
+        mmio_write32(irq, 0x40000040, 8);
+    }
+    let t = at(k);
+    k[t] = cpu_read(cpu, "cntvct_el0");
+    k[t + 1] = k[4];
+    k[5] = 0;
+    cpu_write(cpu, "cntv_cval_el0", k[t] + k[4]);
+    return cpu_write(cpu, "cntv_ctl_el0", 1);
+}
+
+// What the interrupt controller has pending is taken (so that it does not wake `wfi` again), and the count and the
+// next deadline are made from the counter.
+pub fn poll[&f, &mi, &s](cpu: &!f Cpu, irq: &!mi Mmio("0x8000000..0x8000420,0x8010000..0x8010014,0x40000040..0x40000064,0xff841000..0xff842014,0x107fff9000..0x107fffa014"), k: &!s [int]) -> [cpu("cntv_ctl_el0"), cpu("cntv_cval_el0"), cpu("cntvct_el0"), mmio("0x8000000..0x8000420,0x8010000..0x8010014,0x40000040..0x40000064,0xff841000..0xff842014,0x107fff9000..0x107fffa014")] int {
+    let t = at(k);
+    let per = k[t + 1];
+    if per <= 0 {
+        return 0;
+    }
+    if k[2] != 0 {
+        let iar = mmio_read32(irq, k[2] + 0xc);
+        if iar & 0x3ff < 1020 {
+            mmio_write32(irq, k[2] + 0x10, iar);
+        }
+    }
+    let now = cpu_read(cpu, "cntvct_el0");
+    let n = (now - k[t]) / per;
+    if n > k[5] {
+        k[5] = n;
+    }
+    // the next tick after now, from the start: never behind (a line that stays up) and never more than a tick ahead
+    cpu_write(cpu, "cntv_cval_el0", k[t] + (n + 1) * per);
+    if cpu_read(cpu, "cntv_ctl_el0") & 3 != 1 {
+        cpu_write(cpu, "cntv_ctl_el0", 1);
+    }
+    return 0;
+}
+
+// `timer stop`, at the console: the timer as the board may have had it when its ticks stopped, the deadline an hour
+// ahead and the timer off. The next poll must undo both.
+pub fn stop[&f, &s](cpu: &!f Cpu, k: &!s [int]) -> [cpu("cntv_ctl_el0"), cpu("cntv_cval_el0"), cpu("cntvct_el0")] int {
+    let per = k[at(k) + 1];
+    cpu_write(cpu, "cntv_cval_el0", cpu_read(cpu, "cntvct_el0") + per * 100 * 3600);
+    return cpu_write(cpu, "cntv_ctl_el0", 0);
+}
+
+// `ticks`: the count, and what the timer holds (counter units from the start), for the day it stops again.
+pub fn say[&f, &mc, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int]) -> [cpu("cntv_ctl_el0"), cpu("cntv_cval_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+    let t = at(k);
+    base.put_dec(con, k, k[5]);
+    base.puts(con, k, " ticks\r\ncounter ");
+    base.put_dec(con, k, cpu_read(cpu, "cntvct_el0") - k[t]);
+    base.puts(con, k, ", deadline ");
+    base.put_dec(con, k, cpu_read(cpu, "cntv_cval_el0") - k[t]);
+    base.puts(con, k, ", control ");
+    base.put_dec(con, k, cpu_read(cpu, "cntv_ctl_el0"));
+    base.puts(con, k, ", a tick ");
+    base.put_dec(con, k, k[t + 1]);
+    return base.puts(con, k, "\r\n");
+}
