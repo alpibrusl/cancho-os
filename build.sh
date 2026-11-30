@@ -1,11 +1,13 @@
 #!/bin/sh
 # Build cancho-os: cancho compiles the kernel for bare-metal aarch64, the boot stub is
 # assembled, and the link script places both. No C anywhere.
-#   ./build.sh    one kernel8.img for Pi 3 and Pi 4 (and QEMU raspi3b / raspi4b): the kernel asks the CPU which it is
-# Needs a cancho with `--target aarch64-none-elf` (docs/issues/01, 03), clang, ld.lld, llvm-objcopy.
-#   BACKEND=native ./build.sh   the same two images made by cancho's own backend (cancho docs/native-backend.md, sections 16
-#                               and 17): no clang, no linker, no objcopy for the kernel. board/pi.layout and board/virt.layout
-#                               say what board/link.ld says; board/boot.S is assembled by cancho. Needs a cancho with `--layout`.
+#   ./build.sh    one kernel8.img for Pi 3 and Pi 4 (and QEMU raspi3b / raspi4b): the kernel asks the CPU which it is.
+#                 Made by cancho's own backend (cancho docs/native-backend.md, sections 16 and 17): no clang, no linker, no
+#                 objcopy for the kernel. board/pi.layout and board/virt.layout say what board/link.ld says; board/boot.S is
+#                 assembled by cancho. The default since 2026-11-30, when that image had run the real Pi 4 (cancho's N8 and
+#                 docs/native-gap.md, its owner's decision O4). Needs a cancho with `--layout`.
+#   BACKEND=llvm ./build.sh     the same two images through LLVM: cancho writes an object, and clang, ld.lld and
+#                               llvm-objcopy (board/boot.S, board/link.ld) make the images. Faster code; CI builds both.
 set -eu
 cd "$(dirname "$0")"
 CANCHO=${CANCHO:-cancho}
@@ -127,7 +129,7 @@ TOOL_FILES="$TOOL_FILES$FRONT_FILES"
     echo "    return ${keys:-0};"
     echo "}"
 } > build/authorized.cho
-if [ "${BACKEND:-llvm}" = native ]; then
+if [ "${BACKEND:-native}" = native ]; then
     # cancho's own backend writes both images itself (cancho docs/native-backend.md section 16): nothing else is started
     "$CANCHO" build src/kernel.cho src/feetech.cho src/calibration.cho src/kinematics.cho src/so101.cho src/safety.cho src/inet.cho src/base.cho src/network.cho src/sshd.cho src/fat.cho src/disk.cho src/ledger.cho src/files.cho src/sdcard.cho src/keys.cho src/clock.cho src/ksys.cho src/table.cho src/own.cho src/pages.cho src/programs.cho src/run.cho $TOOL_FILES src/boot.cho src/record.cho build/authorized.cho "$SSH"/src/*.cho --std --target aarch64-none-elf --backend native --layout board/pi.layout -o build/kernel8.img
     ls -l build/kernel8.img

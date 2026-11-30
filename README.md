@@ -155,8 +155,9 @@ SERVOS=1 ./test.sh 'servo scan'   # with the simulated servo bus on the second s
 On macOS: `brew install llvm lld qemu` and put `$(brew --prefix llvm)/bin` on `PATH`
 (Apple's clang has no `llvm-objcopy`).
 
-`BACKEND=native ./build.sh` makes the same two images with cancho's own backend (cancho
-`docs/native-backend.md`, sections 16 and 17): cancho assembles `board/boot.S`, places the
+`./build.sh` makes the two images with cancho's own backend (cancho `docs/native-backend.md`,
+sections 16 and 17), the default since 2026-11-30, when that image ran the real Pi 4 (below);
+`BACKEND=llvm ./build.sh` makes them through LLVM, clang and ld.lld instead. Cancho's own backend: cancho assembles `board/boot.S`, places the
 kernel as `board/pi.layout` and `board/virt.layout` say (what `board/link.ld` says, a line a
 word), and writes `kernel8.img` and `kernel-virt.elf` itself. No clang, ld.lld or llvm-objcopy
 is started for the kernel. It needs a cancho with `--layout`. Measured in QEMU only: the kernel
@@ -426,8 +427,8 @@ That does not write the card: a power cycle brings back the card's kernel. `./lo
   it: regions take their 64 KB chunks from the memory `board/link.ld` names
   (`__cancho_heap_start` to `__cancho_heap_end`), and `memset`/`memcpy` are the module's
   own. `nm -u` on the kernel object lists those two symbols and nothing else.
-- With `BACKEND=native` the object, the link and `objcopy` are gone too: cancho writes the
-  image (above).
+- With cancho's own backend, the default, the object, the link and `objcopy` are gone too:
+  cancho writes the image (above). `BACKEND=llvm` brings them back.
 - What is left outside cancho is `board/boot.S`: boot and the exception stub, which run
   before `main` or instead of it. The eleven primitives it used to export are gone:
   cancho has loads and stores behind the `Mmio` capability (edition 13) and system

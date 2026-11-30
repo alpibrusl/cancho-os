@@ -4,8 +4,10 @@
 - **Pure cancho, no Linux kernel.** First target: Raspberry Pi 4 (bare metal), developed on QEMU raspi3b.
   Pi 5 avoided for bare metal (I/O behind RP1 over PCIe, poorly documented).
 - **Terminal = UART.** USB keyboard on the Pi (DWC2 / VL805 xHCI) is deferred indefinitely.
-- **Toolchain:** `cancho build --target aarch64-none-elf --emit obj`, then the boot stub and `ld.lld`
-  with our own link script. Since 2026-11-28 also `BACKEND=native ./build.sh`: cancho's own backend
+- **Toolchain:** since 2026-11-30 cancho's own backend by default (`./build.sh`): no clang, no linker,
+  decided by the owner once its image had run the real Pi 4 (cancho's N8 and O4, docs/native-gap.md there).
+  `BACKEND=llvm ./build.sh` is the earlier path, kept and built by CI: `cancho build --target aarch64-none-elf
+  --emit obj`, then the boot stub and `ld.lld` with our own link script. Since 2026-11-28 also `BACKEND=native ./build.sh`: cancho's own backend
   assembles the boot stub and writes the image from `board/*.layout`, with no other tool (cancho
   epic #840, task N8; CI runs the whole session both ways, the
   native one allowed to fail until it fitted). Measured in QEMU: the image of 0.0.30 boots and logs in over
