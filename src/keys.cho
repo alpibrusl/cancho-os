@@ -182,7 +182,7 @@ pub fn load[&t, &b, &r, &s](text: &t [byte], n: int, table: &!b [byte], roles: &
 // `write` is `read` too; `net` and `listen` are neither. The first word that is not one of
 // those ends them: the rest of the line is for people to read.
 //
-// Grants are kept as whole numbers, `gr[0]` how many and then 64 for each: 1 read, 2 write, 3 net or 4 listen, the length
+// Grants are kept as whole numbers, `gr[0]` how many and then 64 for each: 1 read, 2 write, 3 net, 4 listen or 5 own, the length
 // of what follows, and its bytes (62 at most): a path without a `/` at either end, `host:port`, or a port.
 
 pub fn grant_room() -> [] int {
@@ -194,6 +194,30 @@ fn lower(c: int) -> [] int {
         return c + 32;
     }
     return c;
+}
+
+// Does the path `text[from..to]` begin with a name no `own:` may give: `OLD`, where versions are kept, or one of the files the
+// kernel keeps or the board starts from? Letters are compared without their case.
+fn kept_top[&t](text: &t [byte], from: int, to: int) -> [] bool {
+    var end = from;
+    while end < to && int_of(text[end]) != 47 {
+        end = end + 1;
+    }
+    return same_name(text, from, end, "OLD") || same_name(text, from, end, "LOG.TXT") || same_name(text, from, end, "KEYS.TXT") || same_name(text, from, end, "BOOT.TXT") || same_name(text, from, end, "HOSTKEY.BIN") || same_name(text, from, end, "KERNEL8.IMG") || same_name(text, from, end, "CONFIG.TXT");
+}
+
+fn same_name[&t](text: &t [byte], from: int, to: int, word: &static [byte]) -> [] bool {
+    if to - from != len(word) {
+        return false;
+    }
+    var i = 0;
+    while i < len(word) {
+        if lower(int_of(text[from + i])) != lower(int_of(word[i])) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
 }
 
 // One word `text[at..end]` as a grant into `gr` at entry `e`: true if it is one. A path with an empty part, a part
@@ -211,6 +235,10 @@ fn grant_word[&t, &g](text: &t [byte], at: int, end: int, gr: &!g [int], e: int)
         return net_word(text, at + 4, end, gr, e);
     } else if is(text, at, end, "listen:") {
         return listen_word(text, at + 7, end, gr, e);
+    } else if is(text, at, end, "own:") {
+        // a directory whose files a program changes in place (docs/own-files.md): kept as kind 5
+        kind = 5;
+        from = at + 4;
     } else {
         return false;
     }
@@ -226,6 +254,10 @@ fn grant_word[&t, &g](text: &t [byte], at: int, end: int, gr: &!g [int], e: int)
         return false;
     }
     if to - from > 62 {
+        return false;
+    }
+    if kind == 5 && (to == from || kept_top(text, from, to)) {
+        // never the top of the disk, `OLD`, or a name the kernel keeps
         return false;
     }
     var i = from;
@@ -461,8 +493,8 @@ pub fn grants_for[&t, &k, &g](text: &t [byte], n: int, key: &k [byte], gr: &!g [
     return gr[0];
 }
 
-// Do the grants `gr` give the right `want` (1 read, 2 write) on `path`? One does if it is of that right or more and
-// its path is `path` or a directory above it. Letters are compared without their case, as FAT compares names; a `/`
+// Do the grants `gr` give the right `want` (1 read, 2 write, 5 own) on `path`? One does if it is of that right or more and
+// its path is `path` or a directory above it; `own:` gives reading and writing too, and only it gives 5. Letters are compared without their case, as FAT compares names; a `/`
 // at either end of `path` is passed over.
 pub fn covers[&g, &p](gr: &g [int], want: int, path: &p [byte]) -> [] bool {
     if len(gr) < 1 {
@@ -480,7 +512,7 @@ pub fn covers[&g, &p](gr: &g [int], want: int, path: &p [byte]) -> [] bool {
     while e < gr[0] && 1 + (e + 1) * 64 <= len(gr) {
         let base = 1 + e * 64;
         let n = gr[base + 1];
-        if gr[base] >= want && gr[base] <= 2 && n >= 0 && n <= 62 && n <= to - from {
+        if (gr[base] >= want && gr[base] <= 2 || gr[base] == 5 && want <= 2 || gr[base] == 5 && want == 5) && n >= 0 && n <= 62 && n <= to - from {
             var same = true;
             var i = 0;
             while i < n && same {
@@ -515,7 +547,7 @@ pub fn reaches[&g, &p](gr: &g [int], path: &p [byte]) -> [] bool {
     while e < gr[0] && 1 + (e + 1) * 64 <= len(gr) {
         let base = 1 + e * 64;
         let n = gr[base + 1];
-        if gr[base] <= 2 && n > m && n <= 62 {
+        if (gr[base] <= 2 || gr[base] == 5) && n > m && n <= 62 {
             var same = true;
             var i = 0;
             while i < m && same {
@@ -587,4 +619,76 @@ pub fn net_allows[&g, &n](gr: &g [int], host: &n [byte], port: int) -> [] bool {
         e = e + 1;
     }
     return false;
+}
+
+// Is `path` under a directory `own:` names among the grants `gr` (docs/own-files.md)? Then a program may change a file there in
+// place, and the file has no versions.
+pub fn owns[&g, &p](gr: &g [int], path: &p [byte]) -> [] bool {
+    return covers(gr, 5, path);
+}
+
+// Every `own:` word of every line of KEYS.TXT (`text[0..n]`), whoever's line it is, into `gr` as `grants_for` keeps grants: how
+// many. These are the directories an owner and the console may change in place under (docs/own-files.md). The words of a line
+// are read after its role, the key's type and the key, until one is not a grant, as for an agent's line. Never traps.
+pub fn own_lines[&t, &g](text: &t [byte], n: int, gr: &!g [int]) -> [] int {
+    if len(gr) < 1 {
+        return 0;
+    }
+    gr[0] = 0;
+    if n < 0 || n > len(text) {
+        return 0;
+    }
+    let most = (len(gr) - 1) / 64;
+    var from = 0;
+    region r {
+        let found = alloc_slice[r](32, byte_of(0));
+        let one = alloc_slice[r](65, 0);
+        while from < n {
+            var to = from;
+            while to < n && int_of(text[to]) != 10 {
+                to = to + 1;
+            }
+            var end = to;
+            if end > from && int_of(text[end - 1]) == 13 {
+                end = end - 1;
+            }
+            if line(text, from, end, found) > 0 {
+                // past the role, the key's type and the key: three words
+                var at = from;
+                var w = 0;
+                while w < 3 && at < end {
+                    while at < end && (int_of(text[at]) == 32 || int_of(text[at]) == 9) {
+                        at = at + 1;
+                    }
+                    while at < end && int_of(text[at]) != 32 && int_of(text[at]) != 9 {
+                        at = at + 1;
+                    }
+                    w = w + 1;
+                }
+                var going = true;
+                while going && at < end {
+                    while at < end && (int_of(text[at]) == 32 || int_of(text[at]) == 9) {
+                        at = at + 1;
+                    }
+                    var stop = at;
+                    while stop < end && int_of(text[stop]) != 32 && int_of(text[stop]) != 9 {
+                        stop = stop + 1;
+                    }
+                    one[0] = 0;
+                    going = stop > at && grant_word(text, at, stop, one, 0);
+                    if going && one[1] == 5 && gr[0] < most {
+                        var i = 0;
+                        while i < 64 {
+                            gr[1 + gr[0] * 64 + i] = one[1 + i];
+                            i = i + 1;
+                        }
+                        gr[0] = gr[0] + 1;
+                    }
+                    at = stop;
+                }
+            }
+            from = to + 1;
+        }
+    }
+    return gr[0];
 }

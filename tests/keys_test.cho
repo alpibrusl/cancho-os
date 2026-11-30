@@ -262,6 +262,9 @@ fn test_no_bytes_make_reading_grants_trap() -> [] int {
                 test.assert(c >= 0 && c <= 4);
                 keys.covers(gr, 2, l[at..len(good)]);
                 keys.reaches(gr, l[0..at]);
+                let o = keys.own_lines(l, len(good), gr);
+                test.assert(o >= 0 && o <= 4);
+                keys.owns(gr, l[at..len(good)]);
                 tried = tried + 1;
                 v = v + 37;
             }
@@ -275,6 +278,9 @@ fn test_no_bytes_make_reading_grants_trap() -> [] int {
         gr[66] = 4000;
         test.assert(!keys.covers(gr, 1, "A"));
         keys.reaches(gr, "A");
+        keys.owns(gr, "A");
+        test.assert_eq(keys.own_lines(l, len(good) + 1, gr), 0);
+        test.assert_eq(keys.own_lines(l, 0 - 1, gr), 0);
     }
     return 0;
 }
@@ -463,6 +469,78 @@ fn test_a_listen_grant_names_one_port_and_nothing_else() -> [] int {
                 j = j + 1;
             }
             test.assert_eq(keys.grants_for(line, n, key, gr, 0), 0);
+            i = i + 1;
+        }
+    }
+    return 0;
+}
+
+// An `own:` word names a directory whose files a program changes in place (docs/own-files.md). On an agent's line it is that
+// agent's, and gives reading and writing under it as well; every line's `own:` words, an owner's too, are what `own_lines`
+// gathers for an owner and the console. It never names the top, `OLD`, or a file the kernel keeps.
+fn test_an_own_word_names_a_directory_changed_in_place_and_nothing_kept() -> [] int {
+    region a {
+        let key = alloc_slice[a](32, byte_of(0));
+        let gr = alloc_slice[a](keys.grant_room(), 0);
+        let f = "owner ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGMWNj3sFySrryCSjZvn0dvpRf0Si+unjANlZd87qhEp own:DB a person\nagent ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ9IxfNjM2SnUvQB+IWaJ0yLTkq0mozBPdgGMSd8GJ0F own:/agent/pages/ read:DOCS the builder own:LATE\n";
+        test.assert_eq(key_of(1, key), keys.agent());
+        test.assert_eq(keys.grants_for(f, len(f), key, gr, 0), 2);
+        test.assert(keys.owns(gr, "AGENT/PAGES/P"));
+        test.assert(keys.owns(gr, "/agent/pages"));
+        test.assert(keys.covers(gr, 2, "agent/pages/L"));
+        test.assert(keys.covers(gr, 1, "agent/pages/L"));
+        test.assert(keys.reaches(gr, "agent"));
+        test.assert(!keys.owns(gr, "agent/pagesX/P"));
+        test.assert(!keys.owns(gr, "DOCS/a.txt"));
+        test.assert(!keys.owns(gr, "DB/P"));
+        test.assert(!keys.owns(gr, "LATE/P"));
+        // the owner's and the agent's, and not the comment's
+        test.assert_eq(keys.own_lines(f, len(f), gr), 2);
+        test.assert(keys.owns(gr, "db/P"));
+        test.assert(keys.owns(gr, "agent/pages/P"));
+        test.assert(!keys.owns(gr, "DOCS/a.txt"));
+        test.assert(!keys.owns(gr, "LATE/P"));
+        test.assert(!keys.covers(gr, 1, "DOCS/a.txt"));
+    }
+    region b {
+        let gr = alloc_slice[b](keys.grant_room(), 0);
+        let key = alloc_slice[b](32, byte_of(0));
+        test.assert_eq(key_of(1, key), keys.agent());
+        let head = "agent ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ9IxfNjM2SnUvQB+IWaJ0yLTkq0mozBPdgGMSd8GJ0F ";
+        let line = alloc_slice[b](200, byte_of(0));
+        var i = 0;
+        while i < 9 {
+            var w = "own:";
+            if i == 1 {
+                w = "own:/";
+            } else if i == 2 {
+                w = "own:OLD";
+            } else if i == 3 {
+                w = "own:old/x";
+            } else if i == 4 {
+                w = "own:LOG.TXT";
+            } else if i == 5 {
+                w = "own:keys.txt";
+            } else if i == 6 {
+                w = "own:BOOT.TXT/x";
+            } else if i == 7 {
+                w = "own:a/../b";
+            } else if i == 8 {
+                w = "own:.hidden";
+            }
+            var n = 0;
+            while n < len(head) {
+                line[n] = head[n];
+                n = n + 1;
+            }
+            var j = 0;
+            while j < len(w) {
+                line[n] = w[j];
+                n = n + 1;
+                j = j + 1;
+            }
+            test.assert_eq(keys.grants_for(line, n, key, gr, 0), 0);
+            test.assert_eq(keys.own_lines(line, n, gr), 0);
             i = i + 1;
         }
     }

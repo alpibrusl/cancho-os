@@ -8,6 +8,7 @@ import files;
 import ksys;
 import table;
 import ledger;
+import pages;
 import programs;
 import selfhost.clifront;
 import tool_rows;
@@ -34,12 +35,13 @@ fn same[&r, &s](line: &r [byte], n: int, word: &s [byte]) -> [] bool {
 // Which of the programs built into the image the line asks for (`hosted` runs it), or -1: 0 `tell`, the kernel's own
 // check of a lent system; 1 `fail`, which goes wrong on purpose; 2 `now`, the clock as a program sees it; 3 `random`, bytes of the board's generator;
 // 4 `fetch`, a page from another machine (docs/network-out.md); 5 `cancho`, the compiler's `check` and `authority`
-// (cancho's `compiler/clifront.cho`, docs/compile.md); 6 `serve`, a port answered (docs/programs.md, 14); and from `first_tool()` the tools of cancho-tools, in the order
+// (cancho's `compiler/clifront.cho`, docs/compile.md); 6 `serve`, a port answered (docs/programs.md, 14); 7 `pages`, files changed in
+// place as a database changes them (docs/own-files.md); and from `first_tool()` the tools of cancho-tools, in the order
 // build.sh lists them. Nothing about a tool is written here: its name, whether it can change a file and whether it
 // reads its input are in `tool_rows`, which build.sh makes from what the compiler says each tool performs
 // (docs/tools.md).
 pub fn first_tool() -> [] int {
-    return 7;
+    return 8;
 }
 
 pub fn program[&r](line: &r [byte], n: int) -> [] int {
@@ -64,6 +66,9 @@ pub fn program[&r](line: &r [byte], n: int) -> [] int {
     if same(line, n, "serve") || n > 6 && same(line, 6, "serve ") {
         return 6;
     }
+    if same(line, n, "pages") || n > 6 && same(line, 6, "pages ") {
+        return 7;
+    }
     var i = 0;
     while i < tool_rows.count() {
         let name = tool_rows.name(i);
@@ -76,9 +81,9 @@ pub fn program[&r](line: &r [byte], n: int) -> [] int {
     return 0 - 1;
 }
 
-// Can program `which` change a file? A tool whose row says so; and `fail`, which is not a reader's to run either.
+// Can program `which` change a file? A tool whose row says so; and `fail` and `pages`, which are not a reader's to run either.
 pub fn changes(which: int) -> [] bool {
-    return which == 1 || which >= first_tool() && tool_rows.writes(which - first_tool());
+    return which == 1 || which == 7 || which >= first_tool() && tool_rows.writes(which - first_tool());
 }
 
 // `fail trap|spin|memory`: a program that goes wrong on purpose, as `crash` is a kernel that does (docs/tools.md).
@@ -156,6 +161,9 @@ fn inside[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu, 
         if which == 6 {
             return programs.serve(heap, io, args, lp);
         }
+        if which == 7 {
+            return pages.run(io, args, fs);
+        }
         if which >= first_tool() {
             return tool_rows.run(which - first_tool(), heap, args, fs, io);
         }
@@ -167,7 +175,7 @@ fn inside[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu, 
 // What program `which` is lent to change: 1 if it may write files.
 fn writes(which: int) -> [] int {
     // and `fail`, whose `draft` and `later` write (docs/programs.md, 15b)
-    if which == 1 || which >= first_tool() && tool_rows.writes(which - first_tool()) {
+    if which == 1 || which == 7 || which >= first_tool() && tool_rows.writes(which - first_tool()) {
         return 1;
     }
     return 0;

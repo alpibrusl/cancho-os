@@ -833,6 +833,34 @@ jobs:
             grep -q " 0 that do not follow" alog.txt
             if mdir -/ -b -i a-$img.img | grep -q 'NEW.TXT\|TOP.TXT\|GONE.TXT\|R2.TXT\|lexsys'; then exit 1; fi
           done
+      - name: a program's own files, changed in place
+        # docs/own-files.md. `pages`, built for Linux from the same source as the kernel's, writes a page file, a log and a copy
+        # the way cancho-db does. On a FAT32 and a FAT16 volume mkfs.fat made, tests/own.py has the kernel's `pages` do the same
+        # at the console, as the owner's (KEYS.TXT: `own:DB`), and over SSH as an agent's (`own:AGENT`); refuses it where no
+        # `own:` word is, the agent where its own line has none, and the shell's `remove` and `copy` of an own file. Then
+        # Linux's tools judge the volume: fsck.fat finds nothing wrong, mcopy reads the same bytes Linux's `pages` left, and
+        # the record's every line follows. Last, own-cut.sh cuts the power after every sector `pages` writes on the FAT32
+        # volume, and judges each cut with fsck.fat and mcopy.
+        run: |
+          /tmp/cancho-out/cancho build tests/pages_main.cho src/pages.cho --std -o /tmp/pages
+          rm -rf hostp && mkdir -p hostp/DB && /tmp/pages hostp/DB
+          head -c 300000 /dev/urandom > own-big.bin
+          for f in 32 16; do
+            rm -f own$f.img
+            if [ $f = 32 ]; then mkfs.fat -F 32 -s 1 -C own$f.img 65536 > /dev/null; else mkfs.fat -F 16 -C own$f.img 16384 > /dev/null; fi
+            mcopy -i own$f.img own-big.bin ::BIG.BIN
+            cp own$f.img own$f-base.img
+            python3 tests/own.py run /tmp/sshkey /tmp/agentkey own$f.img hostp/DB
+            fsck.fat -n own$f.img
+            rm -rf oout; mkdir -p oout
+            for n in DB/P DB/L AGENT/P AGENT/L LOG.TXT; do mcopy -n -i own$f.img "::$n" oout/$(echo $n | tr / _); done
+            cmp oout/DB_P hostp/DB/P; cmp oout/DB_L hostp/DB/L; cmp oout/AGENT_P hostp/DB/P; cmp oout/AGENT_L hostp/DB/L
+            python3 tests/checklog.py oout/LOG.TXT > olog.txt || { cat olog.txt; exit 1; }
+            grep -q " 0 that do not follow" olog.txt
+            if mdir -/ -b -i own$f.img | grep -q 'DB/T\|DB/C\|WORK/P\|lexsys'; then exit 1; fi
+          done
+          ./own-cut.sh /tmp/sshkey /tmp/agentkey own32-base.img
+          [ ! -f build/own-cut/findings.txt ] || cut -c1-160 build/own-cut/findings.txt | sort | uniq -c | sort -rn | head -20
       - name: a program connects out
         # docs/network-out.md: `fetch`, a cancho program written as it would be for Linux, connects through the kernel's
         # TCP to Python's HTTP server on this runner. The agent's key is granted one port: what comes back there is the

@@ -117,6 +117,11 @@
   before a packet leaves; a line in the record for each connection with the bytes each way; `fetch` is a program.
 - A program's whole answer over SSH (2026-11-28, 0.0.54, epic #60 task #58, its second part): the session's queue is
   sent while the program runs; 5,000 names listed over SSH are the bytes Linux's `list` gives.
+- A program's own files (2026-11-29, 0.0.62, epic #60 task #55, docs/own-files.md, with cancho's 11i): a directory an `own:`
+  word of `KEYS.TXT` names holds files a program changes in place, with no versions and a line in the record only when
+  one is made or removed. `pages`, cancho-db's way of writing, leaves on a volume in QEMU the bytes it leaves on macOS and
+  Linux; a power cut after each of the 143 sectors it writes leaves the volume whole by fsck's and mcopy's judgement, and
+  each sector of the page file old or new. Not tried on the board.
 - Who a program is (2026-11-29, 0.0.60, epic #60, docs/programs.md section 15, slice 6): a program a key started holds the
   key, and is given what the key is now whenever `KEYS.TXT` changes and once a minute: a narrowed grant refuses its next
   write, a day that ends gives it nothing, and a key taken out ends it (`revoked`, a `revoke` line by the kernel).

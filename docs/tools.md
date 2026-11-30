@@ -107,7 +107,8 @@ What a program may not do through `ksys`, each refused with the number a system 
 - rename a file of the disk over another, or remove one (30): no tool deletes;
 - change a file the board starts from (13): the kernel's image, `config.txt`, what the firmware loads. `put` does
   that, and checks every byte;
-- add to a file, or open one to write in place (30): a file changes whole or not at all;
+- add to a file, or open one to write in place (30): a file changes whole or not at all, unless it is a program's own, under a
+  directory an `own:` word of `KEYS.TXT` names ([`own-files.md`](own-files.md));
 - make a second draft while one is waiting (24), or any while a `put` is being received (16).
 
 `move PATH NEWNAME` is the one other change: a name of the disk, a file's or a directory's, becomes another in the

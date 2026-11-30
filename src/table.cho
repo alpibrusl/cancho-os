@@ -127,7 +127,7 @@ pub fn saved_at() -> [] int {
 }
 
 pub fn table_room() -> [] int {
-    return entries() * entry_size() + 8 + 16 + keys.grant_room() + disk.cache_room() + network.listen_room();
+    return entries() * entry_size() + 8 + 16 + keys.grant_room() + disk.cut_room() + disk.cache_room() + network.listen_room();
 }
 
 // Which program that waits can go on at `now`: the entry whose time came first, or one whose connection or poller has
@@ -278,4 +278,88 @@ pub fn owned[&s](k: &!s [int], c: int, inside: int) -> [] bool {
 // 257 its handle has for a path.
 pub fn watches() -> [] int {
     return 85;
+}
+
+// ---- what a handle is (moved from ksys.cho with docs/own-files.md, which own.cho shares) --------------------------
+
+// The path of handle `fd` becomes the path of `parent` (-1: the top), a `/` if that is not empty, and
+// `text[from..to]`. False if it is longer than 255 bytes.
+pub fn path_join[&hd, &r](h: &!hd [int], fd: int, parent: int, text: &r [byte], from: int, to: int) -> [] bool {
+    let mine = paths() + (fd - 3) * 257;
+    var n = 0;
+    if parent >= 3 {
+        let theirs = paths() + (parent - 3) * 257;
+        while n < h[theirs] {
+            h[mine + 1 + n] = h[theirs + 1 + n];
+            n = n + 1;
+        }
+    }
+    if n > 0 {
+        h[mine + 1 + n] = '/';
+        n = n + 1;
+    }
+    if n + to - from > 255 {
+        h[mine] = 0;
+        return false;
+    }
+    var i = from;
+    while i < to {
+        h[mine + 1 + n] = int_of(text[i]);
+        n = n + 1;
+        i = i + 1;
+    }
+    h[mine] = n;
+    return true;
+}
+
+pub fn fresh[&hd](h: &!hd [int], kind: int, cluster: int, size: int) -> [] int {
+    var i = 0;
+    while i < handles() {
+        if h[i * 6] == 0 {
+            h[i * 6] = kind;
+            h[i * 6 + 1] = cluster;
+            h[i * 6 + 2] = size;
+            h[i * 6 + 3] = 0;
+            h[i * 6 + 4] = cluster;
+            h[i * 6 + 5] = 0;
+            h[paths() + i * 257] = 0;
+            return i + 3;
+        }
+        i = i + 1;
+    }
+    return 0 - 24;
+}
+
+// The place in `h` of handle `fd` if it is open and is a `kind`; -1.
+pub fn held[&hd](h: &!hd [int], fd: int, kind: int) -> [] int {
+    if fd < 3 || fd >= 3 + handles() || h[(fd - 3) * 6] != kind {
+        return 0 - 1;
+    }
+    return (fd - 3) * 6;
+}
+
+// The path of `name` under directory handle `dir`, into `full`: its length, or -1 if it is longer than `full`.
+pub fn pathed[&hd, &r, &f](h: &!hd [int], dir: int, name: &r [byte], full: &!f [byte]) -> [] int {
+    var theirs = paths();
+    var n = 0;
+    if dir >= 3 {
+        theirs = paths() + (dir - 3) * 257;
+    }
+    while dir >= 3 && n < h[theirs] && n < len(full) {
+        full[n] = byte_of(h[theirs + 1 + n]);
+        n = n + 1;
+    }
+    if n > 0 && n < len(full) {
+        full[n] = byte_of('/');
+        n = n + 1;
+    }
+    if n + len(name) >= len(full) {
+        return 0 - 1;
+    }
+    var i = 0;
+    while i < len(name) {
+        full[n + i] = name[i];
+        i = i + 1;
+    }
+    return n + len(name);
 }

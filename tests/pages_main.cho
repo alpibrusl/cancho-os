@@ -1,0 +1,29 @@
+edition 9;
+
+// pages_main.cho -- `pages` (src/pages.cho) built for a system: what it is handed is what a system hands any program, and
+// nothing else. tests/own.py runs it on Linux in CI and holds what it leaves to what the kernel's `pages` leaves on the card.
+import pages;
+
+fn main(world: World) -> [] int {
+    let Split { io, ffi, fs, heap, args, net, clock, signals, exec, tty } = split(world);
+    release(tty);
+    release(signals);
+    release(exec);
+    release(ffi);
+    release(heap);
+    release(net);
+    release(clock);
+    var status = 0;
+    var out = io;
+    borrow mut out as &!o in {
+        borrow args as &a in {
+            borrow fs as &f in {
+                status = pages.run(o, a, f);
+            }
+        }
+    }
+    release(out);
+    release(args);
+    release(fs);
+    return status;
+}
