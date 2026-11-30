@@ -41,6 +41,259 @@ pub fn extra() -> [] int {
     return 640;
 }
 
+// ---- several sessions (docs/sessions.md) ---------------------------------------------------------------------------
+// One session is in hand: in the places above, where the rest of the kernel reads it. Up to `most()` are parked, each in
+// a place of the store, the last `store_room()` words of `k`: two words (0 which place is in hand, plus one; 1 how many
+// turns it has had), then the places. A place: 0 whether it holds a session (1), 1 its generation (how many sessions it
+// has held), 2 how many of cancho-ssh's bytes were not yet given to TCP when it was parked, then the words of `k` that
+// `word` lists, `si`, `sb`, `sx[64..352]`, `sx[608..640]` and the line typed so far (one byte a word).
+
+pub fn most() -> [] int {
+    return 4;
+}
+
+fn words() -> [] int {
+    return 26;
+}
+
+// The words of `k` a session has (sshd.cho's list at the top, and kernel.cho's): a new one goes here, or it is lost when
+// hands change. 0 is the connection (k[29]).
+fn word(i: int) -> [] int {
+    if i == 0 { return 29; }
+    if i == 1 { return 27; }
+    if i == 2 { return 28; }
+    if i == 3 { return 31; }
+    if i == 4 { return 32; }
+    if i == 5 { return 4152; }
+    if i == 6 { return 4159; }
+    if i == 7 { return 4161; }
+    if i == 8 { return 4162; }
+    if i == 9 { return 4163; }
+    if i == 10 { return 4165; }
+    if i == 11 { return 4166; }
+    if i == 12 { return 4167; }
+    if i == 13 { return 4168; }
+    if i == 14 { return 4179; }
+    if i == 15 { return 4184; }
+    if i == 16 { return 4185; }
+    if i == 17 { return 4258; }
+    if i == 18 { return 4259; }
+    if i == 19 { return 4260; }
+    if i == 20 { return 4268; }
+    if i == 21 { return 4269; }
+    if i == 22 { return 4270; }
+    if i == 23 { return 4271; }
+    if i == 24 { return 4272; }
+    return 4279;
+}
+
+fn line_most() -> [] int {
+    return 1024;
+}
+
+fn place_size() -> [] int {
+    return 3 + words() + ints() + bytes() + 320 + line_most();
+}
+
+pub fn store_room() -> [] int {
+    return 2 + most() * place_size();
+}
+
+fn store_at[&s](k: &!s [int]) -> [] int {
+    return len(k) - store_room();
+}
+
+fn place_at[&s](k: &!s [int], p: int) -> [] int {
+    return store_at(k) + 2 + p * place_size();
+}
+
+// The place in hand, or -1.
+pub fn hand[&s](k: &!s [int]) -> [] int {
+    return k[store_at(k)] - 1;
+}
+
+// What a line run for the session in hand writes in k[26] (and a program's entry keeps, word 7): its place plus one, plus
+// eight times the place's generation. 1 when no place is in hand (as before there were places).
+pub fn tag[&s](k: &!s [int]) -> [] int {
+    let h = hand(k);
+    if h < 0 {
+        return 1;
+    }
+    return h + 1 + 8 * k[place_at(k, h) + 1];
+}
+
+// Is the session `t` names (`tag`) in hand, or gone (and nobody in hand)? Then a program of it may be entered.
+pub fn holds[&s](k: &!s [int], t: int) -> [] bool {
+    if t <= 1 && hand(k) < 0 {
+        return true;
+    }
+    let p = (t - 1) % 8;
+    let alive = p < most() && k[place_at(k, p)] == 1 && k[place_at(k, p) + 1] == (t - 1) / 8;
+    if alive {
+        return hand(k) == p;
+    }
+    return hand(k) < 0;
+}
+
+// Can the session in hand be parked now? Only between lines with nothing of it in the shared queue or the staging memory.
+fn parkable[&s](k: &!s [int]) -> [] bool {
+    return hand(k) < 0 || k[27] == 0 && k[4258] == 0 && k[4268] == 0 && k[39] == 0;
+}
+
+fn park[&s, &i, &b, &x, &l](k: &!s [int], si: &!i [int], sb: &!b [byte], sx: &!x [byte], rline: &!l [byte]) -> [] int {
+    let h = hand(k);
+    if h < 0 {
+        return 0;
+    }
+    let a = place_at(k, h);
+    k[a + 2] = len(ssh.pending(si, sb));
+    var q = a + 3;
+    var i = 0;
+    while i < words() {
+        k[q + i] = k[word(i)];
+        i = i + 1;
+    }
+    q = q + words();
+    i = 0;
+    while i < ints() {
+        k[q + i] = si[i];
+        i = i + 1;
+    }
+    q = q + ints();
+    i = 0;
+    while i < bytes() {
+        k[q + i] = int_of(sb[i]);
+        i = i + 1;
+    }
+    q = q + bytes();
+    i = 0;
+    while i < 288 {
+        k[q + i] = int_of(sx[64 + i]);
+        i = i + 1;
+    }
+    i = 0;
+    while i < 32 {
+        k[q + 288 + i] = int_of(sx[608 + i]);
+        i = i + 1;
+    }
+    q = q + 320;
+    i = 0;
+    while i < k[31] && i < line_most() && i < len(rline) {
+        k[q + i] = int_of(rline[i]);
+        i = i + 1;
+    }
+    // nobody in hand: the session's own words are cleared (who logged in last is left, as when a session ends)
+    forget(k, si, sb);
+    k[4159] = 0;
+    k[4258] = 0;
+    k[4259] = 0;
+    k[4260] = 0;
+    k[4268] = 0;
+    k[4279] = 0;
+    k[store_at(k)] = 0;
+    return 0;
+}
+
+fn take[&s, &i, &b, &x, &l](k: &!s [int], si: &!i [int], sb: &!b [byte], sx: &!x [byte], rline: &!l [byte], p: int) -> [] int {
+    let a = place_at(k, p);
+    var q = a + 3;
+    var i = 0;
+    while i < words() {
+        k[word(i)] = k[q + i];
+        i = i + 1;
+    }
+    q = q + words();
+    i = 0;
+    while i < ints() {
+        si[i] = k[q + i];
+        i = i + 1;
+    }
+    q = q + ints();
+    i = 0;
+    while i < bytes() {
+        sb[i] = byte_of(k[q + i] & 255);
+        i = i + 1;
+    }
+    q = q + bytes();
+    i = 0;
+    while i < 288 {
+        sx[64 + i] = byte_of(k[q + i] & 255);
+        i = i + 1;
+    }
+    i = 0;
+    while i < 32 {
+        sx[608 + i] = byte_of(k[q + 288 + i] & 255);
+        i = i + 1;
+    }
+    q = q + 320;
+    i = 0;
+    while i < k[31] && i < line_most() && i < len(rline) {
+        rline[i] = byte_of(k[q + i] & 255);
+        i = i + 1;
+    }
+    k[store_at(k)] = p + 1;
+    k[store_at(k) + 1] = 0;
+    return 0;
+}
+
+// Has parked place `p` something to do: bytes come, bytes to send, its connection over or quiet for five minutes?
+fn wanted[&s, &t](k: &!s [int], tcp: &!t [int], p: int, now: int) -> [] bool {
+    let a = place_at(k, p);
+    if k[a] != 1 {
+        return false;
+    }
+    let c = k[a + 3] - 1;
+    if c < 0 {
+        return true;
+    }
+    let state = inet.tcp_state(tcp, c);
+    return inet.tcp_held(tcp, c) > 0 || k[a + 2] > 0 || state != 2 && state != 3 || inet.tcp_quiet(tcp, c, now) > 300000;
+}
+
+// Is connection `c` a session's already (in hand or parked)?
+fn claimed[&s](k: &!s [int], c: int) -> [] bool {
+    if k[29] == c + 1 {
+        return true;
+    }
+    var p = 0;
+    while p < most() {
+        if k[place_at(k, p)] == 1 && k[place_at(k, p) + 3] == c + 1 {
+            return true;
+        }
+        p = p + 1;
+    }
+    return false;
+}
+
+// A program of the session `t` names is to be entered (run.go_on): that session is brought into hand, or nobody is if it
+// has gone. False if the session in hand cannot be parked yet: the program waits a turn.
+pub fn bring[&s, &i, &b, &x, &l](k: &!s [int], si: &!i [int], sb: &!b [byte], sx: &!x [byte], rline: &!l [byte], t: int) -> [] bool {
+    if holds(k, t) {
+        return true;
+    }
+    if !parkable(k) {
+        return false;
+    }
+    park(k, si, sb, sx, rline);
+    let p = (t - 1) % 8;
+    if t > 1 && p < most() && k[place_at(k, p)] == 1 && k[place_at(k, p) + 1] == (t - 1) / 8 {
+        take(k, si, sb, sx, rline, p);
+    }
+    return true;
+}
+
+// `net ssh off`: every session is gone, parked or in hand.
+pub fn drop_all[&s, &i, &b](k: &!s [int], si: &!i [int], sb: &!b [byte]) -> [] int {
+    forget(k, si, sb);
+    var p = 0;
+    while p < most() {
+        k[place_at(k, p)] = 0;
+        p = p + 1;
+    }
+    k[store_at(k)] = 0;
+    return 0;
+}
+
 // The host key was read from the disk into `sx[0..32]`, not drawn: its public half is made, and it is to
 // be shown like one that was.
 pub fn adopt[&s, &x, &w](k: &!s [int], sx: &!x [byte], wire: &!w [byte]) -> [] int {
@@ -162,26 +415,75 @@ pub fn step[&s, &t, &g, &h, &l, &w, &i, &b, &x](k: &!s [int], tcp: &!t [int], bu
     if k[29] != 0 && inet.tcp_state(tcp, k[29] - 1) != 2 && inet.tcp_state(tcp, k[29] - 1) != 3 {
         forget(k, si, sb);
     }
-    if k[29] == 0 {
-        var found = -1;
-        var c = 0;
-        while c < inet.tcp_count(tcp, bufs, inbox) && found < 0 {
-            if inet.tcp_port(tcp, c) == k[30] && (inet.tcp_state(tcp, c) == 2 || inet.tcp_state(tcp, c) == 3) {
-                found = c;
+    if hand(k) >= 0 && k[29] == 0 && k[4159] == 0 {
+        // the session in hand has ended (and no program of it is left to let go: run.loose does that first): its place is free
+        k[place_at(k, hand(k))] = 0;
+        k[store_at(k)] = 0;
+    }
+    // which session has the turn (docs/sessions.md): the one in hand while it has something and nobody else does, or for
+    // eight turns; then the next parked one that has something; then a new connection, if a place is free
+    k[store_at(k) + 1] = k[store_at(k) + 1] + 1;
+    if parkable(k) {
+        let h = hand(k);
+        let idle = h < 0 || k[27] == 0 && k[4161] == k[4162] && len(ssh.pending(si, sb)) == 0 && inet.tcp_held(tcp, k[29] - 1) == 0;
+        if idle || k[store_at(k) + 1] > 8 {
+            var next = -1;
+            var n = 1;
+            while n <= most() && next < 0 {
+                var p = (h + n) % most();
+                if h < 0 {
+                    p = n - 1;
+                }
+                if p != h && wanted(k, tcp, p, now) {
+                    next = p;
+                }
+                n = n + 1;
             }
-            c = c + 1;
+            if next >= 0 {
+                park(k, si, sb, sx, rline);
+                take(k, si, sb, sx, rline, next);
+            } else if idle {
+                var found = -1;
+                var c = 0;
+                while c < inet.tcp_count(tcp, bufs, inbox) && found < 0 {
+                    if inet.tcp_port(tcp, c) == k[30] && (inet.tcp_state(tcp, c) == 2 || inet.tcp_state(tcp, c) == 3) && !claimed(k, c) {
+                        found = c;
+                    }
+                    c = c + 1;
+                }
+                var free = -1;
+                var p = 0;
+                while p < most() && free < 0 {
+                    if k[place_at(k, p)] != 1 {
+                        free = p;
+                    }
+                    p = p + 1;
+                }
+                if found >= 0 && free < 0 {
+                    // every place is taken: the client is told at once, not left to time out
+                    inet.tcp_reset(tcp, found);
+                } else if found >= 0 && k[37] >= 8 {
+                    // (a connection waits unread until the pool has the 32 bytes it is owed)
+                    park(k, si, sb, sx, rline);
+                    forget(k, si, sb);
+                    draw(k, sx[64..96]);
+                    if ssh.start(si, sb, sx[0..32], sx[32..64], sx[64..96]) != 0 {
+                        inet.tcp_close(tcp, found);
+                        return 0;
+                    }
+                    let a = place_at(k, free);
+                    k[a] = 1;
+                    k[a + 1] = k[a + 1] + 1;
+                    k[a + 2] = 0;
+                    k[store_at(k)] = free + 1;
+                    k[store_at(k) + 1] = 0;
+                    k[29] = found + 1;
+                }
+            }
         }
-        // a connection waits unread until the pool has the 32 bytes it is owed
-        if found < 0 || k[37] < 8 {
-            return 0;
-        }
-        forget(k, si, sb);
-        draw(k, sx[64..96]);
-        if ssh.start(si, sb, sx[0..32], sx[32..64], sx[64..96]) != 0 {
-            inet.tcp_close(tcp, found);
-            return 0;
-        }
-        k[29] = found + 1;
+    }
+    if k[29] == 0 {
+        return 0;
     }
     let c = k[29] - 1;
     var rounds = 0;

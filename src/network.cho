@@ -904,7 +904,7 @@ pub fn net_poll[&mu, &mv, &md, &s, &n, &a, &b, &w, &t, &g, &h, &l, &si, &sb, &sx
             c = c + 1;
         }
         k[4174] = 0;
-        k[29] = 0;
+        sshd.drop_all(k, si, sb);
     }
     var ready = 0;
     if k[4153] == 1 {
@@ -1800,7 +1800,7 @@ pub fn put_net[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201
 }
 
 // ---- ports programs listen on (docs/programs.md, 14c) ----
-// The last `listen_room()` words of `k`: 0 the shell's port (k[30], put there before each frame is served), then the
+// The `listen_room()` words of `k` before the SSH sessions' store (sshd.store_room, its last): 0 the shell's port (k[30], put there before each frame is served), then the
 // port of each of `listeners()` listeners (0 none), then for each the program's slot plus one. `ksys` fills them.
 
 pub fn listeners() -> [] int {
@@ -1812,5 +1812,5 @@ pub fn listen_room() -> [] int {
 }
 
 pub fn listen_at[&s](k: &!s [int]) -> [] int {
-    return len(k) - listen_room();
+    return len(k) - sshd.store_room() - listen_room();
 }

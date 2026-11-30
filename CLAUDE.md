@@ -69,6 +69,11 @@ Rules of the road
   new shell command must be put on the reader's list in `reading` (kernel.cho) only if it changes nothing
   and reaches nowhere. `HOSTKEY.BIN` is never shown, copied or changed by the shell (`secret` in files.cho).
   `./keys.sh` is the test, with OpenSSH and three keys.
+- Several SSH sessions (docs/sessions.md): one session in hand (the places the kernel has always read), up to
+  `sshd.most()` parked in the last `sshd.store_room()` words of `k`. A NEW word of `k` that belongs to a session goes in
+  `sshd.word`'s list, or it is lost when hands change. Hands change only in `sshd.step`, only when `parkable` (no queue,
+  no `put`, no program input: one staging memory). k[26] and an entry's word 7 hold `sshd.tag` (place, generation);
+  `run.go_on` enters a line's program only when `sshd.holds` its session. `tests/sessions.py` is the judge.
 - SSH (docs/ssh.md) is cancho-ssh, pinned by `SSH_REF` in the workflow and taken from `../cancho-ssh` (or
   `SSH=`) by build.sh: change it there, never copy it here. `src/sshd.cho` is the loop and must keep its two
   rules (read the connection only when nothing else moved; keep what `feed` and `tcp_write` did not take).

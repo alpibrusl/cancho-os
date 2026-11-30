@@ -10,6 +10,7 @@ import table;
 import ledger;
 import pages;
 import programs;
+import sshd;
 import selfhost.clifront;
 import tool_rows;
 
@@ -687,6 +688,10 @@ pub fn keyed_alive[&s](k: &!s [int]) -> [] bool {
 pub fn go_on[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu, &nn, &nf, &nr, &nw, &nt, &ng, &nh, &ni, &nb, &no, &ps](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), stage: &!mg Mmio("0x820000..0x1020000,0x40820000..0x41020000"), pm: &!mk Mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028"), cpu: &!cq Cpu, k: &!s [int], line: &!l [byte], h: &!hd [int], io: &!i Io, args: &g Args, fs: &f Fs(""), heap: &!hp Heap, clk: &ck Clock, bus: &!nu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), ns: &!nn [int], frame: &!nf [byte], reply: &!nr [byte], wire: &!nw [byte], tcp: &!nt [int], bufs: &!ng [byte], inbox: &!nh [byte], si: &!ni [int], sb: &!nb [byte], up: &no Out(""), progs: &!ps Mmio("0x2a100000..0x3a100000,0x6a100000..0x7a100000")) -> [mmio("0x2a100000..0x3a100000,0x6a100000..0x7a100000"), heap, mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028"), cpu("cntfrq_el0"), cpu("cntvct_el0")] int {
     let slot = table.due(k, tcp, base.uptime_ms(cpu));
     if slot < 0 {
+        return 0;
+    }
+    if k[table.line_of(table.entry_at(slot))] == 2 && !sshd.holds(k, k[table.entry_at(slot) + 7]) {
+        // its session is not in hand yet (docs/sessions.md): the next turn
         return 0;
     }
     let state = enter(con, vio, dma, stage, pm, cpu, k, line, h, io, args, fs, heap, slot, clk, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, up, progs);
