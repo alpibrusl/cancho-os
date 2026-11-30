@@ -236,7 +236,8 @@ fn take[&s, &i, &b, &x, &l](k: &!s [int], si: &!i [int], sb: &!b [byte], sx: &!x
     return 0;
 }
 
-// Has parked place `p` something to do: bytes come, bytes to send, its connection over or quiet for five minutes?
+// Has parked place `p` something to do: bytes come, bytes to send, its connection over or finished by the other end, or
+// quiet for five minutes?
 fn wanted[&s, &t](k: &!s [int], tcp: &!t [int], p: int, now: int) -> [] bool {
     let a = place_at(k, p);
     if k[a] != 1 {
@@ -246,8 +247,10 @@ fn wanted[&s, &t](k: &!s [int], tcp: &!t [int], p: int, now: int) -> [] bool {
     if c < 0 {
         return true;
     }
+    // (state 3, the other end has finished, is something to do: the session is to end, and its place to be freed. Left out,
+    // a client that went away while parked held its place for the five minutes of quiet: seen on the real Pi 4)
     let state = inet.tcp_state(tcp, c);
-    return inet.tcp_held(tcp, c) > 0 || k[a + 2] > 0 || state != 2 && state != 3 || inet.tcp_quiet(tcp, c, now) > 300000;
+    return inet.tcp_held(tcp, c) > 0 || k[a + 2] > 0 || state != 2 || inet.tcp_quiet(tcp, c, now) > 300000;
 }
 
 // Is connection `c` a session's already (in hand or parked)?

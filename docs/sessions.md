@@ -128,4 +128,14 @@ The test can fail: with `parkable` answering "no" whenever a session is in hand 
 client got "Connection timed out during banner exchange", what the real board says today, and eleven checks failed;
 with the reset taken out, the fifth client waited 20 s for its timeout.
 
-Not yet on the real Pi 4.
+**On the real Pi 4** (2026-11-30, through the jump host, the owner's key; KEYS.TXT not changed, so 1, 2, 3 and 5):
+0.0.64 passed 1, 2 and 3 (B's `about` in 0.12 s while A waited; the fifth refused in 0.23 s) and failed 5: of four
+`about`s at once, one was always cut ("Connection closed"), three rounds of three. The jump host showed why: its end of
+one connection was in `FIN-WAIT-2`. A session whose client had finished its side while the session was **parked** was
+not counted as having anything to do (`wanted` took state 3, "the other end has finished", for a live connection), so it
+was never brought into hand to end, and its place was held until the five minutes of quiet. QEMU had not shown it: there
+each session's handshake is so quick that four clients rarely hold four places at once. 0.0.65 counts state 3 as
+something to do; `tests/sessions.py` gained 6 (a connection sends its version, a session takes the turn from it, then it
+sends only a FIN; four sessions held open together must all open), which fails on 0.0.64 (3 of 4) and passes on 0.0.65.
+On the board 0.0.65 passed 1, 2, 3 and 5, and three more rounds of four at once gave four answers each, with no
+connection left half closed.
