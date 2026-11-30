@@ -18,9 +18,9 @@ yet. That holds here too.
 
 ## The shape
 
-- **`net ssh on`, at the serial console only**, opens port 22. `net ssh off` closes it. One connection
-  at a time has the shell, as on port 23, and the two are not open together: `inet` has one port that
-  is the caller's.
+- **`net ssh on`, at the serial console only**, opens port 22. `net ssh off` closes it. Since 0.0.64 up to
+  four connections have a session at once (docs/sessions.md): one in hand, the others parked; before that, one
+  connection at a time had the shell and a second waited until OpenSSH gave up on it.
 - **`ssh_step` in `src/network.cho`** is the loop cancho-ssh's own `docs/cancho-os.md` describes, between
   `tcp_read`/`tcp_write` and the two things the shell already had: the line being typed and the queue of
   what it printed. It holds no hardware. Above it nothing changed: the same commands, the same `putc`.
