@@ -1,0 +1,124 @@
+# Programs kept apart by the processor, and loaded from the card
+
+Written 2026-11-30, before any code for it. The second of the three basic needs the owner named that day (several SSH
+sessions: docs/sessions.md; this; programs on the other cores: docs/cores.md). The owner's decision for it: **both** —
+every loaded program is kept apart by the processor, and a signature decides what it is granted.
+
+## 1. What there is today
+
+A program (the tools, `fetch`, `cancho`, `pages`, ...) is compiled *into the kernel's image* (docs/tools.md,
+cancho `docs/bare-system.md`). It runs at the kernel's level, EL1, in a block of 64 MB of its own, on a stack of its own,
+and reaches the kernel through ordinary calls: `file_read` compiles to a call of a function the compiler writes, which
+calls `ksys`. A trap in it ends it alone (programs.md, section 5). What keeps it from writing the kernel's memory or a
+device is **only the compiler**: it was checked when the image was built, and nothing else stops it.
+
+So a program cannot be added without building a new image and `put`ting it (programs.md, section 10: "not a way to load a
+new program"), and a program that was not checked by this kernel's build must never run as things are: at EL1 it could
+do anything.
+
+## 2. The shape
+
+- **A program file** (`.CPG`, "cancho program"): made on any machine by cancho, `cancho build prog.cho --target
+  aarch64-none-elf --program -o PROG.CPG`. Its header says what it is, how big its parts are, where it starts, and **its
+  row**: the text `cancho authority` gives for it. Then its code, its constants, its data, and a list of the words the
+  loader must add the block's address to. It holds no kernel: a builtin (`file_read`, `tcp_connect`, ...) compiles to
+  `svc #n` with its arguments in registers, the numbers fixed by one table (section 5).
+- **It runs at EL0**, the processor's level for programs, with a translation table of its own: its block is the only
+  memory it can reach, code read-and-execute, the rest read-and-write and never executed. The kernel's memory and every
+  device are in the table but marked for EL1 alone, so a load or a store there is a fault, which ends the program
+  alone. The kernel never executes a program's page (PXN).
+- **It asks the kernel by `svc`**, which lands in the kernel at EL1 with the program's registers saved. The kernel
+  answers with the same `ksys` functions that answer a built-in program today, and every pointer and length the program
+  gives is checked to be inside its block before anything is read or written (`user.span`, section 5). Nothing a program
+  says is a kernel address.
+- **The timer can take the processor back.** A program runs with interrupts *unmasked* at EL0 (the kernel keeps them
+  masked at EL1, as always): when its 10 ms are over, the timer's interrupt lands in the kernel exactly as an `svc`
+  does, between two of the program's instructions, never in the kernel's own code. So a program that loops without
+  asking anything is still given back its turn, and `end` ends it, with no watchdog. The rule "no code runs behind
+  cancho's back" holds: the interrupt only ever interrupts a program, and the kernel takes it as a call.
+- **The signature decides what it is granted** (section 6): a file signed by an owner's key with `ssh-keygen -Y sign`
+  gets the row in its header, as far as the session that runs it may; a file signed by an agent's key gets that key's
+  grants; an unsigned file runs with nothing but its own memory, the clock and its session's output.
+
+## 3. What the compiler must do (alpibrusl/cancho)
+
+1. **`--program`**: a module with no `system` block, whose builtins become `svc` stubs instead of being refused. The
+   stubs are the runtime's signatures (bare-system.md §2) with a body of three instructions (`mov x8, #n`, `svc #0`,
+   `ret`); x0..x5 carry the arguments and x0 the answer, as the platform's calls do.
+2. **The program file**: the header (section 4), the parts, the relocation list. Code that is position-independent
+   (the native backend's `adrp`/`add` already are) and a list for the absolute words in data.
+3. **The vector table and the way down**: two functions of the bare target's runtime, not boot.S (whose rule is boot
+   and the fault stub only): `cancho_el0_run(regs, ttbr)` saves the kernel's registers, loads the program's, sets
+   TTBR0 and `eret`s to EL0; the vector entries for "from EL0" save the program's registers into `regs` and return
+   from `cancho_el0_run` with the reason (svc and its number, the timer, or a fault with ESR and FAR). The kernel sets
+   VBAR_EL1 to the compiler's table (a new name in the `Cpu` row, `vbar_el1`, which `./authority.sh` shows). As a
+   builtin of the `Cpu` capability, `cpu_run_el0(cpu, regs, ttbr)`, so only a function lent the `Cpu` can drop to EL0,
+   and its row says so.
+4. **Both backends** eventually; the native one first (cancho-os builds with it by default since 0.0.62).
+
+## 4. The file
+
+```
+0     "CPG1"                         magic and version
+4     header length, code length, constants length, data length, bss length    (u32 each, little-endian)
+24    entry (offset in code), stack wanted, memory wanted (0: the block's)
+36    row length, then the row's text (what `cancho authority` printed for this program)
+...   code | constants | data | relocations (u32 offsets into data, each a word to add the base to)
+```
+
+The signature is **not** in the file: it is the file's `ssh-keygen -Y sign -n cancho-os-program` output beside it,
+`PROG.CPG.SIG` (OpenSSH's SSHSIG: SHA-512 of the file, Ed25519). So the owner signs with the key they log in with and
+no tool of ours is needed, and `ssh-keygen -Y verify` on any machine checks what the kernel checks.
+
+## 5. The kernel
+
+- **`src/user.cho`** (new, pure where it can be): reads a header (no trap on any bytes, like `fat` and `inet`, and
+  tested against files a second implementation made: Python's `struct`), lays the parts out in a block, applies the
+  relocations, and answers `span(block, ptr, len)`: whether `[ptr, ptr+len)` is inside the block's memory.
+- **Tables per program**: one more first-level and second-level table each, and third-level pages for the block's
+  first 2 MB (code, constants and data at page granularity, so code is never writable); the rest of the block in 2 MB
+  entries, EL0 read-write, never executable. Built when the program starts, freed with its block. The `tab` capability
+  grows to hold four programs' tables.
+- **The table of calls** (`svc` numbers): the builtins the lent system answers today, one number each, in the order
+  of `compiler/bare.cho`'s "served" list, so the two cannot drift: the compiler and the kernel both read that list.
+  `ksys` answers each as it does now; what changes is where the arguments come from (registers, checked spans) and that
+  a call whose label is not in the program's granted row is answered "not permitted" before anything is done.
+- **The shell**: a word that is not a command and names `NAME.CPG` on the card (in the session's directory, then
+  `PROGRAMS/`) runs it, as a line's program is run now (programs.md 13): `run`, `start`, `programs`, `end`, `said` work
+  on it unchanged. A file is written with `put` or `write`, as any file is; `put` of `.CPG.SIG` is the signing.
+- **The record**: a line `load PROG.CPG <sha256> signed:<key>|unsigned` when one starts.
+
+## 6. What a loaded program is granted
+
+| the file is | it may |
+|---|---|
+| unsigned, or its signature does not verify | its own memory, the clock, write to its session; no file, no network, no other program |
+| signed by an owner's key (the image's, or an `owner` line of KEYS.TXT) | what its row says, as far as the session that runs it may (a reader's session: reading only) |
+| signed by an agent's key | what its row says, as far as that agent's `read:` `write:` `net:` `listen:` grants go |
+
+The row is the program's promise, made when it was built and covered by the signature. The kernel cannot check the
+code against it, so it enforces it at every call instead: a program whose header says `fs_read("DOCS")` and that asks
+for `WORK/X` is refused as if it had no grant. `programs` shows each loaded program's row and signer.
+
+## 7. Slices, each with what shows it
+
+1. **The compiler's program target** (cancho): `--program`, the file, the stubs. Shown by a Python reader of the file
+   (the header, the relocations) and by the `svc` numbers in the disassembly matching `bare.cho`'s list.
+2. **Down to EL0 and back** (both repositories): `cpu_run_el0`, the vectors, the tables. Shown in QEMU: an unsigned
+   program prints; one that reads a kernel address, writes its own code, or runs a device's register is ended with
+   the fault named and the kernel goes on; one that loops forever is taken back by the timer and `end`ed, with `watch
+   off`; the kernel's memory after is unchanged (a hash of `k`'s layout before and after).
+3. **Every call** (here): the tools built as program files give the bytes the built-in tools give (the existing judges
+   of docs/tools.md, run against both); a pointer outside the block is refused for every call (a fuzzing program that
+   tries each `svc` with bad spans; nothing traps in the kernel).
+4. **Signatures and grants**: `ssh-keygen -Y sign` files; the table of section 6, each row tried, and a file changed
+   by one byte after signing runs unsigned.
+5. **On the card**: `put` a program and its signature over SSH, run it by name; then on the real Pi 4.
+6. (Later, a decision of its own) the built-in programs as files on the card, so that every program is kept apart
+   and the image holds only the kernel.
+
+## 8. What this is not
+
+- Not a way to run Linux's binaries, or C. A program file is cancho, built by cancho.
+- Not a promise about timing: a program's turn is still 10 ms on one core (docs/cores.md is about more cores).
+- A signature says who vouched for the file, not that it is right: the row and the grants are what limit it.
