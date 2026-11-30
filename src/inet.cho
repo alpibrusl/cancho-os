@@ -966,6 +966,14 @@ fn tcp_mine[&t](tcp: &!t [int], c: int) -> [] bool {
     return tcp[c * 20 + 3] != 7 && (tcp[c * 20] == 2 || tcp[c * 20] == 3);
 }
 
+// How many bytes have arrived on connection `c` and not been read (0 for one that is not there).
+pub fn tcp_held[&t](tcp: &!t [int], c: int) -> [] int {
+    if !tcp_mine(tcp, c) {
+        return 0;
+    }
+    return tcp[c * 20 + 14];
+}
+
 // Take up to `most` of the bytes that have arrived on connection `c`, into `into`. How many were taken.
 pub fn tcp_read[&t, &i, &d](tcp: &!t [int], inbox: &!i [byte], c: int, into: &!d [byte], most: int) -> [] int {
     if !tcp_mine(tcp, c) || (c + 1) * tcp_inbox() > len(inbox) {

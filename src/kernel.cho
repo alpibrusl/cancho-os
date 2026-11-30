@@ -196,7 +196,8 @@ fn getc[&f, &mc, &mi, &mu, &mr, &mv, &md, &s, &n, &a, &b, &w, &t, &g, &h, &l, &s
                 return -1 - ready;
             }
         }
-        if table.due(k, tcp, base.uptime_ms(cpu)) >= 0 {
+        let due = table.due(k, tcp, base.uptime_ms(cpu));
+        if due >= 0 && (k[table.line_of(table.entry_at(due))] != 2 || sshd.bring(k, si, sb, sx, rline, k[table.entry_at(due) + 7])) {
             // a program that waits, or was given a turn, can go on (docs/programs.md, 12c and 13c): the shell's loop
             // enters it, after one pass of the network, so that a session is served between two turns
             return -8;
@@ -830,7 +831,7 @@ fn run[&f, &mc, &mu, &mt, &mx, &mz, &s, &r, &nv, &nd, &nn, &na, &nb, &nw, &nt, &
         }
         base.puts(con, k, "\r\n(* changes a file: not for a key that may only read)\r\n");
     } else if same(line, n, "about") {
-        base.puts(con, k, "cancho-os 0.0.63: a kernel written in cancho (");
+        base.puts(con, k, "cancho-os 0.0.65: a kernel written in cancho (");
         if k[1] >= 3 {
             base.puts(con, k, "Raspberry Pi ");
             base.put_dec(con, k, k[1]);
@@ -1574,8 +1575,9 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                     k[26] = 0;
                 }
             } else if c == -2 {
-                // a line from the network: the same commands, and what they print goes back there
-                k[26] = 1;
+                // a line from the network: the same commands, and what they print goes back there (k[26]: which session,
+                // docs/sessions.md)
+                k[26] = sshd.tag(k);
                 // (copied: a command may wait on the network, and that reads the connection's line)
                 var i = 0;
                 while i < k[31] {

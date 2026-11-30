@@ -819,6 +819,15 @@ jobs:
             grep -q "^4 lines, 0 that do not follow" klog.txt
             rm -f klog.out
           done
+      - name: several SSH sessions at once
+        # docs/sessions.md: two interactive sessions each see their own; one waits in a program while the other is answered
+        # in under a second; a fifth client is refused at once and the next is let in when one leaves; a reader and an owner
+        # at once are each themselves (the record names the owner's key); four commands at once give the bytes one gives.
+        # Then Linux's checker judges the volume.
+        run: |
+          cp fat32.img s-fat32.img
+          python3 tests/sessions.py /tmp/sshkey /tmp/readerkey s-fat32.img
+          fsck.fat -n s-fat32.img
       - name: an agent's key, and what it is granted
         # docs/permissions.md, slice 5, with OpenSSH's client and a key made here. KEYS.TXT gives it DOCS to read and
         # WORK/OUT to write. What it is granted works; twelve other things the tools could do are refused, and so is

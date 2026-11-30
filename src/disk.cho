@@ -1049,7 +1049,7 @@ pub fn cache_room() -> [] int {
 }
 
 fn cache_at[&s](k: &!s [int]) -> [] int {
-    return len(k) - network.listen_room() - cache_room();
+    return network.listen_at(k) - cache_room();
 }
 
 // Sector `n` from a window that holds it, or into the window used longest ago, filled from `n` on with one command; if
