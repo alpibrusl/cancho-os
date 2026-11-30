@@ -117,6 +117,13 @@
   before a packet leaves; a line in the record for each connection with the bytes each way; `fetch` is a program.
 - A program's whole answer over SSH (2026-11-28, 0.0.54, epic #60 task #58, its second part): the session's queue is
   sent while the program runs; 5,000 names listed over SSH are the bytes Linux's `list` gives.
+- The kernel built with no clang and no linker runs the real board (2026-11-30, 0.0.62, cancho's N8, alpibrusl/cancho#849): the image
+  cancho's own backend made (3,941,184 bytes, 1.15 of LLVM's) booted the Pi 4, logged in over SSH, read and wrote its card, was sent
+  to itself with `board/put.sh` and restarted into itself. Against LLVM's image, the same day, by `board/measure.py`: a login 1.19 as
+  long, `sum` of 2.2 MiB on the card 1.49, `arm pose` on the real arms 1.17, every answer the same. The board runs it now.
+  Seen on the way, and open: after about fourteen hours up, the board's timer interrupts had stopped again, and this time the catch-up
+  of 0.0.61 (`poll`) did not tick either, so `restart` never came (a `put` took 8 minutes instead of 30 s); `fail spin` with `watch on`
+  reset it. What the timer's registers held then is not known: nothing shows them yet.
 - A program's own files (2026-11-29, 0.0.62, epic #60 task #55, docs/own-files.md, with cancho's 11i): a directory an `own:`
   word of `KEYS.TXT` names holds files a program changes in place, with no versions and a line in the record only when
   one is made or removed. `pages`, cancho-db's way of writing, leaves on a volume in QEMU the bytes it leaves on macOS and
