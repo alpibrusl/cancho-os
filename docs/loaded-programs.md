@@ -19,10 +19,12 @@ do anything.
 ## 2. The shape
 
 - **A program file**: an ELF executable made on any machine by cancho, `cancho build prog.cho --target aarch64-none-elf
-  --program --layout board/program.layout --emit exe` (cancho's `docs/program-target.md`). It is linked at **one virtual address
-  for every program**, since each has a translation table of its own: nothing is moved and no relocation is applied. It holds no
-  kernel: a builtin (`file_read`, `tcp_connect`, ...) compiles to a stub, `mov x8, #N` / `svc #0` / `ret`, with N the builtin's
-  number in cancho's `tables.builtin_name`, the one table of both sides (section 5). **Its row** (what `cancho authority` says
+  --program --emit obj` and `ld.lld -T board/program.ld` (cancho's `docs/program-target.md`, built 2026-11-30, alpibrusl/cancho#921).
+  It is linked at **one virtual address for every program**, since each has a translation table of its own: nothing is moved and
+  no relocation is applied. It holds no kernel: the functions of the runtime are a lent system's, and where a lent system calls the
+  kernel's function, a program calls `@cancho_svc(OP, args...)`, which moves OP to x8 and the arguments to x0..x6 and does `svc #0`.
+  OP is the operation's number in cancho's `syscode` (1 `out` ... 34 `cut`), the one table of both sides: `ksys` already has one
+  function per operation, and it is given the same arguments (section 5). **Its row** (what `cancho authority` says
   of it) travels beside it, with the signature (section 4).
 - **It runs at EL0**, the processor's level for programs, with a translation table of its own: its block is the only
   memory it can reach, code read-and-execute, the rest read-and-write and never executed. The kernel's memory and every
@@ -81,9 +83,9 @@ any machine checks what the kernel checks. A row changed after signing, or an EL
   first 2 MB (code, constants and data at page granularity, so code is never writable); the rest of the block in 2 MB
   entries, EL0 read-write, never executable. Built when the program starts, freed with its block. The `tab` capability
   grows to hold four programs' tables.
-- **The table of calls** (`svc` numbers): N is the builtin's number in cancho's `tables.builtin_name`, and only those of
-  `compiler/bare.cho`'s "served" list are answered, so the compiler and the kernel read one table; N = 1000 is "the program
-  has ended", with its value in x0.
+- **The table of calls** (`svc` numbers, in x8): the operation's number in cancho's `syscode` (`system_files`, `system_glue`), the
+  numbers the lent system's functions already have, so the compiler and the kernel read one table; 1000 is "the program has ended",
+  its value in x0, and 1001 "how many arguments".
   `ksys` answers each as it does now; what changes is where the arguments come from (registers, checked spans) and that
   a call whose label is not in the program's granted row is answered "not permitted" before anything is done.
 - **The shell**: a word that is not a command and names `NAME.ELF` on the card (in the session's directory, then
@@ -105,8 +107,9 @@ for `WORK/X` is refused as if it had no grant. `programs` shows each loaded prog
 
 ## 7. Slices, each with what shows it
 
-1. **The compiler's program target** (cancho, `docs/program-target.md`): `--program`, the stubs, the entry. Shown by
-   `llvm-readelf` (the file) and `llvm-objdump` (each stub's N against `tables.builtin_name`), by both backends.
+1. **The compiler's program target** (cancho, `docs/program-target.md`, alpibrusl/cancho#921): `--program`, `@cancho_svc`, the
+   entry. Shown by every operation's number in the module, the same ten instructions from both backends (`llvm-objdump`), the
+   refusals, and cancho-os's kernel images unchanged by it.
 2. **Down to EL0 and back** (both repositories): `cpu_run_el0`, the vectors, the tables. Shown in QEMU: an unsigned
    program prints; one that reads a kernel address, writes its own code, or runs a device's register is ended with
    the fault named and the kernel goes on; one that loops forever is taken back by the timer and `end`ed, with `watch
