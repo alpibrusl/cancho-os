@@ -2,7 +2,7 @@ name: boot in qemu
 on: [push, pull_request]
 env:
   # cancho's bare-metal target (`--target aarch64-none-elf`, alpibrusl/cancho#826) is on its main branch
-  CANCHO_REF: own-files
+  CANCHO_REF: main
   # cancho-ssh (docs/ssh.md) is taken at one commit: a newer one is a change to try, not to drift into
   SSH_REF: e2e8386d29e1d182ff7349d66cf8b2ea9692f311
   # cancho-tools (docs/tools.md), the same way
