@@ -125,7 +125,12 @@
   long, `sum` of 2.2 MiB on the card 1.49, `arm pose` on the real arms 1.17, every answer the same. The board runs it now.
   Seen on the way, and open: after about fourteen hours up, the board's timer interrupts had stopped again, and this time the catch-up
   of 0.0.61 (`poll`) did not tick either, so `restart` never came (a `put` took 8 minutes instead of 30 s); `fail spin` with `watch on`
-  reset it. What the timer's registers held then is not known: nothing shows them yet.
+  reset it. Fixed in 0.0.63 (docs/clock.md, "The tick").
+- The tick follows the counter (2026-11-30, 0.0.63, docs/clock.md, "The tick"): `src/timer.cho` makes the count of ticks from
+  the ARM counter at every poll and writes the timer's deadline and control again before the core sleeps, so the two
+  stops the Pi 4 had cannot stop the count, `restart` or the shell. `timer stop` (the console) puts the timer in the worst
+  state there is; in QEMU (Pi 3, Pi 4, virt) the count goes on at a hundred a second, and CI checks it. `ticks` shows the
+  timer's registers too. Not yet seen on the board through fourteen hours.
 - A program's own files (2026-11-29, 0.0.62, epic #60 task #55, docs/own-files.md, with cancho's 11i): a directory an `own:`
   word of `KEYS.TXT` names holds files a program changes in place, with no versions and a line in the record only when
   one is made or removed. `pages`, cancho-db's way of writing, leaves on a volume in QEMU the bytes it leaves on macOS and

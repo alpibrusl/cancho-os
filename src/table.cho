@@ -6,6 +6,7 @@ import disk;
 import inet;
 import keys;
 import network;
+import timer;
 
 // table.cho -- where a program's state is (docs/programs.md, sections 12 to 15): the handles a hosted program has open
 // (`h`, and a copy of them in each entry), the table of programs in `k` after the grants, and what the shell's loop asks
@@ -127,7 +128,7 @@ pub fn saved_at() -> [] int {
 }
 
 pub fn table_room() -> [] int {
-    return entries() * entry_size() + 8 + 16 + keys.grant_room() + disk.cut_room() + disk.cache_room() + network.listen_room();
+    return entries() * entry_size() + 8 + 16 + keys.grant_room() + disk.cut_room() + timer.room() + disk.cache_room() + network.listen_room();
 }
 
 // Which program that waits can go on at `now`: the entry whose time came first, or one whose connection or poller has

@@ -119,8 +119,8 @@ It cannot reach the servo bus: `./authority.sh` builds a copy of the kernel in w
 function lent only the console writes to the bus, and requires the compiler to refuse it.
 The processor's own registers work the same way, through the `Cpu` capability (cancho
 `docs/cpu.md`): `cpu_read(cpu, "cntvct_el0")` is one instruction, and the row of a function
-names each register it reaches, so the one that advances the timer is
-`fn tick(cpu: &!Cpu, ...) -> [cpu("cntv_cval_el0")]` and cannot turn the MMU off.
+names each register it reaches, so the one that keeps the tick (`timer.poll`) has
+`[cpu("cntv_ctl_el0"), cpu("cntv_cval_el0"), cpu("cntvct_el0"), mmio(...)]` and cannot turn the MMU off.
 
 The kernel calls no foreign code at all. The same script holds `cancho authority` on it to
 [`docs/authority.txt`](docs/authority.txt): every address and every system register the
@@ -172,8 +172,8 @@ over SSH. With N9's smaller code (cancho#879) it is 1,466,608 bytes; since a pro
 that backend builds since cancho#881) it is 1,482,992 bytes, measured in QEMU. CI runs it, and since 2026-11-28 a
 failure of the native run fails CI as the LLVM run's does.
 
-Shell: `help`, `about`, `echo <text>`, `uptime` (from the ARM counter), `ticks` (timer
-interrupts taken), `mem` (the memory map), and three ways to fault on purpose, each named
+Shell: `help`, `about`, `echo <text>`, `uptime` (from the ARM counter), `ticks` (ticks of
+100 a second, from the counter, and what the timer holds), `mem` (the memory map), and three ways to fault on purpose, each named
 by the kernel with ESR/ELR/FAR before the core halts: `crash` (out-of-bounds
 read, caught by cancho's own check), `crash null` (page 0 is unmapped), `crash write`
 (kernel code is read-only). `servo scan` and `servo pos` are described below.
