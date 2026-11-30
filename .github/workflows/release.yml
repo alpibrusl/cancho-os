@@ -60,13 +60,11 @@ jobs:
           skopeo inspect --config oci:layout | python3 -m json.tool
           # skopeo copies it, checking every blob against its digest
           skopeo copy oci:layout dir:copied
-          # Docker loads the layout and gives back its files
-          # (entries named as the layout names them: `./blobs/...` is not found by Docker's loader)
-          tar -C layout -cf image.tar oci-layout index.json blobs
-          docker load -i image.tar | tee load.txt
-          # (the layout names the image only by its version, so it is taken by what Docker says it loaded)
-          img=$(sed -n 's/^Loaded image[^:]*: //p' load.txt | tail -1)
-          id=$(docker create "$img" none)
+          # Docker loads it and gives back its files. (This runner's Docker reads only its own archive format, not an OCI
+          # layout: skopeo writes that archive from the layout, checking every blob again, and names the image.)
+          skopeo copy oci:layout docker-archive:image.tar:cancho-os:ci
+          docker load -i image.tar
+          id=$(docker create cancho-os:ci none)
           docker cp "$id:/cancho-os" out
           (cd out && sha256sum -c SHA256SUMS)
           cmp out/qemu/kernel-virt.elf build/kernel-virt.elf
