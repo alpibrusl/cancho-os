@@ -61,7 +61,8 @@ jobs:
           # skopeo copies it, checking every blob against its digest
           skopeo copy oci:layout dir:copied
           # Docker loads the layout and gives back its files
-          tar -C layout -cf image.tar .
+          # (entries named as the layout names them: `./blobs/...` is not found by Docker's loader)
+          tar -C layout -cf image.tar oci-layout index.json blobs
           docker load -i image.tar | tee load.txt
           # (the layout names the image only by its version, so it is taken by what Docker says it loaded)
           img=$(sed -n 's/^Loaded image[^:]*: //p' load.txt | tail -1)
