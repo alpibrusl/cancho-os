@@ -14,11 +14,13 @@ as a reader's. DISK is a FAT volume, written to. Boots the kernel in QEMU as `vi
      its timeout); D leaves, and the next one gets in;
   4. while A and B are open, B is refused `write` and the owner's `ssh host 'write ...'` writes O.TXT; LOG.TXT names
      the owner's key for that line (its first eight bytes of SHA-256, as ssh-keygen shows), and the reader's for none;
-  5. four `ssh host about` started together: four answers, each the bytes one alone gives.
+  5. four `ssh host about` started together: four answers, each the bytes one alone gives, after
+  6. a connection that finished its side (a FIN, nothing else) while parked: four sessions held open together
+     after it must all open, so its place was given back.
 
 Prints one JSON line of what was measured and exits 1 if any of that did not hold.
 """
-import base64, json, os, select, subprocess, sys, time
+import base64, json, os, select, socket, subprocess, sys, time
 
 PORT = 5522
 
@@ -188,7 +190,33 @@ def main():
         for s in list(opened):
             s.close()
         opened = []
+        time.sleep(2)
+
+        # 6. a client that finishes its side while its session is parked gives its place back (on the real Pi 4 such a
+        #    place was held for the five minutes of quiet): a connection says its version, a session takes the turn
+        #    from it, and then the connection sends its FIN and nothing else; four at once after that must all get in
+        raw = socket.create_connection(("127.0.0.1", PORT), timeout=10)
+        raw.sendall(b"SSH-2.0-a-client-that-leaves\r\n")
         time.sleep(1)
+        e = Session(owner)
+        if not e.until("`exit` leaves", 30):
+            fails.append("6: a session did not open beside the connection: %r" % e.seen[-200:])
+        raw.shutdown(socket.SHUT_WR)
+        time.sleep(1)
+        e.close()
+        time.sleep(2)
+        # four held open together need every place: one still held by the connection that left would refuse the fourth
+        four = [Session(owner) for _ in range(4)]
+        opened.extend(four)
+        got = sum(1 for s in four if s.until("`exit` leaves", 30))
+        out["6: four held open after a client left while parked"] = got
+        if got != 4:
+            fails.append("6: %d of 4 sessions opened: the place of the client that left was not given back" % got)
+        for s in four:
+            s.close()
+        opened = []
+        raw.close()
+        time.sleep(2)
 
         # 5. four commands at once
         _, _, alone = command(owner, "about")
