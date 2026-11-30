@@ -20,6 +20,8 @@ Rules of the road
 - The compiler must have `--target aarch64-none-elf` (cancho docs/freestanding.md). In the cancho repo:
   `sh scripts/build-standalone.sh --out /tmp/cancho-out --rev $(git rev-parse HEAD)`, then
   `CANCHO=/tmp/cancho-out/cancho ./build.sh`. The seed alone (`seed-build.sh`) is too old until a reseed.
+- `./build.sh` uses cancho's own backend by default since 2026-11-30 (no clang or linker for the kernel; the owner's
+  decision after it ran the real Pi 4); `BACKEND=llvm` builds through LLVM. CI builds and runs both: a change must pass both.
 - QEMU 8.x has only raspi3b; raspi4b needs QEMU ≥ 9. One kernel8.img serves both: the kernel reads
   MIDR_EL1 (`detect` in kernel.cho). A new board is a new branch there, from its datasheet.
 - Direction and the robot steps are in docs/ROADMAP.md ("Direction"). `src/feetech.cho`, `calibration.cho`,
