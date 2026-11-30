@@ -19,7 +19,9 @@ digest on any machine):
 | `card/KEYS.TXT.example` | `owner ssh-ed25519 <your key>`: the line that lets its owner in |
 | `SHA256SUMS` | of every file above |
 | `AUTHORITY.txt` | `docs/authority.txt` at that commit: what the kernel can touch, as the compiler says |
-| `cancho-os` | a static Linux program in cancho (the entrypoint): `docker run` of the image prints the version, the files and how to put them on a card, and checks `SHA256SUMS` against the files beside it |
+
+Every path is under `cancho-os/` in the image. (A static Linux program as the entrypoint, which `docker run` would start
+to print the version and check `SHA256SUMS`, is left for later: the first image has no entrypoint, which OCI allows.)
 
 **No key is built into a released kernel.** A real person's key goes only into an image built for them (the rule of
 CLAUDE.md). Whoever writes the card puts their own `owner` line in `KEYS.TXT` on it, on their own computer (the card is
@@ -37,6 +39,14 @@ FAT), and renames `BOOT.TXT.example`; the kernel reads both at its start. Until 
 - **Judged** by tools that are not cancho-oci: `crane validate` and `skopeo inspect` read the image; a step pulls it
   back with `crane export`, checks `SHA256SUMS` with `sha256sum`, and boots `qemu/kernel-virt.elf` from it to the
   shell (the same check as `qemu.yml`'s first). The digest is built twice and must be the same.
+
+## Built so far (step 1, 2026-11-30)
+
+`scripts/release.sh` and `.github/workflows/release.yml`. On this Mac, from main at 0253688 (0.0.64), with cancho-oci at
+fb59bdb: the kernel built twice had the same SHA-256, and the image built from each had the same digest
+(`sha256:abd75e5c...`); one gzip layer of 2,259,293 bytes; its files, taken out with `tar`, all check against
+`SHA256SUMS`; the labels carry the version and the commit. The workflow does the same on every push and adds skopeo,
+Docker and a boot of the QEMU kernel taken out of the image.
 
 ## Steps
 

@@ -1,0 +1,82 @@
+name: release image
+# The OS as an OCI image (docs/release.md), built by cancho-oci with no key in the kernel. On every push and pull request
+# it is built twice (the same digest, or the job fails) and judged by tools that are not cancho-oci: skopeo reads and
+# copies it, Docker loads it, the files are checked against SHA256SUMS, and the QEMU kernel taken out of it boots to the
+# shell. Signing and pushing to a registry are later steps of docs/release.md, decided by the owner.
+on: [push, pull_request]
+env:
+  CANCHO_REF: main
+  SSH_REF: e2e8386d29e1d182ff7349d66cf8b2ea9692f311
+  TOOLS_REF: cc18da95bcbd11dd5b9e0bb7f4307b36bb824387
+  # cancho-oci (alpibrusl/cancho-oci) at one commit; it is built with the compiler its own cancho.toml pins
+  OCI_REF: fb59bdb8ce5b8913462e1f9f771d3dbb2665a498
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: tools
+        run: sudo apt-get update && sudo apt-get install -y clang lld llvm qemu-system-arm skopeo
+      - name: cancho, built from its seed by itself
+        run: |
+          git clone --depth 1 --branch "$CANCHO_REF" https://github.com/alpibrusl/cancho /tmp/cancho
+          sh /tmp/cancho/scripts/build-standalone.sh --out /tmp/cancho-out --rev "$(git -C /tmp/cancho rev-parse HEAD)"
+      - name: cancho-ssh and cancho-tools, at the commits the kernel was tried with
+        run: |
+          git clone https://github.com/alpibrusl/cancho-ssh /tmp/cancho-ssh && git -C /tmp/cancho-ssh checkout -q "$SSH_REF"
+          git clone https://github.com/alpibrusl/cancho-tools /tmp/cancho-tools && git -C /tmp/cancho-tools checkout -q "$TOOLS_REF"
+      - name: cancho-oci, and the compiler it pins
+        id: oci
+        run: |
+          git clone https://github.com/alpibrusl/cancho-oci /tmp/oci && git -C /tmp/oci checkout -q "$OCI_REF"
+          echo "rev=$(sed -n 's/^cancho *= *"\([0-9a-f]*\)".*/\1/p' /tmp/oci/cancho.toml)" >> "$GITHUB_OUTPUT"
+      - name: cache the compiler cancho-oci pins
+        id: ocicc
+        uses: actions/cache@v4
+        with:
+          path: /tmp/oci-cancho/target/release/cancho
+          key: oci-cancho-${{ steps.oci.outputs.rev }}
+      - name: build that compiler
+        if: steps.ocicc.outputs.cache-hit != 'true'
+        run: |
+          git clone https://github.com/alpibrusl/cancho /tmp/oci-cancho && git -C /tmp/oci-cancho checkout -q "${{ steps.oci.outputs.rev }}"
+          cd /tmp/oci-cancho && cargo build --release -p cancho
+      - name: build oci-build
+        run: cd /tmp/oci && PATH=/tmp/oci-cancho/target/release:$PATH cancho build && ls -l build/oci-build
+      - name: the kernels, with no key in them
+        run: SSH=/tmp/cancho-ssh TOOLS=/tmp/cancho-tools COMPILER=/tmp/cancho CANCHO=/tmp/cancho-out/cancho ./build.sh
+      - name: the image, twice
+        run: |
+          a=$(OCI_BUILD=/tmp/oci/build/oci-build scripts/release.sh layout)
+          b=$(OCI_BUILD=/tmp/oci/build/oci-build scripts/release.sh layout2)
+          echo "first $a, second $b"
+          test "$a" = "$b"
+          echo "DIGEST=$a" >> "$GITHUB_ENV"
+      - name: judged by skopeo and Docker
+        run: |
+          skopeo inspect --raw oci:layout | python3 -m json.tool
+          skopeo inspect --config oci:layout | python3 -m json.tool
+          # skopeo copies it, checking every blob against its digest
+          skopeo copy oci:layout dir:copied
+          # Docker loads the layout and gives back its files
+          tar -C layout -cf image.tar .
+          docker load -i image.tar | tee load.txt
+          # (the layout names the image only by its version, so it is taken by what Docker says it loaded)
+          img=$(sed -n 's/^Loaded image[^:]*: //p' load.txt | tail -1)
+          id=$(docker create "$img" none)
+          docker cp "$id:/cancho-os" out
+          (cd out && sha256sum -c SHA256SUMS)
+          cmp out/qemu/kernel-virt.elf build/kernel-virt.elf
+          cmp out/boot/kernel8.img build/kernel8.img
+      - name: the QEMU kernel out of the image boots to the shell
+        run: |
+          cp out/qemu/kernel-virt.elf build/kernel-virt.elf
+          MACHINE=virt ./test.sh about ticks > boot.txt; cat boot.txt
+          grep -q "a kernel written in cancho (QEMU virt)" boot.txt
+          grep -Eq "^[1-9][0-9]* ticks" boot.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cancho-os-oci-layout
+          path: layout
