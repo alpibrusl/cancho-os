@@ -78,7 +78,9 @@ jobs:
       - name: in a container, under QEMU (container/Dockerfile), with an owner's key given at its start
         # the kernel is the one taken out of the image; the card is made by the container; the key is only in KEYS.TXT
         run: |
-          docker build -t cancho-os-qemu -f container/Dockerfile .
+          # the build context as the Dockerfile reads it: the image's files under cancho-os/, and container/
+          mkdir ctx && cp -r out ctx/cancho-os && cp -r container ctx/container
+          docker build -t cancho-os-qemu -f container/Dockerfile ctx
           ssh-keygen -q -t ed25519 -N "" -C "a container's owner" -f /tmp/ownerkey
           docker run -d --name cos -p 2222:22 -e OWNER_KEY="$(cat /tmp/ownerkey.pub)" cancho-os-qemu
           opts="-p 2222 -i /tmp/ownerkey -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=10"
