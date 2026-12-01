@@ -141,6 +141,7 @@ entries; a program's failure (`programs.trap|memory|stack`) freeing its block wh
   cancho's.
   *Done since (2026-12-01, the owner's decision, 0.0.67): a quarter, at most 64 MB, for the compiler's build (docs/build.md, section 7).*
 - **A better allocator inside a block** (powers of two, never split): the reason 278 MB needs 1 GB.
+  *Since alpibrusl/cancho#941 (2026-12-01) it splits a larger free block; it still never joins two.*
 - **More than four programs**, and a database's cache of pages (cancho-db is the epic's end, docs/programs.md,
   section 9).
 - **The cache when a kernel is loaded over the serial line**: `chain` cleans the caches up to the heap's end, not the
