@@ -643,7 +643,7 @@ jobs:
           MACHINE=virt ./test.sh mem 'start --memory 1G fail wait' '--memory 512M fail memory' '--memory 512M fail memory' heap 'end 1' programs '--memory 7X fail wait' > blkv.txt; cat blkv.txt
           ! grep -q "memory map refused" blkv.txt
           grep -q '0x82000000 - 0xfc000000  rw-  programs' blkv.txt
-          grep -q '"memory":{"block":1073741824,"stack":268435456,"at":"0x82000000"}' blkv.txt
+          grep -q '"memory":{"block":1073741824,"stack":67108864,"at":"0x82000000"}' blkv.txt
           test "$(grep -c '"rule":"programs.memory".*"block":536870912' blkv.txt)" = 2
           grep -q " 0 bytes wrong" blkv.txt
           grep -q '"memory":{"all":2315255808,"free":2315255808,"largest":1073741824}' blkv.txt

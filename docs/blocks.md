@@ -139,6 +139,7 @@ entries; a program's failure (`programs.trap|memory|stack`) freeing its block wh
 - **A stack smaller than a quarter.** A 1 GB block gives 256 MB of stack, which no program uses (the deepest seen is
   10,896 bytes, docs/programs.md, section 8). It is the compiler's rule (`bare-system.md` 11e); changing it is
   cancho's.
+  *Done since (2026-12-01, the owner's decision, 0.0.67): a quarter, at most 64 MB, for the compiler's build (docs/build.md, section 7).*
 - **A better allocator inside a block** (powers of two, never split): the reason 278 MB needs 1 GB.
 - **More than four programs**, and a database's cache of pages (cancho-db is the epic's end, docs/programs.md,
   section 9).
