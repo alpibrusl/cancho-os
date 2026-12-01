@@ -21,7 +21,7 @@ if [ "$MACHINE" = virt ]; then
     # (a route to that one address, not to a /24: the machine's own network may be 10.0.0.x too, and the
     # ping would leave by it)
     ip tuntap add dev tap0 mode tap && ip addr add 10.0.0.1 peer 10.0.0.2 dev tap0 && ip link set tap0 up
-    qemu-system-aarch64 -M virt -cpu cortex-a57 -m 1G -global virtio-mmio.force-legacy=false \
+    qemu-system-aarch64 -M virt -cpu cortex-a57 -m 3G -global virtio-mmio.force-legacy=false \
         -netdev tap,id=n0,ifname=tap0,script=no,downscript=no -device virtio-net-device,netdev=n0 -device virtio-rng-device \
         -kernel build/kernel-virt.elf -serial stdio -display none -monitor none \
         < build/uart.in > build/ping-uart.out 2> build/qemu.err &

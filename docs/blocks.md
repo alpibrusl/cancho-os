@@ -52,19 +52,20 @@ An 8 GB one has more above `0x100000000`, which this design does not use (no suc
 **The ranges.** Programs get two ranges, as offsets from `k[14]`, as every RAM address in the kernel is:
 
 - *low*: `0x2a100000 .. 0x3a100000`, as today, on every board;
-- *high*: `0x40000000 .. top`, where `top` is the smaller of the board's RAM and `0xfc000000`. None on a Pi 3 or a 1 GB
-  board.
+- *high*: `0x42000000 .. top`, where `top` is the smaller of the board's RAM and `0xfc000000`. None on a Pi 3 or a 1 GB
+  board. (The design said `0x40000000`; built, it is 32 MB higher: section 8.)
 
 `top` is put in a word of `k` at boot (on a Pi, from the revision). The kernel's heap is unchanged: the high range is
 added, not taken from anything.
 
 **The map.** `memory_map` maps the high range read-write, normal memory, cached, as a line of `mem`:
-`0x40000000 - 0xfc000000  rw-  programs`. On a Pi 4 it is two 1 GB blocks and 2 MB blocks in the third gigabyte,
-whose table the peripherals already have: no new table. (`map` has eight; the count is made again when built.)
+`0x42000000 - 0xfc000000  rw-  programs`. It needs one more translation table on a Pi 4 and two on `virt`, where it
+does not begin on a gigabyte (section 8).
 
-**The capability.** `progs`'s bound gains the high range of each board: `0x40000000..0xfc000000` (a Pi 4) and, on
-`virt`, the same offsets from its RAM's start (`0x80000000..0x13c000000`, decision 2). `main` cuts it, as now, and
-`./authority.sh` shows the new bound in `docs/authority.txt`.
+**The capability.** `progs`'s bound is `0x2a100000..0x3a100000,0x42000000..0xfc000000`. The second range holds a Pi 4's
+high range, and `virt`'s: its low range (`0x6a100000..0x7a100000`) and its high one, `0x82000000..0xfc000000`. On `virt`
+`top` is `0xfc000000` less where RAM starts, since the bound ends there. `main` cuts it, as now, and `./authority.sh` shows
+the new bound in `docs/authority.txt`.
 
 **A block for a program.** It is cut when the program starts. Its size is a power of two of at least 64 MB:
 
@@ -74,8 +75,8 @@ whose table the peripherals already have: no new table. (`map` has eight; the co
 
 The kernel keeps **no free list**. What is free is the two ranges minus the blocks of the live entries (at most
 four). To place a block of size `s`, try as places each range's start and each live block's end. The first,
-lowest address where `[at, at + s)` stays inside one range and overlaps no live block is taken. It is aligned to
-2 MB, so it starts at a map entry. Each entry keeps its block's `at` and `size` (two words of `src/table.cho`).
+lowest address where `[at, at + s)` stays inside one range and overlaps no live block is taken. (No alignment is
+needed beyond the 16 bytes `runs` asks.) Each entry keeps its block's `at` and `size` (two words of `src/table.cho`).
 Nothing else is new state, so nothing can disagree with the table.
 
 **No room is said before anything runs** (docs/programs.md, section 4; #57's "agents first"). When no place fits,
@@ -96,11 +97,12 @@ entries; a program's failure (`programs.trap|memory|stack`) freeing its block wh
 
 1. **A line run at once takes `--memory <size>` first**, the same word as `start`'s. Proposed, so that
    `--memory 1G check src/kernel.cho ...` needs no `start`. *Against:* a word the shell reads before the program's.
-2. **`virt` is given 4 GB** (`-m 4G` in test.sh and the release container) and the kernel takes `virt` to have it,
+2. **`virt` is given 3 GB** (`-m 3G` in every script, the Python judges and the release container; built, 3 GB is what
+   reaches `0xfc000000`) and the kernel takes `virt` to have it,
    since `virt` has no firmware to ask. Proposed because QEMU only reserves RAM a program touches, and CI already
    runs `virt` that way for everything else. *Against:* a `virt` started by hand with less RAM traps on the first
    program that reaches past it. The alternative is reading QEMU's device tree, more code, for a test board.
-3. **The high range starts at `0x40000000`**, a gigabyte the Pi's bound then shares with `virt`'s first gigabyte (the
+3. **The high range starts at `0x40000000`** (built as `0x42000000`, section 8), a gigabyte the Pi's bound then shares with `virt`'s first gigabyte (the
    bounds of every capability already list both boards' addresses). Proposed: on `virt`, the bound would also cover
    the kernel's own memory, but the kernel only ever passes it the addresses it cut. *Against:* starting at
    `0x80000000` keeps `virt`'s kernel out of the bound, but costs the real Pi 4 a gigabyte and leaves QEMU's
@@ -143,3 +145,42 @@ entries; a program's failure (`programs.trap|memory|stack`) freeing its block wh
 - **The cache when a kernel is loaded over the serial line**: `chain` cleans the caches up to the heap's end, not the
   programs' ranges. A new kernel trusts nothing in a program's block, so nothing there is read before it is
   written. Noted, not changed.
+
+## 8. Built (2026-12-01, 0.0.66)
+
+As section 4 says, with these differences, each found while building it:
+
+- **The high range starts at `0x42000000`, not `0x40000000`.** `main` cuts every capability out of one, and no two may
+  share an address. The first 32 MB above the gigabyte are the Pi 3's local interrupt registers (`0x40000040`, in `irq`)
+  and `virt`'s kernel pieces (its tables, fault note, `dma` and `stage`, up to `0x41020000`). The real Pi 4 gives up
+  32 MB of 3,008.
+- **Fifteen translation tables, not eight.** `virt`'s high range begins inside a gigabyte twice (at `0x82000000`, and at
+  `0xc0000000` it ends short of the next), so it needs two more tables. With eight, `memory_map` was refused and the
+  kernel ran without its MMU (seen in QEMU). Tables 8 to 14 are the seven pages after the fault note, `0x809000` to
+  `0x810000`, which nothing used (`table_place` in kernel.cho); `tab`'s bound has them.
+- **`--memory` is taken off before `alias`**, which turns `check` into the compiler's word: taken off after, a line
+  `--memory 256M check ...` was "unknown command".
+- **`virt` has 3 GB**: enough to reach `0xfc000000`, where the bound ends.
+- **A long line goes over SSH.** The console's line is 256 bytes and an `ssh host command` is cut at 256 by cancho-ssh, so
+  the compiler's line of 25 files is typed into an SSH session, whose line is 1,024.
+
+**Measured in QEMU (2026-12-01):**
+
+| | raspi4b (2 GB) | virt (3 GB) | raspi3b (1 GB) |
+|---|---|---|---|
+| `mem`'s new line | `0x42000000 - 0x80000000` | `0x82000000 - 0xfc000000` | none |
+| `programs`: `all` | 1,308,622,848 | 2,315,255,808 | 268,435,456 |
+| `largest` with nothing alive | 512 MB | 1 GB | 256 MB |
+
+- On raspi4b: a 512 MB block is placed at `0x42000000` and a 64 MB one at `0x2a100000`. Then 1 GB is refused with
+  `programs.no-room`, `largest` 256 MB (480 MB are left above).
+- On virt: two `--memory 512M fail memory` each end with `programs.memory` and their block's size. The kernel's `heap`
+  check after them: 0 bytes wrong.
+- **The compiler**: `ksys` and its imports (16 of the kernel's files and cancho-ssh's 8, with the library), from a FAT
+  volume. In the default 64 MB, `check` answers `programs.memory`. In 128 MB and in 256 MB it answers as the host does
+  (nothing, status 0). `--memory 256M authority` gives the host's 12 lines, the same bytes.
+- `check netpeer.cho inet.cho`, which CI used as the program too big for a block, now fits in 64 MB (cancho#916). CI's
+  case for "too big" is now `ksys`'s.
+- Both backends: cancho's own (the default) and `BACKEND=llvm`.
+
+**The real Pi 4:** section 9, when it has run there.

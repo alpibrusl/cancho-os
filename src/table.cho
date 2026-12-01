@@ -50,9 +50,11 @@ pub fn log_at() -> [] int {
 // 9 what it waits for (-2 nothing, -1 no end of time, else the time it waits until, ms), 10 the value it ended with,
 // 11 why it failed (1 trap, 2 memory, 3 stack), 12 where, 13 who ended it (1 the program itself, 2 `end`), 14 when it
 // ended (ms), 15 how long its line is; from 16 its line (256 bytes, one a word); then what it wrote, kept: how many bytes
-// it wrote in all, and the last `kept()` of them; then its grants (as k[4280..]); then its handles (as `h`).
-// After the four: which entry is inside the block now (plus one; 0 none), the last number given, and from 8 what the
-// shell's own were while a program that stays is entered (16 words, then its grants).
+// it wrote in all, and the last `kept()` of them; then its grants (as k[4280..]); then its handles (as `h`); at the end its
+// block (`block_of`, docs/blocks.md): where it is and how large.
+// After the four: which entry is inside the block now (plus one; 0 none), the last number given, when the one inside went
+// in (ms), the top of the programs' high range (`top_at`), the size the line being run asked for (`asked_at`), and from 8
+// what the shell's own were while a program that stays is entered (16 words, then its grants).
 pub fn table_at() -> [] int {
     return 40 + 4096 + 16 + 128 + keys.grant_room();
 }
@@ -78,7 +80,12 @@ pub fn handles_of(e: int) -> [] int {
 }
 
 pub fn entry_size() -> [] int {
-    return 16 + line_room() + 1 + kept() + keys.grant_room() + handle_room() + 13;
+    return 16 + line_room() + 1 + kept() + keys.grant_room() + handle_room() + 15;
+}
+
+// Where the entry's block is (an address) and, the next word, its size in bytes (docs/blocks.md, section 4).
+pub fn block_of(e: int) -> [] int {
+    return key_of(e) + 4;
 }
 
 // How long a program's line may be in its entry: as long as a line over SSH (`rline`, 1,024 bytes), so that a line's
@@ -122,6 +129,21 @@ pub fn entry_at(slot: int) -> [] int {
 
 pub fn running_at() -> [] int {
     return table_at() + entries() * entry_size();
+}
+
+// The end of the RAM programs may have above the first gigabyte, from where RAM starts (docs/blocks.md, section 4): set at
+// boot from what the board is (0: none). The high range is `high_start()` to it.
+pub fn top_at() -> [] int {
+    return running_at() + 3;
+}
+
+pub fn high_start() -> [] int {
+    return 0x42000000;
+}
+
+// The size of block the line being run asked for with `--memory` (0: none asked; -1: a size that could not be read).
+pub fn asked_at() -> [] int {
+    return running_at() + 4;
 }
 
 pub fn saved_at() -> [] int {

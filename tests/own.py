@@ -56,7 +56,7 @@ def boot(disk, kernel, ssh=False):
     net = ["-netdev", "user,id=n0,net=10.0.0.0/24,host=10.0.0.1,hostfwd=tcp:127.0.0.1:5522-10.0.0.2:22",
            "-device", "virtio-net-device,netdev=n0"] if ssh else ["-nic", "none"]
     return subprocess.Popen(
-        ["qemu-system-aarch64", "-M", "virt", "-cpu", "cortex-a57", "-m", "1G", "-global", "virtio-mmio.force-legacy=false"]
+        ["qemu-system-aarch64", "-M", "virt", "-cpu", "cortex-a57", "-m", "3G", "-global", "virtio-mmio.force-legacy=false"]
         + net + ["-device", "virtio-rng-device",
                  "-drive", "file=%s,format=raw,if=none,id=d0" % disk, "-device", "virtio-blk-device,drive=d0",
                  "-kernel", kernel, "-serial", "stdio", "-display", "none", "-monitor", "none"],

@@ -21,7 +21,7 @@ def main():
     kernel = sys.argv[5] if len(sys.argv) > 5 else "build/kernel-virt.elf"
     want = {name: hashlib.sha256(open(path, "rb").read()).hexdigest() for name, path in (("A.BIN", a), ("B.BIN", b))}
     qemu = subprocess.Popen(
-        ["qemu-system-aarch64", "-M", "virt", "-cpu", "cortex-a57", "-m", "1G", "-global", "virtio-mmio.force-legacy=false",
+        ["qemu-system-aarch64", "-M", "virt", "-cpu", "cortex-a57", "-m", "3G", "-global", "virtio-mmio.force-legacy=false",
          "-netdev", "user,id=n0,net=10.0.0.0/24,host=10.0.0.1,hostfwd=tcp:127.0.0.1:5522-10.0.0.2:22",
          "-device", "virtio-net-device,netdev=n0", "-device", "virtio-rng-device",
          "-drive", "file=%s,format=raw,if=none,id=d0,readonly=on" % disk, "-device", "virtio-blk-device,drive=d0",
@@ -95,7 +95,7 @@ def main():
 
 def boot(disk, kernel, out):
     qemu = subprocess.Popen(
-        ["qemu-system-aarch64", "-M", "virt", "-cpu", "cortex-a57", "-m", "1G", "-global", "virtio-mmio.force-legacy=false",
+        ["qemu-system-aarch64", "-M", "virt", "-cpu", "cortex-a57", "-m", "3G", "-global", "virtio-mmio.force-legacy=false",
          "-netdev", "user,id=n0,net=10.0.0.0/24,host=10.0.0.1,hostfwd=tcp:127.0.0.1:5522-10.0.0.2:22",
          "-device", "virtio-net-device,netdev=n0", "-device", "virtio-rng-device",
          "-drive", "file=%s,format=raw,if=none,id=d0,readonly=on" % disk, "-device", "virtio-blk-device,drive=d0",

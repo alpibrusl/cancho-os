@@ -34,7 +34,7 @@ for p in $PORT $P2 $P3; do
 done
 rm -f build/netout.pcap build/uart.in
 mkfifo build/uart.in
-qemu-system-aarch64 -M virt -cpu cortex-a57 -m 1G -global virtio-mmio.force-legacy=false \
+qemu-system-aarch64 -M virt -cpu cortex-a57 -m 3G -global virtio-mmio.force-legacy=false \
     -netdev user,id=n0,net=10.0.0.0/24,host=10.0.0.1,hostfwd=tcp:127.0.0.1:5522-10.0.0.2:22 \
     -device virtio-net-device,netdev=n0 -device virtio-rng-device \
     -object filter-dump,id=f0,netdev=n0,file=build/netout.pcap \

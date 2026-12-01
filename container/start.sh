@@ -21,7 +21,7 @@ if [ -w /dev/kvm ] && [ "$(uname -m)" = aarch64 ]; then
     ACCEL="-accel kvm -cpu host"
 fi
 # shellcheck disable=SC2086
-exec qemu-system-aarch64 -M virt $ACCEL -m 1G -global virtio-mmio.force-legacy=false \
+exec qemu-system-aarch64 -M virt $ACCEL -m 3G -global virtio-mmio.force-legacy=false \
     -netdev user,id=n0,net=10.0.0.0/24,host=10.0.0.1,hostfwd=tcp::22-10.0.0.2:22 \
     -device virtio-net-device,netdev=n0 -device virtio-rng-device \
     -drive file="$CARD",format=raw,if=none,id=d0 -device virtio-blk-device,drive=d0 \
