@@ -636,16 +636,10 @@ jobs:
           grep -q "^still here" cmp-big.txt
       - name: a program's memory, sized at start
         # docs/blocks.md (#57). Programs have the RAM above the first gigabyte too, from k[14] + 0x42000000 to what the board has
-        # (QEMU's raspi4b says 2 GB, virt is given 3 GB), and a block is the size `--memory` asks: placed where no live block is,
+        # (virt is given 3 GB; QEMU's raspi4b, 2 GB, is not in this runner's QEMU: docs/blocks.md, section 8), and a block is the size `--memory` asks: placed where no live block is,
         # or refused with the largest that would fit, before the program runs. Two programs each fill their own block, and the
         # kernel's own heap check finds nothing wrong after. A Pi 3 (1 GB) has only the 256 MB below.
         run: |
-          MACHINE=raspi4b ./test.sh mem programs 'start --memory 512M fail wait' 'start --memory 1G fail wait' 'start fail wait' programs > blk4.txt; cat blk4.txt
-          grep -q '0x42000000 - 0x80000000  rw-  programs' blk4.txt
-          grep -q '"memory":{"all":1308622848,"free":1308622848,"largest":536870912}' blk4.txt
-          grep -q '"memory":{"block":536870912,"stack":134217728,"at":"0x42000000"}' blk4.txt
-          grep -q '"rule":"programs.no-room".*"asked":1073741824,"largest":268435456' blk4.txt
-          grep -q '"memory":{"block":67108864,"stack":16777216,"at":"0x2a100000"}' blk4.txt
           MACHINE=virt ./test.sh mem 'start --memory 1G fail wait' '--memory 512M fail memory' '--memory 512M fail memory' heap 'end 1' programs '--memory 7X fail wait' > blkv.txt; cat blkv.txt
           ! grep -q "memory map refused" blkv.txt
           grep -q '0x82000000 - 0xfc000000  rw-  programs' blkv.txt
