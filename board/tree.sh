@@ -13,6 +13,8 @@ files=
 while IFS="$(printf '\t')" read -r from name; do
     mkdir -p "$out/$(dirname "$name")"
     cp "$from" "$out/$name"
+    # the layout names its boot page as this tree has it (a card's names are upper case; a system whose names tell case apart reads the tree too)
+    case $name in *.LAYOUT) sed 's/^boot boot\.S$/boot BOOT.S/' "$from" > "$out/$name" ;; esac
     case $name in *.CHO) files="$files $name" ;; esac
 done < build/kernel.files
 printf '%s%s\n' "$(cat build/kernel.args)" "$files" > "$out/BUILD.ARG"
