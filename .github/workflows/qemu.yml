@@ -630,10 +630,46 @@ jobs:
             awk -v c="> $c" '$0 == c { on = 1; next } on && /^> / { exit } on { print }' cmp-sd.raw > cmp-got.txt
             diff cmp-want.txt cmp-got.txt
           done
-          # too big for the block: the compiler asks for its whole state at once (docs/compile.md), and is answered
+          # two of the kernel's own files: since cancho#916 the compiler asks for what the program needs, and they fit in 64 MB
           MACHINE=virt DISK=cmp.img ./test.sh 'check netpeer.cho inet.cho' 'echo still here' > cmp-big.txt; cat cmp-big.txt
-          grep -q '^{"ok":false,"command":"cancho",.*"rule":"programs.memory"' cmp-big.txt
+          ! grep -q '"rule":"programs.memory"' cmp-big.txt
           grep -q "^still here" cmp-big.txt
+      - name: a program's memory, sized at start
+        # docs/blocks.md (#57). Programs have the RAM above the first gigabyte too, from k[14] + 0x42000000 to what the board has
+        # (virt is given 3 GB; QEMU's raspi4b, 2 GB, is not in this runner's QEMU: docs/blocks.md, section 8), and a block is the size `--memory` asks: placed where no live block is,
+        # or refused with the largest that would fit, before the program runs. Two programs each fill their own block, and the
+        # kernel's own heap check finds nothing wrong after. A Pi 3 (1 GB) has only the 256 MB below.
+        run: |
+          MACHINE=virt ./test.sh mem 'start --memory 1G fail wait' '--memory 512M fail memory' '--memory 512M fail memory' heap 'end 1' programs '--memory 7X fail wait' > blkv.txt; cat blkv.txt
+          ! grep -q "memory map refused" blkv.txt
+          grep -q '0x82000000 - 0xfc000000  rw-  programs' blkv.txt
+          grep -q '"memory":{"block":1073741824,"stack":268435456,"at":"0x82000000"}' blkv.txt
+          test "$(grep -c '"rule":"programs.memory".*"block":536870912' blkv.txt)" = 2
+          grep -q " 0 bytes wrong" blkv.txt
+          grep -q '"memory":{"all":2315255808,"free":2315255808,"largest":1073741824}' blkv.txt
+          grep -q '"rule":"programs.memory-size"' blkv.txt
+          ./test.sh mem programs > blk3.txt; cat blk3.txt
+          ! grep -q "rw-  programs" blk3.txt
+          grep -q '"memory":{"all":268435456,' blk3.txt
+      - name: the compiler in a block of 256 MB
+        # docs/blocks.md, section 6. `ksys` and what it imports (sixteen of the kernel's files and cancho-ssh's eight), checked
+        # with the library: more than 64 MB of the compiler's state, so the default block answers programs.memory, and in one of
+        # 256 MB the board's `authority` is the same bytes as this machine's. Typed over SSH: the line is longer than the console's.
+        run: |
+          rm -rf big && mkdir big
+          cp src/base.cho src/clock.cho src/disk.cho src/fat.cho src/files.cho src/inet.cho src/keys.cho src/ksys.cho src/ledger.cho src/network.cho src/own.cho src/record.cho src/sdcard.cho src/sshd.cho src/table.cho src/timer.cho /tmp/cancho-ssh/src/*.cho big/
+          printf 'edition 14;\n\nimport ksys;\n\nfn main(world: World) -> [] int {\n    release(world);\n    return 0;\n}\n' > big/main.cho
+          F="main.cho base.cho clock.cho disk.cho fat.cho files.cho inet.cho keys.cho ksys.cho ledger.cho network.cho own.cho record.cho sdcard.cho sshd.cho table.cho timer.cho auth.cho channel.cho cipher.cho kex.cho server.cho sha256.cho slot.cho wire.cho"
+          (cd big && /tmp/cancho-out/cancho authority --std $F) > big-want.txt 2>&1
+          mkfs.fat -F 32 -s 1 -C big.img 65536 > /dev/null
+          mcopy -i big.img big/* ::
+          MACHINE=virt DISKRW=big.img SSHKEY=/tmp/sshkey SSHIN="echo go\\nauthority --std $F\\necho cut\\n--memory 256M authority --std $F\\necho end\\nexit\\n" ./test.sh 'net up' 'net ssh on' | tr -d '\r' > big.txt; cut -c1-240 big.txt
+          grep '^ssh: ' big.txt | sed 's/^ssh: //' > big-ssh.txt
+          grep -q '"command":"cancho".*"rule":"programs.memory"' big-ssh.txt
+          awk '/^> cut$/ { on = 1; next } /^> end$/ { on = 0 } on' big-ssh.txt | sed '1s/^> //' > big-got.txt
+          diff big-want.txt big-got.txt
+          test -s big-got.txt
+          fsck.fat -n big.img
       - name: a program that waits, beside the shell
         # docs/programs.md, section 12 (slice 3). Over one session of OpenSSH's client: `start fail wait` answers at once
         # with the program's number while the program waits in its block; the same session lists the volume and hashes a

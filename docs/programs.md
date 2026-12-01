@@ -605,7 +605,7 @@ is the one stated, and the reason.
 7. **A program with no session keeps its last 4,096 bytes of output** in its block, read with `said <n>`.
 8. **Programs live in a range of their own** beside the kernel's heap, held by `main` as a capability whose bound
    `./authority.sh` shows. A program gets 1 MB and a stack of 256 KiB unless it is started with more; #57 decides
-   how large the range is. *Changed when slice 2 was built (2026-11-28), by the owner:* 64 MB, the stack a quarter of
+   how large the range is (designed in docs/blocks.md, 2026-12-01). *Changed when slice 2 was built (2026-11-28), by the owner:* 64 MB, the stack a quarter of
    it. In 1 MB `cat` of any file failed: it asks `peek` for up to 16 MB of text, held at once, which the allocator's
    powers of two make a block of 32 MB; in QEMU 1, 4 and 16 MB failed it, and 64 MB answers as 0.0.54 did.
 9. **The native backend** (cancho#840) writes the switch and the check when it builds this target with a `runs`

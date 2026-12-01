@@ -10,7 +10,7 @@ set -u
 cd "$(dirname "$0")"
 MACHINE=${MACHINE:-raspi3b}
 KERNEL=build/kernel8.img
-[ "$MACHINE" = virt ] && { MACHINE="virt -cpu cortex-a57 -m 1G"; KERNEL=build/kernel-virt.elf; }
+[ "$MACHINE" = virt ] && { MACHINE="virt -cpu cortex-a57 -m 3G"; KERNEL=build/kernel-virt.elf; }
 # the image that is sent is always the flat one: it is copied to where the running kernel is
 if [ "$KERNEL" = build/kernel-virt.elf ]; then
     # cancho's own backend (BACKEND=native) writes an executable with one loaded part and no sections, which objcopy

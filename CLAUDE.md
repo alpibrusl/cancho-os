@@ -165,8 +165,11 @@ Rules of the road
   heap, board/link.ld and both layouts; `progs` is the Mmio over it). A trap in the program ends it alone: `run.failed`
   answers `programs.trap|memory|stack` and records `fail-trap|fail-memory|fail-stack`. `fail deep` calls itself until
   the stack ends. A trap in the kernel's own code still goes as below.
-- Programs that stay (docs/programs.md, section 12, slice 3; cancho docs/bare-system.md 11f): four blocks of 64 MB from
-  `k[14] + 0x2a100000` (the heap ends there now). The statement is in `run.inside`, the one `system` block of the
+- Programs that stay (docs/programs.md, section 12, slice 3; cancho docs/bare-system.md 11f): four entries, each with a block
+  of its own size (docs/blocks.md, #57): `--memory <n>M|G` before a line or after `start`, else 64 MB, placed by `run.place` in
+  `k[14] + 0x2a100000 .. + 0x3a100000` or the RAM above the first gigabyte, `k[14] + 0x42000000 ..` the top found at boot
+  (`table.top_at`: a Pi 4's firmware revision; virt 3 GB). No free list: the table's live entries are all there is, so a new
+  way of holding a block must be `run.live`. The map has fifteen tables (`table_place`). The statement is in `run.inside`, the one `system` block of the
   image; `run.hosted` runs a line in a free block, `run.enter` a program that stays (started, or again after a wait).
   The table of programs is in `k` after the grants (`ksys.table_at`, four entries of `ksys.entry_size()`), which is why
   `k` is on the heap (`kernel` boxes it: a region's chunk is 64 KiB, and a larger `alloc_slice` traps, which LLVM then

@@ -74,7 +74,7 @@ symbols of the LLVM link say the same: `__tables` 0x800000, `__fault_note` 0x808
   (the stub that parks cores 1 to 3, the device tree it places) the kernel does not read, and the heap already
   covered whatever was above 0x420000. On QEMU's virt the ELF still begins at 0x80000, so QEMU still puts its device
   tree in the half megabyte below it (QEMU's `hw/arm/boot.c`; not measured here), where the stack is.
-- **The tables are enough.** `map` has eight 4 KB tables (`next_table`). The most a map needs is seven: the top
+- **The tables are enough.** `map` had eight 4 KB tables (`next_table`); fifteen since the programs' RAM above the first gigabyte (docs/blocks.md, section 8), the seven more in the pages after the fault note, `0x809000` to `0x810000`. The most a map needs is seven: the top
   table, one for each gigabyte that holds RAM or peripherals (two on a Pi 3, a Pi 4 and virt), and one for each
   2 MB block that holds more than one permission: the first (stack and the start of the code), the one where the
   code ends, the one where the constants end, and the one at 8 MB (the image's data, the tables, the fault note,

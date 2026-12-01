@@ -271,6 +271,20 @@ pub fn fw_clock[&mw, &md, &s](fw: &!mw Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..
     return fw_byte(dma, k, 4) | fw_byte(dma, k, 5) << 8 | fw_byte(dma, k, 6) << 16 | fw_byte(dma, k, 7) << 24;
 }
 
+// How much RAM the board has, in bytes, from its revision (tag 0x10002, which `board` asks too: docs/blocks.md, section 3):
+// bits 20 to 22 are the size, 256 MB times a power of two, when bit 23 says the code is of the new kind. 0 when the
+// firmware does not answer or the code is of the old kind.
+pub fn fw_memory[&mw, &md, &s](fw: &!mw Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int]) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4")] int {
+    if fw_ask(fw, dma, k, 0x10002, 0) != 0 {
+        return 0;
+    }
+    let rev = fw_byte(dma, k, 0) | fw_byte(dma, k, 1) << 8 | fw_byte(dma, k, 2) << 16 | fw_byte(dma, k, 3) << 24;
+    if rev >> 23 & 1 == 0 {
+        return 0;
+    }
+    return 268435456 << (rev >> 20 & 7);
+}
+
 // `board`: what the firmware says this board is.
 fn put_board[&mc, &mw, &md, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), fw: &!mw Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4")] int {
     if fw_ask(fw, dma, k, 0x10002, 0) != 0 {

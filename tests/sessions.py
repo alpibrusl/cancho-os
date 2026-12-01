@@ -88,7 +88,7 @@ def main():
     kernel = sys.argv[4] if len(sys.argv) > 4 else "build/kernel-virt.elf"
     rkey = open(reader + ".pub").read().split()[1]
     qemu = subprocess.Popen(
-        ["qemu-system-aarch64", "-M", "virt", "-cpu", "cortex-a57", "-m", "1G", "-global", "virtio-mmio.force-legacy=false",
+        ["qemu-system-aarch64", "-M", "virt", "-cpu", "cortex-a57", "-m", "3G", "-global", "virtio-mmio.force-legacy=false",
          "-netdev", "user,id=n0,net=10.0.0.0/24,host=10.0.0.1,hostfwd=tcp:127.0.0.1:%d-10.0.0.2:22" % PORT,
          "-device", "virtio-net-device,netdev=n0", "-device", "virtio-rng-device",
          "-drive", "file=%s,format=raw,if=none,id=d0" % disk, "-device", "virtio-blk-device,drive=d0",
