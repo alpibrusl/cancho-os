@@ -1,6 +1,7 @@
 # The compiler on the board, step 2: the board builds its own kernel
 
-> **Status: design (proposed 2026-12-01), not built.** Step 2 of issue #35. Step 1 is docs/compile.md (`check` and
+> **Status: slices 1 and 2 built (2026-12-01, 0.0.67); measured in QEMU's `virt` only** (section 7). `install` (slice 3) and the
+> real Pi 4 (slice 4) are not. Step 2 of issue #35. Step 1 is docs/compile.md (`check` and
 > `authority` on the board); the room it needed is docs/blocks.md (#57). The facts below were measured on a Mac and in
 > QEMU unless a line says the real Pi 4.
 
@@ -113,7 +114,7 @@ the board does not run build.sh (its shell script), it runs the compiler.
 4. **The real Pi 4:** `sendtree.sh`, the build, its hash against the Mac's, `install`, `restart`, the second build.
    Timed. This is the issue's acceptance.
 
-## 5. Decided with this document (proposed; the owner may change any)
+## 5. Decided with this document (the owner said go, 2026-12-01)
 
 1. `build` is a program of its own (8), so readers keep `check` and `authority`.
 2. `@PATH` is the shell's, for every program, not the compiler's.
@@ -128,3 +129,31 @@ the board does not run build.sh (its shell script), it runs the compiler.
 - Building cancho-tools or cancho-ssh from their own trees: their files are taken as the kernel's build takes them.
 - The speed of the board's card reads (seen slow on the board's last card, which was failing: blocks.md section 9);
   measured again with step 4.
+
+## 7. Built: slices 1 and 2 (2026-12-01, 0.0.67)
+
+**In QEMU's `virt` (3 GB), over SSH: `--memory 1G build @BUILD.ARG --progress` writes `BUILD/KERNEL8.IMG`, 4,678,464 bytes, the
+same bytes as the same compiler writes on a Mac from the same tree.** 7 min 20 s there (8 s on the Mac; QEMU here emulates the
+processor). `fsck.fat -n` finds nothing wrong with the volume, and the record has the line (`write BUILD/KERNEL8.IMG`, by the
+key, with the image's hash). CI's step is "the board builds its own kernel". Not seen on a board.
+
+What differs from sections 3 and 4, and what the build found:
+
+- **`@NAME` names a file of the top directory** (`files.get`), 16 KB at most, one a line, for the console and an owner's key;
+  its words are kept in `k` (`table.splice_at`) for one program at a time and answered by `ksys.arguments`/`argument`.
+  Refusals are `programs.at-file`. `HOSTKEY.BIN` is refused.
+- **The draft's room** is to the kept line (8,355,840 bytes less 1 KB) while no line's input is collected or kept, and the
+  4 MB less 1 KB it was otherwise (`ksys.draft_room`). The image with `build` in it is 4.68 MB natively: past the old room.
+- **`board/tree.sh DIR`** makes the tree and `BUILD.ARG` from `build/kernel.files`, which build.sh writes (192 files, 6 MB,
+  3,553 bytes of arguments). Sending it to a board (`sendtree.sh`) is slice 4's.
+- **A block held 64 arguments**: the 65th trapped (`programs.trap`). 1,024 now (alpibrusl/cancho#938); a block's heap begins
+  at 263,168.
+- **The build did not fit a block of 1 GB**, where the Mac's 608 MB resident said it would: with no paging every cell asked
+  for must be there, and the bare allocator kept a freed block for its own size only. Measured with a `malloc` that counts as
+  that allocator does: 1,360 MB. Three changes in cancho (alpibrusl/cancho#941, #938) bring it to 850 MB: the native back
+  end's two tables are tried compact first (322 and 672 MB asked, 100 and 6 used: now 157 and 44); the allocator splits a
+  larger free block; and a block's stack is a quarter of it, at most 64 MB (the owner's decision), so a 1 GB block has 960 MB
+  of heap.
+- **The progress lines are not yet enough for `watch on`.** Between two of them the Mac takes at most 0.19 s, but 1.9 s pass
+  before the first and 2.2 s after the last (section 3d): in QEMU those are over a minute each, with no call of the kernel.
+  QEMU's Pi cannot run the watchdog, so this is to be measured on the board (slice 4), with `watch off` until then.

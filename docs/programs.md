@@ -123,7 +123,7 @@ inside the block**:
   line. The kernel passes the ones of the program it is entering.
 
 Two things of today's globals are a program's own and must move into its memory: `@cancho_sys_args`, the 16,384
-bytes its arguments are copied to (`[64 x [256 x i8]]`: `arg` answers bytes that live there, and a program may
+bytes its arguments are copied to (1,024 of 256 bytes from cancho#938; 64 before: `arg` answers bytes that live there, and a program may
 keep them across a wait while another program is given other arguments), and `@cancho_argc`.
 
 ### Waiting, and taking turns

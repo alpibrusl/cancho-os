@@ -121,6 +121,24 @@ pub fn input_at() -> [] int {
     return 0x400000;
 }
 
+// How large a draft may grow (docs/build.md, 3e): to the input's place, or, while no line's input is being collected or
+// kept (the shell's, the program's, or another program's that waits), to the kept line's, as a built kernel needs. Nothing
+// else runs while a program has a draft (`turn`), so nothing can start collecting input over it.
+pub fn draft_room[&s](k: &!s [int]) -> [] int {
+    if k[4268] != 0 || k[table.saved_at() + 6] != 0 && k[table.running_at()] > 0 {
+        return input_at() - 1024;
+    }
+    var slot = 0;
+    while slot < table.entries() {
+        let e = table.entry_at(slot);
+        if (k[e] == 1 || k[e] == 5) && k[table.input_of(e)] != 0 {
+            return input_at() - 1024;
+        }
+        slot = slot + 1;
+    }
+    return line_at() - 1024;
+}
+
 pub fn input_room() -> [] int {
     return 0x3f0000;
 }
@@ -180,11 +198,73 @@ pub fn arguments[&mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr, 
     if turn(cpu, k, h) {
         return later();
     }
+    let s = splice_of(k);
     var n = 0;
-    while word_at(k, line, n) >= 0 {
-        n = n + 1;
+    var w = 0;
+    while word_at(k, line, w) >= 0 {
+        if s >= 0 && int_of(line[word_at(k, line, w)]) == '@' {
+            n = n + spliced_words(k, s);
+        } else {
+            n = n + 1;
+        }
+        w = w + 1;
     }
     return n;
+}
+
+// Where in `k` the words of the file the program's line named with `@NAME` are (`table.splice_at`, docs/build.md 3b), or
+// -1 when the program inside has none.
+fn splice_of[&s](k: &!s [int]) -> [] int {
+    let inside = k[table.running_at()];
+    if inside <= 0 {
+        return 0 - 1;
+    }
+    let s = table.splice_at(k);
+    if k[s] == 0 || k[s] != k[table.entry_at(inside - 1) + 1] {
+        return 0 - 1;
+    }
+    return s;
+}
+
+fn spliced_space(c: int) -> [] bool {
+    return c == 32 || c == 10 || c == 13 || c == 9;
+}
+
+// How many words the file has (spaces, tabs and line ends between them).
+fn spliced_words[&s](k: &!s [int], s: int) -> [] int {
+    var n = 0;
+    var i = 0;
+    var inword = false;
+    while i < k[s + 1] {
+        let space = spliced_space(k[s + 2 + i]);
+        if !space && !inword {
+            n = n + 1;
+        }
+        inword = !space;
+        i = i + 1;
+    }
+    return n;
+}
+
+// Word `n` of the file into `into`: how many bytes it is (0 when it has fewer words).
+fn spliced_word[&s, &t](k: &!s [int], s: int, n: int, into: &!t [byte]) -> [] int {
+    var w = 0 - 1;
+    var i = 0;
+    var inword = false;
+    var got = 0;
+    while i < k[s + 1] {
+        let space = spliced_space(k[s + 2 + i]);
+        if !space && !inword {
+            w = w + 1;
+        }
+        if !space && w == n && got < len(into) {
+            into[got] = byte_of(k[s + 2 + i]);
+            got = got + 1;
+        }
+        inword = !space;
+        i = i + 1;
+    }
+    return got;
 }
 
 // Word `n` of the line into `into`: how many bytes it is.
@@ -192,7 +272,30 @@ pub fn argument[&mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr, &
     if turn(cpu, k, h) {
         return later();
     }
-    let from = word_at(k, line, n);
+    // with `@NAME`'s words where it stands (docs/build.md, 3b)
+    let s = splice_of(k);
+    var from = word_at(k, line, n);
+    if s >= 0 {
+        from = 0 - 1;
+        var left = n;
+        var w = 0;
+        while left >= 0 && word_at(k, line, w) >= 0 {
+            let at = word_at(k, line, w);
+            if int_of(line[at]) == '@' {
+                let many = spliced_words(k, s);
+                if left < many {
+                    return spliced_word(k, s, left, into);
+                }
+                left = left - many;
+            } else if left == 0 {
+                from = at;
+                left = 0 - 1;
+            } else {
+                left = left - 1;
+            }
+            w = w + 1;
+        }
+    }
     var i = 0;
     while from >= 0 && from + i < k[4266] && from + i < len(line) && int_of(line[from + i]) != 32 && i < len(into) {
         into[i] = line[from + i];
@@ -892,7 +995,7 @@ fn drafted[&hd, &r](h: &!hd [int], dir: int, name: &r [byte]) -> [] bool {
 }
 
 
-// Bytes for the draft: how many were taken, which is all of them, or minus why not (27: more than the 4 MB less 1 KB it has).
+// Bytes for the draft: how many were taken, which is all of them, or minus why not (27: more than `draft_room`).
 pub fn write[&mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr, &nw, &nt, &ng, &nh, &ni, &nb, &p](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), stage: &!mg Mmio("0x820000..0x1020000,0x40820000..0x41020000"), pm: &!mk Mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028"), cpu: &!cq Cpu, k: &!s [int], line: &!l [byte], h: &!hd [int], bus: &!nu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), ns: &!nn [int], frame: &!nf [byte], reply: &!nr [byte], wire: &!nw [byte], tcp: &!nt [int], bufs: &!ng [byte], inbox: &!nh [byte], si: &!ni [int], sb: &!nb [byte], file: int, bytes: &p [byte]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
     if turn(cpu, k, h) {
         return later();
@@ -915,7 +1018,7 @@ pub fn write[&mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr, &nw,
         return 0 - 9;
     }
     let size = h[table.draft() + 1];
-    if size + len(bytes) > input_at() - 1024 {
+    if size + len(bytes) > draft_room(k) {
         return 0 - 27;
     }
     var i = 0;

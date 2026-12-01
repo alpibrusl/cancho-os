@@ -670,6 +670,29 @@ jobs:
           diff big-want.txt big-got.txt
           test -s big-got.txt
           fsck.fat -n big.img
+      - name: the board builds its own kernel
+        # docs/build.md, slice 2. The tree board/tree.sh makes from this build (192 files, 6 MB), on a FAT volume; over SSH,
+        # `--memory 1G build @BUILD.ARG --progress` is `cancho build` with the file's words (program 8, cancho's clibuild.cho) and
+        # writes BUILD/KERNEL8.IMG on the volume: the same bytes as this machine's compiler writes from the same tree. Its progress
+        # lines are the kernel's turns. Then another system's checker on the volume, and Python's judge on the record.
+        run: |
+          rm -rf tree && board/tree.sh tree
+          (cd tree && /tmp/cancho-out/cancho build $(cat BUILD.ARG) && mv BUILD/KERNEL8.IMG ../tree-want.img)
+          mkfs.fat -F 32 -s 1 -C tree.img 131072 > /dev/null
+          (cd tree && mcopy -s -i ../tree.img * ::)
+          printf 'one two\nthree\n' > few.txt && mcopy -i tree.img few.txt ::FEW.TXT
+          MACHINE=virt DISKRW=tree.img SSHKEY=/tmp/sshkey SETTLE=60 SSHIN="echo go\\ntell a @FEW.TXT b\\ntell @NOPE.TXT\\ntell @FEW.TXT @FEW.TXT\\ntell @HOSTKEY.BIN\\n--memory 1G build @BUILD.ARG --progress\\necho end\\nexit\\n" ./test.sh 'net up' 'net ssh on' | tr -d '\r' > tree.txt
+          grep -v '^ssh: progress' tree.txt | cut -c1-240
+          # a file's words where `@NAME` stands; no such file, two of them and the host key refused
+          test "$(grep '^ssh: .*argument [1-5]: ' tree.txt | sed 's/.*argument //' | tr '\n' ' ')" = "1: a 2: one 3: two 4: three 5: b "
+          test "$(grep -c '"rule":"programs.at-file"' tree.txt)" = 3
+          test "$(grep -c '^ssh: progress: ' tree.txt)" -gt 50
+          mcopy -i tree.img ::BUILD/KERNEL8.IMG tree-got.img
+          cmp tree-want.img tree-got.img
+          echo "the board's image: $(wc -c < tree-got.img) bytes, $(sha256sum tree-got.img | cut -c1-16), the same as this machine's"
+          fsck.fat -n tree.img
+          mcopy -i tree.img ::LOG.TXT tree-log.txt
+          python3 tests/checklog.py tree-log.txt > tree-log-check.txt || { cat tree-log-check.txt; exit 1; }
       - name: a program that waits, beside the shell
         # docs/programs.md, section 12 (slice 3). Over one session of OpenSSH's client: `start fail wait` answers at once
         # with the program's number while the program waits in its block; the same session lists the volume and hashes a
