@@ -183,4 +183,21 @@ As section 4 says, with these differences, each found while building it:
   case for "too big" is now `ksys`'s.
 - Both backends: cancho's own (the default) and `BACKEND=llvm`.
 
-**The real Pi 4:** section 9, when it has run there.
+**The real Pi 4:** section 9.
+
+## 9. On the real Pi 4 (2026-12-01, 0.0.66)
+
+One board (4 GB, the firmware's revision says so), one session, the image built by cancho's own backend:
+
+- `programs` with nothing alive: `all` 3,388,997,632 bytes; `largest` 2 GB, placed at `0x42000000`.
+- `--memory 512M fail memory` and `--memory 256M fail memory` each ended with `programs.memory` and their block's
+  size, and the board went on; the kernel's `heap` check after them: 0 bytes wrong.
+- **The compiler:** `--memory 256M authority` of `ksys` and its imports (the 25 files of section 8, from the card)
+  gave the host's 12 lines, the same bytes. With `watch on` it was reset first: a program that asks the kernel nothing
+  for 15 s is ended, as designed (docs/build.md, section 3d, is what a longer computation needs).
+- **Slow, and why it is not the compiler:** `authority` took 32.6 s and `check` 54 s, against 0.14 s on a Mac. The
+  card was failing: later the same session every read gave an error, the board stopped booting, and Linux on another
+  board then failed to read the same sectors of that card (9,984 to 10,240) and could not format it. These times are
+  of that card and are to be measured again on a good one.
+- `ls` of a directory on that card (`list --long`) did not end. Whether that is the kernel's or the failing card's is
+  not known yet: tried again on a good card.
