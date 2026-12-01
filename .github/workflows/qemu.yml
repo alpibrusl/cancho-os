@@ -681,7 +681,9 @@ jobs:
           mkfs.fat -F 32 -s 1 -C tree.img 131072 > /dev/null
           (cd tree && mcopy -s -i ../tree.img * ::)
           printf 'one two\nthree\n' > few.txt && mcopy -i tree.img few.txt ::FEW.TXT
-          MACHINE=virt DISKRW=tree.img SSHKEY=/tmp/sshkey SETTLE=60 SSHIN="echo go\\ntell a @FEW.TXT b\\ntell @NOPE.TXT\\ntell @FEW.TXT @FEW.TXT\\ntell @HOSTKEY.BIN\\n--memory 1G build @BUILD.ARG --progress\\necho end\\nexit\\n" ./test.sh 'net up' 'net ssh on' | tr -d '\r' > tree.txt
+          # (twenty-five minutes at most: it takes nine here; what the console and the session said is shown if it does not end)
+          MACHINE=virt DISKRW=tree.img SSHKEY=/tmp/sshkey SETTLE=60 SSHIN="echo go\\ntell a @FEW.TXT b\\ntell @NOPE.TXT\\ntell @FEW.TXT @FEW.TXT\\ntell @HOSTKEY.BIN\\n--memory 1G build @BUILD.ARG --progress\\necho end\\nexit\\n" timeout 1500 ./test.sh 'net up' 'net ssh on' > tree-raw.txt || { echo 'the build did not end:'; tr -d '\r' < build/uart.out | tail -20 | cut -c1-300; tr -d '\r' < build/ssh.out 2> /dev/null | tail -20 | cut -c1-300; tail -15 build/peer.txt 2> /dev/null | cut -c1-300; pkill qemu-system-aarch64 || true; exit 1; }
+          tr -d '\r' < tree-raw.txt > tree.txt
           grep -v '^ssh: progress' tree.txt | cut -c1-240
           # a file's words where `@NAME` stands; no such file, two of them and the host key refused
           test "$(grep '^ssh: .*argument [1-5]: ' tree.txt | sed 's/.*argument //' | tr '\n' ' ')" = "1: a 2: one 3: two 4: three 5: b "
