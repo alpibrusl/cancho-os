@@ -66,8 +66,11 @@ name a line gives. It is the shell's, for every program, and the compiler sees t
 shell: no SSH, no other program, and with `watch on` a reset after 15 s. The kernel does not take the processor back
 (interrupts are polled, docs/issues/04), so the program must ask. Of the Mac's 8 s, the front end is 6.7 s (`cancho
 check` of the same line) and the native backend 1.3 s; the front end's time is its loop over the functions
-(`driver.build_module`). cancho gains `--progress` for `build`: a line on the standard output every 64 functions of
-that loop (`progress: 640 of 9182 functions`). Each line is a lent call, so each is a turn for the kernel
+(`driver.build_module`). cancho gains `--progress` for `build` (alpibrusl/cancho#937): a flushed line on the standard
+output every 64 functions of that loop (`progress: 640 functions`). Measured on the Mac for the kernel: 93 lines, at
+most 0.19 s apart, the image the same bytes; but 1.9 s before the first line (reading, parsing, the signatures) and
+2.2 s after the last (pruning, the native backend) with none. On a board ten times slower those two are near 20 s
+each: measured in slice 2, and the next lines go there if they must. Each line is a lent call, so each is a turn for the kernel
 (`ksys.turn`), and `ksys.out` starts the watchdog's count again. The standard output, not the error stream: the
 driver already writes there, and a new label would change the row of every command that builds. Nothing of the image changes: the same command without it gives the same bytes. Judged by the
 longest gap between two lines, measured in QEMU and then on the board: it must stay under 15 s.
