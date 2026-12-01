@@ -64,10 +64,12 @@ name a line gives. It is the shell's, for every program, and the compiler sees t
 
 **d. The kernel's turn: the compiler reports its progress.** A computation of minutes that asks nothing holds the
 shell: no SSH, no other program, and with `watch on` a reset after 15 s. The kernel does not take the processor back
-(interrupts are polled, docs/issues/04), so the program must ask. cancho gains `--progress` for `build`: one line on
-the error stream as each module is read, checked and generated, and every few hundred functions in the native
-backend. Each line is a lent call, so each is a turn for the kernel (`ksys.turn`), and `io_write` starts the
-watchdog's count again. Nothing of the image changes: the same command without it gives the same bytes. Judged by the
+(interrupts are polled, docs/issues/04), so the program must ask. Of the Mac's 8 s, the front end is 6.7 s (`cancho
+check` of the same line) and the native backend 1.3 s; the front end's time is its loop over the functions
+(`driver.build_module`). cancho gains `--progress` for `build`: a line on the standard output every 64 functions of
+that loop (`progress: 640 of 9182 functions`). Each line is a lent call, so each is a turn for the kernel
+(`ksys.turn`), and `ksys.out` starts the watchdog's count again. The standard output, not the error stream: the
+driver already writes there, and a new label would change the row of every command that builds. Nothing of the image changes: the same command without it gives the same bytes. Judged by the
 longest gap between two lines, measured in QEMU and then on the board: it must stay under 15 s.
 
 **e. The draft's room: the whole stage, for a program that takes no input.** The stage is 8 MB because it must hold
@@ -76,8 +78,10 @@ program's input. `build` reads no input (`takes_input`, from its row), so its dr
 third (5,592,405 bytes, enough for an image of 5.3 MB) — or less the line's room only, if `@` keeps the line small.
 Decided in the code by the measured size of the image with `build` in it; refused with 27 as today when too big.
 
-**f. The output: written as the tools write.** `filewrite.store` in cancho becomes: open `OUT.lexsys-tmp` new, write,
-close, rename it to `OUT`. On any system that is the better write (a reader never sees half an image); on the board
+**f. The output: written as the tools write.** cancho's image writer (`cliimage.make`, what `cancho build --layout`
+and the board's `build` both call) writes through `filewrite.replace`: `OUT.cancho-tmp` made new beside it, written,
+kept, closed, renamed to `OUT`, all beneath the directory's handle (the bare target lends no path-taking
+`open_write`). The other writers of the command line keep `filewrite.store`. On any system that is the better write (a reader never sees half an image); on the board
 it is the draft and its rename, `files.store_as`, with the old `OUT` kept in `OLD` and a line in the record, and no
 new way of writing the disk. `OUT` is not a name the board starts from (`BUILD/KERNEL8.IMG` is not at the top, so it
 is not `tool_kept`).
@@ -111,7 +115,7 @@ the board does not run build.sh (its shell script), it runs the compiler.
 1. `build` is a program of its own (8), so readers keep `check` and `authority`.
 2. `@PATH` is the shell's, for every program, not the compiler's.
 3. The kernel gets its turns from the compiler's progress lines, not from a timer interrupt (docs/issues/04 stays).
-4. The output is written to a temporary name and renamed, on every system: cancho's change, not the kernel's.
+4. The image is written to a temporary name and renamed, on every system: cancho's change, not the kernel's.
 5. A built kernel is installed only under the hash the owner types.
 
 ## 6. Not in this
