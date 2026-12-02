@@ -135,6 +135,12 @@ Rules of the road
   `build/tools/` (text only: a `module` line, `run` made public, `main` left out); `program` in kernel.cho says which word runs
   which. A new one is believed when its answers are the same bytes as the same tool's on another machine (the CI steps do
   that). authority.sh needs build.sh to have run.
+- The board's own build (docs/build.md): program 8, `cancho build`, is cancho's `compiler/clibuild.cho` (an image by the native
+  backend, nothing else), built in like program 5 and not a reader's to run (`changes`); `build ...` is its short name. The tools
+  begin at `first_tool()` 9. `@NAME` on a line that runs a program is the words of a file of the top directory (`run.spliced`,
+  `table.splice_at`, one program's at a time; console and owner only). A draft may grow to the kept line while no input is kept
+  (`ksys.draft_room`). build.sh writes `build/kernel.files`; `board/tree.sh` makes a card's tree from it. A block's stack is a
+  quarter of it, at most 64 MB (`run.stack_of`, cancho's runtime). Nothing installs a built kernel yet (slice 3).
 - A program is lent the clock and random bytes (docs/clock.md, end): `ksys.clock` answers `clock_ms`/`clock_unix_ms`
   (0 when the date is not known); `/dev/urandom` opened through a program's `Fs` is a handle seeded from the pool
   (kind 6). The block lends `cpu` too now (for the counter).
@@ -143,7 +149,7 @@ Rules of the road
   `network.net_pump` while they wait (kind 7; `close` is the files' own). `may_connect` is the one place a connection is
   allowed: console and owner any, reader none, agent its `net:` grants (`keys.net_allows`; `covers`/`reaches` skip
   kind 3). The log of connections is at `ksys.log_at()` in `h`; `hosted` closes what is left and writes a record line
-  each (`ledger.note_counts`). Program 4 is `fetch`, 5 `cancho`, 6 `serve`, 7 `pages`; tools start at `first_tool()` (8). The TCP table has 32 places.
+  each (`ledger.note_counts`). Program 4 is `fetch`, 5 `cancho`, 6 `serve`, 7 `pages`, 8 `cancho build`; tools start at `first_tool()` (9). The TCP table has 32 places.
   `./netout.sh` is the test; its capture (filter-dump) is the judge of "refused before a packet leaves".
 - How a program is run lives in `src/run.cho` (program numbers, `hosted`, the connection log into the record);
   kernel.cho was split to stay under 2,000 lines. The block also lends SSH's `si`/`sb` (19 values of the 20): over SSH

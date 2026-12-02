@@ -83,15 +83,15 @@ done
     echo "}"
 } > build/tools/rows.cho
 TOOL_FILES="$TOOL_FILES build/tools/rows.cho"
-# The compiler's front end (docs/compile.md): `cancho check` and `cancho authority`, built into the image as a program
-# the way the tools are. cancho's `compiler/clifront.cho` is the entry (no `Exec`, no `Clock`); the files are it and
-# every module it imports, followed here from the `import selfhost.` lines of a checkout of cancho (`../cancho`, or
+# The compiler (docs/compile.md, docs/build.md): `cancho check` and `cancho authority`, and `cancho build` of an image,
+# built into the image as two programs the way the tools are. cancho's `compiler/clifront.cho` and `compiler/clibuild.cho`
+# are the entries (no `Exec`, no `Clock`); the files are they and every module they import, followed here from the `import selfhost.` lines of a checkout of cancho (`../cancho`, or
 # COMPILER=), which is the same tree the compiler in CANCHO was built from in CI.
 COMPILER=$(cd "${COMPILER:-../cancho}" 2>/dev/null && pwd)
-[ -f "$COMPILER/compiler/clifront.cho" ] || { echo "build.sh: no cancho with compiler/clifront.cho at $COMPILER (git clone https://github.com/alpibrusl/cancho, or COMPILER=path)" >&2; exit 1; }
+[ -f "$COMPILER/compiler/clibuild.cho" ] || { echo "build.sh: no cancho with compiler/clibuild.cho at $COMPILER (git clone https://github.com/alpibrusl/cancho, or COMPILER=path)" >&2; exit 1; }
 grep -H '^module selfhost\.' "$COMPILER"/compiler/*.cho "$COMPILER"/compiler/native/*.cho | sed 's/^\(.*\):module selfhost\.\([a-z0-9_]*\);.*/\2 \1/' > build/compiler.modules
 FRONT_FILES=
-todo=clifront; seen=" "
+todo="clifront clibuild"; seen=" "
 while [ -n "$todo" ]; do
     set -- $todo; m=$1; shift; todo="$*"
     case "$seen" in *" $m "*) continue ;; esac
@@ -129,6 +129,25 @@ TOOL_FILES="$TOOL_FILES$FRONT_FILES"
     echo "    return ${keys:-0};"
     echo "}"
 } > build/authorized.cho
+# The kernel's build written down for a card (docs/build.md, 3h): each file the build reads, a tab, and the name it has in a
+# tree a board builds from (upper case, as FAT keeps short names: SRC/, GEN/ for what this script made, CC/ for cancho's
+# compiler, TOOLS/ for cancho-tools' contract, SSH/, BOARD/); then the arguments of `cancho build` that follow the files.
+# board/tree.sh makes the tree and its BUILD.ARG from it. The names change nothing that is built (docs/build.md, section 1).
+KERNEL_FILES="src/kernel.cho src/feetech.cho src/calibration.cho src/kinematics.cho src/so101.cho src/safety.cho src/inet.cho src/base.cho src/network.cho src/sshd.cho src/fat.cho src/disk.cho src/ledger.cho src/files.cho src/sdcard.cho src/keys.cho src/clock.cho src/ksys.cho src/table.cho src/timer.cho src/own.cho src/pages.cho src/programs.cho src/run.cho $TOOL_FILES src/boot.cho src/record.cho build/authorized.cho $(ls "$SSH"/src/*.cho | tr '\n' ' ')"
+for f in $KERNEL_FILES board/pi.layout board/boot.S; do
+    case $f in
+        "$COMPILER"/compiler/native/*) n=CC/NATIVE/${f##*/} ;;
+        "$COMPILER"/compiler/*) n=CC/${f##*/} ;;
+        "$TOOLS"/contract/*) n=TOOLS/CONTRACT/${f##*/} ;;
+        "$SSH"/src/*) n=SSH/${f##*/} ;;
+        build/*) n=GEN/${f#build/} ;;
+        src/*) n=SRC/${f#src/} ;;
+        board/*) n=BOARD/${f#board/} ;;
+        *) echo "build.sh: no place in a card's tree for $f" >&2; exit 1 ;;
+    esac
+    printf '%s\t%s\n' "$f" "$(echo "$n" | tr '[:lower:]' '[:upper:]')"
+done > build/kernel.files
+echo "--std --target aarch64-none-elf --backend native --layout BOARD/PI.LAYOUT -o BUILD/KERNEL8.IMG" > build/kernel.args
 if [ "${BACKEND:-native}" = native ]; then
     # cancho's own backend writes both images itself (cancho docs/native-backend.md section 16): nothing else is started
     "$CANCHO" build src/kernel.cho src/feetech.cho src/calibration.cho src/kinematics.cho src/so101.cho src/safety.cho src/inet.cho src/base.cho src/network.cho src/sshd.cho src/fat.cho src/disk.cho src/ledger.cho src/files.cho src/sdcard.cho src/keys.cho src/clock.cho src/ksys.cho src/table.cho src/timer.cho src/own.cho src/pages.cho src/programs.cho src/run.cho $TOOL_FILES src/boot.cho src/record.cho build/authorized.cho "$SSH"/src/*.cho --std --target aarch64-none-elf --backend native --layout board/pi.layout -o build/kernel8.img

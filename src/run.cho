@@ -12,6 +12,7 @@ import pages;
 import programs;
 import sshd;
 import selfhost.clifront;
+import selfhost.clibuild;
 import tool_rows;
 
 // run.cho -- how the kernel runs a program: which word of a line names one (`program`), what it may do (`changes`,
@@ -37,12 +38,13 @@ fn same[&r, &s](line: &r [byte], n: int, word: &s [byte]) -> [] bool {
 // check of a lent system; 1 `fail`, which goes wrong on purpose; 2 `now`, the clock as a program sees it; 3 `random`, bytes of the board's generator;
 // 4 `fetch`, a page from another machine (docs/network-out.md); 5 `cancho`, the compiler's `check` and `authority`
 // (cancho's `compiler/clifront.cho`, docs/compile.md); 6 `serve`, a port answered (docs/programs.md, 14); 7 `pages`, files changed in
-// place as a database changes them (docs/own-files.md); and from `first_tool()` the tools of cancho-tools, in the order
+// place as a database changes them (docs/own-files.md); 8 `cancho build`, the compiler's build of an image (cancho's
+// `compiler/clibuild.cho`, docs/build.md); and from `first_tool()` the tools of cancho-tools, in the order
 // build.sh lists them. Nothing about a tool is written here: its name, whether it can change a file and whether it
 // reads its input are in `tool_rows`, which build.sh makes from what the compiler says each tool performs
 // (docs/tools.md).
 pub fn first_tool() -> [] int {
-    return 8;
+    return 9;
 }
 
 pub fn program[&r](line: &r [byte], n: int) -> [] int {
@@ -60,6 +62,9 @@ pub fn program[&r](line: &r [byte], n: int) -> [] int {
     }
     if same(line, n, "fetch") || n > 6 && same(line, 6, "fetch ") {
         return 4;
+    }
+    if same(line, n, "cancho build") || n > 13 && same(line, 13, "cancho build ") {
+        return 8;
     }
     if same(line, n, "cancho") || n > 7 && same(line, 7, "cancho ") {
         return 5;
@@ -82,9 +87,9 @@ pub fn program[&r](line: &r [byte], n: int) -> [] int {
     return 0 - 1;
 }
 
-// Can program `which` change a file? A tool whose row says so; and `fail` and `pages`, which are not a reader's to run either.
+// Can program `which` change a file? A tool whose row says so; and `fail`, `pages` and `cancho build`, which are not a reader's to run either.
 pub fn changes(which: int) -> [] bool {
-    return which == 1 || which == 7 || which >= first_tool() && tool_rows.writes(which - first_tool());
+    return which == 1 || which == 7 || which == 8 || which >= first_tool() && tool_rows.writes(which - first_tool());
 }
 
 // `fail trap|spin|memory`: a program that goes wrong on purpose, as `crash` is a kernel that does (docs/tools.md).
@@ -131,6 +136,10 @@ pub fn hosted[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &
         held = 2;
     }
     fill(k, e, which, line, k[4266], cpu, held);
+    if spliced(con, vio, dma, k, e, line, k[4266], "run") != 0 {
+        k[e] = 0;
+        return 1;
+    }
     k[table.block_of(e)] = at;
     k[table.block_of(e) + 1] = size;
     mmio_write64(progs, at, 0);
@@ -175,6 +184,9 @@ fn inside[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu, 
         if which == 7 {
             return pages.run(io, args, fs);
         }
+        if which == 8 {
+            return clibuild.run(heap, args, fs, io);
+        }
         if which >= first_tool() {
             return tool_rows.run(which - first_tool(), heap, args, fs, io);
         }
@@ -186,15 +198,24 @@ fn inside[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu, 
 // What program `which` is lent to change: 1 if it may write files.
 fn writes(which: int) -> [] int {
     // and `fail`, whose `draft` and `later` write (docs/programs.md, 15b)
-    if which == 1 || which == 7 || which >= first_tool() && tool_rows.writes(which - first_tool()) {
+    if which == 1 || which == 7 || which == 8 || which >= first_tool() && tool_rows.writes(which - first_tool()) {
         return 1;
     }
     return 0;
 }
 
+// How much of a block of `size` bytes is its program's stack: a quarter, at most 64 MB (cancho docs/bare-system.md, 11e, as
+// the owner changed it on 2026-12-01, for the compiler's build: docs/build.md).
+fn stack_of(size: int) -> [] int {
+    if size / 4 > 67108864 {
+        return 67108864;
+    }
+    return size / 4;
+}
+
 // Where a block's heap begins, after the compiler's words and the program's arguments (cancho docs/bare-system.md, 11f).
 fn heap_from() -> [] int {
-    return 17408;
+    return 263168;
 }
 
 // Where programs' blocks may be (docs/blocks.md, section 4), from where RAM starts: range 0 the 256 MB below the firmware's
@@ -959,6 +980,10 @@ pub fn command[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, 
         }
         let e = table.entry_at(slot);
         fill(k, e, which, pline, m, cpu, 0);
+        if spliced(con, vio, dma, k, e, pline, m, "start") != 0 {
+            k[e] = 0;
+            return 1;
+        }
         k[table.block_of(e)] = at;
         k[table.block_of(e) + 1] = size;
         mmio_write64(progs, at, 0);
@@ -1191,7 +1216,7 @@ fn put_entry[&mc, &s, &f](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f2
     base.puts(con, k, ",\"memory\":{\"block\":");
     base.put_dec(con, k, k[table.block_of(e) + 1]);
     base.puts(con, k, ",\"stack\":");
-    base.put_dec(con, k, k[table.block_of(e) + 1] / 4);
+    base.put_dec(con, k, stack_of(k[table.block_of(e) + 1]));
     base.puts(con, k, ",\"at\":\"0x");
     base.put_hex(con, k, k[table.block_of(e)]);
     base.puts(con, k, "\"}");
@@ -1305,6 +1330,73 @@ fn no_room[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,
 }
 
 // `--memory` with a size that could not be read.
+// `@NAME` in a line (docs/build.md, 3b): the words of the file NAME of the top directory are the program's arguments where
+// the word stands, read now into `k` (`table.splice_at`, 16 KB at most) and answered by `ksys.argument`. One program's at a
+// time; the console's and an owner's only (an agent's grants are for directories); never `HOSTKEY.BIN`. 0, or 1 with the
+// refusal said.
+fn spliced[&mc, &mv, &md, &s, &l](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], e: int, line: &l [byte], n: int, command: &static [byte]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+    var at = 0 - 1;
+    var count = 0;
+    var i = 0;
+    while i < n && i < len(line) {
+        if int_of(line[i]) == '@' && (i == 0 || int_of(line[i - 1]) == 32) {
+            if at < 0 {
+                at = i + 1;
+            }
+            count = count + 1;
+        }
+        i = i + 1;
+    }
+    if at < 0 {
+        return 0;
+    }
+    var to = at;
+    while to < n && to < len(line) && int_of(line[to]) != 32 {
+        to = to + 1;
+    }
+    let s = table.splice_at(k);
+    var why = "";
+    if count > 1 {
+        why = "one @NAME a line";
+    } else if k[26] != 0 && k[4179] != keys.owner() {
+        why = "@NAME is the console's and an owner's";
+    } else if to == at || files.secret(line, at, to) {
+        why = "@NAME needs the name of a file of the top directory";
+    } else if k[s] != 0 && table.numbered_live(k, k[s]) {
+        why = "another program's @NAME is in use: one at a time";
+    }
+    if len(why) == 0 {
+        var got = 0 - 1;
+        region r {
+            let bytes = alloc_slice[r](table.splice_most() + 1, byte_of(0));
+            got = files.get(vio, dma, k, line[at..to], bytes);
+            if got > table.splice_most() {
+                why = "the file of @NAME is more than 16 KB";
+            } else if got >= 0 {
+                var j = 0;
+                while j < got {
+                    k[s + 2 + j] = int_of(bytes[j]);
+                    j = j + 1;
+                }
+                k[s + 1] = got;
+                k[s] = k[e + 1];
+            }
+        }
+        if got < 0 {
+            why = "no such file in the top directory";
+        }
+    }
+    if len(why) == 0 {
+        return 0;
+    }
+    base.puts(con, k, "{\"ok\":false,\"command\":\"");
+    base.puts(con, k, command);
+    base.puts(con, k, "\",\"error\":{\"code\":\"INVALID_ARGS\",\"rule\":\"programs.at-file\",\"message\":\"");
+    base.puts(con, k, why);
+    base.puts(con, k, "\"}}\r\n");
+    return 1;
+}
+
 fn bad_memory[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], command: &static [byte]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
     base.puts(con, k, "{\"ok\":false,\"command\":\"");
     base.puts(con, k, command);

@@ -151,7 +151,34 @@ pub fn saved_at() -> [] int {
 }
 
 pub fn table_room() -> [] int {
-    return entries() * entry_size() + 8 + 16 + keys.grant_room() + disk.cut_room() + timer.room() + disk.cache_room() + network.listen_room() + sshd.store_room();
+    return entries() * entry_size() + 8 + 16 + keys.grant_room() + disk.cut_room() + timer.room() + disk.cache_room() + network.listen_room() + sshd.store_room() + splice_room();
+}
+
+// The words of the file a line's `@NAME` named (docs/build.md, 3b): one program's at a time. At `splice_at`: the number of
+// the entry they are for (0 none; they are its while it is live), how many bytes, then the bytes, one a word.
+pub fn splice_room() -> [] int {
+    return 2 + splice_most();
+}
+
+pub fn splice_most() -> [] int {
+    return 16384;
+}
+
+pub fn splice_at[&s](k: &!s [int]) -> [] int {
+    return len(k) - sshd.store_room() - network.listen_room() - disk.cache_room() - disk.cut_room() - timer.room() - splice_room();
+}
+
+// Is the entry numbered `number` live (alive, or held by a line being run)? (`run.live` asks the same of an entry.)
+pub fn numbered_live[&s](k: &!s [int], number: int) -> [] bool {
+    var slot = 0;
+    while slot < entries() {
+        let e = entry_at(slot);
+        if number > 0 && k[e + 1] == number && (k[e] == 1 || k[e] == 5) {
+            return true;
+        }
+        slot = slot + 1;
+    }
+    return false;
 }
 
 // Which program that waits can go on at `now`: the entry whose time came first, or one whose connection or poller has

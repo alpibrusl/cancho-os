@@ -123,7 +123,7 @@ inside the block**:
   line. The kernel passes the ones of the program it is entering.
 
 Two things of today's globals are a program's own and must move into its memory: `@cancho_sys_args`, the 16,384
-bytes its arguments are copied to (`[64 x [256 x i8]]`: `arg` answers bytes that live there, and a program may
+bytes its arguments are copied to (1,024 of 256 bytes from cancho#938; 64 before: `arg` answers bytes that live there, and a program may
 keep them across a wait while another program is given other arguments), and `@cancho_argc`.
 
 ### Waiting, and taking turns
@@ -424,7 +424,7 @@ memory and has given it back before the answer: no chunk of the kernel's is ever
 program's in the kernel's.
 
 **How its size is chosen.** By the one who starts it: `--memory` to `start`, or the size the table of programs
-(#49) gives its word, or 64 MB (decision 8, as changed). The stack is a quarter of it. Both are in the answer
+(#49) gives its word, or 64 MB (decision 8, as changed). The stack is a quarter of it, at most 64 MB (since 0.0.67, docs/build.md). Both are in the answer
 of `start` and in `programs`. What was measured (section 8): the deepest call of seven tools used 10,896 bytes of
 stack, the kernel's own frames included.
 
