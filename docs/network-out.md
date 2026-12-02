@@ -108,7 +108,9 @@ refused connection's action is `net-refused`, one that could not be made `net-fa
 - **Connections end with the program.** One the program did not close is closed by the kernel when the block ends,
   and recorded like the others.
 - **Out only.** A program cannot listen (`tcp_listen` stays refused on the bare target): that is #54.
-- **No TLS**: a program that wants it has to bring it, and the board has no certificates yet (#56).
+- **No TLS in the kernel**: a program that wants it has to bring it. It was so in 0.0.53, when the board had no certificates
+  either (#56); since 0.0.74 `fetch https://` brings cancho's client into the program and reads its roots from a file the key
+  may read (docs/tls.md, "The first slice"). The kernel still never reads a certificate.
 - **No UDP**: `udp_*` stay refused.
 - **Over SSH, a program's output was cut at 4,096 bytes** in 0.0.53 (the queue `putc` fills for the session was
   emptied only when the program had ended). Since 0.0.54 it is sent while the program runs (docs/tools.md), and

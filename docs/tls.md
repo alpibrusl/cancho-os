@@ -279,7 +279,8 @@ Written before the code, after reading `src/programs.cho` (`fetch`), `src/agentp
 The smallest thing that makes a TLS connection from the board and that the next step can take as it is:
 
 - **`src/tlsconn.cho`, a module of the kernel's image with no word of the kernel in it** (no `Mmio`, no `k`; it
-  imports only `clock`, which is pure, and the engine). It carries bytes between cancho's engine (`tls_client`) and a
+  imports only the engine. Written first as importing `clock` too, which is pure; built, it writes the date itself, so
+  that `programs.cho`, which imports it, still imports nothing of the kernel). It carries bytes between cancho's engine (`tls_client`) and a
   `Conn` the kernel lends, and is given the date, the random bytes and the roots by its caller. Four functions are
   the whole of a connection: `handshake`, `send_all`, `receive`, `finish`; and `roots` loads a file of roots into a
   store. Their rows are `conn_read` and `conn_write` and nothing else (`roots`: `fs_read("")`, `file_read`). The
@@ -371,6 +372,83 @@ quarter (16 MB); the spike's worry, the verification of a chain on the bare targ
 - **Each check able to fail**: a planted mistake for each, in this repository's code and in a copy of cancho's
   `x509`, and which check caught it, written below once run.
 
+### Built (0.0.74), in QEMU
+
+What building and running it found. Everything here is QEMU's `virt` machine on a Linux container (an
+x86-64 machine of four cores, QEMU 8.2.2, OpenSSL 3.0.13), with cancho at #969 (`2ed2f43` of its `bare-hw` branch).
+**Nothing here was seen on a board**: there was none on the link.
+
+- `src/tlsconn.cho` (602 lines), `fetch`'s first lines (`programs.cho`), the call in `run.cho`, ten files more in
+  build.sh's list (and `build/tls.files`, which `authority.sh` reads). `./authority.sh`: **as recorded**, on both backends;
+  `docs/authority.txt` did not change, as expected (the block discharges every label `fetch` gained).
+- `./tls.sh`, seventeen checks, **all hold on both backends**; `fsck.fat -n` finds nothing wrong with the volume, and
+  `tests/checklog.py` holds the record's chain. `./netout.sh` (plain `fetch`) passes as before on both.
+- **The board's own build** (docs/build.md) takes the ten files too: `board/tree.sh` made 216 files (6.6 MB, 205 before),
+  and `--memory 1G build @BUILD.ARG` in QEMU wrote the same 5,194,688 bytes the host's compiler writes from the same
+  tree, in 12.5 minutes on this machine (CI's step allows 25).
+- The first run made a handshake, fetched the page and refused the three certificates as the spike's Mac did, with no
+  change to the engine and none to the kernel's TCP.
+
+**Each check can fail.** A mistake was planted, the kernel built and `./tls.sh` run, once for each (the mistakes in
+cancho's `x509` were made in a copy of it, given to build.sh as `COMPILER`):
+
+| the mistake | the checks that failed |
+|---|---|
+| rule 1 taken out (`now <= 0` made `now < 0`) | `nodate` (the engine said `tls.x509-not-yet-valid`, after connecting), the capture (a connection asked of the no-date port), the record (a line for it) |
+| no roots taken as an empty store | `noroots` and `agent-other` (`tls.x509-unknown-issuer` instead), the capture, the record |
+| the date given to the engine 400 days late | `hello` and `page` (claim and bytes), `agent`; `othername` and `unknown` too, which then said `x509-expired` first |
+| one byte of each piece of the answer lost | `hello`, `page`, `agent` |
+| the claim line not said | `hello` and `page` (the claim) |
+| `may` saying yes to every read (the kernel's grants not asked) | `agent-other` (the agent read the roots it is not granted, and got the page), the record (no `refused-read`) |
+| cancho's `x509`: the dates of a certificate not checked | `ended` |
+| cancho's `x509`: the name not checked | `othername` |
+| cancho's `x509`: a chain to nobody known taken | `unknown` |
+
+A first version of the second mistake (the refusal skipped, the store's length left at minus one) made the program
+trap where it sliced the store. The trap ended the program (`programs.trap`), and the board went on answering: the
+block (docs/programs.md, slice 2) doing what it is for, seen by accident.
+
+**Measured** (the image by `ls -l`; the rest by `./tls.sh`, the record and the program's own clock):
+
+| what | native (the default) | LLVM |
+|---|---|---|
+| `kernel8.img` at 0.0.73 (`f3ec419`), the same compiler | 4,789,072 bytes | 3,894,824 bytes |
+| `kernel8.img` with this slice | 5,194,688 bytes (+405,616) | 4,239,728 bytes (+344,904) |
+| a handshake as the board's clock counts it in QEMU, the first after boot | 45 to 47 ms (4 runs) | 79 to 116 ms (4 runs) |
+| the same, the second and third | 15 to 28 ms | 48 to 70 ms |
+
+- The handshake's milliseconds are QEMU's, emulating the processor on another one, and include two trips through
+  QEMU's network to OpenSSL and back. They say nothing of a Pi 4. Why the first is slower than the next was not
+  found; that QEMU translates the engine's code the first time it runs is a guess. That the native backend's code is
+  faster here than LLVM's is the opposite of the board's figures for other code (docs/ROADMAP.md, 0.0.62), and was not
+  looked into.
+- **Bytes on the wire**, from the record's line: a connection whose answer was 82 bytes (head and page) sent 411 bytes
+  and got 1,419; one whose answer was 23,166 bytes, 410 and 24,525. A refused handshake sent 230 and got 768 (the server's flight, then the
+  engine's alert).
+- **Memory**: what `fetch https://` asks for itself is 524,288 bytes while the roots load (the file and the store),
+  then 556,639 at once (the store, the engine's 81,960 and 187,703, the wire's 24,832: `tls_client.ints_len()` is
+  10,245 words at #969, read by a program built on the host). The engine's regions were **not measured** on the bare
+  target; the Mac's 917,504 at the most is the only figure. All of it is in the program's 64 MB block.
+- **The stack**: the chain's verification ran on the block's quarter (16 MB) and nothing failed. How deep it went was
+  not measured.
+
+**Found on the way:**
+
+- **A program's output is not passed on byte for byte.** The shell writes a program's line ends as `\r\n`, at the
+  console and over SSH, so the page `fetch` prints is the server's bytes with `\r` added before each `\n`, and an HTTP
+  head's `\r\n` arrives as `\r\r\n`. `./netout.sh` took the `\r` out before comparing and never saw it; `./tls.sh`
+  compares with curl's bytes made the same way, which is exact. A program that writes a file of a page it fetched
+  (`write`, through a draft) is not affected. Whether a program's output should be passed through unchanged is not
+  decided here.
+- `conn_write` taking a segment's worth (docs/agent.md, section 9) needs nothing new: the engine's records are given
+  to the connection until all of them are taken.
+
+**Not shown**: a host given by name and looked up (the tests use an address, for want of a name for the host in QEMU's
+network); TLS 1.2 and ChaCha20-Poly1305 from the board (both on the Mac, in the spike); a chain with an RSA root or an
+intermediate; a large answer (the page of 23 KB is the largest; the TCP inbox of 256 bytes makes a large one slow,
+docs/network-out.md); a date told too early making an ended certificate good again (the reason for rule 2's wording);
+and anything on the board.
+
 ### Left to the owner
 
 These are not decided here.
@@ -417,3 +495,6 @@ These are not decided here.
 | `reach.py` | what a module reaches from `main` |
 | `certs.sh` | a root and four certificates, with OpenSSL |
 | `measure.sh` | all of the above, run: `CANCHO=... CANCHO_SRC=<a checkout of cancho> sh tests/tls/measure.sh` |
+
+`tests/tls/pki.py` is not the probe's: it makes the certificates `./tls.sh` serves in CI (Python's `cryptography`), with
+every certificate for the address the board dials, since OpenSSL 3.0's command line cannot date one in the past.

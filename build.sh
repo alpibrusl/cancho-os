@@ -104,6 +104,14 @@ while [ -n "$todo" ]; do
 done
 echo "$FRONT_FILES" | tr ' ' '\n' | grep . > build/compiler.files
 TOOL_FILES="$TOOL_FILES$FRONT_FILES"
+# TLS for programs (docs/tls.md): cancho's client and its certificate checks, `packages/tls` and `packages/x509` of the same
+# checkout, taken as they are and never copied here. `src/tlsconn.cho` carries a lent connection's bytes to and from them.
+TLS_FILES=
+for f in tls/record tls/message tls/slot tls/cident tls/client12 tls/client x509/verify x509/names x509/x509 x509/key; do
+    [ -f "$COMPILER/packages/$f.cho" ] || { echo "build.sh: no packages/$f.cho in $COMPILER (cancho's TLS client)" >&2; exit 1; }
+    TLS_FILES="$TLS_FILES $COMPILER/packages/$f.cho"
+done
+echo "$TLS_FILES" | tr ' ' '\n' | grep . > build/tls.files
 # Who may log in over SSH is built in: the 32 bytes of each ssh-ed25519 key in the file AUTHORIZED names
 # (a .pub file, or an authorized_keys). With none, nobody can.
 {
@@ -137,11 +145,13 @@ TOOL_FILES="$TOOL_FILES$FRONT_FILES"
 # compiler reads no file above the directory it is started in
 AGENT=${AGENT:-../cancho-agent}
 mkdir -p build/agent && cp "$AGENT/src/msg.cho" "$AGENT/src/openai.cho" "$AGENT/src/agent.cho" build/agent/
-KERNEL_FILES="src/agentprog.cho build/agent/msg.cho build/agent/openai.cho build/agent/agent.cho src/kernel.cho src/user.cho src/loaded.cho src/manifest.cho src/approved.cho src/feetech.cho src/calibration.cho src/kinematics.cho src/so101.cho src/safety.cho src/inet.cho src/base.cho src/pci.cho src/xhci.cho src/network.cho src/sshd.cho src/fat.cho src/disk.cho src/ledger.cho src/files.cho src/sdcard.cho src/keys.cho src/clock.cho src/ksys.cho src/table.cho src/timer.cho src/own.cho src/pages.cho src/programs.cho src/run.cho $TOOL_FILES src/boot.cho src/record.cho build/authorized.cho $(ls "$SSH"/src/*.cho | tr '\n' ' ')"
+KERNEL_FILES="src/agentprog.cho build/agent/msg.cho build/agent/openai.cho build/agent/agent.cho src/kernel.cho src/user.cho src/loaded.cho src/manifest.cho src/approved.cho src/feetech.cho src/calibration.cho src/kinematics.cho src/so101.cho src/safety.cho src/inet.cho src/base.cho src/pci.cho src/xhci.cho src/network.cho src/sshd.cho src/fat.cho src/disk.cho src/ledger.cho src/files.cho src/sdcard.cho src/keys.cho src/clock.cho src/ksys.cho src/table.cho src/timer.cho src/own.cho src/pages.cho src/programs.cho src/tlsconn.cho src/run.cho $TOOL_FILES$TLS_FILES src/boot.cho src/record.cho build/authorized.cho $(ls "$SSH"/src/*.cho | tr '\n' ' ')"
 for f in $KERNEL_FILES board/pi.layout board/boot.S; do
     case $f in
         "$COMPILER"/compiler/native/*) n=CC/NATIVE/${f##*/} ;;
         "$COMPILER"/compiler/*) n=CC/${f##*/} ;;
+        "$COMPILER"/packages/tls/*) n=CC/TLS/${f##*/} ;;
+        "$COMPILER"/packages/x509/*) n=CC/X509/${f##*/} ;;
         "$TOOLS"/contract/*) n=TOOLS/CONTRACT/${f##*/} ;;
         "$SSH"/src/*) n=SSH/${f##*/} ;;
         build/*) n=GEN/${f#build/} ;;
@@ -154,11 +164,11 @@ done > build/kernel.files
 echo "--std --target aarch64-none-elf --backend native --layout BOARD/PI.LAYOUT -o BUILD/KERNEL8.IMG" > build/kernel.args
 if [ "${BACKEND:-native}" = native ]; then
     # cancho's own backend writes both images itself (cancho docs/native-backend.md section 16): nothing else is started
-    "$CANCHO" build src/agentprog.cho build/agent/msg.cho build/agent/openai.cho build/agent/agent.cho src/kernel.cho src/user.cho src/loaded.cho src/manifest.cho src/approved.cho src/feetech.cho src/calibration.cho src/kinematics.cho src/so101.cho src/safety.cho src/inet.cho src/base.cho src/pci.cho src/xhci.cho src/network.cho src/sshd.cho src/fat.cho src/disk.cho src/ledger.cho src/files.cho src/sdcard.cho src/keys.cho src/clock.cho src/ksys.cho src/table.cho src/timer.cho src/own.cho src/pages.cho src/programs.cho src/run.cho $TOOL_FILES src/boot.cho src/record.cho build/authorized.cho "$SSH"/src/*.cho --std --target aarch64-none-elf --backend native --layout board/pi.layout -o build/kernel8.img
+    "$CANCHO" build src/agentprog.cho build/agent/msg.cho build/agent/openai.cho build/agent/agent.cho src/kernel.cho src/user.cho src/loaded.cho src/manifest.cho src/approved.cho src/feetech.cho src/calibration.cho src/kinematics.cho src/so101.cho src/safety.cho src/inet.cho src/base.cho src/pci.cho src/xhci.cho src/network.cho src/sshd.cho src/fat.cho src/disk.cho src/ledger.cho src/files.cho src/sdcard.cho src/keys.cho src/clock.cho src/ksys.cho src/table.cho src/timer.cho src/own.cho src/pages.cho src/programs.cho src/tlsconn.cho src/run.cho $TOOL_FILES$TLS_FILES src/boot.cho src/record.cho build/authorized.cho "$SSH"/src/*.cho --std --target aarch64-none-elf --backend native --layout board/pi.layout -o build/kernel8.img
     ls -l build/kernel8.img
-    "$CANCHO" build src/agentprog.cho build/agent/msg.cho build/agent/openai.cho build/agent/agent.cho src/kernel.cho src/user.cho src/loaded.cho src/manifest.cho src/approved.cho src/feetech.cho src/calibration.cho src/kinematics.cho src/so101.cho src/safety.cho src/inet.cho src/base.cho src/pci.cho src/xhci.cho src/network.cho src/sshd.cho src/fat.cho src/disk.cho src/ledger.cho src/files.cho src/sdcard.cho src/keys.cho src/clock.cho src/ksys.cho src/table.cho src/timer.cho src/own.cho src/pages.cho src/programs.cho src/run.cho $TOOL_FILES src/boot.cho src/record.cho build/authorized.cho "$SSH"/src/*.cho --std --target aarch64-none-elf --backend native --layout board/virt.layout --emit exe -o build/kernel-virt.elf
+    "$CANCHO" build src/agentprog.cho build/agent/msg.cho build/agent/openai.cho build/agent/agent.cho src/kernel.cho src/user.cho src/loaded.cho src/manifest.cho src/approved.cho src/feetech.cho src/calibration.cho src/kinematics.cho src/so101.cho src/safety.cho src/inet.cho src/base.cho src/pci.cho src/xhci.cho src/network.cho src/sshd.cho src/fat.cho src/disk.cho src/ledger.cho src/files.cho src/sdcard.cho src/keys.cho src/clock.cho src/ksys.cho src/table.cho src/timer.cho src/own.cho src/pages.cho src/programs.cho src/tlsconn.cho src/run.cho $TOOL_FILES$TLS_FILES src/boot.cho src/record.cho build/authorized.cho "$SSH"/src/*.cho --std --target aarch64-none-elf --backend native --layout board/virt.layout --emit exe -o build/kernel-virt.elf
 else
-    "$CANCHO" build src/agentprog.cho build/agent/msg.cho build/agent/openai.cho build/agent/agent.cho src/kernel.cho src/user.cho src/loaded.cho src/manifest.cho src/approved.cho src/feetech.cho src/calibration.cho src/kinematics.cho src/so101.cho src/safety.cho src/inet.cho src/base.cho src/pci.cho src/xhci.cho src/network.cho src/sshd.cho src/fat.cho src/disk.cho src/ledger.cho src/files.cho src/sdcard.cho src/keys.cho src/clock.cho src/ksys.cho src/table.cho src/timer.cho src/own.cho src/pages.cho src/programs.cho src/run.cho $TOOL_FILES src/boot.cho src/record.cho build/authorized.cho "$SSH"/src/*.cho --std --target aarch64-none-elf --emit obj --clang "$(command -v "$CLANG")" -o build/kernel.o
+    "$CANCHO" build src/agentprog.cho build/agent/msg.cho build/agent/openai.cho build/agent/agent.cho src/kernel.cho src/user.cho src/loaded.cho src/manifest.cho src/approved.cho src/feetech.cho src/calibration.cho src/kinematics.cho src/so101.cho src/safety.cho src/inet.cho src/base.cho src/pci.cho src/xhci.cho src/network.cho src/sshd.cho src/fat.cho src/disk.cho src/ledger.cho src/files.cho src/sdcard.cho src/keys.cho src/clock.cho src/ksys.cho src/table.cho src/timer.cho src/own.cho src/pages.cho src/programs.cho src/tlsconn.cho src/run.cho $TOOL_FILES$TLS_FILES src/boot.cho src/record.cho build/authorized.cho "$SSH"/src/*.cho --std --target aarch64-none-elf --emit obj --clang "$(command -v "$CLANG")" -o build/kernel.o
     "$CLANG" --target=aarch64-none-elf -c board/boot.S -o build/boot.o
     # whatever main does not reach is dropped
     ld.lld --defsym=RAM_BASE=0 -T board/link.ld --gc-sections -o build/kernel8.elf build/boot.o build/kernel.o
