@@ -358,6 +358,9 @@ fn may[&s, &hd, &r](k: &!s [int], h: &!hd [int], dir: int, name: &r [byte], want
             }
         }
     }
+    if !yes {
+        table.refuse(h, dir, name, want);
+    }
     return yes;
 }
 
@@ -367,6 +370,7 @@ fn named[&mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr, &nw, &nt
         return 0 - 2;
     }
     if dir == 0 && files.secret(text, from, to) {
+        table.refuse(h, 0 - 1, text[from..to], 1);
         return 0 - 13;
     }
     var answer = 0 - 5;
@@ -1133,6 +1137,7 @@ pub fn rename[&mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr, &nw
             // (BOOT.TXT is the one name `put` may not write that a program may, and only one started at the console)
             let boot = k[26] == 0 && fat.named("BOOT.TXT", 8, full, 0, n);
             if !boot && (!files.put_name(full, 0, n) || files.tool_kept(full, 0, n)) {
+                table.refuse(h, 0 - 1, full[0..n], 2);
                 answer = 0 - 13;
             } else {
                 // who: a key over SSH while a line from the network is being run, else the console

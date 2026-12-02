@@ -548,6 +548,13 @@ fn note_connections[&mc, &mv, &md, &s, &hd](con: &!mc Mmio("0x9000000..0x9000048
             if h[e] == 4 {
                 // a port it listened on (docs/programs.md, 14c): how many connections it took, and the bytes they brought
                 ledger.note_counts(con, vio, dma, k, who, "net-in", target[0..n], h[e + 67], h[e + 2]);
+            } else if h[e] == 5 {
+                // what the program asked to read, to change, and was not let (docs/refused.md): how many times
+                ledger.note_counts(con, vio, dma, k, who, "refused-read", target[0..n], h[e + 1], 0 - 1);
+            } else if h[e] == 6 {
+                ledger.note_counts(con, vio, dma, k, who, "refused-write", target[0..n], h[e + 1], 0 - 1);
+            } else if h[e] == 8 {
+                ledger.note_counts(con, vio, dma, k, who, "refused-more", target[0..n], h[e + 1], 0 - 1);
             } else if h[e] == 2 {
                 ledger.note_counts(con, vio, dma, k, who, "net-refused", target[0..n], 0 - 1, 0 - 1);
             } else if h[e] == 1 {
