@@ -606,6 +606,15 @@ jobs:
           grep -q "^fail trap|spin|memory|deep" watch.txt
           MACHINE=virt ./test.sh 'watch on' > watch-virt.txt; cat watch-virt.txt
           grep -q "^this machine has no watchdog here" watch-virt.txt
+          # the PCI bus (pci.cho, docs/usb.md, #93): virt's bus with a USB controller on it, then without one, and a Pi says it has none
+          XHCI=1 MACHINE=virt ./test.sh pci > pci-virt.txt; cat pci-virt.txt
+          grep -q "^device 1: 1b36:000d class 0c0330" pci-virt.txt
+          grep -q "^  memory at 0x10000000, 16384 bytes" pci-virt.txt
+          grep -q "^  xHCI version 0100" pci-virt.txt
+          MACHINE=virt ./test.sh pci > pci-none.txt; cat pci-none.txt
+          grep -q "^no USB controller on the PCI bus" pci-none.txt
+          ./test.sh pci > pci-pi.txt; cat pci-pi.txt
+          grep -q "^no PCI bus on this board" pci-pi.txt
       - name: the compiler, on the board and on this machine
         # docs/compile.md. cancho's `check` and `authority` (its compiler/clifront.cho and what that imports) are built into
         # the image as a program, as the tools are. The same commands are run by the compiler on this machine, in a copy

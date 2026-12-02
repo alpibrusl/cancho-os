@@ -1,0 +1,140 @@
+edition 14;
+
+module pci;
+
+import base;
+
+// pci.cho -- the PCI bus of QEMU's virt machine (docs/usb.md, #93): the devices of bus 0 listed at the
+// console, and each one's first memory BAR given an address. Nothing here runs on a Pi: `list` says
+// so there, and touches nothing.
+//
+// Authority: `pc` is the one capability, the configuration space (ECAM) and the memory windows of
+// virt, and nothing else reaches them. The console is written through `base`, as everywhere.
+// No firmware gives the windows their addresses on virt, so the kernel gives a memory BAR one itself,
+// from 0x10000000 up, and only in the window the kernel maps as device memory (kernel.cho, `memory_map`).
+// A device's memory decoding is switched on only once its BAR has its address.
+
+// the bounds `main` gives this module. The window's end is the programs' RAM on a Pi, so that part of
+// it is not this module's; the configuration space is 256 MB above 4 GB on virt.
+
+// a configuration register of device `dev` of bus 0 (ECAM: 4 KB a function, 32 KB a device)
+pub fn read32[&mp](pc: &!mp Mmio("0x10000000..0x2a100000,0x3a100000..0x3eff0000,0x4010000000..0x4020000000"), dev: int, off: int) -> [mmio("0x10000000..0x2a100000,0x3a100000..0x3eff0000,0x4010000000..0x4020000000")] int {
+    return mmio_read32(pc, 0x4010000000 + dev * 0x8000 + off);
+}
+
+pub fn write32[&mp](pc: &!mp Mmio("0x10000000..0x2a100000,0x3a100000..0x3eff0000,0x4010000000..0x4020000000"), dev: int, off: int, v: int) -> [mmio("0x10000000..0x2a100000,0x3a100000..0x3eff0000,0x4010000000..0x4020000000")] int {
+    return mmio_write32(pc, 0x4010000000 + dev * 0x8000 + off, v);
+}
+
+// The size of device `dev`'s memory BAR 0, found by writing ones and reading back which address bits the
+// device decodes; its BAR is put back as it was. 0 when BAR 0 is not a memory BAR of a size that can be
+// given an address here (16 bytes to 256 MB, a power of two).
+fn bar0_size[&mp](pc: &!mp Mmio("0x10000000..0x2a100000,0x3a100000..0x3eff0000,0x4010000000..0x4020000000"), dev: int) -> [mmio("0x10000000..0x2a100000,0x3a100000..0x3eff0000,0x4010000000..0x4020000000")] int {
+    let lo0 = read32(pc, dev, 0x10);
+    if lo0 & 1 != 0 {
+        return 0;
+    }
+    let wide = (lo0 >> 1) & 3 == 2;
+    var hi0 = 0;
+    if wide {
+        hi0 = read32(pc, dev, 0x14);
+    }
+    write32(pc, dev, 0x10, 0xffffffff);
+    var mask = read32(pc, dev, 0x10) & 0xfffffff0;
+    if wide {
+        write32(pc, dev, 0x14, 0xffffffff);
+        mask = mask | read32(pc, dev, 0x14) << 32;
+        write32(pc, dev, 0x14, hi0);
+    }
+    write32(pc, dev, 0x10, lo0);
+    if mask == 0 {
+        return 0;
+    }
+    // the size is the two's complement of the mask: for a 32-bit mask it is 32 bits wide
+    var size = 0 - mask;
+    if size < 0 {
+        size = size & 0xffffffff;
+    }
+    if size < 16 || size > 0x10000000 || size & (size - 1) != 0 {
+        return 0;
+    }
+    return size;
+}
+
+// four hex digits, with the zeros the field has
+fn put4[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], v: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+    base.put_digit(con, k, (v >> 12) & 15);
+    base.put_digit(con, k, (v >> 8) & 15);
+    base.put_digit(con, k, (v >> 4) & 15);
+    return base.put_digit(con, k, v & 15);
+}
+
+// The devices of bus 0 at the console: one line each, with its vendor and device, its class, and its
+// first memory BAR given an address (a device's memory is switched on after that). Then whether a USB
+// controller (class 0x0c0330, xHCI) was among them. On a Pi, one line says there is no PCI bus.
+pub fn list[&mc, &mp, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), pc: &!mp Mmio("0x10000000..0x2a100000,0x3a100000..0x3eff0000,0x4010000000..0x4020000000"), k: &!s [int]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x10000000..0x2a100000,0x3a100000..0x3eff0000,0x4010000000..0x4020000000")] int {
+    if k[1] != 1 {
+        return base.puts(con, k, "no PCI bus on this board\r\n");
+    }
+    var at = 0x10000000;
+    var usb = 0;
+    var dev = 0;
+    while dev < 32 {
+        let id = read32(pc, dev, 0);
+        if id & 0xffff != 0xffff {
+            let cls = read32(pc, dev, 8) >> 8;
+            base.puts(con, k, "device ");
+            base.put_dec(con, k, dev);
+            base.puts(con, k, ": ");
+            put4(con, k, id & 0xffff);
+            base.putc(con, k, 58);
+            put4(con, k, id >> 16);
+            base.puts(con, k, " class ");
+            put4(con, k, cls >> 8);
+            base.put_digit(con, k, (cls >> 4) & 15);
+            base.put_digit(con, k, cls & 15);
+            base.puts(con, k, "\r\n");
+            if cls == 0x0c0330 {
+                usb = usb + 1;
+            }
+            let size = bar0_size(pc, dev);
+            if size != 0 {
+                let wide = (read32(pc, dev, 0x10) >> 1) & 3 == 2;
+                let at2 = (at + size - 1) / size * size;
+                if at2 + size > 0x2a100000 {
+                    base.puts(con, k, "  its memory: no room below 0x2a100000\r\n");
+                } else {
+                    let flags = read32(pc, dev, 0x10) & 15;
+                    write32(pc, dev, 0x10, (at2 & 0xffffffff) | flags);
+                    if wide {
+                        write32(pc, dev, 0x14, at2 >> 32);
+                    }
+                    let cmd = read32(pc, dev, 4);
+                    write32(pc, dev, 4, (cmd & 0xffff) | 2);
+                    base.puts(con, k, "  memory at 0x");
+                    put4(con, k, (at2 >> 16) & 0xffff);
+                    put4(con, k, at2 & 0xffff);
+                    base.puts(con, k, ", ");
+                    base.put_dec(con, k, size);
+                    base.puts(con, k, " bytes\r\n");
+                    if cls == 0x0c0330 {
+                        // the controller's own capability registers, read through the mapping just made:
+                        // the interface version, and where its operational registers begin (bytes from the BAR)
+                        let cap = mmio_read32(pc, at2);
+                        base.puts(con, k, "  xHCI version ");
+                        put4(con, k, cap >> 16);
+                        base.puts(con, k, ", operational registers at ");
+                        base.put_dec(con, k, cap & 255);
+                        base.puts(con, k, "\r\n");
+                    }
+                    at = at2 + size;
+                }
+            }
+        }
+        dev = dev + 1;
+    }
+    if usb == 0 {
+        return base.puts(con, k, "no USB controller on the PCI bus\r\n");
+    }
+    return usb;
+}
