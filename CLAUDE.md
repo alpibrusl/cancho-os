@@ -135,6 +135,11 @@ Rules of the road
   `build/tools/` (text only: a `module` line, `run` made public, `main` left out); `program` in kernel.cho says which word runs
   which. A new one is believed when its answers are the same bytes as the same tool's on another machine (the CI steps do
   that). authority.sh needs build.sh to have run.
+- Quiet on a connection is the other end's only while the kernel listened (#103, docs/network.md section 9): `inet.tcp_listened`
+  takes a gap of more than a second out of `tcp_quiet`, and `network.heard_gap` calls it for every connection at the top of
+  `net_pump` and of `net_poll`, BEFORE `sshd.step` judges five minutes of quiet. Anything new that judges how long a peer has
+  been silent must come after it. `fail busy <n>` computes n million steps with no call of the kernel, to show it
+  (`PCAP=file ./test.sh ...` keeps the frames).
 - The board's own build (docs/build.md): program 8, `cancho build`, is cancho's `compiler/clibuild.cho` (an image by the native
   backend, nothing else), built in like program 5 and not a reader's to run (`changes`); `build ...` is its short name. The tools
   begin at `first_tool()` 9. `@NAME` on a line that runs a program is the words of a file of the top directory (`run.spliced`,

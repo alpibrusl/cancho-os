@@ -29,7 +29,7 @@ pub fn tell[&i, &g](io: &!i Io, args: &g Args) -> [io_write, args] int {
     return n - 1;
 }
 
-// `fail trap|spin|memory|deep|wait`: a program that goes wrong in one of the ways a program can, so that what the kernel
+// `fail trap|spin|memory|deep|wait|busy <n>`: a program that goes wrong in one of the ways a program can (or, `busy`, only asks nothing of the kernel for a long time), so that what the kernel
 // does then can be seen (docs/tools.md): it reads past the end of what it has, which is a trap; or never ends; or
 // asks for memory until there is none, which is a trap too. An owner's command, and the console's.
 fn greedy[&h](heap: &!h Heap, depth: int) -> [heap] int {
@@ -105,7 +105,37 @@ pub fn fail[&h, &i, &g, &f](heap: &!h Heap, args: &g Args, io: &!i Io, fs: &f Fs
         }
         return wait_ever(heap, io, ms);
     }
-    write_bytes(io, "fail trap|spin|memory|deep|wait|draft <path>|later <ms> <path>\n");
+    if arg_count(args) == 3 && same_word(arg(args, 1), "busy") {
+        // `fail busy <n>`: says a line, computes `n` million steps with no call of the kernel, and says another: a program
+        // that asks nothing of the kernel for a long time, as the compiler does (issue #103)
+        var n = 0;
+        let given = arg(args, 2);
+        var i = 0;
+        while i < len(given) && int_of(given[i]) >= '0' && int_of(given[i]) <= '9' && n < 1000000 {
+            n = n * 10 + int_of(given[i]) - '0';
+            i = i + 1;
+        }
+        write_bytes(io, "busy\n");
+        flush_out(io);
+        var x = 1;
+        region r {
+            // (through memory, so that no compiler makes the loop a formula)
+            let cells = alloc_slice[r](4096, 1);
+            var steps = n * 1000000;
+            while steps > 0 {
+                let at = steps & 4095;
+                cells[at] = (cells[at * 7 + 1 & 4095] + steps) & 0xffffffff;
+                steps = steps - 1;
+            }
+            x = cells[1] + cells[2];
+        }
+        if x == 0 {
+            write_bytes(io, "busy, and nothing came of it\n");
+        }
+        write_bytes(io, "busy no more\n");
+        return 0;
+    }
+    write_bytes(io, "fail trap|spin|memory|deep|wait|busy <n>|draft <path>|later <ms> <path>\n");
     return 1;
 }
 
