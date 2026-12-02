@@ -1,0 +1,38 @@
+edition 6;
+
+// clock.cho -- a program of the card asks the kernel the time twice (docs/loaded-programs.md, section 12): the second answer
+// is not before the first, and it says so.
+
+fn main(world: World) -> [] int {
+    let Split { io, ffi, fs, heap, args, net, clock, signals } = split(world);
+    release(signals);
+    release(ffi);
+    release(heap);
+    release(net);
+    release(args);
+    release(fs);
+    var status = 1;
+    var out = io;
+    borrow mut out as &!o in {
+        borrow clock as &c in {
+            let a = clock_ms(c);
+            var x = 1;
+            var i = 0;
+            while i < 3000000 {
+                x = x % 1000 + i;
+                i = i + 1;
+            }
+            let b = clock_ms(c);
+            if a > 0 && b >= a && x > 0 {
+                write_bytes(o, "the clock went on\n");
+                status = 0;
+            } else {
+                write_bytes(o, "the clock did NOT go on\n");
+            }
+        }
+        flush_out(o);
+    }
+    release(out);
+    release(clock);
+    return status;
+}
