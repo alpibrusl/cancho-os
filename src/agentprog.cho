@@ -1,0 +1,461 @@
+edition 14;
+
+module agentprog;
+
+import std.buffer;
+import std.conns;
+import std.json;
+import agent;
+import msg;
+import openai;
+
+// agentprog.cho -- `agent <address> <port> <model> <question>`: cancho-agent's loop as a program of this kernel. A TRIAL, on
+// a branch: cancho-agent is a private repository, so this file is not part of what CI builds. The conversation, the request
+// and the reading of the answer are cancho-agent's (`msg`, `openai`, `agent`), unchanged; what is here is what a program on
+// the board has to bring: one HTTP POST over a connection the kernel lends (`Out`), with no TLS (#56), so the model is one on
+// the same network that speaks OpenAI's chat completions in the clear (Ollama, llama.cpp's server); and two tools the model
+// may use, answered from the files the kernel lends: `read_file` and `list_files`. Nothing is written.
+
+fn say[&i, &t](io: &!i Io, text: &t [byte]) -> [io_write] int {
+    return write_bytes(io, text);
+}
+
+fn say_buffer[&h, &i](heap: &!h Heap, io: &!i Io, b: buffer.Buffer) -> [heap, io_write] int {
+    borrow b as &bb in {
+        write_bytes(io, buffer.bytes(bb));
+    }
+    buffer.drop(heap, b);
+    return 0;
+}
+
+fn number[&t](text: &t [byte]) -> [] int {
+    var v = 0;
+    var i = 0;
+    while i < len(text) && int_of(text[i]) >= 48 && int_of(text[i]) <= 57 && v <= 65535 {
+        v = v * 10 + int_of(text[i]) - 48;
+        i = i + 1;
+    }
+    if i < len(text) || len(text) == 0 {
+        return 0 - 1;
+    }
+    return v;
+}
+
+// Where the head of an HTTP answer ends: the index after the empty line, or -1.
+fn head_end[&t](text: &t [byte]) -> [] int {
+    var i = 0;
+    while i + 3 < len(text) {
+        if int_of(text[i]) == 13 && int_of(text[i + 1]) == 10 && int_of(text[i + 2]) == 13 && int_of(text[i + 3]) == 10 {
+            return i + 4;
+        }
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+
+// One POST of `body` to `/v1/chat/completions`, and the answer's body: (whether it was a 200, the body or what went wrong).
+fn exchange[&h, &o, &a, &b](heap: &!h Heap, up: &o Out(""), host: &a [byte], port: int, body: &b [byte]) -> [heap, net_out(""), conn_read, conn_write] (bool, buffer.Buffer) {
+    var ask = buffer.append(heap, buffer.empty(heap, 256), "POST /v1/chat/completions HTTP/1.0\r\nHost: ");
+    ask = buffer.append(heap, ask, host);
+    ask = buffer.append(heap, ask, "\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: ");
+    ask = buffer.push_nat(heap, ask, len(body));
+    ask = buffer.append(heap, ask, "\r\n\r\n");
+    ask = buffer.append(heap, ask, body);
+    var all = buffer.empty(heap, 4096);
+    var ok = false;
+    var why = "no connection";
+    match tcp_connect(up, host, port) {
+        Dialed::Ok(c) => {
+            var conn = c;
+            why = "the request was not taken";
+            borrow mut conn as &!ch in {
+                var sent = false;
+                borrow ask as &ab in {
+                    // a piece at a time: what the kernel's TCP takes at once is small
+                    let t = buffer.bytes(ab);
+                    var at = 0;
+                    var tries = 0;
+                    while at < len(t) && tries < 200 {
+                        var to = at + 512;
+                        if to > len(t) {
+                            to = len(t);
+                        }
+                        match conn_write(ch, t[at..to]) {
+                            Sent::Wrote(w) => {
+                                at = at + w;
+                                if w == 0 {
+                                    tries = tries + 1;
+                                }
+                            }
+                            Sent::Again => {
+                                tries = tries + 1;
+                            }
+                            Sent::Failed(e) => {
+                                tries = 200;
+                            }
+                        }
+                    }
+                    sent = at == len(t);
+                }
+                var quiet = 0;
+                var more = sent;
+                region r {
+                    let into = alloc_slice[r](4096, byte_of(0));
+                    while more {
+                        match conn_read(ch, into) {
+                            Received::Data(got) => {
+                                all = buffer.append(heap, all, into[0..got]);
+                                quiet = 0;
+                            }
+                            Received::End => {
+                                more = false;
+                                ok = true;
+                            }
+                            Received::Again => {
+                                // a model thinks for a while: asked again, sixty times
+                                quiet = quiet + 1;
+                                more = quiet < 60;
+                                why = "nothing came";
+                            }
+                            Received::Failed(e) => {
+                                quiet = quiet + 1;
+                                more = e == 110 && quiet < 60;
+                                why = "the connection failed";
+                            }
+                        }
+                    }
+                }
+            }
+            conn_close(conn);
+        }
+        Dialed::Failed(e) => {
+        }
+    }
+    buffer.drop(heap, ask);
+    var out = buffer.empty(heap, 16);
+    var have = false;
+    if ok {
+        ok = false;
+        why = "not an HTTP answer";
+        borrow all as &lb in {
+            let t = buffer.bytes(lb);
+            let at = head_end(t);
+            if at > 12 {
+                why = "the server did not answer 200";
+                if int_of(t[9]) == '2' && int_of(t[10]) == '0' && int_of(t[11]) == '0' {
+                    ok = true;
+                }
+                out = buffer.append(heap, out, t[at..len(t)]);
+                have = at < len(t);
+            }
+        }
+    }
+    buffer.drop(heap, all);
+    if !ok && !have {
+        out = buffer.append(heap, out, why);
+    }
+    return (ok, out);
+}
+
+// The text of the string `key` of the JSON object `args`, or nothing.
+fn field[&h, &a, &k](heap: &!h Heap, args: &a [byte], key: &k [byte]) -> [heap] buffer.Buffer {
+    let tape = box_slice(heap, 3 * len(args) + 3, 0);
+    var tape_w = tape;
+    var out = buffer.empty(heap, 16);
+    borrow mut tape_w as &!tw in {
+        let tp = contents(tw);
+        if json.parse(args, tp) >= 0 && json.is_object(tp, 0) {
+            let n = json.get(args, tp, 0, key);
+            if n >= 0 && json.is_string(tp, n) {
+                buffer.drop(heap, out);
+                out = msg.string_of(heap, args, tp, n);
+            }
+        }
+    }
+    unbox_slice(heap, tape_w);
+    return out;
+}
+
+// `read_file`: the first 3,000 bytes of a file of the card.
+fn read_file[&h, &f, &a](heap: &!h Heap, fs: &f Fs(""), args: &a [byte]) -> [heap, fs_read(""), file_read] buffer.Buffer {
+    let path = field(heap, args, "path");
+    var out = buffer.empty(heap, 64);
+    borrow path as &pb in {
+        match open_read(fs, buffer.bytes(pb)) {
+            Opened::Ok(f) => {
+                var file = f;
+                region q {
+                    let room = alloc_slice[q](1000, byte_of(0));
+                    var total = 0;
+                    var more = true;
+                    while more && total < 3000 {
+                        borrow mut file as &!fh in {
+                            match file_read(fh, room) {
+                                Read::Got(n) => {
+                                    out = buffer.append(heap, out, room[0..n]);
+                                    total = total + n;
+                                }
+                                Read::End => {
+                                    more = false;
+                                }
+                                Read::Failed(e) => {
+                                    more = false;
+                                }
+                            }
+                        }
+                    }
+                }
+                file_close(file);
+            }
+            Opened::Failed(e) => {
+                out = buffer.append(heap, out, "error: no file of that name can be read: ");
+                out = buffer.append(heap, out, buffer.bytes(pb));
+            }
+        }
+    }
+    buffer.drop(heap, path);
+    return out;
+}
+
+// `list_files`: the names in a directory of the card, one a line, a directory's with `/` after it; sixty at most.
+fn list_files[&h, &f, &a](heap: &!h Heap, fs: &f Fs(""), args: &a [byte]) -> [heap, fs_read(""), dir_read] buffer.Buffer {
+    var path = field(heap, args, "path");
+    var named = 0;
+    borrow path as &pn in {
+        named = len(buffer.bytes(pn));
+    }
+    if named == 0 {
+        path = buffer.append(heap, path, ".");
+    }
+    var out = buffer.empty(heap, 256);
+    borrow path as &pb in {
+        match open_dir(fs, buffer.bytes(pb)) {
+            DirOpened::Ok(d) => {
+                var dir = d;
+                borrow dir as &dr in {
+                    match dir_list(dr) {
+                        Listing::Ok(opened) => {
+                            var stream = opened;
+                            region q {
+                                let name = alloc_slice[q](255, byte_of(0));
+                                var going = true;
+                                var count = 0;
+                                while going && count < 60 {
+                                    borrow mut stream as &!s in {
+                                        match dir_next(s, name) {
+                                            Listed::Name(n, kind) => {
+                                                out = buffer.append(heap, out, name[0..n]);
+                                                if kind == 2 {
+                                                    out = buffer.append(heap, out, "/");
+                                                }
+                                                out = buffer.append(heap, out, "\n");
+                                                count = count + 1;
+                                            }
+                                            Listed::End => {
+                                                going = false;
+                                            }
+                                            Listed::Failed(e) => {
+                                                going = false;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            dir_list_close(stream);
+                        }
+                        Listing::Failed(e) => {
+                            out = buffer.append(heap, out, "error: the directory cannot be listed");
+                        }
+                    }
+                }
+                dir_close(dir);
+            }
+            DirOpened::Failed(e) => {
+                out = buffer.append(heap, out, "error: no directory of that name: ");
+                out = buffer.append(heap, out, buffer.bytes(pb));
+            }
+        }
+    }
+    buffer.drop(heap, path);
+    return out;
+}
+
+fn is[&a, &b](x: &a [byte], y: &b [byte]) -> [] bool {
+    if len(x) != len(y) {
+        return false;
+    }
+    var i = 0;
+    while i < len(x) {
+        if int_of(x[i]) != int_of(y[i]) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+pub fn run[&h, &g, &f, &i, &o](heap: &!h Heap, args: &g Args, fs: &f Fs(""), io: &!i Io, up: &o Out("")) -> [heap, args, fs_read(""), file_read, dir_read, io_write, net_out(""), conn_read, conn_write] int {
+    if arg_count(args) < 5 {
+        say(io, "agent <address> <port> <model> <question>: a question to a model on the network (OpenAI's chat completions, no TLS), which may read this board's files\n");
+        return 2;
+    }
+    let port = number(arg(args, 2));
+    if port < 1 || port > 65535 {
+        say(io, "agent: a port from 1 to 65535, after an address\n");
+        return 2;
+    }
+    var question = buffer.empty(heap, 256);
+    var a = 4;
+    while a < arg_count(args) {
+        if a > 4 {
+            question = buffer.append(heap, question, " ");
+        }
+        question = buffer.append(heap, question, arg(args, a));
+        a = a + 1;
+    }
+    var tools = msg.empty(heap);
+    tools = msg.push(heap, tools, msg.tool_def(heap, "read_file", "Read a text file of this computer's disk. The path is relative, with upper-case names, for example BOOT.TXT or SRC/TIMER.CHO.", "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"]}"));
+    tools = msg.push(heap, tools, msg.tool_def(heap, "list_files", "List the names in a directory of this computer's disk. The path is relative; . is the top directory.", "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"]}"));
+    var conv = msg.empty(heap);
+    conv = msg.push(heap, conv, msg.text_message(heap, "system", "You run on a small computer whose kernel is cancho-os. Use the tools to look at its files before you answer. Answer in at most three short sentences."));
+    borrow question as &qb in {
+        conv = msg.push(heap, conv, msg.text_message(heap, "user", buffer.bytes(qb)));
+    }
+    buffer.drop(heap, question);
+    var steps = 0;
+    var tokens = 0;
+    var rc = 1;
+    var going = true;
+    while going {
+        steps = steps + 1;
+        var body = buffer.empty(heap, 16);
+        borrow conv as &cb in {
+            borrow tools as &tb in {
+                buffer.drop(heap, body);
+                body = openai.request(heap, arg(args, 3), 1200, buffer.bytes(cb), buffer.bytes(tb));
+            }
+        }
+        var got = false;
+        var m = buffer.empty(heap, 8);
+        var fin = msg.fin_other();
+        borrow body as &bb in {
+            let (ok, out) = exchange(heap, up, arg(args, 1), port, buffer.bytes(bb));
+            borrow out as &ob in {
+                if ok {
+                    let (o3, m3, f3, a3, b3) = openai.reply(heap, buffer.bytes(ob));
+                    got = o3;
+                    buffer.drop(heap, m);
+                    m = m3;
+                    fin = f3;
+                    tokens = tokens + a3 + b3;
+                }
+                if !got {
+                    say(io, "agent: no answer from the model: ");
+                    say(io, buffer.bytes(ob));
+                    say(io, "\n");
+                }
+            }
+            buffer.drop(heap, out);
+        }
+        buffer.drop(heap, body);
+        if !got {
+            buffer.drop(heap, m);
+            going = false;
+        } else {
+            var ncalls = 0;
+            borrow m as &mb in {
+                ncalls = msg.call_count(heap, buffer.bytes(mb));
+            }
+            let d = agent.decide(steps, 6, tokens, 40000, fin, ncalls);
+            if d == agent.d_run_tools() {
+                var results = buffer.empty(heap, 16);
+                var first = true;
+                borrow m as &mb in {
+                    var k = 0;
+                    while k < ncalls {
+                        let (id, name, cargs) = msg.call_at(heap, buffer.bytes(mb), k);
+                        borrow id as &idb in {
+                            borrow name as &nmb in {
+                                borrow cargs as &cab in {
+                                    say(io, "tool: ");
+                                    say(io, buffer.bytes(nmb));
+                                    say(io, " ");
+                                    say(io, buffer.bytes(cab));
+                                    say(io, "\n");
+                                    var r = buffer.empty(heap, 16);
+                                    if is(buffer.bytes(nmb), "read_file") {
+                                        buffer.drop(heap, r);
+                                        r = read_file(heap, fs, buffer.bytes(cab));
+                                    } else if is(buffer.bytes(nmb), "list_files") {
+                                        buffer.drop(heap, r);
+                                        r = list_files(heap, fs, buffer.bytes(cab));
+                                    } else {
+                                        r = buffer.append(heap, r, "error: there is no such tool");
+                                    }
+                                    borrow r as &rb in {
+                                        if first {
+                                            // the assistant's message goes in before the first of its tools' answers
+                                            first = false;
+                                        }
+                                        results = msg.push(heap, results, msg.tool_message(heap, buffer.bytes(idb), buffer.bytes(nmb), buffer.bytes(rb)));
+                                    }
+                                    buffer.drop(heap, r);
+                                }
+                            }
+                        }
+                        buffer.drop(heap, id);
+                        buffer.drop(heap, name);
+                        buffer.drop(heap, cargs);
+                        k = k + 1;
+                    }
+                }
+                conv = msg.push(heap, conv, m);
+                // the results: one message per call, appended in order (as cancho-agent's bin/live_tools.cho appends them)
+                borrow results as &resb in {
+                    let tape = box_slice(heap, 3 * len(buffer.bytes(resb)) + 3, 0);
+                    var tape_w = tape;
+                    borrow mut tape_w as &!tw in {
+                        let tp = contents(tw);
+                        if json.parse(buffer.bytes(resb), tp) >= 0 {
+                            var q = 0;
+                            while q < json.count(tp, 0) {
+                                let node = json.at(tp, 0, q);
+                                let id = msg.string_of(heap, buffer.bytes(resb), tp, json.get(buffer.bytes(resb), tp, node, "id"));
+                                let nm = msg.string_of(heap, buffer.bytes(resb), tp, json.get(buffer.bytes(resb), tp, node, "name"));
+                                let tx = msg.string_of(heap, buffer.bytes(resb), tp, json.get(buffer.bytes(resb), tp, node, "text"));
+                                borrow id as &i1 in {
+                                    borrow nm as &n1 in {
+                                        borrow tx as &t1 in {
+                                            conv = msg.push(heap, conv, msg.tool_message(heap, buffer.bytes(i1), buffer.bytes(n1), buffer.bytes(t1)));
+                                        }
+                                    }
+                                }
+                                buffer.drop(heap, id);
+                                buffer.drop(heap, nm);
+                                buffer.drop(heap, tx);
+                                q = q + 1;
+                            }
+                        }
+                    }
+                    unbox_slice(heap, tape_w);
+                }
+                buffer.drop(heap, results);
+            } else {
+                if d == agent.d_done() {
+                    borrow m as &mb in {
+                        say_buffer(heap, io, msg.text_of(heap, buffer.bytes(mb)));
+                        say(io, "\n");
+                    }
+                    rc = 0;
+                } else {
+                    say(io, "agent: stopped before an answer (too many steps, or too many tokens)\n");
+                }
+                buffer.drop(heap, m);
+                going = false;
+            }
+        }
+    }
+    buffer.drop(heap, conv);
+    buffer.drop(heap, tools);
+    return rc;
+}

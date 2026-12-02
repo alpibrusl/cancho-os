@@ -13,6 +13,7 @@ import programs;
 import sshd;
 import selfhost.clifront;
 import selfhost.clibuild;
+import agentprog;
 import tool_rows;
 
 // run.cho -- how the kernel runs a program: which word of a line names one (`program`), what it may do (`changes`,
@@ -44,7 +45,7 @@ fn same[&r, &s](line: &r [byte], n: int, word: &s [byte]) -> [] bool {
 // reads its input are in `tool_rows`, which build.sh makes from what the compiler says each tool performs
 // (docs/tools.md).
 pub fn first_tool() -> [] int {
-    return 9;
+    return 10;
 }
 
 pub fn program[&r](line: &r [byte], n: int) -> [] int {
@@ -74,6 +75,10 @@ pub fn program[&r](line: &r [byte], n: int) -> [] int {
     }
     if same(line, n, "pages") || n > 6 && same(line, 6, "pages ") {
         return 7;
+    }
+    // 9 `agent`: a trial of cancho-agent's loop (src/agentprog.cho)
+    if same(line, n, "agent") || n > 6 && same(line, 6, "agent ") {
+        return 9;
     }
     var i = 0;
     while i < tool_rows.count() {
@@ -186,6 +191,9 @@ fn inside[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu, 
         }
         if which == 8 {
             return clibuild.run(heap, args, fs, io);
+        }
+        if which == 9 {
+            return agentprog.run(heap, args, fs, io, up);
         }
         if which >= first_tool() {
             return tool_rows.run(which - first_tool(), heap, args, fs, io);
