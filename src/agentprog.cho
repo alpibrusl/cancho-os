@@ -232,7 +232,12 @@ fn read_file[&h, &f, &a](heap: &!h Heap, fs: &f Fs(""), args: &a [byte]) -> [hea
                 }
             }
             Opened::Failed(e) => {
-                out = buffer.append(heap, out, "error: no file of that name can be read: ");
+                if e == 13 {
+                    // (said as it is: the model, and whoever reads its answer, should know the file is there and kept from it)
+                    out = buffer.append(heap, out, "error: the key this runs under may not read: ");
+                } else {
+                    out = buffer.append(heap, out, "error: no file of that name can be read: ");
+                }
                 out = buffer.append(heap, out, buffer.bytes(pb));
             }
         }
@@ -304,7 +309,11 @@ fn list_files[&h, &f, &a](heap: &!h Heap, fs: &f Fs(""), args: &a [byte]) -> [he
                 dir_close(dir);
             }
             DirOpened::Failed(e) => {
-                out = buffer.append(heap, out, "error: no directory of that name: ");
+                if e == 13 {
+                    out = buffer.append(heap, out, "error: the key this runs under may not list: ");
+                } else {
+                    out = buffer.append(heap, out, "error: no directory of that name: ");
+                }
                 out = buffer.append(heap, out, buffer.bytes(pb));
             }
         }

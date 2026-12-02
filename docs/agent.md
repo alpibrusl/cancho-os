@@ -1,7 +1,7 @@
 # An agent on the board
 
-> **Status: slice 1 built (0.0.68), in QEMU on both backends, and run on the real Pi 4 (section 10); an agent's key with
-> grants has not been tried there.** The owner accepted
+> **Status: slice 1 built (0.0.68), in QEMU on both backends, and run on the real Pi 4 (section 10), with an owner's key and
+> with an agent's.** The owner accepted
 > the seven decisions of section 3 as proposed (2026-12-02). A trial of it ran on the real Pi 4 that day (section 2).
 > Section 9 is what building slice 1 found.
 
@@ -192,6 +192,19 @@ Each run's first line named the machine the files go to, and each ended with its
 - **A model's answer is the model's.** The `CONFIG.TXT` answer said the file names "a 8MB kernel image", which it does not:
   the file was read whole (488 bytes, not cut) and the model made that up. The board says what was read and how much; it
   does not judge what the model then says. This model has 4 billion parameters; a larger one was not tried.
-- **Not done: an agent's key.** A line of `KEYS.TXT` with `net:` for the model and `read:` for one directory, shown reading
-  nothing else, needs the board's `KEYS.TXT` changed, which is the owner's to allow. In QEMU a key with no `net:` grant is
-  shown refused (section 9); a key with a `read:` grant running `agent` has not been shown anywhere.
+- **An agent's key** (a throwaway one, on a `KEYS.TXT` the owner allowed for the test and removed after): one line,
+  `net:<the model>:11434 read:BOARD`.
+
+  | the key's `agent` was asked to | the tool's line | what the model was given |
+  |---|---|---|
+  | list `BOARD` | `list_files BOARD`, 17 bytes | the two names |
+  | read `BOOT.TXT` | `read_file BOOT.TXT`, 49 bytes | an error, and no byte of the file (28 bytes) |
+  | list `SRC` | `list_files SRC`, 37 bytes | an error, and no name |
+  | reach the same machine on another port | none | `refused: net.not-granted`, then `agent.no-model`, and no request |
+
+  The record has a line for each connection under that key, and `net-refused` for the last. The same key's `cat BOOT.TXT`
+  is `io.permission-denied`, as before this program existed. After `remove KEYS.TXT` the key is refused at login. The
+  board keeps what `KEYS.TXT` held as a version in `OLD` (a public key that opens nothing now); `purge` is the console's.
+- **The tool's errors said "no file of that name" for a file the key may not read.** They say now that the key may not
+  read it (`e == 13`), so that a model, and a person reading its answer, are not told a file is absent when it is kept
+  from them. Changed after the run above; shown by the build, not yet by a test.
