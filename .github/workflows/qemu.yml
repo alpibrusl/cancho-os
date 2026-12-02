@@ -52,6 +52,7 @@ jobs:
           /tmp/cancho-out/cancho test tests/inet_test.cho src/inet.cho --std
           # TCP: whole conversations against segments the second implementation built, with the time made up
           /tmp/cancho-out/cancho test tests/tcp_test.cho src/inet.cho --std
+          /tmp/cancho-out/cancho test tests/user_test.cho src/user.cho --std
           # who may log in: lines of a keys file, with keys ssh-keygen made
           /tmp/cancho-out/cancho test tests/keys_test.cho src/keys.cho src/clock.cho --std
           /tmp/cancho-out/cancho test tests/clock_test.cho src/clock.cho --std
