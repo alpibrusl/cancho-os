@@ -904,6 +904,9 @@ jobs:
         # third is not let in; and after a restart the host key on the disk is the host key.
         run: |
           ssh-keygen -q -t ed25519 -N "" -C "a reader" -f /tmp/readerkey
+          # (the third key is made here: until 0.0.75 this step named /tmp/stranger before any step had made it, and "not let
+          # in" passed because there was no such file, not because the kernel refused a key)
+          ssh-keygen -q -t ed25519 -N "" -C "a stranger" -f /tmp/stranger
           for img in fat32 fat16; do
             cp $img.img k-$img.img
             ./keys.sh k-$img.img /tmp/sshkey /tmp/readerkey /tmp/stranger > keys-$img.txt 2>&1 || { cat keys-$img.txt; exit 1; }
@@ -1222,7 +1225,7 @@ jobs:
           grep -q "^ssh: > bye" ssh.txt
           test "$(grep -c "a kernel written in cancho" ssh.txt)" = 1
           grep -q "^tcp: 0 open" ssh.txt
-          ssh-keygen -q -t ed25519 -N "" -f /tmp/stranger
+          [ -f /tmp/stranger ] || ssh-keygen -q -t ed25519 -N "" -f /tmp/stranger
           MACHINE=virt SSHKEY=/tmp/stranger SSHCMD=about ./test.sh 'net up' 'net ssh on' net > nossh.txt; cat nossh.txt
           grep -q "^ssh: .*Permission denied" nossh.txt
           ! grep -q "a kernel written in cancho" nossh.txt
