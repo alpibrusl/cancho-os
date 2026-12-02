@@ -135,14 +135,16 @@ Rules of the road
   `build/tools/` (text only: a `module` line, `run` made public, `main` left out); `program` in kernel.cho says which word runs
   which. A new one is believed when its answers are the same bytes as the same tool's on another machine (the CI steps do
   that). authority.sh needs build.sh to have run.
-- A program that is not part of the image (docs/loaded-programs.md, sections 9 and 10): `user NAME.ELF` is `src/loaded.cho`. The
+- A program that is not part of the image (docs/loaded-programs.md, sections 9 to 11): a line whose first word is `NAME.ELF`
+  is program `run.of_the_card()`, and `run.inside` calls `loaded.turn` for it instead of lending the kernel as a system. The
   file is an ELF made by `cancho build --program` and `board/program.ld`, at 0x4000000000 (never an address the kernel has
   anything at). `src/user.cho` is pure and must stay so: it judges the file, answers `span` (EVERY pointer a program gives
-  goes through it; a call's bytes are copied, never used in place), and computes the tables' entries. The four "from a
-  program" entries of `board/boot.S` lead to the compiler's `cancho_el0_left`; the kernel's own interrupts stay masked.
-  At each tick taken from a program the network is turned (only with a link up: without the guard the kernel trapped).
-  `./loaded.sh` with `tests/loaded/` is the judge (sixteen checks, counted in CI), and `tests/loaded/make.py` makes the
-  files that misbehave.
+  goes through it; a call's bytes are copied, never used in place), and computes the tables' entries. A turn ends at the
+  timer's tick (the four "from a program" entries of `board/boot.S` lead to the compiler's `cancho_el0_left`; the kernel's
+  own interrupts stay masked), at a call that must wait, at its end, or at a fault, and the state goes in the block's
+  first word as a built-in program's does. The shared second-level table is a page of the staging memory
+  (`loaded.shared`: 0x7f0000 into it; keep the input and the kept line clear of it). `./loaded.sh` with `tests/loaded/` is
+  the judge (nineteen checks, counted in CI), and `tests/loaded/make.py` makes the files that misbehave.
 - An agent's loop as a program (docs/agent.md): program 9, `agent`, is `src/agentprog.cho` over cancho-agent's `msg`, `openai`
   and `agent` modules, which build.sh copies from `AGENT` (default `../cancho-agent`; CI pins `AGENT_REF`) into `build/agent`.
   It reads and connects out and writes nothing: keep its row that way, and any tool that changes something is a decision of the

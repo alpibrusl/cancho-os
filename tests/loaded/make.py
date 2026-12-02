@@ -12,7 +12,7 @@ page of data. They are written as words of machine code, since cancho has no way
   XDATA.ELF   jumps into its data
   PRIV.ELF    reads a register that is the kernel's (sctlr_el1)
   MASK.ELF    masks interrupts, then loops for ever
-  KPTR.ELF    asks the kernel to print 64 bytes at KERNEL-ADDRESS, and ends with what the kernel answered
+  KPTR.ELF    asks the kernel to print 64 bytes at KERNEL-ADDRESS, and ends with what the kernel answered, less than nothing made more
   BADW.ELF    a file whose code part says it is written and executed
   NOELF.ELF   not a program at all
 """
@@ -66,7 +66,7 @@ files = {
     'XDATA': address(1, BASE + 0x2000) + [0xd61f0020],                      # br x1
     'PRIV': [0xd5381000] + END,                                            # mrs x0, sctlr_el1
     'MASK': [0xd50342df] + LOOP,                                           # msr daifset, #2
-    'KPTR': address(0, kernel) + [movz(1, 64, 0), movz(8, 1, 0), SVC] + END,
+    'KPTR': address(0, kernel) + [movz(1, 64, 0), movz(8, 1, 0), SVC, 0xcb0003e0] + END,   # then neg x0, x0
 }
 for name, code in files.items():
     open('%s/%s.ELF' % (out, name), 'wb').write(elf(code))

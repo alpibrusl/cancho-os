@@ -5,32 +5,40 @@ module loaded;
 import base;
 import disk;
 import fat;
-import network;
-import timer;
+import ksys;
 import user;
 
-// loaded.cho -- a program that is not part of the kernel's image, run (docs/loaded-programs.md, slice 2 and section 9):
-// a file of the card's top directory is judged (`user.judge`), given 64 MB of its own, laid out there, mapped at the
-// one address every program has, and entered at the processor's level for programs, EL0 (`cpu_run_el0`). It comes
-// back when it asks for something (`svc`), when it does what it may not (a fault, which ends it alone), or when the
-// timer says its time is over (so a program that asks nothing is still taken back).
+// loaded.cho -- a program that is not part of the kernel's image (docs/loaded-programs.md, sections 9 to 11): a file of
+// the card's top directory, judged (`user.judge`), laid out in a block of its own, mapped at the one address every
+// program has, and entered at the processor's level for programs, EL0 (`cpu_run_el0`).
 //
-// SLICE 2: it runs while the shell waits, and four of its calls are answered: how many arguments (one), what it
-// writes, a flush, and that it has ended. Every other call is answered "not here yet" (38). No program of the
-// kernel's own runs meanwhile, so its block is taken where one would be placed and is in no table.
+// It is a program of the table like any other (run.cho): `turn` is what `run.inside` does for it in place of lending
+// the kernel as a system. One call of `turn` runs the program until the timer takes the processor back (then it is
+// "waiting", due at once, and the shell's loop serves everything else before it is entered again), until a call of
+// its that must wait, until it ends, or until it does what it may not, which ends it alone.
+//
+// The block: its first words are the state the table reads, as a built-in program's are (0 fresh, 1 running, 2 ended
+// and at 8 its value, 3 failed and at 8 why and at 16 where, 4 waiting); at 1024 the 102 words `cpu_run_el0` keeps
+// (the program's registers while it is not running); from 2 MB the program's 60 MB (`user.room`); after them its
+// tables. The program can reach the 60 MB and nothing else.
 
-// Where the 64 MB are: the first block of the programs' low range, which the caller has seen is free.
-fn block[&s](k: &!s [int]) -> [] int {
-    return k[14] + 0x2a100000;
+fn later() -> [] int {
+    return 0 - 9223372036854775807 - 1;
 }
 
-// The second-level table, and the third-level ones after it, are past the program's 60 MB, where it cannot reach.
-fn tables[&s](k: &!s [int]) -> [] int {
-    return block(k) + user.room();
+fn memory(at: int) -> [] int {
+    return at + 0x200000;
 }
 
-fn say[&mc, &s, &t](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], text: &t [byte]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
-    return base.puts(con, k, text);
+fn tables(at: int) -> [] int {
+    return memory(at) + user.room();
+}
+
+// The second-level table every program's addresses go through: one page of the staging memory nothing else uses
+// (between a program's input and the kept line, docs/memory.md). The kernel's top table points at it from the start
+// (kernel.cho, `memory_map`); it holds the entries of the program that is running, and nothing while none is.
+pub fn shared[&s](k: &!s [int]) -> [] int {
+    return k[14] + 0x820000 + 0x7f0000;
 }
 
 // The file `name` of the top directory: its first cluster and its length into `o[3]` and `o[4]`. True if it is there.
@@ -110,11 +118,11 @@ fn piece[&mv, &md, &s, &i, &b](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..
 
 // The program's memory emptied (no program reads what another left), its parts read into it from the file, and its
 // tables written. 0, or 1 if the disk failed.
-fn laid[&mv, &md, &ps, &s, &i, &b](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), progs: &!ps Mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), k: &!s [int], info: &i [int], head: &b [byte], first: int, size: int) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
-    let at = block(k);
+fn laid[&mv, &md, &ps, &s, &i, &b](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), progs: &!ps Mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), k: &!s [int], info: &i [int], head: &b [byte], first: int, size: int, at: int) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+    let mem = memory(at);
     var a = 0;
     while a < user.room() {
-        mmio_write64(progs, at + a, 0);
+        mmio_write64(progs, mem + a, 0);
         a = a + 8;
     }
     var bad = 0;
@@ -125,7 +133,7 @@ fn laid[&mv, &md, &ps, &s, &i, &b](vio: &!mv Mmio("0xa000000..0xa004000,0x3f3000
         while p < user.headers(head) && bad == 0 {
             if user.part(head, size, p, work) == 0 && work[0] == 1 {
                 let offset = work[1];
-                let dest = at + work[2] - user.base();
+                let dest = mem + work[2] - user.base();
                 let n = work[3];
                 var done = 0;
                 while done < n && bad == 0 {
@@ -148,17 +156,17 @@ fn laid[&mv, &md, &ps, &s, &i, &b](vio: &!mv Mmio("0xa000000..0xa004000,0x3f3000
         }
         // the tables: the second-level one, then a third-level one for each 2 MB the file's parts are in
         let n = user.fine(head, size, work);
-        let t = tables(k);
+        let t = tables(at);
         var i = 0;
         while i < 512 {
-            mmio_write64(progs, t + i * 8, user.second(i, at, t, n));
+            mmio_write64(progs, t + i * 8, user.second(i, mem, t, n));
             i = i + 1;
         }
         var f = 0;
         while f < n {
             i = 0;
             while i < 512 {
-                mmio_write64(progs, t + (1 + f) * 4096 + i * 8, user.third(head, size, f, i, at, work));
+                mmio_write64(progs, t + (1 + f) * 4096 + i * 8, user.third(head, size, f, i, mem, work));
                 i = i + 1;
             }
             f = f + 1;
@@ -167,37 +175,32 @@ fn laid[&mv, &md, &ps, &s, &i, &b](vio: &!mv Mmio("0xa000000..0xa004000,0x3f3000
     return bad;
 }
 
-// What the program wrote, `n` bytes from `ptr` of its addresses, to whoever ran it: how many, or -14 if they are not
-// all its own (EFAULT).
-fn written[&mc, &ps, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), progs: &ps Mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), k: &!s [int], ptr: int, n: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000")] int {
-    let from = user.span(ptr, n);
-    if from < 0 {
-        return 0 - 14;
-    }
-    var i = 0;
-    while i < n {
-        let c = mmio_read8(progs, block(k) + from + i);
-        if c == 10 {
-            base.putc(con, k, 13);
-        }
-        base.putc(con, k, c);
-        i = i + 1;
-    }
-    return n;
+// What a line that is not a command says it ran: the refusal, as every command of this kernel gives one.
+fn refused[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], code: &static [byte], rule: &static [byte], message: &static [byte]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+    base.puts(con, k, "{\"ok\":false,\"command\":\"run\",\"schema\":\"program.v1\",\"error\":{\"code\":\"");
+    base.puts(con, k, code);
+    base.puts(con, k, "\",\"rule\":\"");
+    base.puts(con, k, rule);
+    base.puts(con, k, "\",\"message\":\"");
+    base.puts(con, k, message);
+    return base.puts(con, k, "\"}}\r\n");
 }
 
-// `user NAME.ELF`: the program run to its end. Its value, or minus why it did not run or was ended: 1 no such file,
-// 2 not a program, 3 the disk failed, 4 a fault, 5 it did not end in the time it has.
-pub fn run[&mc, &mi, &mv, &md, &mt, &ps, &f, &s, &r, &mu, &nn, &nf, &nr, &nw, &nt, &ng, &nh](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), irq: &!mi Mmio("0x8000000..0x8000420,0x8010000..0x8010014,0x40000040..0x40000064,0xff841000..0xff842014,0x107fff9000..0x107fffa014"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), tab: &!mt Mmio("0x800000..0x808000,0x809000..0x810000,0x40800000..0x40808000,0x40809000..0x40810000"), progs: &!ps Mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), cpu: &!f Cpu, k: &!s [int], name: &r [byte], bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), ns: &!nn [int], frame: &!nf [byte], reply: &!nr [byte], wire: &!nw [byte], tcp: &!nt [int], bufs: &!ng [byte], inbox: &!nh [byte]) -> [cpu("cntfrq_el0"), cpu("cntv_ctl_el0"), cpu("cntv_cval_el0"), cpu("cntvct_el0"), cpu("el0"), cpu("tlbi_vmalle1"), mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x8000000..0x8000420,0x8010000..0x8010014,0x40000040..0x40000064,0xff841000..0xff842014,0x107fff9000..0x107fffa014"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), mmio("0x800000..0x808000,0x809000..0x810000,0x40800000..0x40808000,0x40809000..0x40810000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
-    var answer = 0 - 1;
+// A program just started: its file found (the line's first word), judged and laid out, its registers made. 0, or 1
+// when there is nothing to run, which has been said.
+fn begun[&mc, &mv, &md, &ps, &s, &l](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), progs: &!ps Mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), k: &!s [int], line: &l [byte], at: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+    var n = 0;
+    while n < k[4266] && n < len(line) && int_of(line[n]) != ' ' {
+        n = n + 1;
+    }
+    var bad = 1;
     region r {
         let info = alloc_slice[r](fat.facts(), 0);
         let o = alloc_slice[r](12, 0);
         let head = alloc_slice[r](user.head_room(), byte_of(0));
         let work = alloc_slice[r](6, 0);
-        let regs = alloc_slice[r](102, 0);
-        if !found(vio, dma, k, info, o, name) {
-            say(con, k, "{\"ok\":false,\"command\":\"user\",\"error\":{\"code\":\"NOT_FOUND\",\"rule\":\"loaded.no-such-file\",\"message\":\"no file of that name in the top directory\"}}\r\n");
+        if !found(vio, dma, k, info, o, line[0..n]) {
+            refused(con, k, "NOT_FOUND", "loaded.no-such-file", "no program file of that name in the top directory");
         } else {
             let first = o[3];
             let size = o[4];
@@ -205,92 +208,153 @@ pub fn run[&mc, &mi, &mv, &md, &mt, &ps, &f, &s, &r, &mu, &nn, &nf, &nr, &nw, &n
             if read > size {
                 read = size;
             }
-            let got = piece(vio, dma, k, info, first, size, 0, head[0..read]);
-            if got != read {
-                answer = 0 - 3;
-                say(con, k, "{\"ok\":false,\"command\":\"user\",\"error\":{\"code\":\"FAILED\",\"rule\":\"loaded.disk\",\"message\":\"the file could not be read\"}}\r\n");
+            if piece(vio, dma, k, info, first, size, 0, head[0..read]) != read {
+                refused(con, k, "FAILED", "loaded.disk", "the file could not be read");
             } else if user.judge(head[0..read], size, work) != 0 {
-                answer = 0 - 2;
-                say(con, k, "{\"ok\":false,\"command\":\"user\",\"error\":{\"code\":\"INVALID_ARGS\",\"rule\":\"loaded.not-a-program\",\"message\":\"the file is not a program for this system\",\"why\":");
-                base.put_dec(con, k, user.judge(head[0..read], size, work));
-                say(con, k, "}}\r\n");
-            } else if laid(vio, dma, progs, k, info, head[0..read], first, size) != 0 {
-                answer = 0 - 3;
-                say(con, k, "{\"ok\":false,\"command\":\"user\",\"error\":{\"code\":\"FAILED\",\"rule\":\"loaded.disk\",\"message\":\"the file could not be read\"}}\r\n");
+                refused(con, k, "INVALID_ARGS", "loaded.not-a-program", "the file is not a program for this system");
+            } else if laid(vio, dma, progs, k, info, head[0..read], first, size, at) != 0 {
+                refused(con, k, "FAILED", "loaded.disk", "the file could not be read");
             } else {
-                // the one entry of the top table that is a program's: its second-level table, for as long as it runs
-                let slot = k[14] + 0x800000 + (user.base() >> 30) * 8;
-                mmio_write64(tab, slot, tables(k) | 3);
-                cpu_do(cpu, "tlbi_vmalle1");
-                regs[32] = user.entry(head[0..read]);
-                regs[31] = user.stack_to();
-                var going = true;
-                var ticks = 0;
-                var how = 0;
-                while going {
-                    let why = cpu_run_el0(cpu, "el0", regs);
-                    if why == 1 {
-                        // its time is over: the tick is taken as the kernel takes every tick, what has come from the network is
-                        // answered (so the board is not deaf while a program computes: #114), and it goes on, for five seconds
-                        timer.poll(cpu, irq, k);
-                        if k[10] != 0 {
-                            // (only with a link up, as the kernel's own loop does: with none there is no state to turn)
-                            network.net_pump(bus, vio, dma, k, ns, frame, reply, wire, tcp, bufs, inbox, base.uptime_ms(cpu), cpu_read(cpu, "cntvct_el0"));
-                        }
-                        ticks = ticks + 1;
-                        if ticks > 500 {
-                            going = false;
-                            how = 5;
-                        }
-                    } else if why == 0 && regs[34] >> 26 & 63 == 21 {
-                        let op = regs[8];
-                        if op == 1000 {
-                            going = false;
-                            answer = regs[0];
-                        } else if op == 1001 {
-                            regs[0] = 1;
-                        } else if op == 1 || op == 2 {
-                            regs[0] = written(con, progs, k, regs[0], regs[1]);
-                        } else if op == 4 {
-                            regs[0] = 0;
-                        } else {
-                            regs[0] = 0 - 38;
-                        }
-                    } else {
-                        going = false;
-                        how = 4;
-                    }
+                var i = 0;
+                while i < 102 {
+                    mmio_write64(progs, at + 1024 + i * 8, 0);
+                    i = i + 1;
                 }
-                mmio_write64(tab, slot, 0);
-                cpu_do(cpu, "tlbi_vmalle1");
-                if how == 4 {
-                    answer = 0 - 4;
-                    say(con, k, "{\"ok\":false,\"command\":\"user\",\"error\":{\"code\":\"FAILED\",\"rule\":\"loaded.fault\",\"message\":\"the program did what it may not, and was ended\",\"class\":");
-                    base.put_dec(con, k, regs[34] >> 26 & 63);
-                    say(con, k, ",\"at\":\"0x");
-                    base.put_hex(con, k, regs[32]);
-                    say(con, k, "\",\"address\":\"0x");
-                    base.put_hex(con, k, regs[35]);
-                    say(con, k, "\"}}\r\n");
-                } else if how == 5 {
-                    answer = 0 - 5;
-                    say(con, k, "{\"ok\":false,\"command\":\"user\",\"error\":{\"code\":\"FAILED\",\"rule\":\"loaded.time\",\"message\":\"the program asked nothing for five seconds, and was ended\",\"at\":\"0x");
-                    base.put_hex(con, k, regs[32]);
-                    say(con, k, "\"}}\r\n");
-                } else {
-                    say(con, k, "{\"ok\":true,\"command\":\"user\",\"schema\":\"user.v1\",\"value\":");
-                    if answer < 0 {
-                        say(con, k, "-");
-                        base.put_dec(con, k, 0 - answer);
-                    } else {
-                        base.put_dec(con, k, answer);
-                    }
-                    say(con, k, ",\"ticks\":");
-                    base.put_dec(con, k, ticks);
-                    say(con, k, "}\r\n");
-                }
+                mmio_write64(progs, at + 1024 + 31 * 8, user.stack_to());
+                mmio_write64(progs, at + 1024 + 32 * 8, user.entry(head[0..read]));
+                bad = 0;
             }
         }
     }
-    return answer;
+    return bad;
+}
+
+// One turn of the program in the block at `at` (see the top of this file). Answers the block's state, as it has just
+// written it.
+pub fn turn[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu, &nn, &nf, &nr, &nw, &nt, &ng, &nh, &ni, &nb, &no, &ps](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), stage: &!mg Mmio("0x820000..0x1020000,0x40820000..0x41020000"), pm: &!mk Mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028"), cpu: &!cq Cpu, k: &!s [int], line: &!l [byte], h: &!hd [int], io: &!i Io, args: &g Args, fs: &f Fs(""), heap: &!hp Heap, which: int, clk: &ck Clock, bus: &!nu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), ns: &!nn [int], frame: &!nf [byte], reply: &!nr [byte], wire: &!nw [byte], tcp: &!nt [int], bufs: &!ng [byte], inbox: &!nh [byte], si: &!ni [int], sb: &!nb [byte], up: &no Out(""), progs: &!ps Mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), at: int, size: int) -> [cpu("cntv_cval_el0"), cpu("el0"), cpu("tlbi_vmalle1"), mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), heap, mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028"), cpu("cntfrq_el0"), cpu("cntvct_el0")] int {
+    if size < memory(0) + user.room() + 0x100000 {
+        refused(con, k, "INVALID_ARGS", "loaded.memory", "a program file needs a block of 64 MB or more");
+        mmio_write64(progs, at + 8, 1);
+        mmio_write64(progs, at, 2);
+        return 2;
+    }
+    if mmio_read64(progs, at) == 0 {
+        if begun(con, vio, dma, progs, k, line, at) != 0 {
+            mmio_write64(progs, at + 8, 1);
+            mmio_write64(progs, at, 2);
+            return 2;
+        }
+    }
+    mmio_write64(progs, at, 1);
+    var state = 1;
+    region r {
+        let regs = alloc_slice[r](102, 0);
+        let buf = alloc_slice[r](4096, byte_of(0));
+        var i = 0;
+        while i < 102 {
+            regs[i] = mmio_read64(progs, at + 1024 + i * 8);
+            i = i + 1;
+        }
+        // the program's addresses are its own, for as long as it is inside
+        let l2 = shared(k);
+        i = 0;
+        while i < 512 {
+            mmio_write64(stage, l2 + i * 8, mmio_read64(progs, tables(at) + i * 8));
+            i = i + 1;
+        }
+        cpu_do(cpu, "tlbi_vmalle1");
+        while state == 1 {
+            let why = cpu_run_el0(cpu, "el0", regs);
+            if why == 1 {
+                // The timer: its line is taken down by moving the time it waits for (the shell's loop counts the tick, from
+                // the counter: timer.cho), and the program has had its turn: it is due again at once, and counted.
+                cpu_write(cpu, "cntv_cval_el0", cpu_read(cpu, "cntvct_el0") + k[4]);
+                ksys.took(cpu, k);
+                state = 4;
+            } else if why == 0 && regs[34] >> 26 & 63 == 21 {
+                let op = regs[8];
+                var answer = 0 - 38;
+                if op == 1000 {
+                    mmio_write64(progs, at + 8, regs[0]);
+                    state = 2;
+                } else if op == 1001 {
+                    answer = ksys.arguments(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb);
+                } else if op == 1 || op == 2 || op == 5 {
+                    // what the program names is copied: at most a buffer's worth at a time, which a short answer says
+                    var ptr = regs[0];
+                    var n = regs[1];
+                    if op == 5 {
+                        ptr = regs[1];
+                        n = regs[2];
+                    }
+                    if n > 4096 {
+                        n = 4096;
+                    }
+                    let from = user.span(ptr, n);
+                    if from < 0 {
+                        answer = 0 - 14;
+                    } else if op == 5 {
+                        answer = ksys.argument(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], buf[0..n]);
+                        var j = 0;
+                        while answer != later() && j < answer && j < n {
+                            mmio_write8(progs, memory(at) + from + j, int_of(buf[j]));
+                            j = j + 1;
+                        }
+                    } else {
+                        var j = 0;
+                        while j < n {
+                            buf[j] = byte_of(mmio_read8(progs, memory(at) + from + j));
+                            j = j + 1;
+                        }
+                        if op == 1 {
+                            answer = ksys.out(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, buf[0..n]);
+                        } else {
+                            answer = ksys.err(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, buf[0..n]);
+                        }
+                    }
+                } else if op == 4 {
+                    answer = ksys.flush(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb);
+                }
+                if state == 1 {
+                    if answer == later() {
+                        // it must wait: the call is asked again when it is entered again, with what it asked
+                        regs[32] = regs[32] - 4;
+                        state = 4;
+                    } else {
+                        regs[0] = answer;
+                    }
+                }
+            } else {
+                // It did what it may not. Why, as the table says it of every program: 3 when the address is the gap
+                // below its stack; 1 when it is the trap the compiler writes for a failed check (`udf #0xc11f`, an
+                // instruction no processor has: class 0, and that word where it stopped); 4 otherwise. And where it was.
+                var cause = 4;
+                let pc = user.span(regs[32], 4);
+                if regs[34] >> 26 & 63 == 0 && pc >= 0 && mmio_read32(progs, memory(at) + pc) == 0xc11f {
+                    cause = 1;
+                }
+                if regs[34] >> 26 & 63 == 36 && regs[35] >= user.top() && regs[35] < user.stack_from() {
+                    cause = 3;
+                }
+                mmio_write64(progs, at + 8, cause);
+                mmio_write64(progs, at + 16, regs[32]);
+                mmio_write64(progs, at + 24, regs[34] >> 26 & 63);
+                mmio_write64(progs, at + 32, regs[35]);
+                state = 3;
+            }
+        }
+        i = 0;
+        while i < 512 {
+            mmio_write64(stage, l2 + i * 8, 0);
+            i = i + 1;
+        }
+        cpu_do(cpu, "tlbi_vmalle1");
+        i = 0;
+        while i < 102 {
+            mmio_write64(progs, at + 1024 + i * 8, regs[i]);
+            i = i + 1;
+        }
+    }
+    mmio_write64(progs, at, state);
+    return state;
 }
