@@ -6,7 +6,7 @@ name: release image
 on: [push, pull_request]
 env:
   CANCHO_REF: main
-  SSH_REF: e2e8386d29e1d182ff7349d66cf8b2ea9692f311
+  SSH_REF: 99a44adb0e419e8112dc17bafcefc9bf5f00c8e6
   TOOLS_REF: cc18da95bcbd11dd5b9e0bb7f4307b36bb824387
   AGENT_REF: a0b81febd39936b72bb60104c3b2e7c291f92a7f
   # cancho-oci (alpibrusl/cancho-oci) at one commit; it is built with the compiler its own cancho.toml pins

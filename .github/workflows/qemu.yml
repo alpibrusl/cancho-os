@@ -4,7 +4,7 @@ env:
   # cancho's bare-metal target (`--target aarch64-none-elf`, alpibrusl/cancho#826) is on its main branch
   CANCHO_REF: main
   # cancho-ssh (docs/ssh.md) is taken at one commit: a newer one is a change to try, not to drift into
-  SSH_REF: e2e8386d29e1d182ff7349d66cf8b2ea9692f311
+  SSH_REF: 99a44adb0e419e8112dc17bafcefc9bf5f00c8e6
   # cancho-tools (docs/tools.md), the same way
   TOOLS_REF: cc18da95bcbd11dd5b9e0bb7f4307b36bb824387
   # cancho-agent (docs/agent.md), the same way
