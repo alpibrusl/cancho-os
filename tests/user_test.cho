@@ -1,0 +1,331 @@
+import std.test;
+import user;
+
+// `user` with no disk and no processor under it. The header is a real one: the first 232 bytes of
+// tests/probes/bare_program.cho of the compiler, built `--program` by its native backend and linked by `ld.lld -T
+// board/program.ld` (85,752 bytes). What it must mean is `llvm-readelf -h -l`'s reading of that file, written here as
+// numbers: entry 0x4000000028; three parts, code at 0x4000000000 (file 0x10000, 0x20e8 bytes), constants at
+// 0x4000003000 (0x13000, 0xb0), data at 0x4000004000 (0x14000, none in the file, 0x42e8 in memory).
+
+fn digit(c: int) -> [] int {
+    if c >= '0' && c <= '9' {
+        return c - '0';
+    }
+    return c - 'a' + 10;
+}
+
+fn set[&b, &s](buf: &!b [byte], hex: &s [byte]) -> [] int {
+    var i = 0;
+    while i * 2 + 1 < len(hex) {
+        buf[i] = byte_of(digit(int_of(hex[i * 2])) * 16 + digit(int_of(hex[i * 2 + 1])));
+        i = i + 1;
+    }
+    return i;
+}
+
+fn real() -> [] &static [byte] {
+    return "7f454c460201010000000000000000000200b7000100000028000000400000004000000000000000f84c010000000000000000004000380003004000080006000100000005000000000001000000000000000000400000000000000040000000e820000000000000e82000000000000000000100000000000100000004000000003001000000000000300000400000000030000040000000b000000000000000b000000000000000000001000000000001000000060000000040010000000000004000004000000000400000400000000000000000000000e8420000000000000000010000000000";
+}
+
+fn size() -> [] int {
+    return 85752;
+}
+
+fn put64[&b](buf: &!b [byte], at: int, v: int) -> [] int {
+    var i = 0;
+    while i < 8 {
+        buf[at + i] = byte_of(v >> i * 8 & 255);
+        i = i + 1;
+    }
+    return 0;
+}
+
+// ── a real file ──
+
+fn test_a_program_made_by_the_compiler_is_one() -> [] int {
+    region a {
+        let head = alloc_slice[a](232, byte_of(0));
+        let out = alloc_slice[a](6, 0);
+        test.assert_eq(set(head, real()), 232);
+        test.assert_eq(user.check(head, size()), 0);
+        test.assert_eq(user.judge(head, size(), out), 0);
+        test.assert_eq(user.headers(head), 3);
+        test.assert_eq(user.entry(head), 0x4000000028);
+    }
+    return 0;
+}
+
+fn part_is[&b, &o](head: &b [byte], out: &!o [int], i: int, offset: int, vaddr: int, filesz: int, memsz: int, kind: int) -> [] int {
+    test.assert_eq(user.part(head, size(), i, out), 0);
+    test.assert_eq(out[0], 1);
+    test.assert_eq(out[1], offset);
+    test.assert_eq(out[2], vaddr);
+    test.assert_eq(out[3], filesz);
+    test.assert_eq(out[4], memsz);
+    test.assert_eq(out[5], kind);
+    return 0;
+}
+
+fn test_its_parts_are_the_ones_llvm_readelf_reads() -> [] int {
+    region a {
+        let head = alloc_slice[a](232, byte_of(0));
+        let out = alloc_slice[a](6, 0);
+        set(head, real());
+        part_is(head, out, 0, 0x10000, 0x4000000000, 0x20e8, 0x20e8, 1);
+        part_is(head, out, 1, 0x13000, 0x4000003000, 0xb0, 0xb0, 2);
+        part_is(head, out, 2, 0x14000, 0x4000004000, 0, 0x42e8, 3);
+        test.assert_eq(user.part(head, size(), 3, out), user.bad_part());
+        test.assert_eq(user.part(head, size(), 0 - 1, out), user.bad_part());
+    }
+    return 0;
+}
+
+// ── files that are not programs ──
+
+fn test_what_is_not_an_executable_for_this_processor_is_refused() -> [] int {
+    region a {
+        let head = alloc_slice[a](232, byte_of(0));
+        let out = alloc_slice[a](6, 0);
+        set(head, real());
+        test.assert_eq(user.check(head[0..63], size()), user.not_elf());
+        test.assert_eq(user.check(head, 63), user.not_elf());
+        head[0] = byte_of(126);
+        test.assert_eq(user.check(head, size()), user.not_elf());
+        set(head, real());
+        // 32 bits; most byte first; an object, not an executable; another processor (62 is x86-64)
+        head[4] = byte_of(1);
+        test.assert_eq(user.check(head, size()), user.not_for_here());
+        set(head, real());
+        head[5] = byte_of(2);
+        test.assert_eq(user.check(head, size()), user.not_for_here());
+        set(head, real());
+        head[16] = byte_of(1);
+        test.assert_eq(user.check(head, size()), user.not_for_here());
+        set(head, real());
+        head[18] = byte_of(62);
+        test.assert_eq(user.check(head, size()), user.not_for_here());
+        test.assert_eq(user.judge(head, size(), out), user.not_for_here());
+    }
+    return 0;
+}
+
+fn test_program_headers_outside_what_was_read_are_refused() -> [] int {
+    region a {
+        let head = alloc_slice[a](232, byte_of(0));
+        set(head, real());
+        // three headers of 56 bytes from 64 end at 232: one byte less read, or one header more said, is too few
+        test.assert_eq(user.check(head[0..231], size()), user.bad_headers());
+        head[56] = byte_of(4);
+        test.assert_eq(user.check(head, size()), user.bad_headers());
+        head[56] = byte_of(0);
+        test.assert_eq(user.check(head, size()), user.bad_headers());
+        set(head, real());
+        head[54] = byte_of(32);
+        test.assert_eq(user.check(head, size()), user.bad_headers());
+        set(head, real());
+        // the headers said to begin where no file is, or at 2^63
+        put64(head, 32, 1000000);
+        test.assert_eq(user.check(head, size()), user.bad_headers());
+        head[39] = byte_of(128);
+        test.assert_eq(user.check(head, size()), user.bad_headers());
+    }
+    return 0;
+}
+
+// The code part's header is at 64: its file offset at +8, address at +16, bytes in the file at +32, in memory at +40.
+fn test_a_part_outside_the_file_or_the_programs_addresses_is_refused() -> [] int {
+    region a {
+        let head = alloc_slice[a](232, byte_of(0));
+        let out = alloc_slice[a](6, 0);
+        let p = 64;
+        set(head, real());
+        // a file one byte too short for the code's last byte
+        test.assert_eq(user.part(head, 0x10000 + 0x20e8, 0, out), 0);
+        test.assert_eq(user.part(head, 0x10000 + 0x20e8 - 1, 0, out), user.bad_part());
+        // below the programs' addresses (the kernel's are there), and past their end
+        put64(head, p + 16, user.base() - 4096);
+        test.assert_eq(user.part(head, size(), 0, out), user.bad_part());
+        put64(head, p + 16, user.top() - 0x20e8);
+        test.assert_eq(user.part(head, size(), 0, out), 0);
+        put64(head, p + 16, user.top() - 0x20e8 + 1);
+        test.assert_eq(user.part(head, size(), 0, out), user.bad_part());
+        // an address or a length of 2^62 and more is no number here
+        set(head, real());
+        head[p + 16 + 7] = byte_of(64);
+        test.assert_eq(user.part(head, size(), 0, out), user.bad_part());
+        set(head, real());
+        head[p + 40 + 7] = byte_of(255);
+        test.assert_eq(user.part(head, size(), 0, out), user.bad_part());
+        // more in the file than in memory
+        set(head, real());
+        put64(head, p + 40, 0x20e7);
+        test.assert_eq(user.part(head, size(), 0, out), user.bad_part());
+    }
+    return 0;
+}
+
+fn test_a_part_that_is_written_and_executed_is_refused() -> [] int {
+    region a {
+        let head = alloc_slice[a](232, byte_of(0));
+        let out = alloc_slice[a](6, 0);
+        set(head, real());
+        // the code's flags are at its header's +4: read and execute (5); with write (7); execute alone (1)
+        head[64 + 4] = byte_of(7);
+        test.assert_eq(user.part(head, size(), 0, out), user.bad_part());
+        test.assert_eq(user.judge(head, size(), out), user.bad_part());
+        head[64 + 4] = byte_of(1);
+        test.assert_eq(user.part(head, size(), 0, out), user.bad_part());
+    }
+    return 0;
+}
+
+fn test_two_kinds_on_one_page_are_refused() -> [] int {
+    region a {
+        let head = alloc_slice[a](232, byte_of(0));
+        let out = alloc_slice[a](6, 0);
+        set(head, real());
+        // the constants moved onto the code's last page, and onto the data's first: a page has one kind
+        put64(head, 64 + 56 + 16, user.base() + 0x2800);
+        test.assert_eq(user.judge(head, size(), out), user.bad_part());
+        put64(head, 64 + 56 + 16, user.base() + 0x4f00);
+        test.assert_eq(user.judge(head, size(), out), user.bad_part());
+        // on a page of their own between the two, as they were
+        put64(head, 64 + 56 + 16, user.base() + 0x3f00);
+        test.assert_eq(user.judge(head, size(), out), 0);
+    }
+    return 0;
+}
+
+fn test_the_entry_must_be_in_the_code() -> [] int {
+    region a {
+        let head = alloc_slice[a](232, byte_of(0));
+        let out = alloc_slice[a](6, 0);
+        set(head, real());
+        put64(head, 24, user.base() + 0x3000);
+        test.assert_eq(user.judge(head, size(), out), user.bad_entry());
+        put64(head, 24, user.base() + 0x20e8);
+        test.assert_eq(user.judge(head, size(), out), user.bad_entry());
+        put64(head, 24, user.base() + 0x2a);
+        test.assert_eq(user.judge(head, size(), out), user.bad_entry());
+        put64(head, 24, user.base() + 0x20e4);
+        test.assert_eq(user.judge(head, size(), out), 0);
+    }
+    return 0;
+}
+
+// ── what a program says is an address ──
+
+fn test_a_span_is_inside_the_programs_memory_or_it_is_nothing() -> [] int {
+    let size = user.top() - user.base();
+    test.assert_eq(user.span(user.base(), 0), 0);
+    test.assert_eq(user.span(user.base(), 16), 0);
+    test.assert_eq(user.span(user.base() + 4096, 16), 4096);
+    test.assert_eq(user.span(user.top() - 16, 16), size - 16);
+    test.assert_eq(user.span(user.top(), 0), size);
+    // the stack is after the 48 MB in the program's memory, though 8 MB further on in its addresses
+    test.assert_eq(user.span(user.stack_from(), 8), size);
+    test.assert_eq(user.span(user.stack_to() - 8, 8), user.room() - 8);
+    test.assert_eq(user.room(), 60 * 1048576);
+    // one byte past either end, between the two, below the start, a kernel's address, nothing, less than nothing
+    test.assert_eq(user.span(user.top() - 16, 17), 0 - 1);
+    test.assert_eq(user.span(user.stack_to() - 8, 9), 0 - 1);
+    test.assert_eq(user.span(user.top() + 4096, 8), 0 - 1);
+    test.assert_eq(user.span(user.stack_from() - 1, 2), 0 - 1);
+    test.assert_eq(user.span(user.base() - 1, 2), 0 - 1);
+    test.assert_eq(user.span(0x80000, 8), 0 - 1);
+    test.assert_eq(user.span(0x400000, 8), 0 - 1);
+    test.assert_eq(user.span(0, 0), 0 - 1);
+    test.assert_eq(user.span(user.base(), 0 - 1), 0 - 1);
+    // from the heap across the gap into the stack is not one span, though both ends are the program's
+    test.assert_eq(user.span(user.top() - 8, user.stack_from() - user.top() + 16), 0 - 1);
+    // a length that would wrap, and addresses that are not ones
+    test.assert_eq(user.span(user.base() + 8, 9223372036854775807), 0 - 1);
+    test.assert_eq(user.span(0 - 8, 16), 0 - 1);
+    test.assert_eq(user.span(9223372036854775807, 1), 0 - 1);
+    return 0;
+}
+
+// ── its part of the translation tables ──
+
+fn may_write(entry: int) -> [] bool {
+    return entry >> 7 & 1 == 0;
+}
+
+fn program_may_execute(entry: int) -> [] bool {
+    return entry >> 54 & 1 == 0;
+}
+
+fn test_a_small_program_has_one_fine_table_and_each_page_is_what_the_file_says() -> [] int {
+    region a {
+        let head = alloc_slice[a](232, byte_of(0));
+        let out = alloc_slice[a](6, 0);
+        set(head, real());
+        let memory = 0x42000000;
+        test.assert_eq(user.fine(head, size(), out), 1);
+        // pages 0 to 2 are code (0x20e8 bytes), page 3 constants, pages 4 to 8 data (0x42e8 bytes), page 9 on the heap
+        var i = 0;
+        while i < 16 {
+            let e = user.third(head, size(), 0, i, memory, out);
+            test.assert_eq(e & 3, 3);
+            test.assert_eq(e & 0xfffffffff000, memory + i * 4096);
+            test.assert_eq(e >> 6 & 1, 1);
+            test.assert_eq(e >> 53 & 1, 1);
+            test.assert_eq(e >> 10 & 1, 1);
+            if i <= 2 {
+                test.assert(!may_write(e) && program_may_execute(e));
+            } else if i == 3 {
+                test.assert(!may_write(e) && !program_may_execute(e));
+            } else {
+                test.assert(may_write(e) && !program_may_execute(e));
+            }
+            i = i + 1;
+        }
+    }
+    return 0;
+}
+
+fn test_no_page_is_written_and_executed_and_none_is_the_kernels_to_execute() -> [] int {
+    region a {
+        let head = alloc_slice[a](232, byte_of(0));
+        let out = alloc_slice[a](6, 0);
+        set(head, real());
+        var i = 0;
+        while i < 512 {
+            let e = user.third(head, size(), 0, i, 0x42000000, out);
+            test.assert(!(may_write(e) && program_may_execute(e)));
+            test.assert_eq(e >> 53 & 1, 1);
+            let s = user.second(i, 0x42000000, 0x45c00000, 1);
+            if s & 3 == 1 {
+                test.assert(may_write(s) && !program_may_execute(s));
+                test.assert_eq(s >> 53 & 1, 1);
+            }
+            i = i + 1;
+        }
+    }
+    return 0;
+}
+
+fn test_the_second_level_is_the_fine_tables_then_48_mb_then_nothing_then_the_stack() -> [] int {
+    let memory = 0x42000000;
+    let tables = 0x45c00000;
+    // the first 2 MB through the fine table, which is the page after the second-level one
+    test.assert_eq(user.second(0, memory, tables, 1), tables + 4096 | 3);
+    // then blocks of 2 MB to the 48th megabyte: entry 1 is the program's third megabyte on
+    test.assert_eq(user.second(1, memory, tables, 1) & 0xffffffe00000, memory + 0x200000);
+    test.assert_eq(user.second(1, memory, tables, 1) & 3, 1);
+    test.assert_eq(user.second(23, memory, tables, 1) & 0xffffffe00000, memory + 46 * 1048576);
+    // 8 MB of nothing
+    test.assert_eq(user.second(24, memory, tables, 1), 0);
+    test.assert_eq(user.second(27, memory, tables, 1), 0);
+    // the stack's 12 MB, which in the kernel's memory follow the 48
+    test.assert_eq(user.second(28, memory, tables, 1) & 0xffffffe00000, memory + 48 * 1048576);
+    test.assert_eq(user.second(33, memory, tables, 1) & 0xffffffe00000, memory + 58 * 1048576);
+    test.assert_eq(user.second(34, memory, tables, 1), 0);
+    test.assert_eq(user.second(511, memory, tables, 1), 0);
+    test.assert_eq(user.second(512, memory, tables, 1), 0);
+    test.assert_eq(user.second(0 - 1, memory, tables, 1), 0);
+    // a program of 5 MB has three fine tables
+    test.assert_eq(user.second(2, memory, tables, 3), tables + 3 * 4096 | 3);
+    test.assert_eq(user.second(3, memory, tables, 3) & 3, 1);
+    return 0;
+}

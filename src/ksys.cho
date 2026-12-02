@@ -1741,6 +1741,11 @@ fn soon[&cq, &s](cpu: &!cq Cpu, k: &!s [int]) -> [cpu("cntfrq_el0"), cpu("cntvct
     return true;
 }
 
+// The same for a program the timer took the processor from (src/loaded.cho): it has had its turn.
+pub fn took[&cq, &s](cpu: &!cq Cpu, k: &!s [int]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0")] bool {
+    return soon(cpu, k);
+}
+
 // How long a program runs before the kernel takes its turn (docs/programs.md, decision 6): the tick it has.
 pub fn turn_ms() -> [] int {
     return 10;

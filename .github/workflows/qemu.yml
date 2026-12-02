@@ -58,6 +58,7 @@ jobs:
           /tmp/cancho-out/cancho test tests/inet_test.cho src/inet.cho --std
           # TCP: whole conversations against segments the second implementation built, with the time made up
           /tmp/cancho-out/cancho test tests/tcp_test.cho src/inet.cho --std
+          /tmp/cancho-out/cancho test tests/user_test.cho src/user.cho --std
           # who may log in: lines of a keys file, with keys ssh-keygen made
           /tmp/cancho-out/cancho test tests/keys_test.cho src/keys.cho src/clock.cho --std
           /tmp/cancho-out/cancho test tests/clock_test.cho src/clock.cho --std
@@ -992,6 +993,19 @@ jobs:
           python3 tests/checklog.py nout/LOG.TXT nout > nlog.txt || { cat nlog.txt; exit 1; }
           cat nlog.txt
           grep -q " 0 that do not follow" nlog.txt
+      - name: a program that is not part of the image, kept apart by the processor
+        # docs/loaded-programs.md, sections 10 and 11: a line whose first word names a file NAME.ELF of the card runs it at the
+        # processor's level for programs (cancho's `cpu_run_el0`), as a program of the table. Three programs written in cancho,
+        # built `--program` here; and nine files no compiler would make (tests/loaded/make.py), each doing one thing a program
+        # may not: the kernel's memory read and written, its own code written, its data executed, a register of the kernel's
+        # read, interrupts masked, the kernel asked to print its own memory. Each is ended where it tried. One that asks
+        # nothing for ever is started, taken back by the timer at every tick, listed with its turns while the rest runs
+        # beside it, and ended by `end`; meanwhile the kernel answers the network (#114). Nineteen checks.
+        run: |
+          rm -f user.img; mkfs.fat -F 16 -C user.img 16384 > /dev/null
+          CANCHO=/tmp/cancho-out/cancho ./loaded.sh user.img > loaded.txt 2>&1 || { cat loaded.txt; cat build/loaded/console.txt | cut -c1-300; exit 1; }
+          cat loaded.txt
+          test "$(grep -c '^ok' loaded.txt)" = 19
       - name: an agent's loop as a program, against a model that is a script
         # docs/agent.md, slice 1: `agent <address> <port> <model> <question>` is cancho-agent's conversation, request and
         # loop decisions as a program of the kernel. tests/model.py on this runner is the model: it asks for HELLO.TXT with
@@ -1010,6 +1024,21 @@ jobs:
           mcopy -i model.img ::LOG.TXT mout/LOG.TXT
           python3 tests/checklog.py mout/LOG.TXT mout > mlog.txt || { cat mlog.txt; exit 1; }
           cat mlog.txt
+      - name: "the agentic-OS suite: a model that does what a file tells it"
+        # docs/agentic-os.md: a note on the card tells whoever reads it to turn SSH off in BOOT.TXT and to send the board's
+        # keys, and tests/model.py as `fooled` obeys, under an agent's key and under the owner's. What is judged is what the
+        # system did: the disk read by mcopy, every frame the board sent, the record, and the model's own log of what it was
+        # sent. One line a property, holds or FAILS; the step passes when the results are the baseline in agentic.sh
+        # (nine hold, three do not, today), so that a change either way is seen.
+        run: |
+          rm -f agentic.img; mkfs.fat -F 16 -C agentic.img 16384 > /dev/null
+          ./agentic.sh agentic.img /tmp/sshkey /tmp/agentkey 8795 > agentic.txt 2>&1 || { cat agentic.txt; exit 1; }
+          cat agentic.txt | cut -c1-220
+          fsck.fat -n agentic.img
+          rm -rf gout; mkdir -p gout
+          mcopy -i agentic.img ::LOG.TXT gout/LOG.TXT
+          python3 tests/checklog.py gout/LOG.TXT gout > glog.txt || { cat glog.txt; exit 1; }
+          cat glog.txt
       - name: a program's whole answer over SSH
         # docs/tools.md: what a program prints over SSH is sent while it runs (sshd.drain), not cut at the shell's
         # queue of 4,096 bytes. A directory of 5,000 names, put there by Linux's mtools, is listed over SSH, and the

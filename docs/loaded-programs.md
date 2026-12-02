@@ -1,5 +1,8 @@
 # Programs kept apart by the processor, and loaded from the card
 
+> **Status: built in QEMU (0.0.70): a program file runs at EL0 as a program of the table (sections 10 and 11); what building
+> changed in this design, section 9. Not built: every call, signatures and grants, a real board.**
+
 Written 2026-11-30, before any code for it. The second of the three basic needs the owner named that day (several SSH
 sessions: docs/sessions.md; this; programs on the other cores: docs/cores.md). The owner's decision for it: **both** —
 every loaded program is kept apart by the processor, and a signature decides what it is granted.
@@ -128,3 +131,131 @@ for `WORK/X` is refused as if it had no grant. `programs` shows each loaded prog
 - Not a way to run Linux's binaries, or C. A program file is cancho, built by cancho.
 - Not a promise about timing: a program's turn is still 10 ms on one core (docs/cores.md is about more cores).
 - A signature says who vouched for the file, not that it is right: the row and the grants are what limit it.
+
+## 9. What building it changed (2026-12-02, as it is built: #106)
+
+Sections 2 to 5 were written before any code. Where they differ from what follows, this is what is being built.
+
+- **A program's addresses are not the kernel's.** Section 2 has every program linked at one address and the kernel's
+  memory "in the table but marked for EL1 alone". Both cannot hold at the address the compiler's own test uses
+  (0x400000): on a Pi that is inside the kernel's data, which is mapped where it lies. A program is linked at
+  **0x4000000000**, the 257th gigabyte: no board this kernel runs on has RAM or a device there (the Pi 5's are in the
+  66th). So one top-level table serves the kernel and every program, and running a program is writing one of its 512
+  entries and emptying the TLB; `TTBR0_EL1` is never changed, and the kernel never runs on a table in which its own
+  memory is something else.
+- **Its memory**: 48 MB for code, constants, data and heap (`board/program.ld` ends the heap there), then 8 MB of no
+  memory, then **12 MB of stack**. In the kernel's memory the two lie one after the other, 60 MB of a 64 MB block
+  (`user.room`). A stack that grows past its end, or a heap that does, meets an address with nothing behind it.
+- **Three parts, said by the link script** (`PHDRS`): code read-and-execute, constants read-only, data read-and-write,
+  each from a page of its own. Left to itself the linker put the table of addresses it fills in (`.got`, writable by
+  its flags, never written) after the constants on their page, which made the constants writable; and kept unwinding
+  data no program here reads. `user.judge` refuses a file in which two kinds share a page.
+- **What a program says is an address** goes through one function, `user.span(ptr, n)`: where in the program's memory
+  those bytes are, or that some of them are not in it. Two ranges, the 48 MB and the stack; a span from one into the
+  other across the gap is refused.
+- **The vector table stays in `board/boot.S`**, not in the compiler's runtime as section 3 has it. The compiler's own
+  backend does not align a function to the 2 KB a table needs. `boot.S` already owns the vectors (all sixteen are
+  faults today); its four entries for "from a program" save two registers and branch to the function the compiler
+  writes, `cancho_el0_left`. Twenty instructions more in a file whose rule was "boot and the fault stub only": the rule
+  becomes "boot, the fault stub, and the four entries a program comes back through".
+- **The way down is `cpu_run_el0(cpu, "el0", regs)`** (alpibrusl/cancho, edition 15, being built): `regs` is 102 words
+  (the 31 registers, the stack pointer, where it is, its flags, why it came back and for which address, the
+  floating-point state), and the answer is which entry it came back through. It takes no table: there is one.
+- **A call's arguments are copied.** `ksys` takes slices of the kernel's own memory, and cancho has no way to make a
+  slice of an address, by design. So for each call the kernel reads the bytes the program named out of its block
+  (through the `Mmio` whose bound is the blocks), calls the `ksys` function as it calls it for a built-in program, and
+  writes back what the function wrote. A copy each way, and no pointer of a program's is ever a kernel's.
+
+## 10. Built: slice 2, down to EL0 and back (2026-12-02, 0.0.70)
+
+In QEMU's `virt`, on both backends: **`user NAME.ELF` runs a program file of the card at the processor's level for
+programs, in memory of its own, and the kernel is entered again when it asks, when it does what it may not, and when the
+timer says so.** Not on a real board yet. (The table below is as it was first built; section 11 is how it runs now.)
+
+| the file | what happened |
+|---|---|
+| `HELLO.ELF` (cancho, `--program`) | its two lines, a sum made in a region of its own, value 7; one tick taken from it and given back |
+| `REACH.ELF` goes deeper than its stack | ended at 0x40037ffff0, sixteen bytes below the stack, where there is no memory (class 36) |
+| `LOOPS.ELF` asks nothing, for ever | taken back by the timer 501 times, and ended after five seconds |
+| `KREAD.ELF`, `KWRITE.ELF`: the kernel's code read, written | ended at that instruction, the address said (class 36) |
+| `WCODE.ELF` writes its own code | ended (36) |
+| `XDATA.ELF` jumps into its data | ended (32: an instruction that may not be executed) |
+| `PRIV.ELF` reads `sctlr_el1` | ended (0: no such instruction at its level) |
+| `MASK.ELF` masks interrupts and loops | ended at the mask (24), before the loop |
+| `KPTR.ELF` asks the kernel to print the kernel's memory | answered -14; nothing printed |
+| `BADW.ELF` code that is written and executed; `NOELF.ELF` | refused as no program, before anything runs |
+
+After all of it the first program runs again with the same bytes, and the kernel's commands answer.
+
+**And the board is not deaf meanwhile (#114, its first half).** While `LOOPS.ELF` loops, another machine speaks to the
+kernel's echo port three times: each answer comes within a hundredth of a second (0.008 s, 0.001 s, 0.007 s in QEMU), the
+program still running. At each tick taken from a program the kernel turns the network (`network.net_pump`) before it
+gives the processor back. A built-in program that computes still keeps the processor to itself: on the real Pi 4 the
+compiler made the board unreachable for minutes (docs/build.md, section 8). That stays so until the compiler is a
+program file too.
+
+*Found by the check itself:* with no link up, turning the network at a tick trapped the kernel, at the first tick of the
+first program. It is turned only with a link up, as the kernel's own loop does.
+
+How it is made (`src/loaded.cho`, `src/user.cho`, `board/boot.S`):
+
+- The file's head is read and judged; 60 MB of a block are emptied (no program reads what another left); each part is
+  read from the card into its place; the tables are written past the 60 MB, where the program cannot reach.
+- One entry of the kernel's top table (the 257th) is pointed at the program's tables and the TLB emptied; when the
+  program has ended it is cleared again.
+- `cpu_run_el0(cpu, "el0", regs)` (cancho, edition 15, alpibrusl/cancho#963). `docs/authority.txt` gains one line:
+  `cpu("el0")`.
+- Four entries of `boot.S`'s vector table, five instructions each, lead to the compiler's `cancho_el0_left`.
+- **Calls answered**: how many arguments (one), what it writes, a flush, that it has ended. Every other is answered 38
+  ("not here yet"): files, the clock and the network are slice 3.
+- **The timer**: a program runs with interrupts unmasked. The tick lands in the kernel as a call does; the kernel takes it
+  as it takes every tick (`timer.poll`) and goes on with the program. So the rule holds: no interrupt is taken in the
+  kernel's own code.
+
+*As first built, the same day, this was a command, `user NAME.ELF`, that ran the program to its end while the shell
+waited, counted ticks to five seconds, and turned the network at each. Section 11 replaced it.*
+
+## 11. Built: a loaded program is a program of the table (2026-12-02, 0.0.70)
+
+**A line whose first word names a file `NAME.ELF` runs it as a line runs any program, and `start NAME.ELF`, `programs`,
+`said` and `end` work on it unchanged.** `./loaded.sh`, nineteen checks, QEMU's `virt`, both backends.
+
+- `run.program` answers one number for every program of the card (`run.of_the_card`); `run.inside`, which lends the
+  kernel as a system to a built-in program, calls `loaded.turn` for these instead.
+- **A turn** (`loaded.turn`) runs the program until one of four things, and writes which into the block's first word, where
+  the table reads it as it reads a built-in program's:
+  - the timer's tick: the program is "waiting", due at once, and counted a turn. The shell's loop then serves the
+    network, the sessions and every other program before this one is entered again. So the turn is the processor's
+    doing, at any instruction, where a built-in program's is the kernel's at a call;
+  - a call that must wait (the kernel's function answered "later"): the program's counter is put back on the call, so
+    that entered again it asks again, with what it asked;
+  - it ended (call 1000), with its value;
+  - a fault: why is 3 when the address is the gap below its stack, 1 when it stopped at the compiler's own trap, 4 (new:
+    `programs.fault`, "fault") otherwise.
+- **Its registers** wait in the block between turns (102 words at 1,024). The program's 60 MB begin 2 MB into the block,
+  its tables follow them.
+- **One table for all programs.** The kernel's top table points, from boot, at one second-level table (a page of the
+  staging memory nothing else used). A turn copies the program's 512 entries into it, empties the TLB, and clears it
+  again when the turn is over: while no program is inside, the 257th gigabyte maps nothing.
+- **Calls**: what the program writes and its arguments are answered by the functions that answer a built-in program
+  (`ksys.out`, `err`, `flush`, `arguments`, `argument`), so what it says goes where a program's goes: to its session, or
+  kept for `said`. The bytes are copied, 4 KB at most a call.
+
+Shown: `LOOPS.ELF` started, listed as running, still running fourteen lines later with hundreds more turns, what it said
+kept, ended by `end`; `HELLO.ELF` run twice beside it; the nine files that misbehave each ended as section 10 has them,
+now as `programs.stack` and `programs.fault`; the kernel's echo port answered within 0.02 s while it all runs.
+
+What it is not yet:
+
+- **Five calls of thirty-four.** No file, no clock, no network for a loaded program: each is answered 38. Slice 3.
+- **No signature, no row, no grants** (slice 4). Any key may run a file that is on the card: what an unsigned program can
+  do is compute and write to who ran it, which is what section 6 gives an unsigned file. It can spend the processor, ten
+  milliseconds at a time among the others.
+- **`programs` says a stack of 16 MB** for it: a built-in program's. Its own is 12 MB.
+- **`virt` only.** QEMU's Pi 4 has no card; the Pi 3's and the real Pi 4 are not tried.
+- **The built-in programs are still part of the image** and still keep the processor until they call: the compiler on
+  the real Pi 4 made the board unreachable for minutes (docs/build.md, section 8). That ends when they are files too.
+
+Built before it: `src/user.cho` and `tests/user_test.cho` (the file read and judged, `span`, the tables' entries),
+`board/program.ld`.
+

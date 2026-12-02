@@ -1,0 +1,25 @@
+edition 6;
+
+// loops.cho -- a program that says a line and then asks nothing of anyone, for ever: only the timer takes the processor back.
+
+fn main(world: World) -> [] int {
+    let Split { io, ffi, fs, heap, args, net, clock, signals } = split(world);
+    release(signals);
+    release(ffi);
+    release(heap);
+    release(net);
+    release(clock);
+    release(args);
+    release(fs);
+    var out = io;
+    borrow mut out as &!o in {
+        write_bytes(o, "now I ask nothing more\n");
+        flush_out(o);
+    }
+    release(out);
+    var x = 1;
+    while x > 0 {
+        x = x % 1000 + 1;
+    }
+    return 0;
+}

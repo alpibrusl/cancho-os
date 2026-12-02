@@ -1,0 +1,304 @@
+edition 14;
+
+module user;
+
+// user.cho -- a program file, read (docs/loaded-programs.md, section 5): the ELF executable `cancho build --program`
+// and `ld.lld -T board/program.ld` make. Pure, and no bytes make it trap: every number is read from the file and held
+// to the file's length and to the range a program may have before it is used, as `fat` and `inet` do with theirs.
+// What it answers was checked against `llvm-readelf`'s reading of the same files (tests/user_test.cho).
+//
+// Only what a loader needs is read: the header's class, order, kind and machine, where it is entered, and the
+// program headers that say `LOAD`: where in the file each part is, where in the program's addresses it goes, how long
+// it is there (the rest is zero), and whether it is code, constants or data.
+
+// The lowest address a program has, and one past the highest of its code, data and heap (48 MB: `board/program.ld`).
+// It is the 257th gigabyte of addresses: no board this kernel runs on has RAM or a device there, so what a program's table
+// maps for it never stands where the kernel's own memory is (docs/loaded-programs.md, section 9).
+pub fn base() -> [] int {
+    return 0x4000000000;
+}
+
+pub fn top() -> [] int {
+    return 0x4003000000;
+}
+
+// Its stack: 12 MB, 8 MB above the heap's end, so that a stack that grows too far, or a heap, meets no memory.
+pub fn stack_from() -> [] int {
+    return 0x4003800000;
+}
+
+pub fn stack_to() -> [] int {
+    return 0x4004400000;
+}
+
+// How much memory of the kernel's a program takes: the 48 MB and, after them, the stack's 12.
+pub fn room() -> [] int {
+    return top() - base() + stack_to() - stack_from();
+}
+
+// How much of a file's beginning holds its header and every program header this reads (64 bytes, and 16 of 56).
+pub fn head_room() -> [] int {
+    return 960;
+}
+
+// Why a file is not a program: 0 it is one.
+pub fn not_elf() -> [] int {
+    return 1;
+}
+
+pub fn not_for_here() -> [] int {
+    return 2;
+}
+
+pub fn bad_headers() -> [] int {
+    return 3;
+}
+
+pub fn bad_part() -> [] int {
+    return 4;
+}
+
+pub fn bad_entry() -> [] int {
+    return 5;
+}
+
+fn u16[&b](s: &b [byte], at: int) -> [] int {
+    return int_of(s[at]) | int_of(s[at + 1]) << 8;
+}
+
+fn u32[&b](s: &b [byte], at: int) -> [] int {
+    return u16(s, at) | u16(s, at + 2) << 16;
+}
+
+// Eight bytes as a number, or -1 if it is 2^62 or more: nothing here is that large, and a sum of two such cannot wrap.
+fn u64[&b](s: &b [byte], at: int) -> [] int {
+    let high = u32(s, at + 4);
+    if high >= 0x40000000 {
+        return 0 - 1;
+    }
+    return u32(s, at) | high << 32;
+}
+
+// The header of `head` (the file's first bytes; `size` is the whole file's length): 0, or why it is not a program for
+// this system. Checked: the mark, 64 bits, least byte first, an executable, for AArch64, with program headers of 56
+// bytes that are all inside `head`.
+pub fn check[&b](head: &b [byte], size: int) -> [] int {
+    if len(head) < 64 || size < 64 {
+        return not_elf();
+    }
+    if int_of(head[0]) != 127 || int_of(head[1]) != 'E' || int_of(head[2]) != 'L' || int_of(head[3]) != 'F' {
+        return not_elf();
+    }
+    if int_of(head[4]) != 2 || int_of(head[5]) != 1 || u16(head, 16) != 2 || u16(head, 18) != 183 {
+        return not_for_here();
+    }
+    let phoff = u64(head, 32);
+    let phentsize = u16(head, 54);
+    let phnum = u16(head, 56);
+    if phentsize != 56 || phnum < 1 || phnum > 16 || phoff < 64 || phoff + phnum * 56 > len(head) || phoff + phnum * 56 > size {
+        return bad_headers();
+    }
+    return 0;
+}
+
+// How many program headers there are (after `check` answered 0).
+pub fn headers[&b](head: &b [byte]) -> [] int {
+    return u16(head, 56);
+}
+
+// Program header `i` into `out`: 0 whether it is a part to load (1) or something else (0); then, for a part, 1 where
+// it is in the file, 2 its address, 3 how many bytes the file has of it, 4 how many it is in memory, 5 what it is
+// (1 code: read and execute; 2 constants: read; 3 data: read and write). 0, or `bad_part`: a part outside the file or
+// outside `base..top`, longer in the file than in memory, not beginning on a page, or both written and executed.
+pub fn part[&b, &o](head: &b [byte], size: int, i: int, out: &!o [int]) -> [] int {
+    if len(out) < 6 || i < 0 || i >= headers(head) {
+        return bad_part();
+    }
+    let at = u64(head, 32) + i * 56;
+    out[0] = 0;
+    if u32(head, at) != 1 {
+        return 0;
+    }
+    let flags = u32(head, at + 4);
+    let offset = u64(head, at + 8);
+    let vaddr = u64(head, at + 16);
+    let filesz = u64(head, at + 32);
+    let memsz = u64(head, at + 40);
+    if offset < 0 || vaddr < 0 || filesz < 0 || memsz < 0 || filesz > memsz || offset + filesz > size {
+        return bad_part();
+    }
+    if vaddr < base() || vaddr + memsz > top() {
+        return bad_part();
+    }
+    let x = flags & 1 != 0;
+    let w = flags & 2 != 0;
+    if x && w || flags & 4 == 0 {
+        return bad_part();
+    }
+    out[0] = 1;
+    out[1] = offset;
+    out[2] = vaddr;
+    out[3] = filesz;
+    out[4] = memsz;
+    out[5] = 2;
+    if x {
+        out[5] = 1;
+    } else if w {
+        out[5] = 3;
+    }
+    return 0;
+}
+
+// The whole file judged: every part as `part` holds it, no two parts on one page (a page has one kind), code and
+// constants beginning on a page, and the entry inside a part that is code. 0, or why not. `work` is six ints.
+pub fn judge[&b, &o](head: &b [byte], size: int, work: &!o [int]) -> [] int {
+    let c = check(head, size);
+    if c != 0 {
+        return c;
+    }
+    if len(work) < 6 {
+        return bad_part();
+    }
+    let entry = u64(head, 24);
+    var entered = false;
+    var parts = 0;
+    var i = 0;
+    while i < headers(head) {
+        if part(head, size, i, work) != 0 {
+            return bad_part();
+        }
+        if work[0] == 1 && work[4] > 0 {
+            parts = parts + 1;
+            let from = work[2];
+            let to = work[2] + work[4];
+            let kind = work[5];
+            if kind == 1 && entry >= from && entry < from + work[3] && entry % 4 == 0 {
+                entered = true;
+            }
+            // no later part on a page this one is on, unless it is of the same kind
+            var j = i + 1;
+            while j < headers(head) {
+                if part(head, size, j, work) != 0 {
+                    return bad_part();
+                }
+                if work[0] == 1 && work[4] > 0 && work[5] != kind {
+                    let a = work[2] / 4096;
+                    let b = (work[2] + work[4] - 1) / 4096;
+                    if !(b < from / 4096 || a > (to - 1) / 4096) {
+                        return bad_part();
+                    }
+                }
+                j = j + 1;
+            }
+        }
+        i = i + 1;
+    }
+    if parts == 0 {
+        return bad_part();
+    }
+    if !entered {
+        return bad_entry();
+    }
+    return 0;
+}
+
+// Where the program is entered (after `judge` answered 0).
+pub fn entry[&b](head: &b [byte]) -> [] int {
+    return u64(head, 24);
+}
+
+// A program says "the `n` bytes at `ptr`". Where that is from the start of its memory (the byte at `base` is 0, the
+// stack's first byte follows the 48 MB), or -1 if any of it is outside both its 48 MB and its stack: nothing a program
+// says is believed to be an address until this has.
+pub fn span(ptr: int, n: int) -> [] int {
+    if n < 0 {
+        return 0 - 1;
+    }
+    if ptr >= base() && ptr <= top() && n <= top() - ptr {
+        return ptr - base();
+    }
+    if ptr >= stack_from() && ptr <= stack_to() && n <= stack_to() - ptr {
+        return top() - base() + ptr - stack_from();
+    }
+    return 0 - 1;
+}
+
+// ---- a program's part of the translation tables (docs/loaded-programs.md, section 9) ----
+// One second-level table for the gigabyte a program's addresses are in, and a third-level table for each 2 MB that
+// holds any of its file's parts, so that code, constants and data are told apart page by page. The rest of the 48 MB
+// and the stack are 2 MB blocks, read and written and never executed. Every entry is for the program's level; none can
+// be executed by the kernel (PXN), and none is both written and executed. What they are is computed here, as numbers;
+// the kernel writes them where the tables are.
+
+// The bits of an entry, without its address and its two low bits: accessed, shared as the kernel's memory is, for the
+// program's level (AP[1]), never the kernel's to execute; then by kind: code is read-only and executable by the
+// program, constants read-only, the rest read and written, and neither of the last two executed.
+fn bits(kind: int) -> [] int {
+    let common = 1 << 10 | 3 << 8 | 1 << 6 | 1 << 53;
+    if kind == 1 {
+        return common | 1 << 7;
+    }
+    if kind == 2 {
+        return common | 1 << 7 | 1 << 54;
+    }
+    return common | 1 << 54;
+}
+
+// How many third-level tables a file needs: one for each 2 MB from `base` to the end of its last part.
+pub fn fine[&b, &o](head: &b [byte], size: int, work: &!o [int]) -> [] int {
+    var last = base();
+    var i = 0;
+    while i < headers(head) {
+        if part(head, size, i, work) == 0 && work[0] == 1 && work[2] + work[4] > last {
+            last = work[2] + work[4];
+        }
+        i = i + 1;
+    }
+    return (last - base() + 0x1fffff) / 0x200000;
+}
+
+// What the page at `va` is: 1 code, 2 constants, 3 data, and 3 for a page of no part (the heap begins there).
+pub fn kind_at[&b, &o](head: &b [byte], size: int, va: int, work: &!o [int]) -> [] int {
+    var i = 0;
+    while i < headers(head) {
+        if part(head, size, i, work) == 0 && work[0] == 1 && work[4] > 0 {
+            if va / 4096 >= work[2] / 4096 && va / 4096 <= (work[2] + work[4] - 1) / 4096 {
+                return work[5];
+            }
+        }
+        i = i + 1;
+    }
+    return 3;
+}
+
+// Entry `i` (0 to 511) of the program's second-level table. `memory` is where the program's 60 MB are in the kernel's
+// memory, `tables` where its tables are (the second-level one first, then `fine` third-level ones), `n` how many of
+// those there are. 0 for an address the program does not have.
+pub fn second(i: int, memory: int, tables: int, n: int) -> [] int {
+    if i < 0 || i > 511 {
+        return 0;
+    }
+    let va = base() + i * 0x200000;
+    if i < n {
+        return tables + (1 + i) * 4096 | 3;
+    }
+    if va < top() {
+        return memory + (va - base()) | bits(3) | 1;
+    }
+    if va >= stack_from() && va < stack_to() {
+        return memory + (top() - base()) + (va - stack_from()) | bits(3) | 1;
+    }
+    return 0;
+}
+
+// Entry `i` of third-level table `t` (0 to `n` - 1): the page at `base + t * 2 MB + i * 4 KB`, by what the file says it is.
+pub fn third[&b, &o](head: &b [byte], size: int, t: int, i: int, memory: int, work: &!o [int]) -> [] int {
+    if i < 0 || i > 511 || t < 0 {
+        return 0;
+    }
+    let va = base() + t * 0x200000 + i * 4096;
+    if va >= top() {
+        return 0;
+    }
+    return memory + (va - base()) | bits(kind_at(head, size, va, work)) | 3;
+}
