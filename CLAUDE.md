@@ -145,6 +145,10 @@ Rules of the road
   first word as a built-in program's does. The shared second-level table is a page of the staging memory
   (`loaded.shared`: 0x7f0000 into it; keep the input and the kept line clear of it). `./loaded.sh` with `tests/loaded/` is
   the judge (nineteen checks, counted in CI), and `tests/loaded/make.py` makes the files that misbehave.
+- What this kernel is measured against (docs/agentic-os.md, epic #105): seven properties, and a suite that prints one line a
+  property, `holds` or `FAILS`. `./agentic.sh` is its injection part: a model that obeys a hostile note. It exits 0 when its
+  results are the baseline written in it, FAILS included, so a change that makes a property hold must change the baseline and
+  section 3 of the document in the same commit. Judges are never the agent's own account: the disk, the frames, the record.
 - An agent's loop as a program (docs/agent.md): program 9, `agent`, is `src/agentprog.cho` over cancho-agent's `msg`, `openai`
   and `agent` modules, which build.sh copies from `AGENT` (default `../cancho-agent`; CI pins `AGENT_REF`) into `build/agent`.
   It reads and connects out and writes nothing: keep its row that way, and any tool that changes something is a decision of the
