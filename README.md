@@ -301,8 +301,12 @@ You need a Raspberry Pi 4, a microSD card and a USB-serial cable with **3.3 V** 
 2. **Put the firmware on the card.** The Pi's own firmware loads the kernel; it is not part
    of this repository. Either flash Raspberry Pi OS Lite with Raspberry Pi Imager, which
    leaves the firmware on the card's FAT partition (`bootfs`), or format the card FAT32 and
-   copy `start4.elf` and `fixup4.dat` from
-   https://github.com/raspberrypi/firmware/tree/master/boot.
+   copy four files from https://github.com/raspberrypi/firmware/tree/master/boot: `start4.elf`,
+   `fixup4.dat`, `bcm2711-rpi-4-b.dtb`, and `overlays/disable-bt.dtbo` into a directory `overlays`.
+   The last two are what `disable-bt` in `config.txt` needs: a card with only the first two was
+   silent on the console and never reached the network (2026-12-02). If the card held one volume
+   with no partition table before, clear its first sector's old header too (the first 440 bytes):
+   Linux's `sfdisk` writes the table and leaves the rest of that sector as it was.
 3. **Copy two files** to that partition, replacing what is there: `build/kernel8.img` and
    `board/config.txt`. On a Mac with the card mounted as `bootfs`:
 
