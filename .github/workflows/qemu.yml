@@ -230,7 +230,9 @@ jobs:
           done
           # an owner's key cannot purge: that is the console's
           MACHINE=virt DISKRW=v-fat32.img SSHKEY=/tmp/sshkey SSHCMD='purge 2' ./test.sh 'net up' 'net ssh on' > v-purge.txt; cat v-purge.txt
-          grep -q "^ssh: purge gives up a version for good, and is taken at the serial console only" v-purge.txt
+          # (until 0.0.75 an owner's key was told "taken at the serial console only"; it is asked now, and waits for
+          # another owner's yes or the console's: docs/asks.md. Nothing is given up.)
+          grep -q "^ssh: asked: 1. \`purge 2\` waits for a yes from an owner" v-purge.txt
           # one letter of the first line changed, by another machine
           python3 -c 'p="v-fat32.img"; d=bytearray(open(p,"rb").read()); i=d.find(b" console console write A.TXT "); assert i > 0; d[i+23]=66; open(p,"wb").write(d)'
           MACHINE=virt DISKRW=v-fat32.img SSHKEY=/tmp/sshkey SSHCMD='write --create --stdin S.TXT' SSHSTDIN=hello.txt ./test.sh 'net up' 'net ssh on' record 'write --create --stdin T.TXT' 'at the console' '^D' ls > v-broken.txt; cat v-broken.txt
@@ -328,7 +330,8 @@ jobs:
             grep -q "^peek: path.dotdot" d-$img.txt
             grep -q "^peek: io.not-found" d-$img.txt
             grep -q "^that is a directory" d-$img.txt
-            grep -q "^the record: 6 lines, each following from the one before" d-$img.txt
+            # (seven lines: the six changes, and the write under OLD that was refused, since 0.0.73: docs/refused.md)
+            grep -q "^the record: 7 lines, each following from the one before" d-$img.txt
             fsck.fat -n d-$img.img
             mcopy -i d-$img.img ::SRC/DEEP/C.BIN dc.out && cmp dc.out big.bin
             mcopy -i d-$img.img ::SRC/A.TXT da.out && test "$(cat da.out)" = two
@@ -513,7 +516,8 @@ jobs:
             tr -d '\r' < replace-$img.raw | grep '^{' > replace-$img.txt; cat replace-$img.txt
             head -9 replace-$img.txt | diff replace-want.txt -
             sed -n 10p replace-$img.txt | grep -q '"rule":"io.permission-denied"'
-            grep -q "^the record: 4 lines, each following from the one before" replace-$img.raw
+            # (five lines: the four changes, and the host key `replace` asked for and was refused, since 0.0.73: docs/refused.md)
+            grep -q "^the record: 5 lines, each following from the one before" replace-$img.raw
             grep -q "^4 versions kept" replace-$img.raw
             grep -q "^still here" replace-$img.raw
             fsck.fat -n tw-$img.img
@@ -523,7 +527,7 @@ jobs:
             mcopy -i tw-$img.img ::OLD/00000001.V old1.out && cmp old1.out wsrc/TEXT.TXT
             python3 tests/checklog.py wout/LOG.TXT wout > wlog.txt || { cat wlog.txt; exit 1; }
             cat wlog.txt
-            grep -q "^4 lines, 0 that do not follow" wlog.txt
+            grep -q "^5 lines, 0 that do not follow" wlog.txt
             test "$(mdir -/ -b -i tw-$img.img | grep -c lexsys)" = 0
           done
           # the Pi 3's SD card, and over SSH with the owner's key: the record says which key
@@ -912,8 +916,10 @@ jobs:
             grep -q "^1 [0-9]* console console write KEYS.TXT " klog.txt
             grep -q "^2 [0-9]* kernel kernel keep HOSTKEY.BIN - - 32 - " klog.txt
             grep -q "^3 [0-9]* key:$id owner write O.TXT " klog.txt
-            grep -q "^4 [0-9]* key:$id owner remove KEYS.TXT - 1 " klog.txt
-            grep -q "^4 lines, 0 that do not follow" klog.txt
+            # (the reader's reach for the host key, which a tool made, has a line since 0.0.73: docs/refused.md)
+            grep -q "^4 [0-9]* key:[0-9a-f]* reader refused-read HOSTKEY.BIN " klog.txt
+            grep -q "^5 [0-9]* key:$id owner remove KEYS.TXT - 1 " klog.txt
+            grep -q "^5 lines, 0 that do not follow" klog.txt
             rm -f klog.out
           done
       - name: several SSH sessions at once
@@ -928,7 +934,8 @@ jobs:
       - name: an agent's key, and what it is granted
         # docs/permissions.md, slice 5, with OpenSSH's client and a key made here. KEYS.TXT gives it DOCS to read and
         # WORK/OUT to write. What it is granted works; twelve other things the tools could do are refused, and so is
-        # every command of the shell's that is not a tool; the record names an agent's key for its three changes;
+        # every command of the shell's that is not a tool; the record names an agent's key for its three changes, and for
+        # what it was refused (docs/refused.md);
         # and when the owner takes the grant to write away, the next write is refused. Then Linux's tools judge the volume.
         run: |
           ssh-keygen -q -t ed25519 -N "" -C "an agent" -f /tmp/agentkey

@@ -428,6 +428,27 @@ pub fn refuse[&hd, &r](h: &!hd [int], dir: int, name: &r [byte], want: int) -> [
     region r {
         let full = alloc_slice[r](1400, byte_of(0));
         var n = pathed(h, dir, name, full);
+        // a tool asks for the lock of a file, or for its draft, before the file: the record names the file
+        let lock = ".lexsys-lock";
+        let draft = ".lexsys-tmp";
+        var cut = n > len(lock);
+        var j = 0;
+        while cut && j < len(lock) {
+            cut = int_of(full[n - len(lock) + j]) == int_of(lock[j]);
+            j = j + 1;
+        }
+        if cut {
+            n = n - len(lock);
+        }
+        cut = n > len(draft);
+        j = 0;
+        while cut && j < len(draft) {
+            cut = int_of(full[n - len(draft) + j]) == int_of(draft[j]);
+            j = j + 1;
+        }
+        if cut {
+            n = n - len(draft);
+        }
         if n > 60 {
             n = 60;
         }
