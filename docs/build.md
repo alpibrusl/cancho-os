@@ -173,7 +173,12 @@ after.
 - **The board was at 600 MHz.** The build above was 93 times the Mac's, evenly: 83 times before the first progress line, 87
   across them, 88 after the last. `authority` over the same tree took 534 s (7.2 s on the Mac); with `force_turbo=1` in
   `CONFIG.TXT` it took 242 s, 2.2 times faster, as 1,500 MHz to 600 would give. `board/config.txt` has the line now. The build
-  itself has not been timed again, and 34 times the Mac is still more than the processors' difference: not explained.
+  itself has not been timed again.
+- **The compiler in the kernel is built by cancho's own backend, and that is the rest.** The Mac's 7.2 s is a compiler built
+  by LLVM. The same compiler built by the native backend takes 20.2 s for `authority` on the Mac and 27.6 s for the build
+  (8.8 s by LLVM): 2.8 and 3.1 times. Against that the board's 242 s is 12 times a Mac, which is the two processors. A kernel
+  built with `BACKEND=llvm` ran `authority` on the board in 141 s, with the same answer. The memory map was read and is not
+  the cause: a program's block is in 2 MB and 1 GB blocks of cached memory.
 - **While a program computes, the kernel answers nothing**, the network included: during `authority` another machine's SSH got
   "No route to host" for minutes. A program is given the processor until its next call (docs/programs.md, 13c), and the
   compiler makes none for long stretches.
