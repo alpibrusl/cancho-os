@@ -151,8 +151,8 @@ copier:
 copier_end:
 
 // ---- exceptions ------------------------------------------------------------
-// Nothing is ever taken on purpose: interrupts are masked and polled. So every
-// vector is a fault. The stub notes which vector, throws the stack away and calls
+// The kernel itself takes nothing on purpose: its interrupts are masked and polled. So every
+// vector from the kernel's own level is a fault (the four from a program's are below). The stub notes which vector, throws the stack away and calls
 // main a second time; main sees the note, reads ESR, ELR and FAR itself, reports
 // and returns here.
 // A fault while reporting a fault parks the core.
@@ -160,6 +160,18 @@ copier_end:
     .balign 0x80
     mov     x0, #\kind
     b       fault_entry
+.endm
+
+// From a program (docs/loaded-programs.md, section 9): its x0 and x1 put on the kernel's stack, which of the four it
+// was in x0, and on to the function the compiler writes, which keeps the rest and returns into the kernel where
+// `cpu_run_el0` was called (cancho docs/cpu.md, section 7). Nothing else is done here.
+.macro left kind
+    .balign 0x80
+    sub     sp, sp, #16
+    str     x0, [sp]
+    str     x1, [sp, #8]
+    mov     x0, #\kind
+    b       cancho_el0_left
 .endm
 
 .section .text.vectors, "ax"
@@ -173,10 +185,10 @@ vectors:
     fault 5
     fault 6
     fault 7
-    fault 8                       // lower EL, AArch64 (no user mode yet)
-    fault 9
-    fault 10
-    fault 11
+    left 0                        // a program (EL0, AArch64): it asked, or it faulted
+    left 1                        // its time is over, or a device wants the kernel (irq)
+    left 2                        // fiq
+    left 3                        // serror
     fault 12                      // lower EL, AArch32
     fault 13
     fault 14

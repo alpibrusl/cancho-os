@@ -879,6 +879,19 @@ pub fn regrant[&mc, &mv, &md, &f, &s, &hd, &t, &ps, &x](con: &!mc Mmio("0x900000
     return stopped;
 }
 
+// Does any program hold a block now (one that stays, or a line's)? A loaded program's is taken where the first would be
+// (src/loaded.cho, slice 2), so it runs only when none does.
+pub fn any_live[&s](k: &!s [int]) -> [] bool {
+    var slot = 0;
+    while slot < table.entries() {
+        if live(k, table.entry_at(slot)) {
+            return true;
+        }
+        slot = slot + 1;
+    }
+    return false;
+}
+
 // Is a program a key started alive? (Then who it is is read again once a minute: `regrant`.)
 pub fn keyed_alive[&s](k: &!s [int]) -> [] bool {
     var slot = 0;

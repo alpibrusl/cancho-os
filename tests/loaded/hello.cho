@@ -1,0 +1,50 @@
+edition 6;
+
+// hello.cho -- a program that is not part of the kernel's image (docs/loaded-programs.md): it says a line, adds the numbers
+// from 1 to 100 in memory of its own, says the sum, and ends with 7.
+
+fn digits[&i](io: &!i Io, v: int) -> [io_write] int {
+    if v >= 10 {
+        digits(io, v / 10);
+    }
+    region r {
+        let one = alloc_slice[r](1, byte_of('0' + v % 10));
+        write_bytes(io, one);
+    }
+    return 0;
+}
+
+fn main(world: World) -> [] int {
+    let Split { io, ffi, fs, heap, args, net, clock, signals } = split(world);
+    release(signals);
+    release(ffi);
+    release(heap);
+    release(net);
+    release(clock);
+    release(args);
+    release(fs);
+    var out = io;
+    borrow mut out as &!o in {
+        write_bytes(o, "hello from a program the kernel has never seen\n");
+        var total = 0;
+        region r {
+            let cells = alloc_slice[r](100, 0);
+            var i = 0;
+            while i < 100 {
+                cells[i] = i + 1;
+                i = i + 1;
+            }
+            i = 0;
+            while i < 100 {
+                total = total + cells[i];
+                i = i + 1;
+            }
+        }
+        write_bytes(o, "1 to 100 is ");
+        digits(o, total);
+        write_bytes(o, "\n");
+        flush_out(o);
+    }
+    release(out);
+    return 7;
+}

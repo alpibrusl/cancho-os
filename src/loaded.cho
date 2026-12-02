@@ -1,0 +1,290 @@
+edition 15;
+
+module loaded;
+
+import base;
+import disk;
+import fat;
+import timer;
+import user;
+
+// loaded.cho -- a program that is not part of the kernel's image, run (docs/loaded-programs.md, slice 2 and section 9):
+// a file of the card's top directory is judged (`user.judge`), given 64 MB of its own, laid out there, mapped at the
+// one address every program has, and entered at the processor's level for programs, EL0 (`cpu_run_el0`). It comes
+// back when it asks for something (`svc`), when it does what it may not (a fault, which ends it alone), or when the
+// timer says its time is over (so a program that asks nothing is still taken back).
+//
+// SLICE 2: it runs while the shell waits, and four of its calls are answered: how many arguments (one), what it
+// writes, a flush, and that it has ended. Every other call is answered "not here yet" (38). No program of the
+// kernel's own runs meanwhile, so its block is taken where one would be placed and is in no table.
+
+// Where the 64 MB are: the first block of the programs' low range, which the caller has seen is free.
+fn block[&s](k: &!s [int]) -> [] int {
+    return k[14] + 0x2a100000;
+}
+
+// The second-level table, and the third-level ones after it, are past the program's 60 MB, where it cannot reach.
+fn tables[&s](k: &!s [int]) -> [] int {
+    return block(k) + user.room();
+}
+
+fn say[&mc, &s, &t](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], text: &t [byte]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+    return base.puts(con, k, text);
+}
+
+// The file `name` of the top directory: its first cluster and its length into `o[3]` and `o[4]`. True if it is there.
+fn found[&mv, &md, &s, &i, &o, &r](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], info: &!i [int], o: &!o [int], name: &r [byte]) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] bool {
+    var yes = false;
+    region r {
+        let sec = alloc_slice[r](512, byte_of(0));
+        let tab = alloc_slice[r](512, byte_of(0));
+        let short = alloc_slice[r](12, byte_of(0));
+        let out = alloc_slice[r](3, 0);
+        if disk.volume(vio, dma, k, sec, info) == 0 && disk.look(vio, dma, k, sec, tab, info, short, out, o, 0, name, 0, len(name)) == 0 {
+            yes = o[0] != 0 && o[8] == fat.entry_file();
+        }
+    }
+    return yes;
+}
+
+// The file's bytes `from..from + len(into)` into `into`, from its first cluster `first`: how many were read, or -1.
+// (The chain is walked from its start each time: a program's file is read in a few pieces.)
+fn piece[&mv, &md, &s, &i, &b](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], info: &i [int], first: int, size: int, from: int, into: &!b [byte]) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+    var want = size - from;
+    if want > len(into) {
+        want = len(into);
+    }
+    if want <= 0 || from < 0 {
+        return 0;
+    }
+    var got = 0;
+    var bad = false;
+    region r {
+        let sec = alloc_slice[r](512, byte_of(0));
+        let tab = alloc_slice[r](512, byte_of(0));
+        let each = info[1] * 512;
+        var cluster = first;
+        var skipped = 0;
+        var steps = 0;
+        while !bad && skipped < from / each && steps <= info[7] {
+            let fs = fat.fat_sector(info, cluster);
+            bad = fs < 0 || disk.read(vio, dma, k, fs, tab) != 0;
+            if !bad {
+                cluster = fat.next(info, tab, cluster);
+                bad = cluster < 0;
+                skipped = skipped + 1;
+            }
+            steps = steps + 1;
+        }
+        while !bad && got < want && steps <= info[7] * 2 + 2 {
+            let start = fat.cluster_sector(info, cluster);
+            bad = start < 0;
+            var inside = (from + got) % each;
+            while !bad && got < want && inside < each {
+                bad = disk.read(vio, dma, k, start + inside / 512, sec) != 0;
+                var i = inside % 512;
+                while !bad && i < 512 && got < want {
+                    into[got] = sec[i];
+                    got = got + 1;
+                    i = i + 1;
+                    inside = inside + 1;
+                }
+            }
+            if !bad && got < want {
+                let fs = fat.fat_sector(info, cluster);
+                bad = fs < 0 || disk.read(vio, dma, k, fs, tab) != 0;
+                if !bad {
+                    cluster = fat.next(info, tab, cluster);
+                    bad = cluster < 0;
+                }
+            }
+            steps = steps + 1;
+        }
+    }
+    if bad {
+        return 0 - 1;
+    }
+    return got;
+}
+
+// The program's memory emptied (no program reads what another left), its parts read into it from the file, and its
+// tables written. 0, or 1 if the disk failed.
+fn laid[&mv, &md, &ps, &s, &i, &b](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), progs: &!ps Mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), k: &!s [int], info: &i [int], head: &b [byte], first: int, size: int) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+    let at = block(k);
+    var a = 0;
+    while a < user.room() {
+        mmio_write64(progs, at + a, 0);
+        a = a + 8;
+    }
+    var bad = 0;
+    region r {
+        let work = alloc_slice[r](6, 0);
+        let buf = alloc_slice[r](4096, byte_of(0));
+        var p = 0;
+        while p < user.headers(head) && bad == 0 {
+            if user.part(head, size, p, work) == 0 && work[0] == 1 {
+                let offset = work[1];
+                let dest = at + work[2] - user.base();
+                let n = work[3];
+                var done = 0;
+                while done < n && bad == 0 {
+                    var take = n - done;
+                    if take > 4096 {
+                        take = 4096;
+                    }
+                    if piece(vio, dma, k, info, first, size, offset + done, buf[0..take]) != take {
+                        bad = 1;
+                    }
+                    var j = 0;
+                    while j < take && bad == 0 {
+                        mmio_write8(progs, dest + done + j, int_of(buf[j]));
+                        j = j + 1;
+                    }
+                    done = done + take;
+                }
+            }
+            p = p + 1;
+        }
+        // the tables: the second-level one, then a third-level one for each 2 MB the file's parts are in
+        let n = user.fine(head, size, work);
+        let t = tables(k);
+        var i = 0;
+        while i < 512 {
+            mmio_write64(progs, t + i * 8, user.second(i, at, t, n));
+            i = i + 1;
+        }
+        var f = 0;
+        while f < n {
+            i = 0;
+            while i < 512 {
+                mmio_write64(progs, t + (1 + f) * 4096 + i * 8, user.third(head, size, f, i, at, work));
+                i = i + 1;
+            }
+            f = f + 1;
+        }
+    }
+    return bad;
+}
+
+// What the program wrote, `n` bytes from `ptr` of its addresses, to whoever ran it: how many, or -14 if they are not
+// all its own (EFAULT).
+fn written[&mc, &ps, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), progs: &ps Mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), k: &!s [int], ptr: int, n: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000")] int {
+    let from = user.span(ptr, n);
+    if from < 0 {
+        return 0 - 14;
+    }
+    var i = 0;
+    while i < n {
+        let c = mmio_read8(progs, block(k) + from + i);
+        if c == 10 {
+            base.putc(con, k, 13);
+        }
+        base.putc(con, k, c);
+        i = i + 1;
+    }
+    return n;
+}
+
+// `user NAME.ELF`: the program run to its end. Its value, or minus why it did not run or was ended: 1 no such file,
+// 2 not a program, 3 the disk failed, 4 a fault, 5 it did not end in the time it has.
+pub fn run[&mc, &mi, &mv, &md, &mt, &ps, &f, &s, &r](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), irq: &!mi Mmio("0x8000000..0x8000420,0x8010000..0x8010014,0x40000040..0x40000064,0xff841000..0xff842014,0x107fff9000..0x107fffa014"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), tab: &!mt Mmio("0x800000..0x808000,0x809000..0x810000,0x40800000..0x40808000,0x40809000..0x40810000"), progs: &!ps Mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), cpu: &!f Cpu, k: &!s [int], name: &r [byte]) -> [cpu("cntv_ctl_el0"), cpu("cntv_cval_el0"), cpu("cntvct_el0"), cpu("el0"), cpu("tlbi_vmalle1"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x8000000..0x8000420,0x8010000..0x8010014,0x40000040..0x40000064,0xff841000..0xff842014,0x107fff9000..0x107fffa014"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), mmio("0x800000..0x808000,0x809000..0x810000,0x40800000..0x40808000,0x40809000..0x40810000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+    var answer = 0 - 1;
+    region r {
+        let info = alloc_slice[r](fat.facts(), 0);
+        let o = alloc_slice[r](12, 0);
+        let head = alloc_slice[r](user.head_room(), byte_of(0));
+        let work = alloc_slice[r](6, 0);
+        let regs = alloc_slice[r](102, 0);
+        if !found(vio, dma, k, info, o, name) {
+            say(con, k, "{\"ok\":false,\"command\":\"user\",\"error\":{\"code\":\"NOT_FOUND\",\"rule\":\"loaded.no-such-file\",\"message\":\"no file of that name in the top directory\"}}\r\n");
+        } else {
+            let first = o[3];
+            let size = o[4];
+            var read = user.head_room();
+            if read > size {
+                read = size;
+            }
+            let got = piece(vio, dma, k, info, first, size, 0, head[0..read]);
+            if got != read {
+                answer = 0 - 3;
+                say(con, k, "{\"ok\":false,\"command\":\"user\",\"error\":{\"code\":\"FAILED\",\"rule\":\"loaded.disk\",\"message\":\"the file could not be read\"}}\r\n");
+            } else if user.judge(head[0..read], size, work) != 0 {
+                answer = 0 - 2;
+                say(con, k, "{\"ok\":false,\"command\":\"user\",\"error\":{\"code\":\"INVALID_ARGS\",\"rule\":\"loaded.not-a-program\",\"message\":\"the file is not a program for this system\",\"why\":");
+                base.put_dec(con, k, user.judge(head[0..read], size, work));
+                say(con, k, "}}\r\n");
+            } else if laid(vio, dma, progs, k, info, head[0..read], first, size) != 0 {
+                answer = 0 - 3;
+                say(con, k, "{\"ok\":false,\"command\":\"user\",\"error\":{\"code\":\"FAILED\",\"rule\":\"loaded.disk\",\"message\":\"the file could not be read\"}}\r\n");
+            } else {
+                // the one entry of the top table that is a program's: its second-level table, for as long as it runs
+                let slot = k[14] + 0x800000 + (user.base() >> 30) * 8;
+                mmio_write64(tab, slot, tables(k) | 3);
+                cpu_do(cpu, "tlbi_vmalle1");
+                regs[32] = user.entry(head[0..read]);
+                regs[31] = user.stack_to();
+                var going = true;
+                var ticks = 0;
+                var how = 0;
+                while going {
+                    let why = cpu_run_el0(cpu, "el0", regs);
+                    if why == 1 {
+                        // its time is over: the tick is taken as the kernel takes every tick, and it goes on, for five seconds
+                        timer.poll(cpu, irq, k);
+                        ticks = ticks + 1;
+                        if ticks > 500 {
+                            going = false;
+                            how = 5;
+                        }
+                    } else if why == 0 && regs[34] >> 26 & 63 == 21 {
+                        let op = regs[8];
+                        if op == 1000 {
+                            going = false;
+                            answer = regs[0];
+                        } else if op == 1001 {
+                            regs[0] = 1;
+                        } else if op == 1 || op == 2 {
+                            regs[0] = written(con, progs, k, regs[0], regs[1]);
+                        } else if op == 4 {
+                            regs[0] = 0;
+                        } else {
+                            regs[0] = 0 - 38;
+                        }
+                    } else {
+                        going = false;
+                        how = 4;
+                    }
+                }
+                mmio_write64(tab, slot, 0);
+                cpu_do(cpu, "tlbi_vmalle1");
+                if how == 4 {
+                    answer = 0 - 4;
+                    say(con, k, "{\"ok\":false,\"command\":\"user\",\"error\":{\"code\":\"FAILED\",\"rule\":\"loaded.fault\",\"message\":\"the program did what it may not, and was ended\",\"class\":");
+                    base.put_dec(con, k, regs[34] >> 26 & 63);
+                    say(con, k, ",\"at\":\"0x");
+                    base.put_hex(con, k, regs[32]);
+                    say(con, k, "\",\"address\":\"0x");
+                    base.put_hex(con, k, regs[35]);
+                    say(con, k, "\"}}\r\n");
+                } else if how == 5 {
+                    answer = 0 - 5;
+                    say(con, k, "{\"ok\":false,\"command\":\"user\",\"error\":{\"code\":\"FAILED\",\"rule\":\"loaded.time\",\"message\":\"the program asked nothing for five seconds, and was ended\",\"at\":\"0x");
+                    base.put_hex(con, k, regs[32]);
+                    say(con, k, "\"}}\r\n");
+                } else {
+                    say(con, k, "{\"ok\":true,\"command\":\"user\",\"schema\":\"user.v1\",\"value\":");
+                    if answer < 0 {
+                        say(con, k, "-");
+                        base.put_dec(con, k, 0 - answer);
+                    } else {
+                        base.put_dec(con, k, answer);
+                    }
+                    say(con, k, ",\"ticks\":");
+                    base.put_dec(con, k, ticks);
+                    say(con, k, "}\r\n");
+                }
+            }
+        }
+    }
+    return answer;
+}
