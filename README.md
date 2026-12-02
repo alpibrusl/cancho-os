@@ -314,8 +314,9 @@ You need a Raspberry Pi 4, a microSD card and a USB-serial cable with **3.3 V** 
    cp build/kernel8.img board/config.txt /Volumes/bootfs/ && diskutil eject /Volumes/bootfs
    ```
 
-   `config.txt` is four lines: 64-bit, this kernel, the UART on, and `disable-bt`, which
-   puts the PL011 on GPIO14/15 instead of the Bluetooth chip.
+   `config.txt` is five lines: 64-bit, this kernel, the UART on, `disable-bt`, which
+   puts the PL011 on GPIO14/15 instead of the Bluetooth chip, and `force_turbo=1`, which runs
+   the processor at 1,500 MHz and not the 600 the firmware leaves it at.
 4. **Wire the cable** to the 40-pin header: GND to pin 6, the cable's RX to pin 8 (GPIO14,
    the Pi's TXD), the cable's TX to pin 10 (GPIO15, the Pi's RXD). Leave the cable's power
    wire unconnected.

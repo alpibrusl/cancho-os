@@ -170,6 +170,13 @@ after.
 - **Not measured: the watchdog.** Whether `watch` was on was not looked at, so section 7's question about the gaps before the
   first progress line and after the last is still open. In the first stretch the console did not echo a typed line for at
   least 8 s; later it answered `programs` and `uptime` between the compiler's calls.
+- **The board was at 600 MHz.** The build above was 93 times the Mac's, evenly: 83 times before the first progress line, 87
+  across them, 88 after the last. `authority` over the same tree took 534 s (7.2 s on the Mac); with `force_turbo=1` in
+  `CONFIG.TXT` it took 242 s, 2.2 times faster, as 1,500 MHz to 600 would give. `board/config.txt` has the line now. The build
+  itself has not been timed again, and 34 times the Mac is still more than the processors' difference: not explained.
+- **While a program computes, the kernel answers nothing**, the network included: during `authority` another machine's SSH got
+  "No route to host" for minutes. A program is given the processor until its next call (docs/programs.md, 13c), and the
+  compiler makes none for long stretches.
 - **Not done:** the image the board built has not been started on it (`install`, slice 3), so no kernel has yet built its
   successor.
 - **Found on the way: a long listing never ended** (`ls` of a directory of two clusters or more; 30 ms for one cluster). Not

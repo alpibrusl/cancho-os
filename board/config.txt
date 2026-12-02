@@ -6,6 +6,9 @@ enable_uart=1
 [pi4]
 # the PL011 on GPIO14/15 instead of the Bluetooth chip
 dtoverlay=disable-bt
+# the processor at its full clock (1,500 MHz) from the start: with no system to raise it the firmware leaves it at 600,
+# and the compiler on the board took 2.2 times as long (docs/build.md, section 8)
+force_turbo=1
 
 [pi5]
 # the image is linked for this address; a Pi 5 would look for kernel_2712.img first
