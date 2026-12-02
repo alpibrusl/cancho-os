@@ -244,3 +244,88 @@ fn test_a_span_is_inside_the_programs_memory_or_it_is_nothing() -> [] int {
     test.assert_eq(user.span(9223372036854775807, 1), 0 - 1);
     return 0;
 }
+
+// ── its part of the translation tables ──
+
+fn may_write(entry: int) -> [] bool {
+    return entry >> 7 & 1 == 0;
+}
+
+fn program_may_execute(entry: int) -> [] bool {
+    return entry >> 54 & 1 == 0;
+}
+
+fn test_a_small_program_has_one_fine_table_and_each_page_is_what_the_file_says() -> [] int {
+    region a {
+        let head = alloc_slice[a](232, byte_of(0));
+        let out = alloc_slice[a](6, 0);
+        set(head, real());
+        let memory = 0x42000000;
+        test.assert_eq(user.fine(head, size(), out), 1);
+        // pages 0 to 2 are code (0x20e8 bytes), page 3 constants, pages 4 to 8 data (0x42e8 bytes), page 9 on the heap
+        var i = 0;
+        while i < 16 {
+            let e = user.third(head, size(), 0, i, memory, out);
+            test.assert_eq(e & 3, 3);
+            test.assert_eq(e & 0xfffffffff000, memory + i * 4096);
+            test.assert_eq(e >> 6 & 1, 1);
+            test.assert_eq(e >> 53 & 1, 1);
+            test.assert_eq(e >> 10 & 1, 1);
+            if i <= 2 {
+                test.assert(!may_write(e) && program_may_execute(e));
+            } else if i == 3 {
+                test.assert(!may_write(e) && !program_may_execute(e));
+            } else {
+                test.assert(may_write(e) && !program_may_execute(e));
+            }
+            i = i + 1;
+        }
+    }
+    return 0;
+}
+
+fn test_no_page_is_written_and_executed_and_none_is_the_kernels_to_execute() -> [] int {
+    region a {
+        let head = alloc_slice[a](232, byte_of(0));
+        let out = alloc_slice[a](6, 0);
+        set(head, real());
+        var i = 0;
+        while i < 512 {
+            let e = user.third(head, size(), 0, i, 0x42000000, out);
+            test.assert(!(may_write(e) && program_may_execute(e)));
+            test.assert_eq(e >> 53 & 1, 1);
+            let s = user.second(i, 0x42000000, 0x45c00000, 1);
+            if s & 3 == 1 {
+                test.assert(may_write(s) && !program_may_execute(s));
+                test.assert_eq(s >> 53 & 1, 1);
+            }
+            i = i + 1;
+        }
+    }
+    return 0;
+}
+
+fn test_the_second_level_is_the_fine_tables_then_48_mb_then_nothing_then_the_stack() -> [] int {
+    let memory = 0x42000000;
+    let tables = 0x45c00000;
+    // the first 2 MB through the fine table, which is the page after the second-level one
+    test.assert_eq(user.second(0, memory, tables, 1), tables + 4096 | 3);
+    // then blocks of 2 MB to the 48th megabyte: entry 1 is the program's third megabyte on
+    test.assert_eq(user.second(1, memory, tables, 1) & 0xffffffe00000, memory + 0x200000);
+    test.assert_eq(user.second(1, memory, tables, 1) & 3, 1);
+    test.assert_eq(user.second(23, memory, tables, 1) & 0xffffffe00000, memory + 46 * 1048576);
+    // 8 MB of nothing
+    test.assert_eq(user.second(24, memory, tables, 1), 0);
+    test.assert_eq(user.second(27, memory, tables, 1), 0);
+    // the stack's 12 MB, which in the kernel's memory follow the 48
+    test.assert_eq(user.second(28, memory, tables, 1) & 0xffffffe00000, memory + 48 * 1048576);
+    test.assert_eq(user.second(33, memory, tables, 1) & 0xffffffe00000, memory + 58 * 1048576);
+    test.assert_eq(user.second(34, memory, tables, 1), 0);
+    test.assert_eq(user.second(511, memory, tables, 1), 0);
+    test.assert_eq(user.second(512, memory, tables, 1), 0);
+    test.assert_eq(user.second(0 - 1, memory, tables, 1), 0);
+    // a program of 5 MB has three fine tables
+    test.assert_eq(user.second(2, memory, tables, 3), tables + 3 * 4096 | 3);
+    test.assert_eq(user.second(3, memory, tables, 3) & 3, 1);
+    return 0;
+}
