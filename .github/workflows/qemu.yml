@@ -612,11 +612,15 @@ jobs:
           XHCI=1 MACHINE=virt ./test.sh pci > pci-virt.txt; cat pci-virt.txt
           grep -q "^device 1: 1b36:000d class 0c0330" pci-virt.txt
           grep -q "^  memory at 0x10000000, 16384 bytes" pci-virt.txt
-          grep -q "^  xHCI version 0100" pci-virt.txt
           MACHINE=virt ./test.sh pci > pci-none.txt; cat pci-none.txt
           grep -q "^no USB controller on the PCI bus" pci-none.txt
           ./test.sh pci > pci-pi.txt; cat pci-pi.txt
           grep -q "^no PCI bus on this board" pci-pi.txt
+          # the xHCI controller reset and its root hub listed (xhci.cho, #94): the version, a reset that finished, the ports
+          XHCI=1 MACHINE=virt ./test.sh pci usb > usb-virt.txt; cat usb-virt.txt
+          grep -q "^xHCI 100: " usb-virt.txt
+          grep -q "^reset done" usb-virt.txt
+          grep -q "^  port 1: " usb-virt.txt
       - name: the compiler, on the board and on this machine
         # docs/compile.md. cancho's `check` and `authority` (its compiler/clifront.cho and what that imports) are built into
         # the image as a program, as the tools are. The same commands are run by the compiler on this machine, in a copy
