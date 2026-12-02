@@ -301,8 +301,12 @@ You need a Raspberry Pi 4, a microSD card and a USB-serial cable with **3.3 V** 
 2. **Put the firmware on the card.** The Pi's own firmware loads the kernel; it is not part
    of this repository. Either flash Raspberry Pi OS Lite with Raspberry Pi Imager, which
    leaves the firmware on the card's FAT partition (`bootfs`), or format the card FAT32 and
-   copy `start4.elf` and `fixup4.dat` from
-   https://github.com/raspberrypi/firmware/tree/master/boot.
+   copy four files from https://github.com/raspberrypi/firmware/tree/master/boot: `start4.elf`,
+   `fixup4.dat`, `bcm2711-rpi-4-b.dtb`, and `overlays/disable-bt.dtbo` into a directory `overlays`.
+   The last two are what `disable-bt` in `config.txt` needs: a card with only the first two was
+   silent on the console and never reached the network (2026-12-02). If the card held one volume
+   with no partition table before, clear its first sector's old header too (the first 440 bytes):
+   Linux's `sfdisk` writes the table and leaves the rest of that sector as it was.
 3. **Copy two files** to that partition, replacing what is there: `build/kernel8.img` and
    `board/config.txt`. On a Mac with the card mounted as `bootfs`:
 
@@ -310,8 +314,9 @@ You need a Raspberry Pi 4, a microSD card and a USB-serial cable with **3.3 V** 
    cp build/kernel8.img board/config.txt /Volumes/bootfs/ && diskutil eject /Volumes/bootfs
    ```
 
-   `config.txt` is four lines: 64-bit, this kernel, the UART on, and `disable-bt`, which
-   puts the PL011 on GPIO14/15 instead of the Bluetooth chip.
+   `config.txt` is five lines: 64-bit, this kernel, the UART on, `disable-bt`, which
+   puts the PL011 on GPIO14/15 instead of the Bluetooth chip, and `force_turbo=1`, which runs
+   the processor at 1,500 MHz and not the 600 the firmware leaves it at.
 4. **Wire the cable** to the 40-pin header: GND to pin 6, the cable's RX to pin 8 (GPIO14,
    the Pi's TXD), the cable's TX to pin 10 (GPIO15, the Pi's RXD). Leave the cable's power
    wire unconnected.
