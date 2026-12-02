@@ -34,10 +34,11 @@ could have said yes.
 |---|---|---|
 | `purge <number>` (a version given up for good) | an owner's key over SSH, an agent's key | the console only |
 | `undo <line>` (docs/undo.md) | an agent's key | an owner's key or the console (they still need no ask) |
+| `install <path> <sha256>` (docs/build.md, section 9; since 0.0.76) | an agent's key | an owner's key or the console (they still need no ask) |
 
 Both run, once the yes is there, as the line would at the console, and the record's lines for what they change carry the
 asker's key and role. Nothing else is askable yet: a line of any other kind typed by an agent's key is refused as
-before. `approve` and `install` are the next two (the first needs its own check of who is asking taken out of it).
+before. `approve` is the next (it needs its own check of who is asking taken out of it).
 
 ## 4. The commands
 

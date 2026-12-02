@@ -1066,6 +1066,22 @@ jobs:
           mcopy -i asks.img ::LOG.TXT qout/LOG.TXT
           python3 tests/checklog.py qout/LOG.TXT > qlog.txt || { cat qlog.txt; exit 1; }
           tail -3 qlog.txt
+      - name: "install: a file becomes the kernel the board starts from, only under the hash typed"
+        # docs/build.md, section 9 (#35, slice 3). A wrong hash is refused with both hashes; an agent's key asks and installs
+        # after an owner's yes; `undo` at the console puts the old kernel back; an owner's key installs with no ask. The
+        # bytes are read back by mtools and compared. Ten checks, then tests/checklog.py (the record, and that KERNEL8.IMG
+        # holds what its last line says) and fsck.fat. Nothing is started from the installed kernel: QEMU reads none
+        # from a card.
+        run: |
+          rm -f install.img; mkfs.fat -F 16 -C install.img 16384 > /dev/null
+          ./install.sh install.img /tmp/sshkey /tmp/agentkey /tmp/readerkey > install.txt 2>&1 || { cat install.txt; cut -c1-300 build/install/ssh.out; exit 1; }
+          cat install.txt
+          test "$(grep -c '^ok' install.txt)" = 10
+          fsck.fat -n install.img
+          rm -rf iout; mkdir -p iout
+          for f in LOG.TXT KERNEL8.IMG; do mcopy -i install.img ::$f iout/$f; done
+          python3 tests/checklog.py iout/LOG.TXT iout > ilog.txt || { cat ilog.txt; exit 1; }
+          tail -3 ilog.txt
       - name: an agent's loop as a program, against a model that is a script
         # docs/agent.md, slice 1: `agent <address> <port> <model> <question>` is cancho-agent's conversation, request and
         # loop decisions as a program of the kernel. tests/model.py on this runner is the model: it asks for HELLO.TXT with
