@@ -217,6 +217,10 @@ fn row_may[&hd, &g, &r](h: &!hd [int], row: &g [int], dir: int, name: &r [byte],
             }
         }
     }
+    if !yes {
+        // what its row did not let it name is in the record when it leaves (docs/refused.md)
+        table.refuse(h, dir, name, want);
+    }
     return yes;
 }
 

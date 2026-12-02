@@ -193,10 +193,14 @@ grep -q 'not for the agent\|beside what is granted' build/agents-no.out && ok=1
 [ "$(grep -c "this key is an agent's" build/agents-shell.out)" = 5 ] || ok=1
 [ "$(grep -c "io.permission-denied" build/agents-shell.out)" = 2 ] || ok=1
 grep -q 'not for the agent' build/agents-shell.out && ok=1
-# the record: three changes by an agent's key, and none of the refused ones
-[ "$(grep -c ' key:[0-9a-f]* agent ' build/agents-log.out)" = 3 ] || ok=1
+# the record: three changes by an agent's key; and what it reached for and was refused, each said to be refused
+# (docs/refused.md; until 0.0.73 a refused call left no line), never as a change
+[ "$(grep ' key:[0-9a-f]* agent ' build/agents-log.out | grep -vc ' agent refused-')" = 3 ] || ok=1
+for t in 'refused-read SECRET.TXT' 'refused-read KEYS.TXT' 'refused-read WORK/OTHER/MINE.TXT' 'refused-write TOP.TXT' 'refused-write DOCS/NEW.TXT' 'refused-write DOCS/README.TXT'; do
+    grep -q " agent $t " build/agents-log.out || { echo "the record has no line: $t"; ok=1; }
+done
 grep -q ' agent move WORK/OUT/DONE.TXT WORK/OUT/R.TXT ' build/agents-log.out || ok=1
-grep -q 'NEW.TXT\|TOP.TXT\|GONE.TXT' build/agents-log.out && ok=1
+grep -v ' agent refused-' build/agents-log.out | grep -q 'NEW.TXT\|TOP.TXT\|GONE.TXT' && ok=1
 # programs that stay: the agent's two are started and end; it sees two programs, not the owner's, which it may not
 # end; `fail` is not its to start; the owner sees all three and ends its own once; the record names the agent
 [ "$(grep -c '"command":"start","schema":"start.v1","data"' build/agents-programs.out)" = 3 ] || ok=1

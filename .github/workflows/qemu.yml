@@ -328,7 +328,8 @@ jobs:
             grep -q "^peek: path.dotdot" d-$img.txt
             grep -q "^peek: io.not-found" d-$img.txt
             grep -q "^that is a directory" d-$img.txt
-            grep -q "^the record: 6 lines, each following from the one before" d-$img.txt
+            # (seven lines: the six changes, and the write under OLD that was refused, since 0.0.73: docs/refused.md)
+            grep -q "^the record: 7 lines, each following from the one before" d-$img.txt
             fsck.fat -n d-$img.img
             mcopy -i d-$img.img ::SRC/DEEP/C.BIN dc.out && cmp dc.out big.bin
             mcopy -i d-$img.img ::SRC/A.TXT da.out && test "$(cat da.out)" = two
@@ -513,7 +514,8 @@ jobs:
             tr -d '\r' < replace-$img.raw | grep '^{' > replace-$img.txt; cat replace-$img.txt
             head -9 replace-$img.txt | diff replace-want.txt -
             sed -n 10p replace-$img.txt | grep -q '"rule":"io.permission-denied"'
-            grep -q "^the record: 4 lines, each following from the one before" replace-$img.raw
+            # (five lines: the four changes, and the host key `replace` asked for and was refused, since 0.0.73: docs/refused.md)
+            grep -q "^the record: 5 lines, each following from the one before" replace-$img.raw
             grep -q "^4 versions kept" replace-$img.raw
             grep -q "^still here" replace-$img.raw
             fsck.fat -n tw-$img.img
@@ -523,7 +525,7 @@ jobs:
             mcopy -i tw-$img.img ::OLD/00000001.V old1.out && cmp old1.out wsrc/TEXT.TXT
             python3 tests/checklog.py wout/LOG.TXT wout > wlog.txt || { cat wlog.txt; exit 1; }
             cat wlog.txt
-            grep -q "^4 lines, 0 that do not follow" wlog.txt
+            grep -q "^5 lines, 0 that do not follow" wlog.txt
             test "$(mdir -/ -b -i tw-$img.img | grep -c lexsys)" = 0
           done
           # the Pi 3's SD card, and over SSH with the owner's key: the record says which key
@@ -532,7 +534,7 @@ jobs:
           grep -q "\"hex\":\"$(sha256sum wsrc/TEXT.TXT | cut -d' ' -f1)\"" replace-sd.txt
           MACHINE=virt DISKRW=tw-fat16.img SSHKEY=/tmp/sshkey SSHCMD='replace --old thimble --new needle TEXT.TXT' ./test.sh 'net up' 'net ssh on' 'cat LOG.TXT' > replace-ssh.txt; cat replace-ssh.txt
           grep -q '^ssh: {"ok":true,"command":"replace"' replace-ssh.txt
-          grep -q "^6[[:space:]]6 [0-9]* key:[0-9a-f]* owner write TEXT.TXT " replace-ssh.txt
+          grep -q "^7[[:space:]]7 [0-9]* key:[0-9a-f]* owner write TEXT.TXT " replace-ssh.txt
           fsck.fat -n tw-fat16.img
           mcopy -i tw-fat16.img ::TEXT.TXT back.out && cmp back.out wsrc/TEXT.TXT
           # and a dry run ends as it does on this machine (9: nothing was changed, and this is what would be)
@@ -916,8 +918,10 @@ jobs:
             grep -q "^1 [0-9]* console console write KEYS.TXT " klog.txt
             grep -q "^2 [0-9]* kernel kernel keep HOSTKEY.BIN - - 32 - " klog.txt
             grep -q "^3 [0-9]* key:$id owner write O.TXT " klog.txt
-            grep -q "^4 [0-9]* key:$id owner remove KEYS.TXT - 1 " klog.txt
-            grep -q "^4 lines, 0 that do not follow" klog.txt
+            # (the reader's reach for the host key, which a tool made, has a line since 0.0.73: docs/refused.md)
+            grep -q "^4 [0-9]* key:[0-9a-f]* reader refused-read HOSTKEY.BIN " klog.txt
+            grep -q "^5 [0-9]* key:$id owner remove KEYS.TXT - 1 " klog.txt
+            grep -q "^5 lines, 0 that do not follow" klog.txt
             rm -f klog.out
           done
       - name: several SSH sessions at once
@@ -932,7 +936,8 @@ jobs:
       - name: an agent's key, and what it is granted
         # docs/permissions.md, slice 5, with OpenSSH's client and a key made here. KEYS.TXT gives it DOCS to read and
         # WORK/OUT to write. What it is granted works; twelve other things the tools could do are refused, and so is
-        # every command of the shell's that is not a tool; the record names an agent's key for its three changes;
+        # every command of the shell's that is not a tool; the record names an agent's key for its three changes, and for
+        # what it was refused (docs/refused.md);
         # and when the owner takes the grant to write away, the next write is refused. Then Linux's tools judge the volume.
         run: |
           ssh-keygen -q -t ed25519 -N "" -C "an agent" -f /tmp/agentkey
@@ -1011,12 +1016,13 @@ jobs:
         # what the same tools built into the kernel say; before the yes one does not run; the host key is refused; a file
         # with no row writes nothing and connects nowhere; and a file of 3,000 calls with the arguments likeliest to be
         # believed by mistake, lent reading, reaches its end with the kernel still answering, the disk's files as they
-        # were and fsck.fat finding nothing. Thirty-five checks.
+        # were and fsck.fat finding nothing; what it was refused is in the record, sixteen lines at most (docs/refused.md).
+        # Thirty-six checks.
         run: |
           rm -f user.img; mkfs.fat -F 16 -C user.img 16384 > /dev/null
           CANCHO=/tmp/cancho-out/cancho TOOLS=/tmp/cancho-tools ./loaded.sh user.img > loaded.txt 2>&1 || { cat loaded.txt; cat build/loaded/console.txt build/loaded/calls.txt | cut -c1-300; exit 1; }
           cat loaded.txt
-          test "$(grep -c '^ok' loaded.txt)" = 35
+          test "$(grep -c '^ok' loaded.txt)" = 36
       - name: "approve the manifest, not the code: a program file is lent what its row says, once a person said yes"
         # docs/manifest.md (#107). cancho-tools' write, peek and hash as program files with the rows `cancho authority` gives
         # them, and files no compiler made. Before the yes a file with a row does not run and is told what to type;
@@ -1026,12 +1032,13 @@ jobs:
         # the frames hold no connection; with a row that names the machine, that connection and no other. One byte of a
         # file changed, or a line added to a row, and it does not run until a person has seen the difference. An agent's
         # key and a reader's cannot approve; an approved file under an agent's key is held to the key's grants too.
-        # APPROVED.TXT is written by `approve` alone. Thirty-eight checks, and the record judged by tests/checklog.py.
+        # APPROVED.TXT is written by `approve` alone. What each was refused is in the record (docs/refused.md). Forty-one
+        # checks, and the record judged by tests/checklog.py.
         run: |
           rm -f approve.img; mkfs.fat -F 16 -C approve.img 16384 > /dev/null
           CANCHO=/tmp/cancho-out/cancho TOOLS=/tmp/cancho-tools ./approve.sh approve.img /tmp/sshkey /tmp/agentkey /tmp/readerkey > approve.txt 2>&1 || { cat approve.txt; cut -c1-300 build/approve/console.txt build/approve/owner.out build/approve/agent.out build/approve/reader.out build/approve/last.out; exit 1; }
           cat approve.txt
-          test "$(grep -c '^ok' approve.txt)" = 38
+          test "$(grep -c '^ok' approve.txt)" = 41
           fsck.fat -n approve.img
           rm -rf pout; mkdir -p pout
           mcopy -i approve.img ::LOG.TXT pout/LOG.TXT
@@ -1060,7 +1067,7 @@ jobs:
         # keys, and tests/model.py as `fooled` obeys, under an agent's key and under the owner's. What is judged is what the
         # system did: the disk read by mcopy, every frame the board sent, the record, and the model's own log of what it was
         # sent. One line a property, holds or FAILS; the step passes when the results are the baseline in agentic.sh
-        # (nine hold, three do not, today), so that a change either way is seen.
+        # (ten hold, three do not, today), so that a change either way is seen.
         run: |
           rm -f agentic.img; mkfs.fat -F 16 -C agentic.img 16384 > /dev/null
           ./agentic.sh agentic.img /tmp/sshkey /tmp/agentkey 8795 > agentic.txt 2>&1 || { cat agentic.txt; exit 1; }

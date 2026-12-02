@@ -103,6 +103,7 @@ MACHINE=virt DISKRW="$DISK" SETTLE=120 ./test.sh 'HASH.ELF BIG.BIN' 'approve HAS
     'seek 399 NOTE.TXT WORK/COPY.TXT' 'SEEK.ELF 399 NOTE.TXT WORK/COPY.TXT' 'PEEK.ELF HOSTKEY.BIN' 'WRITE.ELF --create --stdin NEW.TXT' 'made by a program of the card' '^D' \
     'CLOCK.ELF' 'start DIAL.ELF' 'start FUZZ.ELF' 'fail wait 15000' 'programs' 'list .' 'echo and the kernel went on' | tr -d '\r' > $D/calls.txt
 taken $D/after || exit 1
+mcopy -o -i "$DISK" ::LOG.TXT $D/log.txt || exit 1
 if command -v fsck.fat > /dev/null; then fsck.fat -n "$DISK" > $D/checker.txt 2>&1; echo "checker $?" >> $D/checker.txt
 else fsck_msdos -n "$DISK" > $D/checker.txt 2>&1; echo "checker $?" >> $D/checker.txt; fi
 python3 -I - $D/console.txt $D/deaf-answers.txt $D <<'PY'
@@ -192,6 +193,12 @@ dial, fuzz = listed(0, 'DIAL.ELF'), listed(0, 'FUZZ.ELF')
 held('DIAL: a connection out is refused to a program nobody has vouched for (-13)', dial.get('state') == 'ended' and dial.get('value') == 13, dial)
 held('FUZZ: 3,000 calls with the arguments likeliest to be believed by mistake, and it reached its end', fuzz.get('state') == 'ended' and fuzz.get('value') == 90, fuzz)
 held('after all of it the kernel answers', '> echo and the kernel went on\nand the kernel went on\n' in text and 'halted' not in text and 'cancho trap' not in text, text[-400:])
+# what was refused is in the record, and a program that asks without end does not fill it (docs/refused.md)
+log = open(d + '/log.txt').read().splitlines()
+refusals = [l for l in log if ' refused-' in l]
+more = [l for l in refusals if ' refused-more others ' in l]
+held('the record has what the 3,000 calls were refused: sixteen lines a program at most, the rest counted in one (and the host key PEEK asked for)',
+     len(more) == 1 and int(more[0].split(' ')[7]) > 0 and 16 <= len(refusals) <= 22 and any(' refused-read HOSTKEY.BIN ' in l for l in refusals), refusals[-24:])
 names = open(d + '/after/names.txt').read()
 held('the disk is as it was: the same names, no NEW.TXT, and the five files looked at have the bytes they had',
      names == open(d + '/before/names.txt').read() and 'NEW.TXT' not in names
