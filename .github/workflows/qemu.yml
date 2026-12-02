@@ -230,7 +230,9 @@ jobs:
           done
           # an owner's key cannot purge: that is the console's
           MACHINE=virt DISKRW=v-fat32.img SSHKEY=/tmp/sshkey SSHCMD='purge 2' ./test.sh 'net up' 'net ssh on' > v-purge.txt; cat v-purge.txt
-          grep -q "^ssh: purge gives up a version for good, and is taken at the serial console only" v-purge.txt
+          # (until 0.0.75 an owner's key was told "taken at the serial console only"; it is asked now, and waits for
+          # another owner's yes or the console's: docs/asks.md. Nothing is given up.)
+          grep -q "^ssh: asked: 1. \`purge 2\` waits for a yes from an owner" v-purge.txt
           # one letter of the first line changed, by another machine
           python3 -c 'p="v-fat32.img"; d=bytearray(open(p,"rb").read()); i=d.find(b" console console write A.TXT "); assert i > 0; d[i+23]=66; open(p,"wb").write(d)'
           MACHINE=virt DISKRW=v-fat32.img SSHKEY=/tmp/sshkey SSHCMD='write --create --stdin S.TXT' SSHSTDIN=hello.txt ./test.sh 'net up' 'net ssh on' record 'write --create --stdin T.TXT' 'at the console' '^D' ls > v-broken.txt; cat v-broken.txt
