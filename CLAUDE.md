@@ -135,6 +135,10 @@ Rules of the road
   `build/tools/` (text only: a `module` line, `run` made public, `main` left out); `program` in kernel.cho says which word runs
   which. A new one is believed when its answers are the same bytes as the same tool's on another machine (the CI steps do
   that). authority.sh needs build.sh to have run.
+- What this kernel is measured against (docs/agentic-os.md, epic #105): seven properties, and a suite that prints one line a
+  property, `holds` or `FAILS`. `./agentic.sh` is its injection part: a model that obeys a hostile note. It exits 0 when its
+  results are the baseline written in it, FAILS included, so a change that makes a property hold must change the baseline and
+  section 3 of the document in the same commit. Judges are never the agent's own account: the disk, the frames, the record.
 - An agent's loop as a program (docs/agent.md): program 9, `agent`, is `src/agentprog.cho` over cancho-agent's `msg`, `openai`
   and `agent` modules, which build.sh copies from `AGENT` (default `../cancho-agent`; CI pins `AGENT_REF`) into `build/agent`.
   It reads and connects out and writes nothing: keep its row that way, and any tool that changes something is a decision of the
