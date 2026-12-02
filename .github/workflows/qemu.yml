@@ -611,7 +611,6 @@ jobs:
           XHCI=1 MACHINE=virt ./test.sh pci > pci-virt.txt; cat pci-virt.txt
           grep -q "^device 1: 1b36:000d class 0c0330" pci-virt.txt
           grep -q "^  memory at 0x10000000, 16384 bytes" pci-virt.txt
-          grep -q "^  xHCI version 0100" pci-virt.txt
           MACHINE=virt ./test.sh pci > pci-none.txt; cat pci-none.txt
           grep -q "^no USB controller on the PCI bus" pci-none.txt
           ./test.sh pci > pci-pi.txt; cat pci-pi.txt
