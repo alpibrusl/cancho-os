@@ -1,0 +1,99 @@
+edition 14;
+
+module xhci;
+
+import base;
+
+// xhci.cho -- the xHCI host controller that `pci` finds on QEMU's virt machine (docs/usb.md, #94). This first slice
+// resets the controller and says what its root hub's ports show: no rings, no transfers, no devices named yet. Those
+// are the next slices of #94; a DMA memory for them is not in this module.
+//
+// Authority: `xh` is the controller's own registers and nothing else: the 16 KB its BAR asks for, at 0x10000000, where
+// `pci.list` gives it an address. Nothing here reaches the bus, memory or the other devices.
+
+// the registers of the controller: its BAR, 16 KB, from the address `pci.list` gives it
+pub fn read32[&mx](xh: &!mx Mmio("0x10000000..0x10004000"), at: int) -> [mmio("0x10000000..0x10004000")] int {
+    return mmio_read32(xh, 0x10000000 + at);
+}
+
+pub fn write32[&mx](xh: &!mx Mmio("0x10000000..0x10004000"), at: int, v: int) -> [mmio("0x10000000..0x10004000")] int {
+    return mmio_write32(xh, 0x10000000 + at, v);
+}
+
+// the speed a port reports (PORTSC bits 13..10), in the words of the xHCI specification's table
+fn speed_name[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], sp: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+    if sp == 1 {
+        return base.puts(con, k, "full speed, 12 Mb/s");
+    }
+    if sp == 2 {
+        return base.puts(con, k, "low speed, 1.5 Mb/s");
+    }
+    if sp == 3 {
+        return base.puts(con, k, "high speed, 480 Mb/s");
+    }
+    if sp == 4 {
+        return base.puts(con, k, "super speed");
+    }
+    return base.puts(con, k, "speed not reported");
+}
+
+// Reports the controller at the console: its slots and ports (HCSPARAMS1), a reset of it (USBCMD's HCRST, then
+// USBSTS's CNR cleared, both waited for a bounded count), and each root-hub port of the first 16: connected or not,
+// powered or not, and the speed it reports. Answers 0, or a refusal line. Writes only the reset.
+pub fn report[&mc, &mx, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), xh: &!mx Mmio("0x10000000..0x10004000"), k: &!s [int]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x10000000..0x10004000")] int {
+    if k[1] != 1 {
+        return base.puts(con, k, "no xHCI on this board\r\n");
+    }
+    let cap = read32(xh, 0);
+    let caplen = cap & 255;
+    let version = cap >> 16;
+    // the interface version of xHCI 1.0, 1.1 and 1.2; anything else is not a controller this slice knows
+    if version != 0x100 && version != 0x110 && version != 0x120 || caplen < 0x20 || caplen > 0x100 {
+        return base.puts(con, k, "no xHCI at its address: run pci first\r\n");
+    }
+    let sp1 = read32(xh, 4);
+    let slots = sp1 & 255;
+    let ports = sp1 >> 24;
+    base.puts(con, k, "xHCI ");
+    base.put_hex(con, k, version);
+    base.puts(con, k, ": ");
+    base.put_dec(con, k, slots);
+    base.puts(con, k, " slots, ");
+    base.put_dec(con, k, ports);
+    base.puts(con, k, " ports\r\n");
+    // a reset: set HCRST, then wait until the controller has cleared it and is ready (CNR clear)
+    write32(xh, caplen, read32(xh, caplen) | 2);
+    var n = 0;
+    while n < 1000000 && ((read32(xh, caplen) & 2) != 0 || (read32(xh, caplen + 4) & 2048) != 0) {
+        n = n + 1;
+    }
+    if n == 1000000 {
+        return base.puts(con, k, "the controller did not finish its reset\r\n");
+    }
+    base.puts(con, k, "reset done\r\n");
+    var p = 1;
+    while p <= ports && p <= 16 {
+        // the port's own registers: 16 bytes each, after the operational registers' 0x400
+        let sc = read32(xh, caplen + 0x400 + (p - 1) * 16);
+        base.puts(con, k, "  port ");
+        base.put_dec(con, k, p);
+        base.puts(con, k, ": ");
+        if (sc & 1) != 0 {
+            base.puts(con, k, "connected, ");
+            speed_name(con, k, (sc >> 10) & 15);
+        } else {
+            base.puts(con, k, "empty");
+        }
+        if (sc & 512) != 0 {
+            base.puts(con, k, ", powered");
+        } else {
+            base.puts(con, k, ", not powered");
+        }
+        base.puts(con, k, "\r\n");
+        p = p + 1;
+    }
+    if ports > 16 {
+        base.puts(con, k, "  (the other ports are not shown)\r\n");
+    }
+    return 0;
+}

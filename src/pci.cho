@@ -19,18 +19,18 @@ import base;
 // it is not this module's; the configuration space is 256 MB above 4 GB on virt.
 
 // a configuration register of device `dev` of bus 0 (ECAM: 4 KB a function, 32 KB a device)
-pub fn read32[&mp](pc: &!mp Mmio("0x10000000..0x2a100000,0x3a100000..0x3eff0000,0x4010000000..0x4020000000"), dev: int, off: int) -> [mmio("0x10000000..0x2a100000,0x3a100000..0x3eff0000,0x4010000000..0x4020000000")] int {
+pub fn read32[&mp](pc: &!mp Mmio("0x10004000..0x2a100000,0x3a100000..0x3eff0000,0x4010000000..0x4020000000"), dev: int, off: int) -> [mmio("0x10004000..0x2a100000,0x3a100000..0x3eff0000,0x4010000000..0x4020000000")] int {
     return mmio_read32(pc, 0x4010000000 + dev * 0x8000 + off);
 }
 
-pub fn write32[&mp](pc: &!mp Mmio("0x10000000..0x2a100000,0x3a100000..0x3eff0000,0x4010000000..0x4020000000"), dev: int, off: int, v: int) -> [mmio("0x10000000..0x2a100000,0x3a100000..0x3eff0000,0x4010000000..0x4020000000")] int {
+pub fn write32[&mp](pc: &!mp Mmio("0x10004000..0x2a100000,0x3a100000..0x3eff0000,0x4010000000..0x4020000000"), dev: int, off: int, v: int) -> [mmio("0x10004000..0x2a100000,0x3a100000..0x3eff0000,0x4010000000..0x4020000000")] int {
     return mmio_write32(pc, 0x4010000000 + dev * 0x8000 + off, v);
 }
 
 // The size of device `dev`'s memory BAR 0, found by writing ones and reading back which address bits the
 // device decodes; its BAR is put back as it was. 0 when BAR 0 is not a memory BAR of a size that can be
 // given an address here (16 bytes to 256 MB, a power of two).
-fn bar0_size[&mp](pc: &!mp Mmio("0x10000000..0x2a100000,0x3a100000..0x3eff0000,0x4010000000..0x4020000000"), dev: int) -> [mmio("0x10000000..0x2a100000,0x3a100000..0x3eff0000,0x4010000000..0x4020000000")] int {
+fn bar0_size[&mp](pc: &!mp Mmio("0x10004000..0x2a100000,0x3a100000..0x3eff0000,0x4010000000..0x4020000000"), dev: int) -> [mmio("0x10004000..0x2a100000,0x3a100000..0x3eff0000,0x4010000000..0x4020000000")] int {
     let lo0 = read32(pc, dev, 0x10);
     if lo0 & 1 != 0 {
         return 0;
@@ -74,7 +74,7 @@ fn put4[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xf
 // slot whose second-level table is the programs' shared page (loaded.cho, `shared`): the block is written into the
 // entry for it only while the listing runs, the entry it displaces is put back, and the TLB is flushed both times.
 // Nothing else is in that slot, so no program's entry is touched while none is inside (their turns clear it).
-pub fn list[&mc, &mp, &ms, &f, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), pc: &!mp Mmio("0x10000000..0x2a100000,0x3a100000..0x3eff0000,0x4010000000..0x4020000000"), stage: &!ms Mmio("0x820000..0x1020000,0x40820000..0x41020000"), k: &!s [int]) -> [cpu("tlbi_vmalle1"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x10000000..0x2a100000,0x3a100000..0x3eff0000,0x4010000000..0x4020000000"), mmio("0x820000..0x1020000,0x40820000..0x41020000")] int {
+pub fn list[&mc, &mp, &ms, &f, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), pc: &!mp Mmio("0x10004000..0x2a100000,0x3a100000..0x3eff0000,0x4010000000..0x4020000000"), stage: &!ms Mmio("0x820000..0x1020000,0x40820000..0x41020000"), k: &!s [int]) -> [cpu("tlbi_vmalle1"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x10004000..0x2a100000,0x3a100000..0x3eff0000,0x4010000000..0x4020000000"), mmio("0x820000..0x1020000,0x40820000..0x41020000")] int {
     if k[1] != 1 {
         return base.puts(con, k, "no PCI bus on this board\r\n");
     }
@@ -93,7 +93,7 @@ pub fn list[&mc, &mp, &ms, &f, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x90
 // The devices of bus 0 at the console: one line each, with its vendor and device, its class, and its
 // first memory BAR given an address (a device's memory is switched on after that). Then whether a USB
 // controller (class 0x0c0330, xHCI) was among them. On a Pi, one line says there is no PCI bus.
-fn scan[&mc, &mp, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), pc: &!mp Mmio("0x10000000..0x2a100000,0x3a100000..0x3eff0000,0x4010000000..0x4020000000"), k: &!s [int]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x10000000..0x2a100000,0x3a100000..0x3eff0000,0x4010000000..0x4020000000")] int {
+fn scan[&mc, &mp, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), pc: &!mp Mmio("0x10004000..0x2a100000,0x3a100000..0x3eff0000,0x4010000000..0x4020000000"), k: &!s [int]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x10004000..0x2a100000,0x3a100000..0x3eff0000,0x4010000000..0x4020000000")] int {
     var at = 0x10000000;
     var usb = 0;
     var dev = 0;
