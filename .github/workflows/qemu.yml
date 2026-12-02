@@ -1050,6 +1050,22 @@ jobs:
           for f in LOG.TXT A.TXT BIG.BIN; do mcopy -i undo.img ::$f uout/$f; done
           python3 tests/checklog.py uout/LOG.TXT uout > ulog.txt || { cat ulog.txt; exit 1; }
           tail -3 ulog.txt
+      - name: "a yes that is waited for: what needs a person is asked, listed, answered by another key, and run once"
+        # docs/asks.md (#109). Four keys over SSH and the console. An agent's `purge` is asked, not refused (status 75), and
+        # waits; an agent's key and a reader's cannot answer or list; an owner says yes and the same line runs once; again
+        # it is a new ask; a no is told; an owner's own ask is refused its own yes and takes a second owner's; an agent's
+        # `undo` is answered at the console and the file is back (mtools). The record has who asked, who answered and who
+        # did it, each under its own key. Nineteen checks, then tests/checklog.py and fsck.fat.
+        run: |
+          rm -f asks.img; mkfs.fat -F 16 -C asks.img 16384 > /dev/null
+          ./asks.sh asks.img /tmp/sshkey /tmp/agentkey /tmp/readerkey /tmp/stranger > asks.txt 2>&1 || { cat asks.txt; cut -c1-300 build/asks/ssh.out; exit 1; }
+          cat asks.txt
+          test "$(grep -c '^ok' asks.txt)" = 19
+          fsck.fat -n asks.img
+          rm -rf qout; mkdir -p qout
+          mcopy -i asks.img ::LOG.TXT qout/LOG.TXT
+          python3 tests/checklog.py qout/LOG.TXT > qlog.txt || { cat qlog.txt; exit 1; }
+          tail -3 qlog.txt
       - name: an agent's loop as a program, against a model that is a script
         # docs/agent.md, slice 1: `agent <address> <port> <model> <question>` is cancho-agent's conversation, request and
         # loop decisions as a program of the kernel. tests/model.py on this runner is the model: it asks for HELLO.TXT with
