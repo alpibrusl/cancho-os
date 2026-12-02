@@ -1,0 +1,158 @@
+# USB, as little as reaches the servo bus
+
+> **Status: design only** (issue #92, part of the epic #99). No code. Every fact here says where it came
+> from: **measured** (a run of QEMU 8.2.2 in this session), **read** (a file of QEMU 8.2.2's source, or a
+> file of this repository), or **from memory** (not yet checked against a document). The owner's decisions
+> are listed in "Decisions" and are not made by this file.
+
+## What USB is for here
+
+One purpose: a serial line to the robot's servo bus. The robot's two servo adapters are QinHeng CH343
+devices (`1a86:55d3`), behind a hub on the Pi 5's RP1 controller ([`pi5.md`](pi5.md)). Today the kernel
+reads that bus through another machine ([`netbus.md`](netbus.md)).
+
+Not for: a keyboard (the terminal stays on the UART, [`ROADMAP.md`](ROADMAP.md) "Decisions"), storage,
+or network adapters ([`drivers.md`](drivers.md), section 5).
+
+## What is built, and what each step can show
+
+The epic's tasks, in order, with where each one can be checked:
+
+| task | what | checked in |
+|---|---|---|
+| #92 | this document | nowhere needed |
+| #93 | a PCI bus on `virt` (ECAM), the xHCI controller found on it | QEMU `virt`, CI, both backends |
+| #94 | an xHCI controller started, the devices on its ports named | QEMU `virt`, CI |
+| #95 | a serial line over bulk transfers, bytes both ways | QEMU, **see decision D2: the test device is not CDC-ACM** |
+| #96 | the servo bus over the serial line, against the simulated servos | QEMU, CI |
+| #97 | the Pi 4's PCIe bridge and VL805 controller | the real board only |
+| #98 | the real adapter and the real arm, read only | the real board only |
+
+## What was measured and read
+
+### QEMU's `virt` machine (measured: QEMU 8.2.2, Debian's package, in this session)
+
+- The devices exist: `-device help` lists `qemu-xhci`, `usb-serial`, `usb-kbd`, `usb-storage` and
+  `usb-hub`.
+- With `-device qemu-xhci`, `info pci` shows a host bridge `1b36:0008` at bus 0, device 0, and the
+  controller as `USB controller: PCI device 1b36:000d`, interrupt pin A, with one 64-bit memory BAR of
+  16 KB (QEMU prints that BAR's end as `0x3ffe`).
+- `info usb`, with a `usb-serial` and a `usb-kbd` on the controller, names them `QEMU USB Serial` (12 Mb/s)
+  and `QEMU USB Keyboard` (480 Mb/s). It does not print vendor or product IDs; those are below.
+- The PCI windows, decoded from the machine's device tree (`-machine virt,dumpdtb`, read with `dtc`):
+  - ECAM, the configuration space: base `0x4010000000`, 256 MB, buses 0 to 255.
+  - I/O: `0x3eff0000`, 64 KB.
+  - 32-bit memory: `0x10000000`, 0x2eff0000 bytes.
+  - 64-bit memory: `0x8000000000`, 0x8000000000 bytes.
+
+### The kernel's device map on `virt` (read: `src/kernel.cho`)
+
+For the `virt` board (part `0xd07`), `k[7]..k[8]` is `0x8000000..0xa200000`, and that range is what
+`peripherals` maps as device memory. So **no PCI window and no ECAM is mapped today**, and the ECAM is
+above 4 GB, where the kernel's map gives no device range at all. #93 therefore changes the map, not only
+the bounds of a capability. That is also why #93 can be tried without disturbing the virtio devices:
+their range (`0xa000000..0xa004000`) does not overlap any PCI window.
+
+### QEMU's `usb-serial` is not CDC-ACM (read: QEMU 8.2.2, `hw/usb/dev-serial.c`)
+
+The source of the Debian package (`qemu_8.2.2+ds.orig.tar.xz`, Ubuntu noble) says the device is an
+**FTDI FT232BM emulation**: vendor `0x0403`, product `0x6001`, two bulk endpoints, and FTDI's vendor
+requests (`FTDI_SET_BAUD` and the rest). It is not the class the robot's adapters use. Task #95 assumes
+otherwise, and that is corrected in decision D2.
+
+QEMU 8.2.2 has no CDC-ACM device that the source shows, so the class the robot needs cannot be exercised
+in QEMU as it stands.
+
+### The robot's adapters and the Pi 4 (repository and issues, not measured here)
+
+- The adapters are `1a86:55d3`, and the robot's computer names them `/dev/ttyACM0` and `/dev/ttyACM1`: the
+  names of Linux's `cdc_acm` driver ([`pi5.md`](pi5.md), epic #99). Whether the standard class requests
+  are enough for the CH343 at 1,000,000 baud is not known and can only be answered on the board (#98).
+- The Pi 4's USB ports hang off a VL805 xHCI controller behind the Broadcom PCIe bridge (#97, epic #99).
+  That is from the issues and **from memory**; it must be read from the board's own device tree before a
+  line of #97 is written.
+- [`network.md`](network.md) says QEMU's `raspi4b` lists a USB controller and no VL805 (QEMU 11.1.3, not
+  re-measured here). This design does not use that controller: it is not xHCI, and CI's QEMU does not run
+  `raspi4b` at all ([`blocks.md`](blocks.md), section 8, and `qemu.yml`).
+
+## Decisions
+
+Each is a proposal, with the owner's decision marked. A proposal stands until the owner changes it.
+
+- **D1. The host controller is xHCI only.** (Proposal.) The Pi 4's VL805 and QEMU's `qemu-xhci` are both
+  xHCI. EHCI, OHCI and UHCI are not built. A device behind an older controller is refused with its rule.
+- **D2. The class is CDC-ACM for the robot, and QEMU's test device is FTDI.** (**Owner's decision.**) The
+  epic's "one class" must become one of:
+  - (a) two classes: CDC-ACM for the adapters, and FTDI for the QEMU test device, the FTDI class built only
+    into the test image (a build flag, shown by `cancho authority`);
+  - (b) CDC-ACM only, with the serial line tested in QEMU by something the source does not yet provide,
+    and #95's QEMU test moved to the board;
+  - (c) a CDC-ACM device model added to QEMU, which is outside this repository and would be a QEMU patch.
+  
+  The proposal is (a), because it lets #95 and #96 run in CI, and the FTDI class is never in the image that
+  goes to a board. The cost is code that exists only to be tested, which the owner should weigh.
+- **D3. Hubs are out of #93 to #96.** (Proposal; the owner decides whether hubs become a task.) On the Pi 5
+  the robot's adapters are behind a hub, and nothing here can test that. A hub on the Pi 4 is not known
+  to be needed: #98 finds out. A device behind a hub is refused with its rule until then.
+- **D4. Waiting is polled.** (Proposal.) The kernel's interrupts stay masked and are polled after `wfi`
+  ([`CLAUDE.md`](../CLAUDE.md), "Rules of the road"). The controller's event ring is read from the shell's
+  loop, and from a program's calls through `ksys` (which begin with `turn`, so a program that asks for a
+  transfer is told "later" while the kernel is busy). Every wait has an end: a transfer that does not
+  finish in a stated time is refused with its rule. The time is measured in QEMU and then on the board,
+  since the board is slow (the issue's note of 2026-12-02).
+- **D5. A line that goes away is refused.** (Proposal.) A port-status change on the event ring marks the
+  device gone. A program holding its line is told so on its next call, with a rule, and the kernel goes
+  on. Tested in QEMU with `device_del`, as #95 says.
+- **D6. Memory for the controller is `dma`-like, and bounded.** (Proposal.) The rings, the device contexts
+  and the transfer buffers are memory the controller writes on its own. The `dma` capability is 64 KB on
+  `virt` and is shared with virtio and the SD card, which is probably too small for an xHCI with a device
+  on it. The proposal is a new region, uncached like `dma` ([`genet.md`](genet.md) explains why), with its
+  bound named in `main` and the new ranges in `docs/authority.txt`. Its size and alignment must come from
+  the xHCI specification, not from this document (**from memory**: the rings and contexts need 64-byte
+  alignment, and a data buffer must not cross a 64 KB boundary).
+- **D7. A program is lent a line, not a device.** (Proposal, as the epic says.) A program's row names one
+  controller's registers and one region; a line is a handle with a bound (which adapter, which speed). No
+  program is lent the controller's registers as a whole.
+- **D8. Writing to the arm stays refused.** (**Owner's decision**, as the epic and #98 say.) The serial
+  line can carry any byte, so the kernel's bus path (`transact`, as `busbridge` does for the network)
+  passes on only packets that read, and refuses a write with its rule until the owner decides who may write,
+  under which key and within which limits.
+
+## Refusals
+
+Names are proposals, to be set when the code is written; each refusal has one, as everywhere in the
+kernel:
+
+- `usb-no-controller`: no xHCI controller was found on the PCI bus (or the device tree names none).
+- `usb-no-device`: nothing is on the port asked for.
+- `usb-unsupported-class`: the device is not one of the classes D2 names.
+- `usb-timeout`: a transfer did not finish in its time (D4).
+- `usb-gone`: the device was taken away (D5).
+- `usb-write-refused`: a write to the bus was asked for and refused (D8).
+
+## What QEMU can show, and what only the board can
+
+- **QEMU can show:** PCI enumeration on `virt`, the controller's start, the devices named, bulk transfers
+  both ways, the FTDI class (D2a), unplugging, and the bus's read packets against the simulated servos.
+- **QEMU cannot show:** a CDC-ACM device at all (the source has none), the CH343's own behaviour, the
+  Pi 4's PCIe bridge, the VL805, the Pi 4's real speed, or any hub on a real port.
+- **The board can show:** the controller and the adapter on the real port, and the real arm (#97, #98).
+  Nothing goes to the board until its image has booted in QEMU ([`load.md`](load.md)).
+
+## What is not known, and what would settle it
+
+- Whether the CH343 takes the standard CDC requests at 1,000,000 baud, or needs its vendor requests:
+  Linux's two drivers for the family (**from memory**) and the adapter itself (#98).
+- Whether the Pi 4's VL805 is reset by the firmware's mailbox (the tag #97 names), and what the Pi 4's
+  device tree says about its ranges: the board's own device tree, read on the board.
+- The xHCI register layout and the timing its reset needs: the specification, which is not yet read.
+
+## What was read for this document
+
+- **Read:** QEMU 8.2.2's `hw/usb/dev-serial.c` (Ubuntu noble's source package); the QEMU 8.2.2 device tree
+  of `virt` (decoded with `dtc`); `src/kernel.cho` (the device map of the `virt` board); and
+  [`pi5.md`](pi5.md), [`drivers.md`](drivers.md), [`netbus.md`](netbus.md), [`network.md`](network.md),
+  [`genet.md`](genet.md) and [`ROADMAP.md`](ROADMAP.md) of this repository.
+- **Not yet read** (the epic asks for them, and they are needed before #93 is written): the xHCI
+  specification; the USB 2.0 specification's chapter on enumeration; the USB CDC PSTN subclass; the Linux
+  drivers `cdc_acm.c` and the CH34x family's driver for the CH343.
