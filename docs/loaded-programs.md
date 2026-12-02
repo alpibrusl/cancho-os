@@ -169,7 +169,7 @@ Sections 2 to 5 were written before any code. Where they differ from what follow
 
 In QEMU's `virt`, on both backends: **`user NAME.ELF` runs a program file of the card at the processor's level for
 programs, in memory of its own, and the kernel is entered again when it asks, when it does what it may not, and when the
-timer says so.** `./loaded.sh`, CI's step "a program that is not part of the image, kept apart by the processor", fifteen
+timer says so.** `./loaded.sh`, CI's step "a program that is not part of the image, kept apart by the processor", sixteen
 checks. Not on a real board yet.
 
 | the file | what happened |
@@ -186,6 +186,16 @@ checks. Not on a real board yet.
 | `BADW.ELF` code that is written and executed; `NOELF.ELF` | refused as no program, before anything runs |
 
 After all of it the first program runs again with the same bytes, and the kernel's commands answer.
+
+**And the board is not deaf meanwhile (#114, its first half).** While `LOOPS.ELF` loops, another machine speaks to the
+kernel's echo port three times: each answer comes within a hundredth of a second (0.008 s, 0.001 s, 0.007 s in QEMU), the
+program still running. At each tick taken from a program the kernel turns the network (`network.net_pump`) before it
+gives the processor back. A built-in program that computes still keeps the processor to itself: on the real Pi 4 the
+compiler made the board unreachable for minutes (docs/build.md, section 8). That stays so until the compiler is a
+program file too.
+
+*Found by the check itself:* with no link up, turning the network at a tick trapped the kernel, at the first tick of the
+first program. It is turned only with a link up, as the kernel's own loop does.
 
 How it is made (`src/loaded.cho`, `src/user.cho`, `board/boot.S`):
 
@@ -204,9 +214,10 @@ How it is made (`src/loaded.cho`, `src/user.cho`, `board/boot.S`):
 
 What it is not yet:
 
-- **It runs while the shell waits.** `user` is a command, not a program of the table: no `start`, no `programs`, no `end`,
-  no session served meanwhile. The timer's tick comes back to the kernel a hundred times a second, and nothing is done
-  with it but counting to five seconds. Serving the network there is what issue #114 asks for, and is the next step.
+- **It runs while the shell waits.** `user` is a command, not a program of the table: no `start`, no `programs`, no `end`.
+  At each tick the network is turned, so connections are answered and kept; but the sessions are not stepped, so no
+  other session's command is run until the program has ended. That needs a loaded program to be an entry of the table,
+  left at a tick as a built-in program is left at a call: the next step.
 - **For the console and an owner, while no other program runs**: its block is taken where the first would be placed.
 - **No signature, no row, no grants** (slice 4): it can write to who ran it and compute, which is what an unsigned file
   may do.

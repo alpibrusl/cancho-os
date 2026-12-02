@@ -11,7 +11,8 @@
 #   PRIV   a register of the kernel's read; MASK interrupts masked: each ended where it tried, the fault's class said;
 #   KPTR   the kernel asked to print its own memory: answered -14, and nothing printed;
 #   BADW, NOELF  files that are not programs: refused before anything runs;
-# and after all of it HELLO again, and the kernel's own commands: it went on.
+# and after all of it HELLO again, and the kernel's own commands: it went on;
+#   and while LOOPS loops, this machine speaks to the kernel's echo port and is answered at once (#114).
 # Exit 0 if all of that held.
 set -u
 cd "$(dirname "$0")"
@@ -29,7 +30,39 @@ mcopy -o -i "$DISK" $D/*.ELF :: || exit 1
 MACHINE=virt DISK="$DISK" SETTLE=90 ./test.sh 'user HELLO.ELF' 'user REACH.ELF' 'user LOOPS.ELF' 'user KREAD.ELF' 'user KWRITE.ELF' 'user WCODE.ELF' \
     'user XDATA.ELF' 'user PRIV.ELF' 'user MASK.ELF' 'user KPTR.ELF' 'user BADW.ELF' 'user NOELF.ELF' 'user NOPE.ELF' 'user HELLO.ELF' 'echo and the kernel went on' 'ls' \
     | tr -d '\r' > $D/console.txt
-python3 -I - $D/console.txt <<'PY'
+# The board is not deaf while a program asks nothing (#114): LOOPS again, and while it loops this machine speaks to the
+# kernel's echo port. The answer must come while the program is still running, not after it was ended.
+(MACHINE=virt DISK="$DISK" SETTLE=60 ./test.sh 'net up' 'user LOOPS.ELF' 'echo done' > $D/deaf.txt 2>&1 &)
+python3 -I - > $D/deaf-answers.txt <<'PY'
+import socket, time
+began = None
+for _ in range(400):
+    try:
+        if b'now I ask nothing more' in open('build/uart.out', 'rb').read():
+            began = time.time()
+            break
+    except OSError:
+        pass
+    time.sleep(0.05)
+if began is None:
+    print('the program never began')
+else:
+    for i in range(3):
+        t = time.time()
+        try:
+            s = socket.create_connection(('127.0.0.1', 5507), timeout=4)
+            s.sendall(b'are you there %d\n' % i)
+            r = s.recv(100)
+            s.close()
+            running = b'loaded.time' not in open('build/uart.out', 'rb').read()
+            print('answered %d %.3f %s %s' % (i, time.time() - t, 'running' if running else 'ended', r.decode().strip()))
+        except OSError as e:
+            print('silent %d %.3f %s' % (i, time.time() - t, e))
+        time.sleep(0.5)
+PY
+sleep 8
+cat $D/deaf-answers.txt
+python3 -I - $D/console.txt $D/deaf-answers.txt <<'PY'
 import json, re, sys
 text = open(sys.argv[1]).read()
 bad = 0
@@ -65,5 +98,9 @@ for name, why in (('BADW', 4), ('NOELF', 1)):
 body, r = after('NOPE')
 held('a name that is no file is said to be none', r.get('error', {}).get('rule') == 'loaded.no-such-file', body)
 held('after all of it the same program runs again, and the kernel answers', len(runs) == 2 and runs[1] == runs[0] and '> echo and the kernel went on\nand the kernel went on\n' in text and 'HELLO.ELF' in text.split('> ls\n')[-1], text[-400:])
+deaf = open(sys.argv[2]).read().splitlines()
+good = [l.split() for l in deaf if l.startswith('answered ')]
+held('while a program loops for ever the kernel answers the network: three times, each within a second, the program still running',
+     len(good) == 3 and all(float(g[2]) < 1.0 and g[3] == 'running' for g in good), deaf)
 sys.exit(bad)
 PY

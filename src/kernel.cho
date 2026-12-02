@@ -1747,7 +1747,7 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                     if k[26] != 0 && k[4179] != 2 || run.any_live(k) {
                         base.puts(con, k, "{\"ok\":false,\"command\":\"user\",\"error\":{\"code\":\"PERMISSION\",\"rule\":\"loaded.not-now\",\"message\":\"for the console or an owner, while no other program runs\"}}\r\n");
                     } else {
-                        loaded.run(con, irq, vio, dma, tab, progs, cpu, k, line[5..n]);
+                        loaded.run(con, irq, vio, dma, tab, progs, cpu, k, line[5..n], bus, ns, frame, reply, wire, tcp, bufs, inbox);
                     }
                 } else if same(line, n, "heap") {
                     heap_try(con, k, heap);

@@ -140,7 +140,8 @@ Rules of the road
   anything at). `src/user.cho` is pure and must stay so: it judges the file, answers `span` (EVERY pointer a program gives
   goes through it; a call's bytes are copied, never used in place), and computes the tables' entries. The four "from a
   program" entries of `board/boot.S` lead to the compiler's `cancho_el0_left`; the kernel's own interrupts stay masked.
-  `./loaded.sh` with `tests/loaded/` is the judge (fifteen checks, counted in CI), and `tests/loaded/make.py` makes the
+  At each tick taken from a program the network is turned (only with a link up: without the guard the kernel trapped).
+  `./loaded.sh` with `tests/loaded/` is the judge (sixteen checks, counted in CI), and `tests/loaded/make.py` makes the
   files that misbehave.
 - An agent's loop as a program (docs/agent.md): program 9, `agent`, is `src/agentprog.cho` over cancho-agent's `msg`, `openai`
   and `agent` modules, which build.sh copies from `AGENT` (default `../cancho-agent`; CI pins `AGENT_REF`) into `build/agent`.

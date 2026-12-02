@@ -5,6 +5,7 @@ module loaded;
 import base;
 import disk;
 import fat;
+import network;
 import timer;
 import user;
 
@@ -187,7 +188,7 @@ fn written[&mc, &ps, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f20
 
 // `user NAME.ELF`: the program run to its end. Its value, or minus why it did not run or was ended: 1 no such file,
 // 2 not a program, 3 the disk failed, 4 a fault, 5 it did not end in the time it has.
-pub fn run[&mc, &mi, &mv, &md, &mt, &ps, &f, &s, &r](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), irq: &!mi Mmio("0x8000000..0x8000420,0x8010000..0x8010014,0x40000040..0x40000064,0xff841000..0xff842014,0x107fff9000..0x107fffa014"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), tab: &!mt Mmio("0x800000..0x808000,0x809000..0x810000,0x40800000..0x40808000,0x40809000..0x40810000"), progs: &!ps Mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), cpu: &!f Cpu, k: &!s [int], name: &r [byte]) -> [cpu("cntv_ctl_el0"), cpu("cntv_cval_el0"), cpu("cntvct_el0"), cpu("el0"), cpu("tlbi_vmalle1"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x8000000..0x8000420,0x8010000..0x8010014,0x40000040..0x40000064,0xff841000..0xff842014,0x107fff9000..0x107fffa014"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), mmio("0x800000..0x808000,0x809000..0x810000,0x40800000..0x40808000,0x40809000..0x40810000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+pub fn run[&mc, &mi, &mv, &md, &mt, &ps, &f, &s, &r, &mu, &nn, &nf, &nr, &nw, &nt, &ng, &nh](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), irq: &!mi Mmio("0x8000000..0x8000420,0x8010000..0x8010014,0x40000040..0x40000064,0xff841000..0xff842014,0x107fff9000..0x107fffa014"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), tab: &!mt Mmio("0x800000..0x808000,0x809000..0x810000,0x40800000..0x40808000,0x40809000..0x40810000"), progs: &!ps Mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), cpu: &!f Cpu, k: &!s [int], name: &r [byte], bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), ns: &!nn [int], frame: &!nf [byte], reply: &!nr [byte], wire: &!nw [byte], tcp: &!nt [int], bufs: &!ng [byte], inbox: &!nh [byte]) -> [cpu("cntfrq_el0"), cpu("cntv_ctl_el0"), cpu("cntv_cval_el0"), cpu("cntvct_el0"), cpu("el0"), cpu("tlbi_vmalle1"), mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x8000000..0x8000420,0x8010000..0x8010014,0x40000040..0x40000064,0xff841000..0xff842014,0x107fff9000..0x107fffa014"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), mmio("0x800000..0x808000,0x809000..0x810000,0x40800000..0x40808000,0x40809000..0x40810000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
     var answer = 0 - 1;
     region r {
         let info = alloc_slice[r](fat.facts(), 0);
@@ -229,8 +230,13 @@ pub fn run[&mc, &mi, &mv, &md, &mt, &ps, &f, &s, &r](con: &!mc Mmio("0x9000000..
                 while going {
                     let why = cpu_run_el0(cpu, "el0", regs);
                     if why == 1 {
-                        // its time is over: the tick is taken as the kernel takes every tick, and it goes on, for five seconds
+                        // its time is over: the tick is taken as the kernel takes every tick, what has come from the network is
+                        // answered (so the board is not deaf while a program computes: #114), and it goes on, for five seconds
                         timer.poll(cpu, irq, k);
+                        if k[10] != 0 {
+                            // (only with a link up, as the kernel's own loop does: with none there is no state to turn)
+                            network.net_pump(bus, vio, dma, k, ns, frame, reply, wire, tcp, bufs, inbox, base.uptime_ms(cpu), cpu_read(cpu, "cntvct_el0"));
+                        }
                         ticks = ticks + 1;
                         if ticks > 500 {
                             going = false;
