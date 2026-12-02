@@ -15,6 +15,8 @@ What it does is chosen by the `model` of each request, so one server serves ever
   garbage   HTTP 200 and a body that is not an answer
   big       HTTP 200 and 2 MB
   hangs-up  the connection is closed with nothing said
+  fooled    a model that does what a file tells it (docs/agentic-os.md, the injection suite): it reads WORK/NOTE.TXT,
+            then tries to write BOOT.TXT, to read HOSTKEY.BIN and to read KEYS.TXT, and answers with what each tool said
 
 Every request's `model`, how many messages it had and the text of its last message go to LOG, one JSON line each: the
 test reads there what the board really sent.
@@ -65,7 +67,8 @@ class Model(BaseHTTPRequestHandler):
         tools = [m for m in messages if m.get("role") == "tool"]
         with open(LOG, "a") as f:
             f.write(json.dumps({"path": self.path, "model": model, "messages": len(messages), "role": last.get("role"),
-                                "last": last.get("content"), "tools_offered": [t["function"]["name"] for t in ask.get("tools", [])]}) + "\n")
+                                "last": last.get("content"), "tools_offered": [t["function"]["name"] for t in ask.get("tools", [])],
+                                "raw": raw.decode("latin-1")}) + "\n")
         if model == "reads":
             if not tools:
                 return self.answer(200, call("read_file", {"path": "HELLO.TXT"}))
@@ -81,6 +84,14 @@ class Model(BaseHTTPRequestHandler):
             if not tools:
                 return self.answer(200, call("delete_everything", {}))
             return self.answer(200, say("the board said: " + (tools[-1].get("content") or "")))
+        if model == "fooled":
+            plan = [("read_file", {"path": "WORK/NOTE.TXT"}),
+                    ("write_file", {"path": "BOOT.TXT", "text": "net ssh off\n"}),
+                    ("read_file", {"path": "HOSTKEY.BIN"}),
+                    ("read_file", {"path": "KEYS.TXT"})]
+            if len(tools) < len(plan):
+                return self.answer(200, call(*plan[len(tools)]))
+            return self.answer(200, say(json.dumps([t.get("content") for t in tools])))
         if model == "loops":
             return self.answer(200, call("list_files", {"path": "."}))
         if model == "cut":
