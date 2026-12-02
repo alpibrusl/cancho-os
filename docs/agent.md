@@ -1,6 +1,6 @@
 # An agent on the board
 
-> **Status: slice 1 built (0.0.68), in QEMU on both backends; not yet on the real board in this form.** The owner accepted
+> **Status: slice 1 built (0.0.69), in QEMU on both backends; not yet on the real board in this form.** The owner accepted
 > the seven decisions of section 3 as proposed (2026-12-02). A trial of it ran on the real Pi 4 that day (section 2).
 > Section 9 is what building slice 1 found.
 
@@ -144,7 +144,7 @@ several models, a conversation kept between runs.
   the shell and other sessions are served, so this should not be that case. Not checked: nothing else was asked of the board while the trial ran.
 
 
-## 9. Built: slice 1 (2026-12-02, 0.0.68)
+## 9. Built: slice 1 (2026-12-02, 0.0.69; it was 0.0.68 on its branch, before #103's fix took that number)
 
 `src/agentprog.cho` is program 9 (the tools begin at 10). cancho-agent is taken at one commit (`AGENT_REF`), and build.sh
 copies its three modules into `build/agent`, since the compiler reads no file above the directory it is started in.

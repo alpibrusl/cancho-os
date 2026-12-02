@@ -1,7 +1,7 @@
 # The compiler on the board, step 2: the board builds its own kernel
 
-> **Status: slices 1 and 2 built (2026-12-01, 0.0.67); measured in QEMU's `virt` only** (section 7). `install` (slice 3) and the
-> real Pi 4 (slice 4) are not. Step 2 of issue #35. Step 1 is docs/compile.md (`check` and
+> **Status: slices 1 and 2 built (2026-12-01, 0.0.67); the build has run once on the real Pi 4** (section 8: the same bytes as
+> the Mac's). `install` (slice 3) and the rest of slice 4 (`sendtree.sh`, a kernel the board built started on it) are not. Step 2 of issue #35. Step 1 is docs/compile.md (`check` and
 > `authority` on the board); the room it needed is docs/blocks.md (#57). The facts below were measured on a Mac and in
 > QEMU unless a line says the real Pi 4.
 
@@ -157,3 +157,34 @@ What differs from sections 3 and 4, and what the build found:
 - **The progress lines are not yet enough for `watch on`.** Between two of them the Mac takes at most 0.19 s, but 1.9 s pass
   before the first and 2.2 s after the last (section 3d): in QEMU those are over a minute each, with no call of the kernel.
   QEMU's Pi cannot run the watchdog, so this is to be measured on the board (slice 4), with `watch off` until then.
+
+## 8. On the real Pi 4 (2026-12-02, 0.0.67)
+
+**The board built its own kernel: `--memory 1G build @BUILD.ARG --progress` over SSH wrote `BUILD/KERNEL8.IMG`, 4,678,464 bytes,
+the same bytes as the same compiler writes on a Mac from the same tree** (compared by SHA-256). It took 12 min 25 s (8 s on
+the Mac), from a new 64 GB card with a FAT32 volume of 512-byte clusters. The board did not restart, and listed the image
+after.
+
+- **The tree** (196 files, 6 MB) was sent with one `put` a file, each checked by the board against its SHA-256: 3 min 35 s
+  through a second Pi. That loop is not in the repository yet (`sendtree.sh`).
+- **Not measured: the watchdog.** Whether `watch` was on was not looked at, so section 7's question about the gaps before the
+  first progress line and after the last is still open. In the first stretch the console did not echo a typed line for at
+  least 8 s; later it answered `programs` and `uptime` between the compiler's calls.
+- **The board was at 600 MHz.** The build above was 93 times the Mac's, evenly: 83 times before the first progress line, 87
+  across them, 88 after the last. `authority` over the same tree took 534 s (7.2 s on the Mac); with `force_turbo=1` in
+  `CONFIG.TXT` it took 242 s, 2.2 times faster, as 1,500 MHz to 600 would give. `board/config.txt` has the line now. The build
+  itself has not been timed again.
+- **The compiler in the kernel is built by cancho's own backend, and that is the rest.** The Mac's 7.2 s is a compiler built
+  by LLVM. The same compiler built by the native backend takes 20.2 s for `authority` on the Mac and 27.6 s for the build
+  (8.8 s by LLVM): 2.8 and 3.1 times. Against that the board's 242 s is 12 times a Mac, which is the two processors. A kernel
+  built with `BACKEND=llvm` ran `authority` on the board in 141 s, with the same answer. The memory map was read and is not
+  the cause: a program's block is in 2 MB and 1 GB blocks of cached memory.
+- **While a program computes, the kernel answers nothing**, the network included: during `authority` another machine's SSH got
+  "No route to host" for minutes. A program is given the processor until its next call (docs/programs.md, 13c), and the
+  compiler makes none for long stretches.
+- **Not done:** the image the board built has not been started on it (`install`, slice 3), so no kernel has yet built its
+  successor.
+- **Found on the way: a long listing never ended** (`ls` of a directory of two clusters or more; 30 ms for one cluster). Not
+  the card and not the kernel: `dir_stat` asks the kernel three times, and told "later" at the second ask it went back to the
+  first, which on this card takes more than the program's 10 ms turn (alpibrusl/cancho#948). With that compiler the same
+  listings take 1 to 4 s (79 entries: 4 s). QEMU's card answers inside a turn, so no check here could see it.

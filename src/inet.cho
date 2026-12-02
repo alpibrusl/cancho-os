@@ -431,6 +431,7 @@ fn eth_wrap[&o](out: &!o [byte], length: int, to: int, mac: int, kind: int) -> [
 //    9 when the oldest of it was last sent   10 how many times it has been sent again
 //    11 the most this connection holds or sends at once   12 the card to send to (0 on a line with none)
 //    13 when the other end was last heard
+//    15 when the kernel last listened for it (`tcp_listened`): time it did not listen is not the other end's quiet
 //    14 how many bytes wait in `inbox`
 //    16 whether the window was narrow when it was last said, so that a `tcp_read` must be followed by saying it
 
@@ -704,6 +705,7 @@ fn tcp_at[&p, &t, &b, &i, &o, &q](pkt: &p [byte], at: int, ours: int, tcp: &!t [
         tcp[b + 11] = room;
         tcp[b + 12] = via;
         tcp[b + 13] = now;
+        tcp[b + 15] = now;
         tcp[b + 14] = 0;
         tcp[b + 16] = 0;
         return tcp_say(tcp, bufs, slot, ours, 0, out, o);
@@ -1059,6 +1061,28 @@ pub fn tcp_reset[&t](tcp: &!t [int], c: int) -> [] int {
     return 1;
 }
 
+// The kernel listens for connection `c` now (it is about to take what has come for it). If it last did more than a
+// second ago, the time between was the kernel's and not the other end's: a program was computing, or the kernel was
+// writing a file, and nothing that came could be heard. That time is taken out of how long the other end has been
+// quiet, so that a client is not hung up on for a silence that was ours (issue #103: a session lost its program's
+// last lines after a build of nine minutes, and one on the real Pi 4 after 534 s of the compiler).
+pub fn tcp_listened[&t](tcp: &!t [int], c: int, now: int) -> [] int {
+    if c < 0 || c * 20 + 20 > len(tcp) || tcp[c * 20] == 0 {
+        return 0;
+    }
+    let b = c * 20;
+    let deaf = now - tcp[b + 15];
+    tcp[b + 15] = now;
+    if deaf <= 1000 {
+        return 0;
+    }
+    tcp[b + 13] = tcp[b + 13] + deaf;
+    if tcp[b + 13] > now {
+        tcp[b + 13] = now;
+    }
+    return deaf;
+}
+
 // How long connection `c` has heard nothing, in the caller's milliseconds.
 pub fn tcp_quiet[&t](tcp: &!t [int], c: int, now: int) -> [] int {
     if c < 0 || c * 20 + 20 > len(tcp) || tcp[c * 20] == 0 {
@@ -1094,6 +1118,7 @@ pub fn tcp_dial[&t, &b, &i](tcp: &!t [int], bufs: &!b [byte], inbox: &!i [byte],
     tcp[b + 11] = tcp_segment_max();
     tcp[b + 12] = via;
     tcp[b + 13] = now;
+    tcp[b + 15] = now;
     tcp[b + 14] = 0;
     tcp[b + 16] = 0;
     return c;

@@ -739,6 +739,16 @@ jobs:
           grep -q '"type":"program","program":1,.*"state":"ended","value":0' timed.txt
           grep -q "^the wait ended" timed.txt
           grep -q "^refused: a program run as a line may not wait with no end of time" timed.txt
+      - name: a session is kept while its program asks nothing of the kernel
+        # #103: `fail busy <n>` computes with no call of the kernel, so no frame is taken meanwhile; the session's next
+        # line must still be run, and the program's last line sent. This is seconds, not the five minutes after which a
+        # session was hung up on before 0.0.68: that is shown by tests/tcp_test.cho and, by hand, in docs/network.md.
+        run: |
+          MACHINE=virt SSHKEY=/tmp/sshkey SETTLE=240 SSHIN="echo go\\nfail busy 6000\\necho end\\nexit\\n" ./test.sh 'net up' 'net ssh on' | tr -d '\r' > busy.txt
+          grep '^ssh: ' busy.txt | cut -c1-200
+          grep -q '^ssh: > busy$' busy.txt
+          grep -q '^ssh: busy no more$' busy.txt
+          grep -q '^ssh: > end$' busy.txt
       - name: the kernel's turn at any call
         # docs/programs.md, section 13 (slice 4). Two files of 16 MB made here, on a volume Linux's mkfs.fat made. Over one
         # session of OpenSSH's client, `start hash` of each is answered at once, as running; `about` is answered a hundred

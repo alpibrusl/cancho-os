@@ -864,9 +864,20 @@ pub fn net_take[&mu, &mv, &md, &s, &a, &b, &w, &t, &g, &h](bus: &!mu Mmio("0x3f2
     return 0;
 }
 
+// Every connection is listened for now (`inet.tcp_listened`): called before anything judges how long one has been quiet.
+fn heard_gap[&t, &g, &h](tcp: &!t [int], bufs: &!g [byte], inbox: &!h [byte], now: int) -> [] int {
+    var c = 0;
+    while c < inet.tcp_count(tcp, bufs, inbox) {
+        inet.tcp_listened(tcp, c, now);
+        c = c + 1;
+    }
+    return 0;
+}
+
 // Take what has arrived, at most eight packets, and answer each; then send again whatever a
 // connection has had out too long, and whatever is new.
 pub fn net_pump[&mu, &mv, &md, &s, &n, &a, &b, &w, &t, &g, &h](bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], ns: &!n [int], frame: &!a [byte], reply: &!b [byte], wire: &!w [byte], tcp: &!t [int], bufs: &!g [byte], inbox: &!h [byte], now: int, iss: int) -> [mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+    heard_gap(tcp, bufs, inbox, now);
     var budget = 8;
     while budget > 0 {
         let n = link_recv(bus, vio, dma, k, ns, frame);
@@ -920,6 +931,8 @@ pub fn net_poll[&mu, &mv, &md, &s, &n, &a, &b, &w, &t, &g, &h, &l, &si, &sb, &sx
         k[4174] = 0;
         sshd.drop_all(k, si, sb);
     }
+    // (before the sessions are stepped: `sshd.step` hangs up on five minutes of quiet)
+    heard_gap(tcp, bufs, inbox, now);
     var ready = 0;
     if k[4153] == 1 {
         ready = sshd.step(k, tcp, bufs, inbox, rline, wire, si, sb, sx, now);
