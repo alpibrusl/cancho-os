@@ -8,6 +8,7 @@ env:
   CANCHO_REF: main
   SSH_REF: e2e8386d29e1d182ff7349d66cf8b2ea9692f311
   TOOLS_REF: cc18da95bcbd11dd5b9e0bb7f4307b36bb824387
+  AGENT_REF: a0b81febd39936b72bb60104c3b2e7c291f92a7f
   # cancho-oci (alpibrusl/cancho-oci) at one commit; it is built with the compiler its own cancho.toml pins
   OCI_REF: fb59bdb8ce5b8913462e1f9f771d3dbb2665a498
 jobs:
@@ -23,10 +24,11 @@ jobs:
         run: |
           git clone --depth 1 --branch "$CANCHO_REF" https://github.com/alpibrusl/cancho /tmp/cancho
           sh /tmp/cancho/scripts/build-standalone.sh --out /tmp/cancho-out --rev "$(git -C /tmp/cancho rev-parse HEAD)"
-      - name: cancho-ssh and cancho-tools, at the commits the kernel was tried with
+      - name: cancho-ssh, cancho-tools and cancho-agent, at the commits the kernel was tried with
         run: |
           git clone https://github.com/alpibrusl/cancho-ssh /tmp/cancho-ssh && git -C /tmp/cancho-ssh checkout -q "$SSH_REF"
           git clone https://github.com/alpibrusl/cancho-tools /tmp/cancho-tools && git -C /tmp/cancho-tools checkout -q "$TOOLS_REF"
+          git clone https://github.com/alpibrusl/cancho-agent /tmp/cancho-agent && git -C /tmp/cancho-agent checkout -q "$AGENT_REF"
       - name: cancho-oci, and the compiler it pins
         id: oci
         run: |
@@ -46,7 +48,7 @@ jobs:
       - name: build oci-build
         run: cd /tmp/oci && PATH=/tmp/oci-cancho/target/release:$PATH cancho build && ls -l build/oci-build
       - name: the kernels, with no key in them
-        run: SSH=/tmp/cancho-ssh TOOLS=/tmp/cancho-tools COMPILER=/tmp/cancho CANCHO=/tmp/cancho-out/cancho ./build.sh
+        run: AGENT=/tmp/cancho-agent SSH=/tmp/cancho-ssh TOOLS=/tmp/cancho-tools COMPILER=/tmp/cancho CANCHO=/tmp/cancho-out/cancho ./build.sh
       - name: the image, twice
         run: |
           a=$(OCI_BUILD=/tmp/oci/build/oci-build scripts/release.sh layout)

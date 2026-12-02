@@ -7,6 +7,8 @@ env:
   SSH_REF: e2e8386d29e1d182ff7349d66cf8b2ea9692f311
   # cancho-tools (docs/tools.md), the same way
   TOOLS_REF: cc18da95bcbd11dd5b9e0bb7f4307b36bb824387
+  # cancho-agent (docs/agent.md), the same way
+  AGENT_REF: a0b81febd39936b72bb60104c3b2e7c291f92a7f
 jobs:
   boot:
     # The same session twice: the kernel built by cancho through LLVM (clang, ld.lld and llvm-objcopy place it), and built by
@@ -40,11 +42,15 @@ jobs:
         run: |
           git clone https://github.com/alpibrusl/cancho-tools /tmp/cancho-tools
           git -C /tmp/cancho-tools checkout -q "$TOOLS_REF"
+      - name: cancho-agent, at the commit this kernel was tried with
+        run: |
+          git clone https://github.com/alpibrusl/cancho-agent /tmp/cancho-agent
+          git -C /tmp/cancho-agent checkout -q "$AGENT_REF"
       - name: build
         # with a key made here as the one that may log in over SSH
         run: |
           ssh-keygen -q -t ed25519 -N "" -C "cancho-os CI" -f /tmp/sshkey
-          SSH=/tmp/cancho-ssh TOOLS=/tmp/cancho-tools COMPILER=/tmp/cancho AUTHORIZED=/tmp/sshkey.pub CANCHO=/tmp/cancho-out/cancho BACKEND=${{ matrix.backend }} ./build.sh
+          AGENT=/tmp/cancho-agent SSH=/tmp/cancho-ssh TOOLS=/tmp/cancho-tools COMPILER=/tmp/cancho AUTHORIZED=/tmp/sshkey.pub CANCHO=/tmp/cancho-out/cancho BACKEND=${{ matrix.backend }} ./build.sh
       - name: the network stack, on this machine
         # src/inet.cho holds no hardware, so its tests run here: published checksum vectors, packets a
         # second implementation built, and every one-byte damage to a packet (nothing traps)
@@ -967,6 +973,24 @@ jobs:
           python3 tests/checklog.py nout/LOG.TXT nout > nlog.txt || { cat nlog.txt; exit 1; }
           cat nlog.txt
           grep -q " 0 that do not follow" nlog.txt
+      - name: an agent's loop as a program, against a model that is a script
+        # docs/agent.md, slice 1: `agent <address> <port> <model> <question>` is cancho-agent's conversation, request and
+        # loop decisions as a program of the kernel. tests/model.py on this runner is the model: it asks for HELLO.TXT with
+        # `read_file`, and its next request must carry the file's bytes; `list_files`; a tool the program does not have.
+        # Then what must be refused, each with its rule and an end line that is not ok: six steps with no answer, an answer
+        # cut for length, a 500, a body that is no answer, 2 MB, a connection closed with nothing said, a port nobody
+        # listens on, too few words; and the agent's key, which has no `net:` grant, reaches no model. The record has a
+        # line for the connections, and Python's judge holds its chain.
+        run: |
+          rm -f model.img; mkfs.fat -F 16 -C model.img 16384 > /dev/null
+          ./model.sh model.img /tmp/sshkey /tmp/agentkey 8790 > model.txt 2>&1 || { cat model.txt; exit 1; }
+          cat model.txt | cut -c1-200
+          test "$(grep -c '^ok' model.txt)" = 20
+          fsck.fat -n model.img
+          rm -rf mout; mkdir -p mout
+          mcopy -i model.img ::LOG.TXT mout/LOG.TXT
+          python3 tests/checklog.py mout/LOG.TXT mout > mlog.txt || { cat mlog.txt; exit 1; }
+          cat mlog.txt
       - name: a program's whole answer over SSH
         # docs/tools.md: what a program prints over SSH is sent while it runs (sshd.drain), not cut at the shell's
         # queue of 4,096 bytes. A directory of 5,000 names, put there by Linux's mtools, is listed over SSH, and the

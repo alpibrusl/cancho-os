@@ -9,23 +9,15 @@ import agent;
 import msg;
 import openai;
 
-// agentprog.cho -- `agent <address> <port> <model> <question>`: cancho-agent's loop as a program of this kernel. A TRIAL, on
-// a branch: cancho-agent is a private repository, so this file is not part of what CI builds. The conversation, the request
-// and the reading of the answer are cancho-agent's (`msg`, `openai`, `agent`), unchanged; what is here is what a program on
-// the board has to bring: one HTTP POST over a connection the kernel lends (`Out`), with no TLS (#56), so the model is one on
-// the same network that speaks OpenAI's chat completions in the clear (Ollama, llama.cpp's server); and two tools the model
-// may use, answered from the files the kernel lends: `read_file` and `list_files`. Nothing is written.
+// agentprog.cho -- `agent [--format text] <address> <port> <model> <question>`: cancho-agent's loop as a program of this
+// kernel (docs/agent.md). The conversation, the request and the reading of the answer are cancho-agent's (`msg`, `openai`,
+// `agent`), unchanged; what is here is what a program on the board brings: one HTTP POST over a connection the kernel
+// lends (`Out`), with no TLS (#56), so the model is one on the same network that speaks OpenAI's chat completions in the
+// clear; two tools the model may use, answered from the files the kernel lends, `read_file` and `list_files`; the bounds
+// of the document's section 5; and what it says, a JSON line an event (section 6). Nothing is written.
 
 fn say[&i, &t](io: &!i Io, text: &t [byte]) -> [io_write] int {
     return write_bytes(io, text);
-}
-
-fn say_buffer[&h, &i](heap: &!h Heap, io: &!i Io, b: buffer.Buffer) -> [heap, io_write] int {
-    borrow b as &bb in {
-        write_bytes(io, buffer.bytes(bb));
-    }
-    buffer.drop(heap, b);
-    return 0;
 }
 
 fn number[&t](text: &t [byte]) -> [] int {
@@ -53,8 +45,15 @@ fn head_end[&t](text: &t [byte]) -> [] int {
     return 0 - 1;
 }
 
-// One POST of `body` to `/v1/chat/completions`, and the answer's body: (whether it was a 200, the body or what went wrong).
-fn exchange[&h, &o, &a, &b](heap: &!h Heap, up: &o Out(""), host: &a [byte], port: int, body: &b [byte]) -> [heap, net_out(""), conn_read, conn_write] (bool, buffer.Buffer) {
+// The most of an answer's body that is read (docs/agent.md, section 5).
+fn body_most() -> [] int {
+    return 1048576;
+}
+
+// One POST of `body` to `/v1/chat/completions`. What came of it: 0 the answer's body, of a 200; 1 no connection; 2 the
+// request was not taken; 3 nothing came for ten minutes, or the connection broke; 4 more than `body_most`; 5 not an HTTP
+// answer; 6 another status than 200, with the body's beginning. And the bytes that go with it.
+fn exchange[&h, &o, &a, &b](heap: &!h Heap, up: &o Out(""), host: &a [byte], port: int, body: &b [byte]) -> [heap, net_out(""), conn_read, conn_write] (int, buffer.Buffer) {
     var ask = buffer.append(heap, buffer.empty(heap, 256), "POST /v1/chat/completions HTTP/1.0\r\nHost: ");
     ask = buffer.append(heap, ask, host);
     ask = buffer.append(heap, ask, "\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: ");
@@ -62,36 +61,33 @@ fn exchange[&h, &o, &a, &b](heap: &!h Heap, up: &o Out(""), host: &a [byte], por
     ask = buffer.append(heap, ask, "\r\n\r\n");
     ask = buffer.append(heap, ask, body);
     var all = buffer.empty(heap, 4096);
-    var ok = false;
-    var why = "no connection";
+    var held = 0;
+    var what = 1;
     match tcp_connect(up, host, port) {
         Dialed::Ok(c) => {
             var conn = c;
-            why = "the request was not taken";
+            what = 2;
             borrow mut conn as &!ch in {
                 var sent = false;
                 borrow ask as &ab in {
-                    // a piece at a time: what the kernel's TCP takes at once is small
+                    // `conn_write` takes what the connection has room for (a segment's worth), so the rest is offered again
                     let t = buffer.bytes(ab);
                     var at = 0;
-                    var tries = 0;
-                    while at < len(t) && tries < 200 {
-                        var to = at + 512;
-                        if to > len(t) {
-                            to = len(t);
-                        }
-                        match conn_write(ch, t[at..to]) {
+                    var idle = 0;
+                    while at < len(t) && idle < 100 {
+                        match conn_write(ch, t[at..len(t)]) {
                             Sent::Wrote(w) => {
                                 at = at + w;
+                                idle = 0;
                                 if w == 0 {
-                                    tries = tries + 1;
+                                    idle = 100;
                                 }
                             }
                             Sent::Again => {
-                                tries = tries + 1;
+                                idle = idle + 1;
                             }
                             Sent::Failed(e) => {
-                                tries = 200;
+                                idle = 100;
                             }
                         }
                     }
@@ -99,28 +95,35 @@ fn exchange[&h, &o, &a, &b](heap: &!h Heap, up: &o Out(""), host: &a [byte], por
                 }
                 var quiet = 0;
                 var more = sent;
+                if sent {
+                    what = 3;
+                }
                 region r {
                     let into = alloc_slice[r](4096, byte_of(0));
                     while more {
                         match conn_read(ch, into) {
                             Received::Data(got) => {
-                                all = buffer.append(heap, all, into[0..got]);
-                                quiet = 0;
+                                if held + got > body_most() + 4096 {
+                                    more = false;
+                                    what = 4;
+                                } else {
+                                    all = buffer.append(heap, all, into[0..got]);
+                                    held = held + got;
+                                    quiet = 0;
+                                }
                             }
                             Received::End => {
                                 more = false;
-                                ok = true;
+                                what = 0;
                             }
                             Received::Again => {
-                                // a model thinks for a while: asked again, sixty times
                                 quiet = quiet + 1;
                                 more = quiet < 60;
-                                why = "nothing came";
                             }
                             Received::Failed(e) => {
+                                // 110: nothing came in ten seconds; sixty of them are the ten minutes a model is given
                                 quiet = quiet + 1;
                                 more = e == 110 && quiet < 60;
-                                why = "the connection failed";
                             }
                         }
                     }
@@ -133,28 +136,30 @@ fn exchange[&h, &o, &a, &b](heap: &!h Heap, up: &o Out(""), host: &a [byte], por
     }
     buffer.drop(heap, ask);
     var out = buffer.empty(heap, 16);
-    var have = false;
-    if ok {
-        ok = false;
-        why = "not an HTTP answer";
+    if what == 0 {
+        what = 5;
         borrow all as &lb in {
             let t = buffer.bytes(lb);
             let at = head_end(t);
             if at > 12 {
-                why = "the server did not answer 200";
                 if int_of(t[9]) == '2' && int_of(t[10]) == '0' && int_of(t[11]) == '0' {
-                    ok = true;
+                    what = 0;
+                    out = buffer.append(heap, out, t[at..len(t)]);
+                } else {
+                    what = 6;
+                    var to = len(t);
+                    if to > at + 200 {
+                        to = at + 200;
+                    }
+                    out = buffer.append(heap, out, t[9..12]);
+                    out = buffer.append(heap, out, " ");
+                    out = buffer.append(heap, out, t[at..to]);
                 }
-                out = buffer.append(heap, out, t[at..len(t)]);
-                have = at < len(t);
             }
         }
     }
     buffer.drop(heap, all);
-    if !ok && !have {
-        out = buffer.append(heap, out, why);
-    }
-    return (ok, out);
+    return (what, out);
 }
 
 // The text of the string `key` of the JSON object `args`, or nothing.
@@ -176,10 +181,20 @@ fn field[&h, &a, &k](heap: &!h Heap, args: &a [byte], key: &k [byte]) -> [heap] 
     return out;
 }
 
-// `read_file`: the first 3,000 bytes of a file of the card.
-fn read_file[&h, &f, &a](heap: &!h Heap, fs: &f Fs(""), args: &a [byte]) -> [heap, fs_read(""), file_read] buffer.Buffer {
+// The most of a file the model is given, and the most names of a directory (docs/agent.md, section 5).
+fn file_most() -> [] int {
+    return 3000;
+}
+
+fn names_most() -> [] int {
+    return 60;
+}
+
+// `read_file`: the first `file_most` bytes of a file of the card, and whether it was cut (the model is told).
+fn read_file[&h, &f, &a](heap: &!h Heap, fs: &f Fs(""), args: &a [byte]) -> [heap, fs_read(""), file_read] (buffer.Buffer, bool) {
     let path = field(heap, args, "path");
     var out = buffer.empty(heap, 64);
+    var cut = false;
     borrow path as &pb in {
         match open_read(fs, buffer.bytes(pb)) {
             Opened::Ok(f) => {
@@ -188,12 +203,18 @@ fn read_file[&h, &f, &a](heap: &!h Heap, fs: &f Fs(""), args: &a [byte]) -> [hea
                     let room = alloc_slice[q](1000, byte_of(0));
                     var total = 0;
                     var more = true;
-                    while more && total < 3000 {
+                    while more {
                         borrow mut file as &!fh in {
                             match file_read(fh, room) {
                                 Read::Got(n) => {
-                                    out = buffer.append(heap, out, room[0..n]);
-                                    total = total + n;
+                                    var take = n;
+                                    if total + take > file_most() {
+                                        take = file_most() - total;
+                                        cut = true;
+                                        more = false;
+                                    }
+                                    out = buffer.append(heap, out, room[0..take]);
+                                    total = total + take;
                                 }
                                 Read::End => {
                                     more = false;
@@ -206,6 +227,9 @@ fn read_file[&h, &f, &a](heap: &!h Heap, fs: &f Fs(""), args: &a [byte]) -> [hea
                     }
                 }
                 file_close(file);
+                if cut {
+                    out = buffer.append(heap, out, "\n[cut here: the file is longer than 3000 bytes]");
+                }
             }
             Opened::Failed(e) => {
                 out = buffer.append(heap, out, "error: no file of that name can be read: ");
@@ -214,11 +238,11 @@ fn read_file[&h, &f, &a](heap: &!h Heap, fs: &f Fs(""), args: &a [byte]) -> [hea
         }
     }
     buffer.drop(heap, path);
-    return out;
+    return (out, cut);
 }
 
-// `list_files`: the names in a directory of the card, one a line, a directory's with `/` after it; sixty at most.
-fn list_files[&h, &f, &a](heap: &!h Heap, fs: &f Fs(""), args: &a [byte]) -> [heap, fs_read(""), dir_read] buffer.Buffer {
+// `list_files`: the names in a directory of the card, one a line, a directory's with `/` after it; `names_most` at most.
+fn list_files[&h, &f, &a](heap: &!h Heap, fs: &f Fs(""), args: &a [byte]) -> [heap, fs_read(""), dir_read] (buffer.Buffer, bool) {
     var path = field(heap, args, "path");
     var named = 0;
     borrow path as &pn in {
@@ -228,6 +252,7 @@ fn list_files[&h, &f, &a](heap: &!h Heap, fs: &f Fs(""), args: &a [byte]) -> [he
         path = buffer.append(heap, path, ".");
     }
     var out = buffer.empty(heap, 256);
+    var cut = false;
     borrow path as &pb in {
         match open_dir(fs, buffer.bytes(pb)) {
             DirOpened::Ok(d) => {
@@ -240,16 +265,21 @@ fn list_files[&h, &f, &a](heap: &!h Heap, fs: &f Fs(""), args: &a [byte]) -> [he
                                 let name = alloc_slice[q](255, byte_of(0));
                                 var going = true;
                                 var count = 0;
-                                while going && count < 60 {
+                                while going {
                                     borrow mut stream as &!s in {
                                         match dir_next(s, name) {
                                             Listed::Name(n, kind) => {
-                                                out = buffer.append(heap, out, name[0..n]);
-                                                if kind == 2 {
-                                                    out = buffer.append(heap, out, "/");
+                                                if count == names_most() {
+                                                    cut = true;
+                                                    going = false;
+                                                } else {
+                                                    out = buffer.append(heap, out, name[0..n]);
+                                                    if kind == 2 {
+                                                        out = buffer.append(heap, out, "/");
+                                                    }
+                                                    out = buffer.append(heap, out, "\n");
+                                                    count = count + 1;
                                                 }
-                                                out = buffer.append(heap, out, "\n");
-                                                count = count + 1;
                                             }
                                             Listed::End => {
                                                 going = false;
@@ -262,6 +292,9 @@ fn list_files[&h, &f, &a](heap: &!h Heap, fs: &f Fs(""), args: &a [byte]) -> [he
                                 }
                             }
                             dir_list_close(stream);
+                            if cut {
+                                out = buffer.append(heap, out, "[cut here: the directory has more than 60 names]");
+                            }
                         }
                         Listing::Failed(e) => {
                             out = buffer.append(heap, out, "error: the directory cannot be listed");
@@ -277,7 +310,7 @@ fn list_files[&h, &f, &a](heap: &!h Heap, fs: &f Fs(""), args: &a [byte]) -> [he
         }
     }
     buffer.drop(heap, path);
-    return out;
+    return (out, cut);
 }
 
 fn is[&a, &b](x: &a [byte], y: &b [byte]) -> [] bool {
@@ -294,24 +327,138 @@ fn is[&a, &b](x: &a [byte], y: &b [byte]) -> [] bool {
     return true;
 }
 
+// A line of what the program says: the writer's bytes and a new line.
+fn line[&h, &i](heap: &!h Heap, io: &!i Io, w: json.Writer) -> [heap, io_write] int {
+    borrow w as &wb in {
+        write_bytes(io, json.bytes(wb));
+    }
+    write_bytes(io, "\n");
+    json.drop(heap, w);
+    return 0;
+}
+
+// What went wrong, as every command of this kernel says it: the rule, and what to do.
+fn wrong[&h, &i, &d](heap: &!h Heap, io: &!i Io, text: bool, rule: &static [byte], message: &static [byte], detail: &d [byte], hint: &static [byte]) -> [heap, io_write] int {
+    if text {
+        say(io, "agent: ");
+        say(io, message);
+        if len(detail) > 0 {
+            say(io, ": ");
+            say(io, detail);
+        }
+        say(io, "\n  (");
+        say(io, rule);
+        say(io, ") ");
+        say(io, hint);
+        return say(io, "\n");
+    }
+    var w = json.writer(heap, 256);
+    w = json.begin_object(heap, w);
+    w = json.put_key(heap, w, "type");
+    w = json.put_string(heap, w, "error");
+    w = json.put_key(heap, w, "error");
+    w = json.begin_object(heap, w);
+    w = json.put_key(heap, w, "code");
+    w = json.put_string(heap, w, "FAILED");
+    w = json.put_key(heap, w, "rule");
+    w = json.put_string(heap, w, rule);
+    w = json.put_key(heap, w, "message");
+    w = json.put_string(heap, w, message);
+    w = json.put_key(heap, w, "hint");
+    w = json.put_string(heap, w, hint);
+    if len(detail) > 0 {
+        w = json.put_key(heap, w, "detail");
+        w = json.put_string(heap, w, detail);
+    }
+    w = json.end_object(heap, w);
+    w = json.end_object(heap, w);
+    return line(heap, io, w);
+}
+
+// The last line: whether it ended with an answer, and what it took.
+fn ended[&h, &i](heap: &!h Heap, io: &!i Io, text: bool, ok: bool, steps: int, tokens: int, tools: int) -> [heap, io_write] int {
+    if text {
+        return 0;
+    }
+    var w = json.writer(heap, 128);
+    w = json.begin_object(heap, w);
+    w = json.put_key(heap, w, "type");
+    w = json.put_string(heap, w, "end");
+    w = json.put_key(heap, w, "ok");
+    w = json.put_bool(heap, w, ok);
+    w = json.put_key(heap, w, "command");
+    w = json.put_string(heap, w, "agent");
+    w = json.put_key(heap, w, "schema");
+    w = json.put_string(heap, w, "agent.v1");
+    w = json.put_key(heap, w, "steps");
+    w = json.put_int(heap, w, steps);
+    w = json.put_key(heap, w, "tokens");
+    w = json.put_int(heap, w, tokens);
+    w = json.put_key(heap, w, "tools");
+    w = json.put_int(heap, w, tools);
+    w = json.end_object(heap, w);
+    return line(heap, io, w);
+}
+
+// Is `text` JSON (so that a tool's arguments can be said as they are, and not as a string)?
+fn is_json[&h, &t](heap: &!h Heap, text: &t [byte]) -> [heap] bool {
+    let tape = box_slice(heap, 3 * len(text) + 3, 0);
+    var tape_w = tape;
+    var yes = false;
+    borrow mut tape_w as &!tw in {
+        yes = json.parse(text, contents(tw)) >= 0;
+    }
+    unbox_slice(heap, tape_w);
+    return yes;
+}
+
 pub fn run[&h, &g, &f, &i, &o](heap: &!h Heap, args: &g Args, fs: &f Fs(""), io: &!i Io, up: &o Out("")) -> [heap, args, fs_read(""), file_read, dir_read, io_write, net_out(""), conn_read, conn_write] int {
-    if arg_count(args) < 5 {
-        say(io, "agent <address> <port> <model> <question>: a question to a model on the network (OpenAI's chat completions, no TLS), which may read this board's files\n");
+    var text = false;
+    var first = 1;
+    if arg_count(args) > 2 && is(arg(args, 1), "--format") {
+        text = is(arg(args, 2), "text");
+        first = 3;
+    }
+    var port = 0 - 1;
+    if arg_count(args) >= first + 4 {
+        port = number(arg(args, first + 1));
+    }
+    if arg_count(args) < first + 4 || port < 1 || port > 65535 {
+        wrong(heap, io, text, "agent.usage", "an address, a port, a model and a question are needed", "", "agent [--format text] <address> <port> <model> <question>: the model speaks OpenAI's chat completions with no TLS, and is sent what it asks to read of this board's files");
+        ended(heap, io, text, false, 0, 0, 0);
         return 2;
     }
-    let port = number(arg(args, 2));
-    if port < 1 || port > 65535 {
-        say(io, "agent: a port from 1 to 65535, after an address\n");
-        return 2;
-    }
+    let host = arg(args, first);
+    let model = arg(args, first + 2);
     var question = buffer.empty(heap, 256);
-    var a = 4;
+    var a = first + 3;
     while a < arg_count(args) {
-        if a > 4 {
+        if a > first + 3 {
             question = buffer.append(heap, question, " ");
         }
         question = buffer.append(heap, question, arg(args, a));
         a = a + 1;
+    }
+    // where what the tools read goes: said first, before anything is read (docs/agent.md, decision 4)
+    if text {
+        say(io, "(what the model asks to read of this board's files is sent to ");
+        say(io, host);
+        say(io, ")\n");
+    } else {
+        var w = json.writer(heap, 128);
+        w = json.begin_object(heap, w);
+        w = json.put_key(heap, w, "type");
+        w = json.put_string(heap, w, "model");
+        w = json.put_key(heap, w, "host");
+        w = json.put_string(heap, w, host);
+        w = json.put_key(heap, w, "port");
+        w = json.put_int(heap, w, port);
+        w = json.put_key(heap, w, "model");
+        w = json.put_string(heap, w, model);
+        w = json.put_key(heap, w, "reads_go_there");
+        w = json.put_bool(heap, w, true);
+        w = json.end_object(heap, w);
+        line(heap, io, w);
     }
     var tools = msg.empty(heap);
     tools = msg.push(heap, tools, msg.tool_def(heap, "read_file", "Read a text file of this computer's disk. The path is relative, with upper-case names, for example BOOT.TXT or SRC/TIMER.CHO.", "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"]}"));
@@ -324,6 +471,7 @@ pub fn run[&h, &g, &f, &i, &o](heap: &!h Heap, args: &g Args, fs: &f Fs(""), io:
     buffer.drop(heap, question);
     var steps = 0;
     var tokens = 0;
+    var used = 0;
     var rc = 1;
     var going = true;
     while going {
@@ -332,27 +480,39 @@ pub fn run[&h, &g, &f, &i, &o](heap: &!h Heap, args: &g Args, fs: &f Fs(""), io:
         borrow conv as &cb in {
             borrow tools as &tb in {
                 buffer.drop(heap, body);
-                body = openai.request(heap, arg(args, 3), 1200, buffer.bytes(cb), buffer.bytes(tb));
+                body = openai.request(heap, model, 1200, buffer.bytes(cb), buffer.bytes(tb));
             }
         }
         var got = false;
         var m = buffer.empty(heap, 8);
         var fin = msg.fin_other();
         borrow body as &bb in {
-            let (ok, out) = exchange(heap, up, arg(args, 1), port, buffer.bytes(bb));
+            let (what, out) = exchange(heap, up, host, port, buffer.bytes(bb));
             borrow out as &ob in {
-                if ok {
+                if what == 0 {
                     let (o3, m3, f3, a3, b3) = openai.reply(heap, buffer.bytes(ob));
                     got = o3;
                     buffer.drop(heap, m);
                     m = m3;
                     fin = f3;
                     tokens = tokens + a3 + b3;
-                }
-                if !got {
-                    say(io, "agent: no answer from the model: ");
-                    say(io, buffer.bytes(ob));
-                    say(io, "\n");
+                    if !got {
+                        var to = len(buffer.bytes(ob));
+                        if to > 200 {
+                            to = 200;
+                        }
+                        wrong(heap, io, text, "agent.not-an-answer", "what the model sent is not an answer of OpenAI's chat completions", buffer.bytes(ob)[0..to], "is that address a model's, and does it speak /v1/chat/completions?");
+                    }
+                } else if what == 1 {
+                    wrong(heap, io, text, "agent.no-model", "no connection to the model", host, "is the model running, on that address and port, and may this key reach it (a net: grant)?");
+                } else if what == 4 {
+                    wrong(heap, io, text, "agent.answer-too-large", "the model's answer is more than 1 MB", "", "nothing of it was used");
+                } else if what == 6 {
+                    wrong(heap, io, text, "agent.model-refused", "the model's server did not answer 200", buffer.bytes(ob), "the status and the beginning of what it said are the detail; is the model's name one it has?");
+                } else if what == 5 {
+                    wrong(heap, io, text, "agent.not-an-answer", "what came back is not an HTTP answer", "", "is that address a model's?");
+                } else {
+                    wrong(heap, io, text, "agent.no-answer", "the model did not finish an answer", "", "the request was sent, or part of it; nothing more came for ten minutes, or the connection broke");
                 }
             }
             buffer.drop(heap, out);
@@ -369,7 +529,6 @@ pub fn run[&h, &g, &f, &i, &o](heap: &!h Heap, args: &g Args, fs: &f Fs(""), io:
             let d = agent.decide(steps, 6, tokens, 40000, fin, ncalls);
             if d == agent.d_run_tools() {
                 var results = buffer.empty(heap, 16);
-                var first = true;
                 borrow m as &mb in {
                     var k = 0;
                     while k < ncalls {
@@ -377,25 +536,51 @@ pub fn run[&h, &g, &f, &i, &o](heap: &!h Heap, args: &g Args, fs: &f Fs(""), io:
                         borrow id as &idb in {
                             borrow name as &nmb in {
                                 borrow cargs as &cab in {
-                                    say(io, "tool: ");
-                                    say(io, buffer.bytes(nmb));
-                                    say(io, " ");
-                                    say(io, buffer.bytes(cab));
-                                    say(io, "\n");
                                     var r = buffer.empty(heap, 16);
+                                    var cut = false;
                                     if is(buffer.bytes(nmb), "read_file") {
                                         buffer.drop(heap, r);
-                                        r = read_file(heap, fs, buffer.bytes(cab));
+                                        let (r1, c1) = read_file(heap, fs, buffer.bytes(cab));
+                                        r = r1;
+                                        cut = c1;
                                     } else if is(buffer.bytes(nmb), "list_files") {
                                         buffer.drop(heap, r);
-                                        r = list_files(heap, fs, buffer.bytes(cab));
+                                        let (r2, c2) = list_files(heap, fs, buffer.bytes(cab));
+                                        r = r2;
+                                        cut = c2;
                                     } else {
+                                        // (the model is told, and may go on: it is not this program's refusal)
                                         r = buffer.append(heap, r, "error: there is no such tool");
                                     }
+                                    used = used + 1;
                                     borrow r as &rb in {
-                                        if first {
-                                            // the assistant's message goes in before the first of its tools' answers
-                                            first = false;
+                                        if text {
+                                            say(io, "tool: ");
+                                            say(io, buffer.bytes(nmb));
+                                            say(io, " ");
+                                            say(io, buffer.bytes(cab));
+                                            say(io, "\n");
+                                        } else {
+                                            var w = json.writer(heap, 128);
+                                            w = json.begin_object(heap, w);
+                                            w = json.put_key(heap, w, "type");
+                                            w = json.put_string(heap, w, "tool");
+                                            w = json.put_key(heap, w, "step");
+                                            w = json.put_int(heap, w, steps);
+                                            w = json.put_key(heap, w, "name");
+                                            w = json.put_string(heap, w, buffer.bytes(nmb));
+                                            w = json.put_key(heap, w, "args");
+                                            if is_json(heap, buffer.bytes(cab)) {
+                                                w = json.put_fragment(heap, w, buffer.bytes(cab));
+                                            } else {
+                                                w = json.put_string(heap, w, buffer.bytes(cab));
+                                            }
+                                            w = json.put_key(heap, w, "bytes");
+                                            w = json.put_int(heap, w, len(buffer.bytes(rb)));
+                                            w = json.put_key(heap, w, "cut");
+                                            w = json.put_bool(heap, w, cut);
+                                            w = json.end_object(heap, w);
+                                            line(heap, io, w);
                                         }
                                         results = msg.push(heap, results, msg.tool_message(heap, buffer.bytes(idb), buffer.bytes(nmb), buffer.bytes(rb)));
                                     }
@@ -443,12 +628,33 @@ pub fn run[&h, &g, &f, &i, &o](heap: &!h Heap, args: &g Args, fs: &f Fs(""), io:
             } else {
                 if d == agent.d_done() {
                     borrow m as &mb in {
-                        say_buffer(heap, io, msg.text_of(heap, buffer.bytes(mb)));
-                        say(io, "\n");
+                        let answer = msg.text_of(heap, buffer.bytes(mb));
+                        borrow answer as &ab in {
+                            if text {
+                                say(io, buffer.bytes(ab));
+                                say(io, "\n");
+                            } else {
+                                var w = json.writer(heap, 256);
+                                w = json.begin_object(heap, w);
+                                w = json.put_key(heap, w, "type");
+                                w = json.put_string(heap, w, "answer");
+                                w = json.put_key(heap, w, "step");
+                                w = json.put_int(heap, w, steps);
+                                w = json.put_key(heap, w, "text");
+                                w = json.put_string(heap, w, buffer.bytes(ab));
+                                w = json.end_object(heap, w);
+                                line(heap, io, w);
+                            }
+                        }
+                        buffer.drop(heap, answer);
                     }
                     rc = 0;
+                } else if d == agent.d_too_many_steps() {
+                    wrong(heap, io, text, "agent.too-many-steps", "the model asked for tools six times and had not answered", "", "ask something smaller, or a model that needs fewer looks");
+                } else if d == agent.d_out_of_budget() {
+                    wrong(heap, io, text, "agent.out-of-tokens", "more than 40000 tokens were used with no answer", "", "ask something smaller");
                 } else {
-                    say(io, "agent: stopped before an answer (too many steps, or too many tokens)\n");
+                    wrong(heap, io, text, "agent.cut-off", "the model's answer was cut off before its end", "", "the model ran out of the tokens one answer may have");
                 }
                 buffer.drop(heap, m);
                 going = false;
@@ -457,5 +663,6 @@ pub fn run[&h, &g, &f, &i, &o](heap: &!h Heap, args: &g Args, fs: &f Fs(""), io:
     }
     buffer.drop(heap, conv);
     buffer.drop(heap, tools);
+    ended(heap, io, text, rc == 0, steps, tokens, used);
     return rc;
 }

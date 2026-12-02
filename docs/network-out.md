@@ -77,9 +77,12 @@ program may have been started from answered.
 - `conn_read` waits until bytes come, or the other side closes (`End`), or 10 seconds pass with neither
   (`Failed(110)`). A connection is never non-blocking: `conn_nonblocking` is not answered, so `Again` is never the
   answer.
-- `conn_write` takes all of it, waiting for room as long as some is made within 10 seconds, and says how much
-  (`Wrote(n)`): what a blocking socket on Linux does. (built: the design said it would take what had room; taking all
-  is what a program written for Linux expects of a blocking connection.)
+- `conn_write` takes what the connection has room for, a segment's worth at most, waiting while there is none, and says
+  how much (`Wrote(n)`): the program offers the rest again. (As first built, 0.0.53, it took all of it, as a blocking
+  socket on Linux does. Since programs wait outside the kernel (docs/programs.md, 14c) it takes what there is room for,
+  so that a slow reader holds nobody else up; this line said "all" until 0.0.68, when `agent`'s request of 1.5 KB was
+  the first to be larger than a segment: docs/agent.md. A program written for Linux that does not loop sends less than
+  it meant to. Whether the runtime should loop for it is not decided.)
 - The watchdog's patience (15 seconds, `base.patience`) is longer than any one wait, so a program that waits on a
   slow machine is not stopped; one that loops forever is, as before.
 

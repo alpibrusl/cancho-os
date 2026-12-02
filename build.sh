@@ -133,7 +133,8 @@ TOOL_FILES="$TOOL_FILES$FRONT_FILES"
 # tree a board builds from (upper case, as FAT keeps short names: SRC/, GEN/ for what this script made, CC/ for cancho's
 # compiler, TOOLS/ for cancho-tools' contract, SSH/, BOARD/); then the arguments of `cancho build` that follow the files.
 # board/tree.sh makes the tree and its BUILD.ARG from it. The names change nothing that is built (docs/build.md, section 1).
-# A TRIAL (branch agent-test): cancho-agent's loop as a program, when AGENT names a checkout of it
+# cancho-agent's conversation, request and loop decisions (docs/agent.md), from a checkout of it: copied here, since the
+# compiler reads no file above the directory it is started in
 AGENT=${AGENT:-../cancho-agent}
 mkdir -p build/agent && cp "$AGENT/src/msg.cho" "$AGENT/src/openai.cho" "$AGENT/src/agent.cho" build/agent/
 KERNEL_FILES="src/agentprog.cho build/agent/msg.cho build/agent/openai.cho build/agent/agent.cho src/kernel.cho src/feetech.cho src/calibration.cho src/kinematics.cho src/so101.cho src/safety.cho src/inet.cho src/base.cho src/network.cho src/sshd.cho src/fat.cho src/disk.cho src/ledger.cho src/files.cho src/sdcard.cho src/keys.cho src/clock.cho src/ksys.cho src/table.cho src/timer.cho src/own.cho src/pages.cho src/programs.cho src/run.cho $TOOL_FILES src/boot.cho src/record.cho build/authorized.cho $(ls "$SSH"/src/*.cho | tr '\n' ' ')"

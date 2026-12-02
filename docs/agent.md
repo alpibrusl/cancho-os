@@ -1,9 +1,8 @@
 # An agent on the board
 
-> **Status: a design, with a trial behind it; the owner accepted the seven decisions of section 3 as proposed
-> (2026-12-02). Nothing of it is on `main` yet.** On 2026-12-02 a trial program (branch `agent-test`, one commit, not
-> pushed) ran cancho-agent's loop on the real Pi 4 against a model on another machine of the same network. Section 2 is
-> what that showed. Sections 3 to 7 are what is to be built.
+> **Status: slice 1 built (0.0.68), in QEMU on both backends; not yet on the real board in this form.** The owner accepted
+> the seven decisions of section 3 as proposed (2026-12-02). A trial of it ran on the real Pi 4 that day (section 2).
+> Section 9 is what building slice 1 found.
 
 ## 1. What this is for
 
@@ -113,7 +112,13 @@ drive this one.
 {"type":"end","ok":true,"command":"agent","schema":"agent.v1","steps":2,"tokens":1420,"tools":1}
 ```
 
-A refusal is the same line every command gives: `{"ok":false,"command":"agent","error":{"code":...,"rule":"agent.no-answer",...}}`.
+What went wrong is an error line, as the tools give one, and then the end line with `"ok":false`:
+
+```
+{"type":"error","error":{"code":"FAILED","rule":"agent.no-model","message":"no connection to the model","hint":"...","detail":"10.0.0.1"}}
+{"type":"end","ok":false,"command":"agent","schema":"agent.v1","steps":1,"tokens":0,"tools":0}
+```
+
 `--format text` gives the trial's plain lines for a person at the console.
 
 ## 7. Slices
@@ -137,3 +142,35 @@ several models, a conversation kept between runs.
   small; the model's time is elsewhere.
 - While a program computes, the kernel answers nothing. An agent waits inside the kernel (a connection's read), where
   the shell and other sessions are served, so this should not be that case. Not checked: nothing else was asked of the board while the trial ran.
+
+
+## 9. Built: slice 1 (2026-12-02, 0.0.68)
+
+`src/agentprog.cho` is program 9 (the tools begin at 10). cancho-agent is taken at one commit (`AGENT_REF`), and build.sh
+copies its three modules into `build/agent`, since the compiler reads no file above the directory it is started in.
+`docs/authority.txt` did not change.
+
+**Shown** by `./model.sh`, CI's step "an agent's loop as a program, against a model that is a script", on both backends,
+20 checks: `tests/model.py` asks for `HELLO.TXT` and its next request carries the file's bytes; `list_files`; a tool the
+program does not have; and each refusal of the table below with its rule, an end line that is not ok, and status 1 (2 for
+`agent.usage`). The agent's key with no `net:` grant is refused where it connects (`net.not-granted`) and no request
+reaches the model. The record's chain holds (`tests/checklog.py`), and `fsck.fat` finds nothing wrong.
+
+| rule | when |
+|---|---|
+| `agent.usage` | fewer than an address, a port, a model and a question |
+| `agent.no-model` | no connection: nobody listens, or the key has no grant |
+| `agent.model-refused` | another status than 200; the status and the first 200 bytes are the detail |
+| `agent.not-an-answer` | a 200 whose body is not an answer, or no HTTP answer at all |
+| `agent.answer-too-large` | more than 1 MB |
+| `agent.no-answer` | nothing for ten minutes, or the connection broke. **Not shown**: no test waits ten minutes |
+| `agent.too-many-steps`, `agent.out-of-tokens`, `agent.cut-off` | cancho-agent's `agent.decide` (6 steps, 40,000 tokens). `out-of-tokens` is **not shown** |
+
+What it found:
+
+- **`conn_write` takes what there is room for, a segment's worth.** Not a fault of the trial: it has been so since
+  programs wait outside the kernel (docs/programs.md, 14c), and docs/network-out.md still said "all of it". That line is
+  corrected. The program offers the rest again. A program written for Linux that does not loop would send less than it
+  meant to; whether cancho's runtime should loop for it is left open there.
+- **The three questions of section 2 have not been asked of the real board with this build**: slice 2.
+
