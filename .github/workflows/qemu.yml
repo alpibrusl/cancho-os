@@ -682,7 +682,16 @@ jobs:
           (cd tree && mcopy -s -i ../tree.img * ::)
           printf 'one two\nthree\n' > few.txt && mcopy -i tree.img few.txt ::FEW.TXT
           # (twenty-five minutes at most: it takes nine here; what the console and the session said is shown if it does not end)
-          MACHINE=virt DISKRW=tree.img SSHKEY=/tmp/sshkey SETTLE=60 SSHIN="echo go\\ntell a @FEW.TXT b\\ntell @NOPE.TXT\\ntell @FEW.TXT @FEW.TXT\\ntell @HOSTKEY.BIN\\n--memory 1G build @BUILD.ARG --progress\\necho end\\nexit\\n" timeout 1500 ./test.sh 'net up' 'net ssh on' > tree-raw.txt || { echo 'the build did not end:'; tr -d '\r' < build/uart.out | tail -20 | cut -c1-300; tr -d '\r' < build/ssh.out 2> /dev/null | tail -20 | cut -c1-300; tail -15 build/peer.txt 2> /dev/null | cut -c1-300; pkill qemu-system-aarch64 || true; exit 1; }
+          MACHINE=virt DISKRW=tree.img SSHKEY=/tmp/sshkey SETTLE=60 SSHIN="echo go\\ntell a @FEW.TXT b\\ntell @NOPE.TXT\\ntell @FEW.TXT @FEW.TXT\\ntell @HOSTKEY.BIN\\n--memory 1G build @BUILD.ARG --progress\\necho end\\nexit\\n" ./test.sh 'net up' 'net ssh on' > tree-raw.txt &
+          run=$!; n=0; while kill -0 $run 2> /dev/null && [ $n -lt 300 ]; do sleep 5; n=$((n + 1)); done
+          if kill -0 $run 2> /dev/null; then
+            echo 'the build did not end; the console is asked what runs, and the session is closed so that what it said is seen:'
+            printf 'programs\r' > build/uart.in || true; sleep 5
+            pkill -x ssh || true; sleep 2
+            tr -d '\r' < build/uart.out | tail -12 | cut -c1-400
+            grep -c '^ssh: progress' build/peer.txt || true; grep -v '^ssh: progress' build/peer.txt | tail -12 | cut -c1-400; grep '^ssh: progress' build/peer.txt | tail -2
+            kill $run || true; pkill -f qemu-system-aarch64 || true; exit 1
+          fi
           tr -d '\r' < tree-raw.txt > tree.txt
           grep -v '^ssh: progress' tree.txt | cut -c1-240
           # a file's words where `@NAME` stands; no such file, two of them and the host key refused
