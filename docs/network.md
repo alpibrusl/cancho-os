@@ -311,7 +311,16 @@ shell for ever. And it could not open a connection, so it could ask nothing of a
   SYN and ACK come back the connection is open and is the caller's to read and write, like one on its
   own port. A reset means refused; no answer means five more tries and then nothing.
 - **In the kernel:** `exit` in the shell over a connection hangs up, and so does five minutes of
-  silence there. `http <address> <port>` opens a connection, asks for `/` in HTTP/1.0, and prints what
+  silence there. **Silence is the other end's only while the kernel was listening** (0.0.68, #103): while a program
+  computes, or the kernel writes a large file, no frame is taken, and until 0.0.68 that time counted. A session whose
+  program computed for more than five minutes was hung up on at the program's end, before its last lines were sent and
+  before what the client had said meanwhile was read. Each connection now has the time it was last listened for
+  (`inet.tcp_listened`, called by `network.heard_gap` before anything judges quiet); a gap of more than a second is taken
+  out of the quiet. Shown: `fail busy 70000` over SSH in QEMU, 323 s of computing with no call of the kernel, then
+  `echo end`: before, `Received disconnect ... ssh-host-closed` and neither the program's last line nor `end`; after,
+  both, in 325 s. Two tests in `tests/tcp_test.cho`. Seen first as the board's own build losing its session in CI some
+  of the time, and on the real Pi 4 after 534 s of the compiler (242 s and 141 s kept theirs). CI does not wait five
+  minutes: it runs the tests and a `fail busy` of some seconds; the long runs are by hand. `http <address> <port>` opens a connection, asks for `/` in HTTP/1.0, and prints what
   comes back: the smallest thing that shows a connection opened from here doing something.
 
 ### What it does not do

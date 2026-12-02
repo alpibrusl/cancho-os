@@ -80,7 +80,7 @@ program may have been started from answered.
 - `conn_write` takes what the connection has room for, a segment's worth at most, waiting while there is none, and says
   how much (`Wrote(n)`): the program offers the rest again. (As first built, 0.0.53, it took all of it, as a blocking
   socket on Linux does. Since programs wait outside the kernel (docs/programs.md, 14c) it takes what there is room for,
-  so that a slow reader holds nobody else up; this line said "all" until 0.0.68, when `agent`'s request of 1.5 KB was
+  so that a slow reader holds nobody else up; this line said "all" until 0.0.69, when `agent`'s request of 1.5 KB was
   the first to be larger than a segment: docs/agent.md. A program written for Linux that does not loop sends less than
   it meant to. Whether the runtime should loop for it is not decided.)
 - The watchdog's patience (15 seconds, `base.patience`) is longer than any one wait, so a program that waits on a

@@ -140,9 +140,14 @@ Rules of the road
   It reads and connects out and writes nothing: keep its row that way, and any tool that changes something is a decision of the
   owner's first (docs/agent.md, decision 5). What a tool reads is sent to the model's machine, and its first line says so.
   `./model.sh` with `tests/model.py`, a model that is a script, is the judge; its 20 checks are counted in CI.
+- Quiet on a connection is the other end's only while the kernel listened (#103, docs/network.md section 9): `inet.tcp_listened`
+  takes a gap of more than a second out of `tcp_quiet`, and `network.heard_gap` calls it for every connection at the top of
+  `net_pump` and of `net_poll`, BEFORE `sshd.step` judges five minutes of quiet. Anything new that judges how long a peer has
+  been silent must come after it. `fail busy <n>` computes n million steps with no call of the kernel, to show it
+  (`PCAP=file ./test.sh ...` keeps the frames).
 - The board's own build (docs/build.md): program 8, `cancho build`, is cancho's `compiler/clibuild.cho` (an image by the native
   backend, nothing else), built in like program 5 and not a reader's to run (`changes`); `build ...` is its short name. The tools
-  begin at `first_tool()` 10 since 0.0.68. `@NAME` on a line that runs a program is the words of a file of the top directory (`run.spliced`,
+  begin at `first_tool()` 10 since 0.0.69. `@NAME` on a line that runs a program is the words of a file of the top directory (`run.spliced`,
   `table.splice_at`, one program's at a time; console and owner only). A draft may grow to the kept line while no input is kept
   (`ksys.draft_room`). build.sh writes `build/kernel.files`; `board/tree.sh` makes a card's tree from it. A block's stack is a
   quarter of it, at most 64 MB (`run.stack_of`, cancho's runtime). Nothing installs a built kernel yet (slice 3).

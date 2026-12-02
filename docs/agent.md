@@ -1,7 +1,7 @@
 # An agent on the board
 
-> **Status: slice 1 built (0.0.68), in QEMU on both backends, and run on the real Pi 4 (section 10), with an owner's key and
-> with an agent's.** The owner accepted
+> **Status: slice 1 built (0.0.69), in QEMU on both backends, and run on the real Pi 4 as 0.0.68 (section 10), with an
+> owner's key and with an agent's.** The owner accepted
 > the seven decisions of section 3 as proposed (2026-12-02). A trial of it ran on the real Pi 4 that day (section 2).
 > Section 9 is what building slice 1 found.
 
@@ -145,7 +145,7 @@ several models, a conversation kept between runs.
   the shell and other sessions are served, so this should not be that case. Not checked: nothing else was asked of the board while the trial ran.
 
 
-## 9. Built: slice 1 (2026-12-02, 0.0.68)
+## 9. Built: slice 1 (2026-12-02, 0.0.69; it was 0.0.68 on its branch, before #103's fix took that number)
 
 `src/agentprog.cho` is program 9 (the tools begin at 10). cancho-agent is taken at one commit (`AGENT_REF`), and build.sh
 copies its three modules into `build/agent`, since the compiler reads no file above the directory it is started in.
@@ -175,7 +175,7 @@ What it found:
   meant to; whether cancho's runtime should loop for it is left open there.
 - **The three questions of section 2 have not been asked of the real board with this build**: slice 2.
 
-## 10. Slice 2: on the real Pi 4 (2026-12-02, 0.0.68)
+## 10. Slice 2: on the real Pi 4 (2026-12-02, as 0.0.68, before the fix for #103 took that number)
 
 The kernel of section 9, built with the owner's key, booted in QEMU and put on the board. The model is `qwen3.5:4b` in
 Ollama on a Mac of the network, reached through a second Pi; every run is the owner's key over SSH.
