@@ -271,6 +271,16 @@ pub fn kind_at[&b, &o](head: &b [byte], size: int, va: int, work: &!o [int]) -> 
     return 3;
 }
 
+// Where a program's memory is in the block that begins at `at`: the first address that is a whole number of 2 MB and
+// leaves the megabyte before it to the block's own words (its state, its registers). A whole number of 2 MB because
+// most of it is mapped in blocks of 2 MB, and the processor does not read the low 21 bits of such an entry: memory
+// that began anywhere else was, past its finely mapped start, a megabyte away from where the kernel copied a call's
+// bytes (found by `seek` built as a program file, whose second buffer was the first to be that far in). At most 3 MB
+// after `at`.
+pub fn placed(at: int) -> [] int {
+    return (at + 0x100000 + 0x1fffff) / 0x200000 * 0x200000;
+}
+
 // Entry `i` (0 to 511) of the program's second-level table. `memory` is where the program's 60 MB are in the kernel's
 // memory, `tables` where its tables are (the second-level one first, then `fine` third-level ones), `n` how many of
 // those there are. 0 for an address the program does not have.

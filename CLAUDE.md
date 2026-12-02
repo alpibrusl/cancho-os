@@ -144,7 +144,13 @@ Rules of the road
   own interrupts stay masked), at a call that must wait, at its end, or at a fault, and the state goes in the block's
   first word as a built-in program's does. The shared second-level table is a page of the staging memory
   (`loaded.shared`: 0x7f0000 into it; keep the input and the kept line clear of it). `./loaded.sh` with `tests/loaded/` is
-  the judge (nineteen checks, counted in CI), and `tests/loaded/make.py` makes the files that misbehave.
+  the judge (thirty-two checks, counted in CI), and `tests/loaded/make.py` makes the files that misbehave.
+  Every call (section 12) is answered by the function of `ksys` a built-in program is answered by, never by code of its own:
+  a NEW operation goes in `loaded.turn` with its pointer's register in `pr`, its bytes copied in or out, and FUZZ.ELF run
+  again (`FUZZ_SEED=n` for others). Arithmetic on a number a program gave can stop the kernel (cancho checks it): judge
+  the number first. A program file is lent nothing that changes or reaches (30 from `ksys`, -13 for `dial` and `listener`)
+  until a manifest says what it does (#107): do not lend either before then. Its memory begins at `user.placed(at)`, a
+  whole 2 MB: the tables' entries are only right for that.
 - What this kernel is measured against (docs/agentic-os.md, epic #105): seven properties, and a suite that prints one line a
   property, `holds` or `FAILS`. `./agentic.sh` is its injection part: a model that obeys a hostile note. It exits 0 when its
   results are the baseline written in it, FAILS included, so a change that makes a property hold must change the baseline and

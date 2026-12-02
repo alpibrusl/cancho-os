@@ -1,7 +1,8 @@
 # Programs kept apart by the processor, and loaded from the card
 
-> **Status: built in QEMU (0.0.70): a program file runs at EL0 as a program of the table (sections 10 and 11); what building
-> changed in this design, section 9. Not built: every call, signatures and grants, a real board.**
+> **Status: built in QEMU (0.0.71): a program file runs at EL0 as a program of the table (sections 10 and 11) and is
+> answered every call, to read and never yet to change or to reach (section 12); what building changed in this design,
+> section 9. Not built: signatures and grants, a real board.**
 
 Written 2026-11-30, before any code for it. The second of the three basic needs the owner named that day (several SSH
 sessions: docs/sessions.md; this; programs on the other cores: docs/cores.md). The owner's decision for it: **both** —
@@ -247,7 +248,8 @@ now as `programs.stack` and `programs.fault`; the kernel's echo port answered wi
 
 What it is not yet:
 
-- **Five calls of thirty-four.** No file, no clock, no network for a loaded program: each is answered 38. Slice 3.
+- **Five calls of thirty-four.** No file, no clock, no network for a loaded program: each is answered 38. Slice 3
+  (built since: section 12).
 - **No signature, no row, no grants** (slice 4). Any key may run a file that is on the card: what an unsigned program can
   do is compute and write to who ran it, which is what section 6 gives an unsigned file. It can spend the processor, ten
   milliseconds at a time among the others.
@@ -259,3 +261,69 @@ What it is not yet:
 Built before it: `src/user.cho` and `tests/user_test.cho` (the file read and judged, `span`, the tables' entries),
 `board/program.ld`.
 
+## 12. Built: every call (2026-12-02, 0.0.71)
+
+A program file is answered every operation of the compiler's list (cancho `docs/program-target.md`): the number in x8, the
+arguments from x0, and for each the function of `ksys` that answers a built-in program, given the same arguments. So a
+handle, a grant, the host key's refusal, a wait, the record: each is the code a built-in program meets, and none was
+written twice. What is new is only how bytes cross:
+
+- **Nothing a program names is used where it is.** Bytes it gives (a path, a name, what it writes) are copied into the
+  kernel's own buffer before the function is asked; bytes it is given (a file's, a name of a listing, an argument, the
+  pairs of a wait) are copied out after. Every pointer goes through `user.span` first: -14 if any byte of it is not the
+  program's. A length less than nothing is -22. A name longer than 1,024 bytes is -36, never cut.
+- **32 KB a call.** A read or a write of more is answered with fewer bytes, which is what such a call may always
+  answer; the tools ask again. (4 KB before; a hash of 200,000 bytes is seven calls.)
+- **A call that must wait** is asked again when the program is entered again, as section 11 has it; the functions answer
+  "later" before they have done anything, so asking again is asking once.
+- **While it has a draft the timer does not take it back**, as a built-in program is not left then (the draft is in
+  the staging memory, which is one).
+
+**What a program file is not answered: anything that changes or reaches.** A file that begins to write (`step` to make
+or add to one), a rename, a removal are answered 30, a system that is read only: the kernel lends the means to write
+only to a program whose row says it writes (`k[4278]`), a row the compiler wrote when the image was built, and nobody
+has written a file's. For the same reason a connection out (`dial`) and a port listened on (`listener`) are answered -13
+here, before `ksys` is asked. So a program file today reads what the key that ran it may read, says it to whoever ran
+it, and asks the time. That is this slice's decision, and it is slice 4's to end: a manifest (#107) is what will say
+what a file writes and reaches, and a person's yes to it what lends it.
+
+**Two things the tests found**, neither of which a test of the earlier slices could have:
+
+- **A program's memory must begin at a whole 2 MB** (`user.placed`). Most of it is mapped in blocks of 2 MB, and the
+  processor does not read the low 21 bits of such an entry; the blocks the kernel gives begin a megabyte off. So past
+  its first 2 MB (mapped page by page, and right) a program's memory was a megabyte away from where the kernel copied
+  a call's bytes. Still inside its own block: nothing of another's was reachable. `seek` built as a program file found
+  it: its second file's buffer was the first that far in, and it read zeros.
+- **A turn is a whole tick.** The shell's loop wakes at the timer and could enter a program before moving the timer's
+  time on; the program was then taken back before its first instruction. One that had just waited asked its wait again
+  from the start, at every tick, for ever. `loaded.turn` moves the time on before it enters.
+
+And one the fuzzing file found in this slice's own code: a length of the pairs of a wait, times eight, overflowed, and
+the kernel's own arithmetic check stopped the kernel. A program file could halt the board with one call. The length is
+judged before it is multiplied.
+
+Shown (`./loaded.sh`, a second run on a disk made writable; thirty-two checks with section 11's):
+
+- `HASH.ELF`, `LIST.ELF`, `PEEK.ELF`, `SEEK.ELF`: cancho-tools' own sources built `--program`. Every line each says is
+  the line the same tool built into the kernel says, of 200,000 bytes, a directory, a text, a word looked for in two
+  files; the hash is the one Python gives the bytes.
+- `PEEK.ELF HOSTKEY.BIN` is refused; `WRITE.ELF` writes nothing (errno 30); `CLOCK.ELF` asks the time twice;
+  `DIAL.ELF` is answered -13.
+- `FUZZ.ELF` (tests/loaded/make.py): 3,000 calls, every operation but the one that waits for typing, with the arguments
+  likeliest to be believed by mistake: handles that are not its, lengths of nothing, less than nothing and more than
+  everything, pointers at the kernel, at nothing, at the last byte of its own memory, the kernel's own names (`..`,
+  `HOSTKEY.BIN`, `OLD`). It reaches its end, the kernel goes on, and afterwards the disk has the names it had, the
+  five files looked at have the bytes they had, and another system's checker finds nothing wrong. Six other seeds were
+  run by hand (`FUZZ_SEED`), with the same end.
+
+What it is not yet:
+
+- **3,000 calls are not all calls.** The fuzzing file shows no call it made stops the kernel, not that none can. The
+  functions it reaches were written for programs the compiler had checked (a path held to its capability's prefix, a
+  name held to one component, before the kernel is asked); a program file promises nothing, and the kernel's own
+  refusals (`files.folder`, `named`) are now the only ones.
+- **No connection, no write** (above); so `receive`, `send`, `take`, `write`, `write_at`, `cut`, `rename`, `remove`
+  are reached only to refuse. They are not shown working for a program file.
+- **Input** (`in`) is answered, and not shown: a program file's typing is not collected over SSH (`takes_input` knows
+  only the image's tools).
+- **`virt` only**, still; and the built-in programs are still part of the image.

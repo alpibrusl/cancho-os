@@ -991,12 +991,17 @@ jobs:
         # may not: the kernel's memory read and written, its own code written, its data executed, a register of the kernel's
         # read, interrupts masked, the kernel asked to print its own memory. Each is ended where it tried. One that asks
         # nothing for ever is started, taken back by the timer at every tick, listed with its turns while the rest runs
-        # beside it, and ended by `end`; meanwhile the kernel answers the network (#114). Nineteen checks.
+        # beside it, and ended by `end`; meanwhile the kernel answers the network (#114).
+        # Then every call (section 12), on the disk made writable: cancho-tools' hash, list, peek and seek built as program
+        # files say, byte for byte, what the same tools built into the kernel say; the host key is refused; a program
+        # nobody has vouched for writes nothing and connects nowhere; and a file of 3,000 calls with the arguments
+        # likeliest to be believed by mistake reaches its end with the kernel still answering, the disk's files as they
+        # were and fsck.fat finding nothing. Thirty-two checks.
         run: |
           rm -f user.img; mkfs.fat -F 16 -C user.img 16384 > /dev/null
-          CANCHO=/tmp/cancho-out/cancho ./loaded.sh user.img > loaded.txt 2>&1 || { cat loaded.txt; cat build/loaded/console.txt | cut -c1-300; exit 1; }
+          CANCHO=/tmp/cancho-out/cancho TOOLS=/tmp/cancho-tools ./loaded.sh user.img > loaded.txt 2>&1 || { cat loaded.txt; cat build/loaded/console.txt build/loaded/calls.txt | cut -c1-300; exit 1; }
           cat loaded.txt
-          test "$(grep -c '^ok' loaded.txt)" = 19
+          test "$(grep -c '^ok' loaded.txt)" = 32
       - name: an agent's loop as a program, against a model that is a script
         # docs/agent.md, slice 1: `agent <address> <port> <model> <question>` is cancho-agent's conversation, request and
         # loop decisions as a program of the kernel. tests/model.py on this runner is the model: it asks for HELLO.TXT with
