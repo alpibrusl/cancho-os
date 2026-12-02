@@ -617,7 +617,7 @@ jobs:
           grep -q "^no PCI bus on this board" pci-pi.txt
           # the xHCI controller reset and its root hub listed (xhci.cho, #94): the version, a reset that finished, the ports
           XHCI=1 MACHINE=virt ./test.sh pci usb > usb-virt.txt; cat usb-virt.txt
-          grep -q "^xHCI 0100: " usb-virt.txt
+          grep -q "^xHCI 100: " usb-virt.txt
           grep -q "^reset done" usb-virt.txt
           grep -q "^  port 1: " usb-virt.txt
       - name: the compiler, on the board and on this machine
