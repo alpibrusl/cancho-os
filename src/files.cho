@@ -822,6 +822,86 @@ pub fn store_as[&mc, &mv, &md, &mg, &s, &r, &h, &a](con: &!mc Mmio("0x9000000..0
     return done;
 }
 
+// The file at `path` (directories before its name, as the shell takes one), read for `undo` (docs/undo.md). `mode` 0: its
+// SHA-256 into `into[0..32]`, and how many bytes it has answered. `mode` 1: its line `number` (the first is 1) into
+// `into`, as much as fits, without its end, and the line's length answered; -2 if it has no such line. -1 if there is no
+// such file, or the disk could not be read. Nothing is printed.
+pub fn walk[&mc, &mv, &md, &s, &r, &d](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], path: &r [byte], mode: int, number: int, into: &!d [byte]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+    var got = -1;
+    let quiet = k[4267];
+    k[4267] = 1;
+    region r {
+        let sec = alloc_slice[r](512, byte_of(0));
+        let tab = alloc_slice[r](512, byte_of(0));
+        let info = alloc_slice[r](fat.facts(), 0);
+        let name = alloc_slice[r](12, byte_of(0));
+        let out = alloc_slice[r](3, 0);
+        let o = alloc_slice[r](12, 0);
+        let hs = alloc_slice[r](sha.state_len(), 0);
+        let at = leaf(path, 0, len(path));
+        var dir = -1;
+        if len(path) > 0 && at < len(path) && (mode == 1 || len(into) >= 32) && disk.volume(vio, dma, k, sec, info) == 0 {
+            dir = folder(con, vio, dma, k, sec, tab, info, name, out, o, path, 0, at);
+        }
+        if dir >= 0 && disk.look(vio, dma, k, sec, tab, info, name, out, o, dir, path, at, len(path)) == 0 && o[0] != 0 && o[8] == fat.entry_file() {
+            let size = o[4];
+            sha.init(hs);
+            var done = 0;
+            var cluster = o[3];
+            var steps = 0;
+            var bad = false;
+            var line = 1;
+            var n = 0;
+            var found = false;
+            while done < size && !bad && !found && steps <= info[7] {
+                let cs = fat.cluster_sector(info, cluster);
+                bad = cs < 0;
+                var s = 0;
+                while s < info[1] && done < size && !bad && !found {
+                    bad = disk.read(vio, dma, k, cs + s, sec) != 0;
+                    var i = 0;
+                    while i < 512 && done < size && !bad && !found {
+                        let c = int_of(sec[i]);
+                        if mode == 0 {
+                            sha.update_byte(hs, c);
+                        } else if c == 10 {
+                            found = line == number;
+                            line = line + 1;
+                        } else if line == number {
+                            if n < len(into) {
+                                into[n] = byte_of(c);
+                            }
+                            n = n + 1;
+                        }
+                        done = done + 1;
+                        i = i + 1;
+                    }
+                    s = s + 1;
+                }
+                if done < size && !bad && !found {
+                    let fs = fat.fat_sector(info, cluster);
+                    bad = fs < 0 || disk.read(vio, dma, k, fs, tab) != 0;
+                    cluster = fat.next(info, tab, cluster);
+                    bad = bad || cluster < 0;
+                }
+                steps = steps + 1;
+            }
+            if bad {
+                got = -1;
+            } else if mode == 0 {
+                sha.final(hs, into[0..32]);
+                got = size;
+            } else if found {
+                got = n;
+            } else {
+                got = -2;
+            }
+        }
+    }
+    k[4267] = quiet;
+    return got;
+}
+
 // The commands that use the disk, for the shell: `disk`, `ls`, `versions`, `record`, `cat <name>`, `sum <name>`, and the
 // five above. `console` says the line was typed at the serial console, where alone `purge` is taken.
 // 1 if `text[0..n]` was one of them and has been run, 0 if it is another command.
