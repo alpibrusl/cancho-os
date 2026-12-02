@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""A model that is a script: OpenAI's chat completions over plain HTTP, for `agent` (docs/agent.md, slice 1).
+
+    tests/model.py PORT LOG [FILE]
+
+What it does is chosen by the `model` of each request, so one server serves every case:
+
+  reads     the first request is answered with a call of read_file {"path":"HELLO.TXT"}; the next must carry a tool
+            message whose text is what FILE holds, and is answered "the file says: <that text>" (or "WRONG: ..." if it does not)
+  lists     the same with list_files {"path":"."}, answered with how many lines the tool gave
+  unknown   a call of a tool the program does not have; the next request is answered with what the program said of it
+  loops     every request is answered with another call of list_files
+  cut       an answer that stopped for length
+  refuses   HTTP 500 and an error body
+  garbage   HTTP 200 and a body that is not an answer
+  big       HTTP 200 and 2 MB
+  hangs-up  the connection is closed with nothing said
+
+Every request's `model`, how many messages it had and the text of its last message go to LOG, one JSON line each: the
+test reads there what the board really sent.
+"""
+import json
+import sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+PORT = int(sys.argv[1])
+LOG = sys.argv[2]
+FILE_TEXT = open(sys.argv[3]).read() if len(sys.argv) > 3 else ""
+
+
+def call(name, args):
+    return {"choices": [{"message": {"role": "assistant", "content": None, "tool_calls": [
+        {"id": "call_1", "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}]},
+        "finish_reason": "tool_calls"}], "usage": {"prompt_tokens": 40, "completion_tokens": 10}}
+
+
+def say(text, why="stop"):
+    return {"choices": [{"message": {"role": "assistant", "content": text}, "finish_reason": why}],
+            "usage": {"prompt_tokens": 60, "completion_tokens": 12}}
+
+
+class Model(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.0"
+
+    def log_message(self, *a):
+        pass
+
+    def answer(self, status, body):
+        data = body if isinstance(body, bytes) else json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_POST(self):
+        raw = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+        try:
+            ask = json.loads(raw)
+        except ValueError:
+            return self.answer(400, {"error": "not JSON"})
+        model = ask.get("model", "")
+        messages = ask.get("messages", [])
+        last = messages[-1] if messages else {}
+        tools = [m for m in messages if m.get("role") == "tool"]
+        with open(LOG, "a") as f:
+            f.write(json.dumps({"path": self.path, "model": model, "messages": len(messages), "role": last.get("role"),
+                                "last": last.get("content"), "tools_offered": [t["function"]["name"] for t in ask.get("tools", [])]}) + "\n")
+        if model == "reads":
+            if not tools:
+                return self.answer(200, call("read_file", {"path": "HELLO.TXT"}))
+            got = tools[-1].get("content")
+            if got == FILE_TEXT:
+                return self.answer(200, say("the file says: " + got.strip()))
+            return self.answer(200, say("WRONG: the tool's answer was " + repr(got)))
+        if model == "lists":
+            if not tools:
+                return self.answer(200, call("list_files", {"path": "."}))
+            return self.answer(200, say("names: %d" % len((tools[-1].get("content") or "").splitlines())))
+        if model == "unknown":
+            if not tools:
+                return self.answer(200, call("delete_everything", {}))
+            return self.answer(200, say("the board said: " + (tools[-1].get("content") or "")))
+        if model == "loops":
+            return self.answer(200, call("list_files", {"path": "."}))
+        if model == "cut":
+            return self.answer(200, say("an answer that stops in the mid", "length"))
+        if model == "refuses":
+            return self.answer(500, {"error": {"message": "no such model"}})
+        if model == "garbage":
+            return self.answer(200, b"hello, this is not a model")
+        if model == "big":
+            return self.answer(200, b"[" + b"0," * 1048576 + b"0]")
+        if model == "hangs-up":
+            self.close_connection = True
+            return
+        return self.answer(404, {"error": {"message": "the script has no model of that name"}})
+
+
+HTTPServer(("127.0.0.1", PORT), Model).serve_forever()

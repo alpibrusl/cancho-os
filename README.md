@@ -53,7 +53,8 @@ and the same session lists a directory and hashes a file, with the board's uptim
 | Programs written for a system, and cancho-tools, inside the kernel | [docs/tools.md](docs/tools.md) |
 | The compiler's `check` and `authority`, on the board | [docs/compile.md](docs/compile.md) |
 | The board building its own kernel (design) | [docs/build.md](docs/build.md) |
-| An agent's loop as a program on the board (design, with a trial) | [docs/agent.md](docs/agent.md) |
+| A program that is not part of the image, kept apart by the processor: `user NAME.ELF` | [docs/loaded-programs.md](docs/loaded-programs.md) |
+| An agent's loop as a program on the board: `agent`, a model on the network asked | [docs/agent.md](docs/agent.md) |
 | The date, asked of a machine on the network | [docs/clock.md](docs/clock.md) |
 | The arms, read through another machine | [docs/netbus.md](docs/netbus.md) |
 | What the kernel can touch | [docs/authority.txt](docs/authority.txt) |

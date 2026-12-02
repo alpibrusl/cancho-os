@@ -1,5 +1,7 @@
 # Programs kept apart by the processor, and loaded from the card
 
+> **Status: slice 2 built in QEMU (0.0.70), section 10; what building changed in this design, section 9.**
+
 Written 2026-11-30, before any code for it. The second of the three basic needs the owner named that day (several SSH
 sessions: docs/sessions.md; this; programs on the other cores: docs/cores.md). The owner's decision for it: **both** —
 every loaded program is kept apart by the processor, and a signature decides what it is granted.
@@ -163,5 +165,53 @@ Sections 2 to 5 were written before any code. Where they differ from what follow
   (through the `Mmio` whose bound is the blocks), calls the `ksys` function as it calls it for a built-in program, and
   writes back what the function wrote. A copy each way, and no pointer of a program's is ever a kernel's.
 
-Built so far: `src/user.cho` and `tests/user_test.cho` (the file read and judged, and `span`), `board/program.ld`.
+## 10. Built: slice 2, down to EL0 and back (2026-12-02, 0.0.70)
+
+In QEMU's `virt`, on both backends: **`user NAME.ELF` runs a program file of the card at the processor's level for
+programs, in memory of its own, and the kernel is entered again when it asks, when it does what it may not, and when the
+timer says so.** `./loaded.sh`, CI's step "a program that is not part of the image, kept apart by the processor", fifteen
+checks. Not on a real board yet.
+
+| the file | what happened |
+|---|---|
+| `HELLO.ELF` (cancho, `--program`) | its two lines, a sum made in a region of its own, value 7; one tick taken from it and given back |
+| `REACH.ELF` goes deeper than its stack | ended at 0x40037ffff0, sixteen bytes below the stack, where there is no memory (class 36) |
+| `LOOPS.ELF` asks nothing, for ever | taken back by the timer 501 times, and ended after five seconds |
+| `KREAD.ELF`, `KWRITE.ELF`: the kernel's code read, written | ended at that instruction, the address said (class 36) |
+| `WCODE.ELF` writes its own code | ended (36) |
+| `XDATA.ELF` jumps into its data | ended (32: an instruction that may not be executed) |
+| `PRIV.ELF` reads `sctlr_el1` | ended (0: no such instruction at its level) |
+| `MASK.ELF` masks interrupts and loops | ended at the mask (24), before the loop |
+| `KPTR.ELF` asks the kernel to print the kernel's memory | answered -14; nothing printed |
+| `BADW.ELF` code that is written and executed; `NOELF.ELF` | refused as no program, before anything runs |
+
+After all of it the first program runs again with the same bytes, and the kernel's commands answer.
+
+How it is made (`src/loaded.cho`, `src/user.cho`, `board/boot.S`):
+
+- The file's head is read and judged; 60 MB of a block are emptied (no program reads what another left); each part is
+  read from the card into its place; the tables are written past the 60 MB, where the program cannot reach.
+- One entry of the kernel's top table (the 257th) is pointed at the program's tables and the TLB emptied; when the
+  program has ended it is cleared again.
+- `cpu_run_el0(cpu, "el0", regs)` (cancho, edition 15, alpibrusl/cancho#963). `docs/authority.txt` gains one line:
+  `cpu("el0")`.
+- Four entries of `boot.S`'s vector table, five instructions each, lead to the compiler's `cancho_el0_left`.
+- **Calls answered**: how many arguments (one), what it writes, a flush, that it has ended. Every other is answered 38
+  ("not here yet"): files, the clock and the network are slice 3.
+- **The timer**: a program runs with interrupts unmasked. The tick lands in the kernel as a call does; the kernel takes it
+  as it takes every tick (`timer.poll`) and goes on with the program. So the rule holds: no interrupt is taken in the
+  kernel's own code.
+
+What it is not yet:
+
+- **It runs while the shell waits.** `user` is a command, not a program of the table: no `start`, no `programs`, no `end`,
+  no session served meanwhile. The timer's tick comes back to the kernel a hundred times a second, and nothing is done
+  with it but counting to five seconds. Serving the network there is what issue #114 asks for, and is the next step.
+- **For the console and an owner, while no other program runs**: its block is taken where the first would be placed.
+- **No signature, no row, no grants** (slice 4): it can write to who ran it and compute, which is what an unsigned file
+  may do.
+- **`virt` only.** QEMU's Pi 4 has no card; the Pi 3's and the real Pi 4 are not tried.
+
+Built before it: `src/user.cho` and `tests/user_test.cho` (the file read and judged, `span`, the tables' entries),
+`board/program.ld`.
 

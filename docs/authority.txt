@@ -3,6 +3,7 @@ performs
     cpu("cntv_ctl_el0")
     cpu("cntv_cval_el0")
     cpu("cntvct_el0")
+    cpu("el0")
     cpu("elr_el1")
     cpu("esr_el1")
     cpu("far_el1")
