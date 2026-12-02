@@ -1,0 +1,30 @@
+edition 6;
+
+// reach.cho -- a program that writes past the end of its own memory: the address after its stack has nothing behind it,
+// so the processor stops it there. (A region of 16 MB is more than the stack and less than the heap: it is asked of
+// the stack's side by going deep, 300,000 calls each keeping a few words.)
+
+fn deep(n: int) -> [] int {
+    if n <= 0 {
+        return 0;
+    }
+    return 1 + deep(n - 1) + deep(0);
+}
+
+fn main(world: World) -> [] int {
+    let Split { io, ffi, fs, heap, args, net, clock, signals } = split(world);
+    release(signals);
+    release(ffi);
+    release(heap);
+    release(net);
+    release(clock);
+    release(args);
+    release(fs);
+    var out = io;
+    borrow mut out as &!o in {
+        write_bytes(o, "going deeper than my stack\n");
+        flush_out(o);
+    }
+    release(out);
+    return deep(3000000) % 200;
+}

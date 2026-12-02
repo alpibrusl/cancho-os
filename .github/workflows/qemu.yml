@@ -58,6 +58,7 @@ jobs:
           /tmp/cancho-out/cancho test tests/inet_test.cho src/inet.cho --std
           # TCP: whole conversations against segments the second implementation built, with the time made up
           /tmp/cancho-out/cancho test tests/tcp_test.cho src/inet.cho --std
+          /tmp/cancho-out/cancho test tests/user_test.cho src/user.cho --std
           # who may log in: lines of a keys file, with keys ssh-keygen made
           /tmp/cancho-out/cancho test tests/keys_test.cho src/keys.cho src/clock.cho --std
           /tmp/cancho-out/cancho test tests/clock_test.cho src/clock.cho --std
@@ -983,6 +984,19 @@ jobs:
           python3 tests/checklog.py nout/LOG.TXT nout > nlog.txt || { cat nlog.txt; exit 1; }
           cat nlog.txt
           grep -q " 0 that do not follow" nlog.txt
+      - name: a program that is not part of the image, kept apart by the processor
+        # docs/loaded-programs.md, sections 10 and 11: a line whose first word names a file NAME.ELF of the card runs it at the
+        # processor's level for programs (cancho's `cpu_run_el0`), as a program of the table. Three programs written in cancho,
+        # built `--program` here; and nine files no compiler would make (tests/loaded/make.py), each doing one thing a program
+        # may not: the kernel's memory read and written, its own code written, its data executed, a register of the kernel's
+        # read, interrupts masked, the kernel asked to print its own memory. Each is ended where it tried. One that asks
+        # nothing for ever is started, taken back by the timer at every tick, listed with its turns while the rest runs
+        # beside it, and ended by `end`; meanwhile the kernel answers the network (#114). Nineteen checks.
+        run: |
+          rm -f user.img; mkfs.fat -F 16 -C user.img 16384 > /dev/null
+          CANCHO=/tmp/cancho-out/cancho ./loaded.sh user.img > loaded.txt 2>&1 || { cat loaded.txt; cat build/loaded/console.txt | cut -c1-300; exit 1; }
+          cat loaded.txt
+          test "$(grep -c '^ok' loaded.txt)" = 19
       - name: an agent's loop as a program, against a model that is a script
         # docs/agent.md, slice 1: `agent <address> <port> <model> <question>` is cancho-agent's conversation, request and
         # loop decisions as a program of the kernel. tests/model.py on this runner is the model: it asks for HELLO.TXT with

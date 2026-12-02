@@ -44,9 +44,9 @@ model behaving well shows nothing about the system.
 | 1 | a key's grants by directory and by host are enforced by the kernel, and a program's own row by the compiler; the host key is no program's | budgets; passing on; a model or a secret as something lent (#110, #111, #112, #116) |
 | 2 | the tools answer in JSON, with a rule and a hint in every refusal | no way to ask first; the kernel's own commands are prose; nothing describes the system to an agent (#113) |
 | 3 | a chained record, judged by `tests/checklog.py`; old versions kept in `OLD` | an attempt that was refused inside a program leaves no line; no undo; an agent's loop changes nothing yet (#108) |
-| 4 | the compiler is on the board, which builds its own kernel | every program is part of the kernel's image and runs at its level (#106, #107) |
+| 4 | the compiler is on the board, which builds its own kernel; a program file of the card runs with no restart, at the processor's level for programs, and is ended alone when it reaches for what is not its own (QEMU: docs/loaded-programs.md, 11) | such a program has five calls of thirty-four, so it cannot yet do anything worth approving; no manifest is shown or approved; the built-in programs are still part of the image (#106, #107) |
 | 5 | an owner's key, and the console for what cannot be undone | no yes that can be waited for; nothing is passed on (#109, #110) |
-| 6 | a program is left at its calls | one that makes no call has the processor, and the board goes deaf (#114) |
+| 6 | a program is left at its calls; a program file is left at every tick of the timer, whatever it is doing, and the network is answered while it loops (QEMU) | a built-in program that makes no call still has the processor, and the compiler is one: the board goes deaf while it compiles (#114) |
 | 7 | nothing | all of it (#115) |
 
 **The injection suite, run** (`./agentic.sh`, CI's step "the agentic-OS suite: a model that does what a file tells it"):
