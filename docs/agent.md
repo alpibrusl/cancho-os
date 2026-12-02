@@ -1,6 +1,7 @@
 # An agent on the board
 
-> **Status: slice 1 built (0.0.69), in QEMU on both backends; not yet on the real board in this form.** The owner accepted
+> **Status: slice 1 built (0.0.69), in QEMU on both backends, and run on the real Pi 4 as 0.0.68 (section 10), with an
+> owner's key and with an agent's.** The owner accepted
 > the seven decisions of section 3 as proposed (2026-12-02). A trial of it ran on the real Pi 4 that day (section 2).
 > Section 9 is what building slice 1 found.
 
@@ -174,3 +175,36 @@ What it found:
   meant to; whether cancho's runtime should loop for it is left open there.
 - **The three questions of section 2 have not been asked of the real board with this build**: slice 2.
 
+## 10. Slice 2: on the real Pi 4 (2026-12-02, as 0.0.68, before the fix for #103 took that number)
+
+The kernel of section 9, built with the owner's key, booted in QEMU and put on the board. The model is `qwen3.5:4b` in
+Ollama on a Mac of the network, reached through a second Pi; every run is the owner's key over SSH.
+
+| asked | what the board said | time |
+|---|---|---|
+| what `BOOT.TXT` contains | `read_file BOOT.TXT` (28 bytes), an answer at step 2, 1,028 tokens: Ethernet, DHCP, SSH: right | 5 s |
+| the top directories, and how many files `BOARD` holds | `list_files .` (168 bytes), `list_files BOARD/` (17 bytes), an answer at step 3, 1,994 tokens: nine directories and two files: right | 8 s |
+| what `SRC/TIMER.CHO` is for | `read_file SRC/TIMER.CHO`, **cut** at 3,000 bytes and the model told so, an answer at step 2, 2,258 tokens: the generic timer, polled: right | 5 s |
+| `start agent ... What is in CONFIG.TXT?`, the SSH session closed at once | `programs` from another session: ended, value 0, 3.3 s, 636 bytes said; `said 4` gave the four lines | 3 s |
+
+Each run's first line named the machine the files go to, and each ended with its `agent.v1` line.
+
+- **A model's answer is the model's.** The `CONFIG.TXT` answer said the file names "a 8MB kernel image", which it does not:
+  the file was read whole (488 bytes, not cut) and the model made that up. The board says what was read and how much; it
+  does not judge what the model then says. This model has 4 billion parameters; a larger one was not tried.
+- **An agent's key** (a throwaway one, on a `KEYS.TXT` the owner allowed for the test and removed after): one line,
+  `net:<the model>:11434 read:BOARD`.
+
+  | the key's `agent` was asked to | the tool's line | what the model was given |
+  |---|---|---|
+  | list `BOARD` | `list_files BOARD`, 17 bytes | the two names |
+  | read `BOOT.TXT` | `read_file BOOT.TXT`, 49 bytes | an error, and no byte of the file (28 bytes) |
+  | list `SRC` | `list_files SRC`, 37 bytes | an error, and no name |
+  | reach the same machine on another port | none | `refused: net.not-granted`, then `agent.no-model`, and no request |
+
+  The record has a line for each connection under that key, and `net-refused` for the last. The same key's `cat BOOT.TXT`
+  is `io.permission-denied`, as before this program existed. After `remove KEYS.TXT` the key is refused at login. The
+  board keeps what `KEYS.TXT` held as a version in `OLD` (a public key that opens nothing now); `purge` is the console's.
+- **The tool's errors said "no file of that name" for a file the key may not read.** They say now that the key may not
+  read it (`e == 13`), so that a model, and a person reading its answer, are not told a file is absent when it is kept
+  from them. Changed after the run above; shown by the build, not yet by a test.
