@@ -1,6 +1,7 @@
 # USB, as little as reaches the servo bus
 
-> **Status: design only** (issue #92, part of the epic #99). No code. Every fact here says where it came
+> **Status: design accepted (2026-12-02, the owner chose the proposals); #93 built** (see "#93, as built" at the end).
+> Every fact here says where it came
 > from: **measured** (a run of QEMU 8.2.2 in this session), **read** (a file of QEMU 8.2.2's source, or a
 > file of this repository), or **from memory** (not yet checked against a document). The owner's decisions
 > are listed in "Decisions" and are not made by this file.
@@ -77,7 +78,8 @@ in QEMU as it stands.
 
 ## Decisions
 
-Each is a proposal, with the owner's decision marked. A proposal stands until the owner changes it.
+On 2026-12-02 the owner said "go with the proposals": D1 and D3 to D7 are accepted as proposed, and D2 and D8 are
+the owner's decisions as marked, with (a) for D2. A change to any of them is the owner's to make.
 
 - **D1. The host controller is xHCI only.** (Proposal.) The Pi 4's VL805 and QEMU's `qemu-xhci` are both
   xHCI. EHCI, OHCI and UHCI are not built. A device behind an older controller is refused with its rule.
@@ -156,3 +158,34 @@ kernel:
 - **Not yet read** (the epic asks for them, and they are needed before #93 is written): the xHCI
   specification; the USB 2.0 specification's chapter on enumeration; the USB CDC PSTN subclass; the Linux
   drivers `cdc_acm.c` and the CH34x family's driver for the CH343.
+
+## #93, as built (2026-12-02)
+
+`src/pci.cho` (the listing and the BAR setting, with `read32`/`write32` on the ECAM), the `pci` command in `shell_with`
+(console and owner only: it writes a device's BAR and command register), the PCI windows and the configuration space
+mapped as device memory on **virt only** (`memory_map`, `k[1] == 1`), and a `pci` capability cut in `main`.
+
+Measured in QEMU 8.2.2 (`XHCI=1 MACHINE=virt ./test.sh pci`, both backends):
+
+```
+device 0: 1b36:0008 class 060000
+device 1: 1b36:000d class 0c0330
+  memory at 0x10000000, 16384 bytes
+  xHCI version 0100, operational registers at 64
+```
+
+- Without `XHCI=1`: the same bridge line and `no USB controller on the PCI bus`. On a Pi: `no PCI bus on this board`.
+- The version and operational offset are read through the new mapping, so the window is mapped and decoding.
+- A second `pci` gives the same lines: re-reading a BAR does not disturb the device.
+
+What the design decided in the build, which the proposals did not say:
+
+- **The capability's bounds.** `narrow` takes the bounds as literals and each source must be a literal superset, so the
+  PCI windows went into the remainder of the first cut and the programs' last piece is cut again: `progs` and `pc` are
+  split from one literal. The window `0x10000000..0x3eff0000` is cut around the programs' literal `0x2a100000..0x3a100000`,
+  so no two pieces share an address. `docs/authority.txt` gained the one line the authority check showed.
+- **Addresses.** No firmware gives the windows an address on virt, so the kernel gives a memory BAR the first free
+  address from `0x10000000` up, aligned to its size, below `0x2a100000`. One bus (bus 0), one function per device.
+- **Not yet.** Bus 1 and beyond, multi-function devices, I/O BARs, 64-bit BARs above 4 GB, and interrupts (the controller
+  is polled, D4). The xHCI itself is #94.
+
