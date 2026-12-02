@@ -128,3 +128,40 @@ for `WORK/X` is refused as if it had no grant. `programs` shows each loaded prog
 - Not a way to run Linux's binaries, or C. A program file is cancho, built by cancho.
 - Not a promise about timing: a program's turn is still 10 ms on one core (docs/cores.md is about more cores).
 - A signature says who vouched for the file, not that it is right: the row and the grants are what limit it.
+
+## 9. What building it changed (2026-12-02, as it is built: #106)
+
+Sections 2 to 5 were written before any code. Where they differ from what follows, this is what is being built.
+
+- **A program's addresses are not the kernel's.** Section 2 has every program linked at one address and the kernel's
+  memory "in the table but marked for EL1 alone". Both cannot hold at the address the compiler's own test uses
+  (0x400000): on a Pi that is inside the kernel's data, which is mapped where it lies. A program is linked at
+  **0x4000000000**, the 257th gigabyte: no board this kernel runs on has RAM or a device there (the Pi 5's are in the
+  66th). So one top-level table serves the kernel and every program, and running a program is writing one of its 512
+  entries and emptying the TLB; `TTBR0_EL1` is never changed, and the kernel never runs on a table in which its own
+  memory is something else.
+- **Its memory**: 48 MB for code, constants, data and heap (`board/program.ld` ends the heap there), then 8 MB of no
+  memory, then **12 MB of stack**. In the kernel's memory the two lie one after the other, 60 MB of a 64 MB block
+  (`user.room`). A stack that grows past its end, or a heap that does, meets an address with nothing behind it.
+- **Three parts, said by the link script** (`PHDRS`): code read-and-execute, constants read-only, data read-and-write,
+  each from a page of its own. Left to itself the linker put the table of addresses it fills in (`.got`, writable by
+  its flags, never written) after the constants on their page, which made the constants writable; and kept unwinding
+  data no program here reads. `user.judge` refuses a file in which two kinds share a page.
+- **What a program says is an address** goes through one function, `user.span(ptr, n)`: where in the program's memory
+  those bytes are, or that some of them are not in it. Two ranges, the 48 MB and the stack; a span from one into the
+  other across the gap is refused.
+- **The vector table stays in `board/boot.S`**, not in the compiler's runtime as section 3 has it. The compiler's own
+  backend does not align a function to the 2 KB a table needs. `boot.S` already owns the vectors (all sixteen are
+  faults today); its four entries for "from a program" save two registers and branch to the function the compiler
+  writes, `cancho_el0_left`. Twenty instructions more in a file whose rule was "boot and the fault stub only": the rule
+  becomes "boot, the fault stub, and the four entries a program comes back through".
+- **The way down is `cpu_run_el0(cpu, "el0", regs)`** (alpibrusl/cancho, edition 15, being built): `regs` is 102 words
+  (the 31 registers, the stack pointer, where it is, its flags, why it came back and for which address, the
+  floating-point state), and the answer is which entry it came back through. It takes no table: there is one.
+- **A call's arguments are copied.** `ksys` takes slices of the kernel's own memory, and cancho has no way to make a
+  slice of an address, by design. So for each call the kernel reads the bytes the program named out of its block
+  (through the `Mmio` whose bound is the blocks), calls the `ksys` function as it calls it for a built-in program, and
+  writes back what the function wrote. A copy each way, and no pointer of a program's is ever a kernel's.
+
+Built so far: `src/user.cho` and `tests/user_test.cho` (the file read and judged, and `span`), `board/program.ld`.
+

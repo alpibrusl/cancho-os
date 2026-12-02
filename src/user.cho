@@ -11,13 +11,29 @@ module user;
 // program headers that say `LOAD`: where in the file each part is, where in the program's addresses it goes, how long
 // it is there (the rest is zero), and whether it is code, constants or data.
 
-// The lowest address a program has, and one past the highest (48 MB: `board/program.ld`).
+// The lowest address a program has, and one past the highest of its code, data and heap (48 MB: `board/program.ld`).
+// It is the 257th gigabyte of addresses: no board this kernel runs on has RAM or a device there, so what a program's table
+// maps for it never stands where the kernel's own memory is (docs/loaded-programs.md, section 9).
 pub fn base() -> [] int {
-    return 0x400000;
+    return 0x4000000000;
 }
 
 pub fn top() -> [] int {
-    return 0x3400000;
+    return 0x4003000000;
+}
+
+// Its stack: 12 MB, 8 MB above the heap's end, so that a stack that grows too far, or a heap, meets no memory.
+pub fn stack_from() -> [] int {
+    return 0x4003800000;
+}
+
+pub fn stack_to() -> [] int {
+    return 0x4004400000;
+}
+
+// How much memory of the kernel's a program takes: the 48 MB and, after them, the stack's 12.
+pub fn room() -> [] int {
+    return top() - base() + stack_to() - stack_from();
 }
 
 // How much of a file's beginning holds its header and every program header this reads (64 bytes, and 16 of 56).
@@ -191,11 +207,18 @@ pub fn entry[&b](head: &b [byte]) -> [] int {
     return u64(head, 24);
 }
 
-// A program says "the `n` bytes at `ptr`". Where that is from the start of its memory (the byte at `base` is 0), or
-// -1 if any of it is outside `base..limit`: nothing a program says is believed to be an address until this has.
-pub fn span(limit: int, ptr: int, n: int) -> [] int {
-    if n < 0 || ptr < base() || limit > top() || ptr > limit || n > limit - ptr {
+// A program says "the `n` bytes at `ptr`". Where that is from the start of its memory (the byte at `base` is 0, the
+// stack's first byte follows the 48 MB), or -1 if any of it is outside both its 48 MB and its stack: nothing a program
+// says is believed to be an address until this has.
+pub fn span(ptr: int, n: int) -> [] int {
+    if n < 0 {
         return 0 - 1;
     }
-    return ptr - base();
+    if ptr >= base() && ptr <= top() && n <= top() - ptr {
+        return ptr - base();
+    }
+    if ptr >= stack_from() && ptr <= stack_to() && n <= stack_to() - ptr {
+        return top() - base() + ptr - stack_from();
+    }
+    return 0 - 1;
 }
