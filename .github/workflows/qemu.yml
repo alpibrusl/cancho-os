@@ -1035,6 +1035,21 @@ jobs:
           mcopy -i approve.img ::LOG.TXT pout/LOG.TXT
           python3 tests/checklog.py pout/LOG.TXT > plog.txt || { cat plog.txt; exit 1; }
           tail -3 plog.txt
+      - name: "undo: a change the record has, put back from what is kept"
+        # docs/undo.md (#108). A file made, written over, 100,000 bytes removed, a copy; then `undo <line>` of each: the file
+        # holds what it held, the bytes are back (compared here), the name is gone. An undo that would lose a later change
+        # is refused; an undo is undone; a version given up cannot be put back. Twelve checks; then the record's chain and
+        # that the files hold what their last lines say (tests/checklog.py), and fsck.fat.
+        run: |
+          rm -f undo.img; mkfs.fat -F 16 -C undo.img 16384 > /dev/null
+          ./undo.sh undo.img > undo.txt 2>&1 || { cat undo.txt; cut -c1-300 build/undo/console.txt; exit 1; }
+          cat undo.txt
+          test "$(grep -c '^ok' undo.txt)" = 12
+          fsck.fat -n undo.img
+          rm -rf uout; mkdir -p uout
+          for f in LOG.TXT A.TXT BIG.BIN; do mcopy -i undo.img ::$f uout/$f; done
+          python3 tests/checklog.py uout/LOG.TXT uout > ulog.txt || { cat ulog.txt; exit 1; }
+          tail -3 ulog.txt
       - name: an agent's loop as a program, against a model that is a script
         # docs/agent.md, slice 1: `agent <address> <port> <model> <question>` is cancho-agent's conversation, request and
         # loop decisions as a program of the kernel. tests/model.py on this runner is the model: it asks for HELLO.TXT with
