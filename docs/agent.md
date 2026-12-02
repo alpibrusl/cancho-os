@@ -1,9 +1,9 @@
 # An agent on the board
 
-> **Status: a design, with a trial behind it. Nothing of it is on `main`.** On 2026-12-02 a trial program (branch
-> `agent-test`, one commit, not pushed) ran cancho-agent's loop on the real Pi 4 against a model on another machine of the
-> same network. Section 2 is what that showed. Sections 3 to 7 are what is proposed; the decisions in section 3 are the
-> owner's and are not made.
+> **Status: a design, with a trial behind it; the owner accepted the seven decisions of section 3 as proposed
+> (2026-12-02). Nothing of it is on `main` yet.** On 2026-12-02 a trial program (branch `agent-test`, one commit, not
+> pushed) ran cancho-agent's loop on the real Pi 4 against a model on another machine of the same network. Section 2 is
+> what that showed. Sections 3 to 7 are what is to be built.
 
 ## 1. What this is for
 
@@ -47,6 +47,8 @@ Not tried: a model that is not there half way through an answer, an answer large
 the program does not have, several questions at once, anything through `start`.
 
 ## 3. The owner's decisions
+
+**Accepted as proposed by the owner on 2026-12-02.** Each "Proposed" below is what was decided.
 
 1. **Is it a program of the kernel at all?** It could stay outside: an agent on another machine using the board's tools
    over SSH, as today. What being on the board adds: the loop goes on when the other machine's session is gone (`start`),
