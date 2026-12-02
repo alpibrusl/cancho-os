@@ -1,0 +1,559 @@
+edition 14;
+
+module approved;
+
+import base;
+import files;
+import keys;
+import ledger;
+import manifest;
+import ssh_sha256 as sha;
+
+// approved.cho -- the programs a person said yes to (docs/manifest.md). A program file `NAME.ELF` with a row beside
+// it (`NAME.ROW`, what `cancho authority` said of it) is judged by one number: the SHA-256 of the file's SHA-256 in
+// hexadecimal, a new line, and the row's bytes. `approve` shows what the row lends and takes the yes; `APPROVED.TXT`,
+// a name only this file writes, has a line for each: the number, the file, and what was lent in the words a line of
+// KEYS.TXT uses. `judge` is asked each time a program file is run.
+
+// How much of APPROVED.TXT is read: a file longer than that is not added to.
+fn most() -> [] int {
+    return 8192;
+}
+
+fn upper(c: int) -> [] int {
+    if c >= 'a' && c <= 'z' {
+        return c - 32;
+    }
+    return c;
+}
+
+// Is `text[from..to]` a name a program file of the top directory has: a short name that ends `.ELF`?
+fn program_name[&r](text: &r [byte], from: int, to: int) -> [] bool {
+    if from < 0 || to > len(text) || to - from < 5 || to - from > 12 {
+        return false;
+    }
+    var i = from;
+    while i < to - 4 {
+        let c = upper(int_of(text[i]));
+        if !(c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-') {
+            return false;
+        }
+        i = i + 1;
+    }
+    return int_of(text[to - 4]) == '.' && upper(int_of(text[to - 3])) == 'E' && upper(int_of(text[to - 2])) == 'L' && upper(int_of(text[to - 1])) == 'F';
+}
+
+fn hexed[&d, &o](d: &d [byte], out: &!o [byte]) -> [] int {
+    var i = 0;
+    while i < 32 && i < len(d) && i * 2 + 1 < len(out) {
+        let hi = int_of(d[i]) >> 4 & 15;
+        let lo = int_of(d[i]) & 15;
+        out[i * 2] = byte_of(hi + '0');
+        if hi > 9 {
+            out[i * 2] = byte_of(hi - 10 + 'a');
+        }
+        out[i * 2 + 1] = byte_of(lo + '0');
+        if lo > 9 {
+            out[i * 2 + 1] = byte_of(lo - 10 + 'a');
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
+// The program file `name` (a `program_name`) and its row, read: the row into `row` (`manifest.room() + 1` bytes or
+// more) and its length answered; the number they are judged by into `hex` (64 digits); the file's size into `size[0]`.
+// -1 if there is no such file, -2 if it has no row beside it, -3 if the row is longer than a row may be.
+fn hashed[&mv, &md, &s, &n, &w, &x, &z](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], name: &n [byte], row: &!w [byte], hex: &!x [byte], size: &!z [int]) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+    var answer = 0 - 1;
+    region r {
+        let nm = alloc_slice[r](12, byte_of(0));
+        let d = alloc_slice[r](32, byte_of(0));
+        let dx = alloc_slice[r](64, byte_of(0));
+        let hs = alloc_slice[r](sha.state_len(), 0);
+        let n = len(name);
+        var i = 0;
+        while i < n && i < 12 {
+            nm[i] = byte_of(upper(int_of(name[i])));
+            i = i + 1;
+        }
+        if n >= 5 && n <= 12 && len(hex) >= 64 && len(size) >= 1 && len(row) > manifest.room() {
+            let bytes = files.digest(vio, dma, k, nm[0..n], d);
+            if bytes >= 0 {
+                size[0] = bytes;
+                nm[n - 3] = byte_of('R');
+                nm[n - 2] = byte_of('O');
+                nm[n - 1] = byte_of('W');
+                let rn = files.get(vio, dma, k, nm[0..n], row[0..manifest.room() + 1]);
+                if rn < 0 {
+                    answer = 0 - 2;
+                } else if rn > manifest.room() {
+                    answer = 0 - 3;
+                } else {
+                    hexed(d, dx);
+                    sha.init(hs);
+                    sha.update(hs, dx);
+                    sha.update_byte(hs, 10);
+                    sha.update(hs, row[0..rn]);
+                    sha.final(hs, d);
+                    hexed(d, hex);
+                    answer = rn;
+                }
+            }
+        }
+    }
+    return answer;
+}
+
+// The line of `file[0..n]` (APPROVED.TXT) for the program `name`: 0 if there is none; 1 if it is of the number `hex`,
+// 2 if of another. `at` is given where the line begins (0), ends (1), and where its grants' words begin (2).
+fn find[&f, &m, &x, &a](file: &f [byte], n: int, name: &m [byte], hex: &x [byte], at: &!a [int]) -> [] int {
+    var from = 0;
+    var answer = 0;
+    while from < n && answer == 0 {
+        var to = from;
+        while to < n && int_of(file[to]) != 10 {
+            to = to + 1;
+        }
+        var end = to;
+        if end > from && int_of(file[end - 1]) == 13 {
+            end = end - 1;
+        }
+        // 64 digits, a space, the name, and a space or the end
+        let after = from + 65 + len(name);
+        if end >= after && int_of(file[from + 64]) == ' ' && (end == after || int_of(file[after]) == ' ') {
+            var same = true;
+            var i = 0;
+            while i < len(name) {
+                same = same && upper(int_of(file[from + 65 + i])) == upper(int_of(name[i]));
+                i = i + 1;
+            }
+            if same {
+                answer = 1;
+                i = 0;
+                while i < 64 && i < len(hex) {
+                    if int_of(file[from + i]) != int_of(hex[i]) {
+                        answer = 2;
+                    }
+                    i = i + 1;
+                }
+                at[0] = from;
+                at[1] = end;
+                at[2] = after;
+            }
+        }
+        from = to + 1;
+    }
+    return answer;
+}
+
+// What is asked each time a program file is run. 0: it has no row, and is lent nothing of the disk or the network.
+// 1: it has one, a person approved the two as they are now, and `gr` and `facts` are what the row lends
+// (`manifest.read`). 2: it has one nobody approved. 3: what is beside it is not a row. -1: there is no such file.
+pub fn judge[&mv, &md, &s, &n, &g, &f](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], name: &n [byte], gr: &!g [int], facts: &!f [int]) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+    var answer = 0 - 1;
+    if len(gr) > 0 {
+        gr[0] = 0;
+    }
+    if !program_name(name, 0, len(name)) {
+        return answer;
+    }
+    region r {
+        let row = alloc_slice[r](manifest.room() + 1, byte_of(0));
+        let hex = alloc_slice[r](64, byte_of(0));
+        let size = alloc_slice[r](1, 0);
+        let file = alloc_slice[r](most(), byte_of(0));
+        let at = alloc_slice[r](3, 0);
+        let rn = hashed(vio, dma, k, name, row, hex, size);
+        if rn == 0 - 2 {
+            answer = 0;
+        } else if rn == 0 - 3 {
+            answer = 3;
+        } else if rn >= 0 {
+            if manifest.read(row, rn, gr, facts) != 0 {
+                answer = 3;
+            } else {
+                let n = files.get(vio, dma, k, "APPROVED.TXT", file);
+                if n > 0 && find(file, n, name, hex, at) == 1 {
+                    answer = 1;
+                } else {
+                    answer = 2;
+                }
+            }
+        }
+    }
+    if answer != 1 && len(gr) > 0 {
+        gr[0] = 0;
+    }
+    return answer;
+}
+
+// A grant, said: what a person reads before the yes.
+fn say[&mc, &s, &g](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], gr: &g [int], e: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+    let b = 1 + e * 64;
+    if b + 2 > len(gr) {
+        return 0;
+    }
+    let kind = gr[b];
+    let n = gr[b + 1];
+    if kind == 1 || kind == 2 {
+        if kind == 1 {
+            base.puts(con, k, "to read files");
+        } else {
+            base.puts(con, k, "to read and change files");
+        }
+        if n == 0 {
+            base.puts(con, k, ", anywhere on the disk");
+        } else {
+            base.puts(con, k, " under ");
+        }
+    } else if kind == 3 {
+        base.puts(con, k, "a connection to ");
+    } else if kind == 4 {
+        base.puts(con, k, "to answer on port ");
+    } else {
+        base.puts(con, k, "(a grant this kernel does not lend a file) ");
+    }
+    var i = 0;
+    while i < n && b + 2 + i < len(gr) {
+        base.putc(con, k, gr[b + 2 + i]);
+        i = i + 1;
+    }
+    return base.puts(con, k, "\r\n");
+}
+
+// Is grant `e` of `a` one of `b`'s, kind and bytes?
+fn among[&a, &b](a: &a [int], e: int, b: &b [int]) -> [] bool {
+    let ab = 1 + e * 64;
+    var f = 0;
+    while f < b[0] && 1 + (f + 1) * 64 <= len(b) {
+        let bb = 1 + f * 64;
+        var same = a[ab] == b[bb] && a[ab + 1] == b[bb + 1];
+        var i = 0;
+        while same && i < a[ab + 1] {
+            same = a[ab + 2 + i] == b[bb + 2 + i];
+            i = i + 1;
+        }
+        if same {
+            return true;
+        }
+        f = f + 1;
+    }
+    return false;
+}
+
+// The grants of `mine` that `theirs` has not, each said after `word` (the first) or under it: how many.
+fn differ[&mc, &s, &a, &b](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], word: &static [byte], mine: &a [int], theirs: &b [int]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+    var said = 0;
+    var e = 0;
+    while e < mine[0] && 1 + (e + 1) * 64 <= len(mine) {
+        if !among(mine, e, theirs) {
+            if said == 0 {
+                base.puts(con, k, word);
+            } else {
+                base.puts(con, k, "       ");
+            }
+            say(con, k, mine, e);
+            said = said + 1;
+        }
+        e = e + 1;
+    }
+    return said;
+}
+
+// A grant as the word a line of KEYS.TXT has for it, into `out` at `at`: where it now ends.
+fn worded[&g, &o](gr: &g [int], e: int, out: &!o [byte], at: int) -> [] int {
+    let b = 1 + e * 64;
+    var word = "read:/";
+    if gr[b] == 2 {
+        word = "write:/";
+    } else if gr[b] == 3 {
+        word = "net:";
+    } else if gr[b] == 4 {
+        word = "listen:";
+    }
+    var n = at;
+    var i = 0;
+    while i < len(word) && n < len(out) {
+        out[n] = word[i];
+        n = n + 1;
+        i = i + 1;
+    }
+    i = 0;
+    while i < gr[b + 1] && n < len(out) {
+        out[n] = byte_of(gr[b + 2 + i]);
+        n = n + 1;
+        i = i + 1;
+    }
+    return n;
+}
+
+fn digit(c: int) -> [] bool {
+    return c >= '0' && c <= '9' || c >= 'a' && c <= 'f';
+}
+
+// The digits a person is shown and types back: sixteen of the sixty-four. Enough that nobody makes a second file
+// with the same ones between the showing and the yes (two to the sixty-fourth tries); all sixty-four may be typed.
+fn shown[&mc, &s, &x](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], hex: &x [byte]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+    return base.puts(con, k, hex[0..16]);
+}
+
+// `approve`, `approve NAME.ELF`, `approve NAME.ELF <digits>`, `approve --no NAME.ELF` (docs/manifest.md, section 5).
+// An owner's key or the console: the shell gives a reader's key and an agent's no command that is not a program's,
+// and it is asked again here.
+pub fn command[&mc, &mv, &md, &mg, &s, &r](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), stage: &!mg Mmio("0x820000..0x1020000,0x40820000..0x41020000"), k: &!s [int], line: &r [byte], n: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+    if k[26] != 0 && k[4153] == 1 && k[4179] != keys.owner() {
+        base.puts(con, k, "approve is an owner's, or the console's: a program is not what approves a program\r\n");
+        return 1;
+    }
+    var done = 1;
+    region r {
+        let file = alloc_slice[r](most(), byte_of(0));
+        let row = alloc_slice[r](manifest.room() + 1, byte_of(0));
+        let hex = alloc_slice[r](64, byte_of(0));
+        let size = alloc_slice[r](1, 0);
+        let gr = alloc_slice[r](keys.grant_room(), 0);
+        let old = alloc_slice[r](keys.grant_room(), 0);
+        let facts = alloc_slice[r](5, 0);
+        let at = alloc_slice[r](3, 0);
+        let fresh = alloc_slice[r](512, byte_of(0));
+        var fn_ = files.get(vio, dma, k, "APPROVED.TXT", file);
+        if fn_ < 0 {
+            fn_ = 0;
+        }
+        // the words after `approve`
+        var a = 7;
+        while a < n && int_of(line[a]) == ' ' {
+            a = a + 1;
+        }
+        var b = a;
+        while b < n && int_of(line[b]) != ' ' {
+            b = b + 1;
+        }
+        var c = b;
+        while c < n && int_of(line[c]) == ' ' {
+            c = c + 1;
+        }
+        var d = c;
+        while d < n && int_of(line[d]) != ' ' {
+            d = d + 1;
+        }
+        let no = b - a == 4 && int_of(line[a]) == '-' && int_of(line[a + 1]) == '-' && int_of(line[a + 2]) == 'n' && int_of(line[a + 3]) == 'o';
+        if no {
+            a = c;
+            b = d;
+            c = d;
+        }
+        if a == b && !no {
+            // what is approved
+            var shown = 0;
+            var from = 0;
+            while from < fn_ {
+                var to = from;
+                while to < fn_ && int_of(file[to]) != 10 {
+                    to = to + 1;
+                }
+                if to > from && int_of(file[from]) != '#' {
+                    base.puts(con, k, file[from..to]);
+                    base.puts(con, k, "\r\n");
+                    shown = shown + 1;
+                }
+                from = to + 1;
+            }
+            if shown == 0 {
+                base.puts(con, k, "no program file is approved: `approve NAME.ELF` shows what one wants (docs/manifest.md)\r\n");
+            }
+            done = 0;
+        } else if d != n || !program_name(line, a, b) {
+            base.puts(con, k, "usage: approve [NAME.ELF [digits]], approve --no NAME.ELF; a program file of the top directory\r\n");
+        } else {
+            let name = line[a..b];
+            let rn = hashed(vio, dma, k, name, row, hex, size);
+            var state = 0;
+            if rn >= 0 || no {
+                state = find(file, fn_, name, hex, at);
+            }
+            // what was approved before, as grants: its words are a line of KEYS.TXT's
+            old[0] = 0;
+            var w = at[2];
+            while state != 0 && w < at[1] {
+                while w < at[1] && int_of(file[w]) == ' ' {
+                    w = w + 1;
+                }
+                var stop = w;
+                while stop < at[1] && int_of(file[stop]) != ' ' {
+                    stop = stop + 1;
+                }
+                if stop > w {
+                    keys.grant(file, w, stop, old);
+                }
+                w = stop;
+            }
+            var bad = 0;
+            if rn >= 0 {
+                bad = manifest.read(row, rn, gr, facts);
+            }
+            var writes = no && state != 0;
+            if no {
+                if state == 0 {
+                    base.puts(con, k, "that program is not approved\r\n");
+                }
+            } else if rn == 0 - 1 {
+                base.puts(con, k, "no program file of that name in the top directory\r\n");
+            } else if rn == 0 - 2 {
+                base.puts(con, k, "it has no row beside it (NAME.ROW, what `cancho authority` says of it): it runs lent nothing of the disk or the network, and there is nothing to approve\r\n");
+            } else if rn == 0 - 3 {
+                base.puts(con, k, "its row is longer than a row may be (2048 bytes)\r\n");
+            } else if bad != 0 {
+                if bad == 0 - 1 {
+                    base.puts(con, k, "what is beside it is not a row: a label a line, `name` or `name \"argument\"`, here: ");
+                } else if bad == 0 - 2 {
+                    base.puts(con, k, "its row asks for what this kernel lends no program file (foreign code, another program, a signal, a place or a machine that is any): ");
+                } else if bad == 0 - 3 {
+                    base.puts(con, k, "its row names more places, machines and ports than the four a program is held to: ");
+                } else {
+                    base.puts(con, k, "its row has a bound this kernel cannot hold a program to (a path of the disk, host:port, a port from 1024): ");
+                }
+                var e = facts[4];
+                while e < rn && int_of(row[e]) != 10 && int_of(row[e]) != 13 {
+                    e = e + 1;
+                }
+                if facts[4] >= 0 && facts[4] <= e {
+                    base.puts(con, k, row[facts[4]..e]);
+                }
+                base.puts(con, k, "\r\n");
+            } else if c == d {
+                // shown, for the yes
+                base.puts(con, k, name);
+                base.putc(con, k, ' ');
+                base.put_dec(con, k, size[0]);
+                base.puts(con, k, " bytes, with its row: ");
+                shown(con, k, hex);
+                if state == 1 {
+                    base.puts(con, k, " (approved)");
+                } else if state == 2 {
+                    base.puts(con, k, " (approved before as ");
+                    base.puts(con, k, file[at[0]..at[0] + 16]);
+                    base.puts(con, k, ")");
+                }
+                base.puts(con, k, "\r\n");
+                if state == 2 {
+                    let more = differ(con, k, "adds:  ", gr, old);
+                    let less = differ(con, k, "drops: ", old, gr);
+                    if more + less == 0 {
+                        base.puts(con, k, "the same as before; only its code changed\r\n");
+                    }
+                } else if gr[0] == 0 {
+                    base.puts(con, k, "wants: nothing of the disk or the network\r\n");
+                } else {
+                    differ(con, k, "wants: ", gr, old[0..1]);
+                }
+                if state != 1 {
+                    base.puts(con, k, "to say yes: approve ");
+                    base.puts(con, k, name);
+                    base.putc(con, k, ' ');
+                    shown(con, k, hex);
+                    base.puts(con, k, "\r\n");
+                }
+                done = 0;
+            } else {
+                // the yes: to these digits, which are of what is there now
+                var same = d - c >= 16 && d - c <= 64;
+                var i = 0;
+                while same && i < d - c {
+                    same = int_of(line[c + i]) == int_of(hex[i]) && digit(int_of(hex[i]));
+                    i = i + 1;
+                }
+                if !same {
+                    base.puts(con, k, "those are not the digits of what is there now (sixteen or more of them): `approve ");
+                    base.puts(con, k, name);
+                    base.puts(con, k, "` shows them. Nothing was approved\r\n");
+                } else if state == 1 {
+                    base.puts(con, k, "already approved, as it is\r\n");
+                    done = 0;
+                } else {
+                    writes = true;
+                }
+            }
+            // the file, written anew: every line but this program's, and then this program's
+            if writes && k[4258] > 0 {
+                base.puts(con, k, "a file is being received: try again when it has come\r\n");
+            } else if writes && fn_ >= most() {
+                base.puts(con, k, "APPROVED.TXT is full: take a yes back first (approve --no NAME.ELF)\r\n");
+            } else if writes {
+                let to = k[14] + 0x820000 + 16;
+                var m = 0;
+                let head = "# programs a person approved (docs/manifest.md): what the file and its row hash to, the file, what it is lent\n";
+                if fn_ == 0 || int_of(file[0]) != '#' {
+                    while m < len(head) {
+                        mmio_write8(stage, to + m, int_of(head[m]));
+                        m = m + 1;
+                    }
+                }
+                var i = 0;
+                while i < fn_ {
+                    if state == 0 || i < at[0] || i > at[1] {
+                        mmio_write8(stage, to + m, int_of(file[i]));
+                        m = m + 1;
+                    }
+                    i = i + 1;
+                }
+                if !no {
+                    var f = 0;
+                    while f < 64 {
+                        fresh[f] = hex[f];
+                        f = f + 1;
+                    }
+                    fresh[f] = byte_of(' ');
+                    f = f + 1;
+                    i = 0;
+                    while i < len(name) {
+                        fresh[f] = byte_of(upper(int_of(name[i])));
+                        f = f + 1;
+                        i = i + 1;
+                    }
+                    var e = 0;
+                    while e < gr[0] {
+                        fresh[f] = byte_of(' ');
+                        f = worded(gr, e, fresh, f + 1);
+                        e = e + 1;
+                    }
+                    fresh[f] = byte_of(10);
+                    f = f + 1;
+                    i = 0;
+                    while i < f {
+                        mmio_write8(stage, to + m, int_of(fresh[i]));
+                        m = m + 1;
+                        i = i + 1;
+                    }
+                }
+                var who = 0;
+                if k[26] != 0 {
+                    who = 1;
+                }
+                let quiet = k[4267];
+                k[4267] = 1;
+                let stored = files.store_as(con, vio, dma, stage, k, "APPROVED.TXT", 0, 12, to, m, hex, who, "approvals", false);
+                k[4267] = quiet;
+                if stored != 0 {
+                    base.puts(con, k, "APPROVED.TXT could not be written: nothing was changed\r\n");
+                } else if no {
+                    ledger.note(con, vio, dma, k, who, "unapprove", name);
+                    base.puts(con, k, "no longer approved: ");
+                    base.puts(con, k, name);
+                    base.puts(con, k, "\r\n");
+                    done = 0;
+                } else {
+                    ledger.note_from(con, vio, dma, k, who, "approve", name, hex);
+                    base.puts(con, k, "approved: ");
+                    base.puts(con, k, name);
+                    base.putc(con, k, ' ');
+                    shown(con, k, hex);
+                    base.puts(con, k, "\r\n");
+                    done = 0;
+                }
+            }
+        }
+    }
+    return done;
+}

@@ -65,6 +65,58 @@ pub fn get[&mv, &md, &s, &m, &d](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000
     return got;
 }
 
+// The SHA-256 of the file `wanted` of the top directory, all of it, into `into` (32 bytes): how many bytes the file
+// has; -1 if there is no disk, no volume or no such file. For a program file and its row (approved.cho), which are
+// judged by what they hash to.
+pub fn digest[&mv, &md, &s, &m, &d](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], wanted: &m [byte], into: &!d [byte]) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+    var got = -1;
+    region r {
+        let sec = alloc_slice[r](512, byte_of(0));
+        let tab = alloc_slice[r](512, byte_of(0));
+        let info = alloc_slice[r](fat.facts(), 0);
+        let name = alloc_slice[r](12, byte_of(0));
+        let out = alloc_slice[r](3, 0);
+        let o = alloc_slice[r](12, 0);
+        let hs = alloc_slice[r](sha.state_len(), 0);
+        if disk.volume(vio, dma, k, sec, info) == 0 && disk.look(vio, dma, k, sec, tab, info, name, out, o, 0, wanted, 0, len(wanted)) == 0 && o[0] != 0 && o[8] == fat.entry_file() {
+            let size = o[4];
+            sha.init(hs);
+            got = 0;
+            var cluster = o[3];
+            var steps = 0;
+            var bad = false;
+            while got < size && !bad && steps <= info[7] {
+                let at = fat.cluster_sector(info, cluster);
+                bad = at < 0;
+                var n = 0;
+                while n < info[1] && got < size && !bad {
+                    bad = disk.read(vio, dma, k, at + n, sec) != 0;
+                    var i = 0;
+                    while i < 512 && got < size && !bad {
+                        sha.update_byte(hs, int_of(sec[i]));
+                        got = got + 1;
+                        i = i + 1;
+                    }
+                    n = n + 1;
+                }
+                if got < size && !bad {
+                    let fs = fat.fat_sector(info, cluster);
+                    bad = fs < 0 || disk.read(vio, dma, k, fs, tab) != 0;
+                    cluster = fat.next(info, tab, cluster);
+                    bad = bad || cluster < 0;
+                }
+                steps = steps + 1;
+            }
+            if bad || len(into) < 32 {
+                got = -1;
+            } else {
+                sha.final(hs, into[0..32]);
+            }
+        }
+    }
+    return got;
+}
+
 // A new file `wanted` whose contents are `data[0..n]`, 512 bytes at most. 0 if it was made; 1 if not
 // (no disk, a file of that name already, no room), with the reason printed where there is one to give.
 pub fn keep[&mc, &mv, &md, &s, &m, &d](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], wanted: &m [byte], data: &d [byte], n: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
@@ -131,9 +183,9 @@ fn word[&r](text: &r [byte], from: int, n: int) -> [] int {
 }
 
 // The names the shell does not write, add to, copy onto or remove: the host key, the directory the versions
-// are kept in, and the record.
+// are kept in, the record, and the programs a person approved (`approve` alone writes that: docs/manifest.md).
 fn kept_name[&r](text: &r [byte], from: int, to: int) -> [] bool {
-    return secret(text, from, to) || fat.named("OLD", 3, text, from, to) || fat.named("LOG.TXT", 7, text, from, to);
+    return secret(text, from, to) || fat.named("OLD", 3, text, from, to) || fat.named("LOG.TXT", 7, text, from, to) || fat.named("APPROVED.TXT", 12, text, from, to);
 }
 
 // Is `text[from..to]` a file the board starts from? The firmware reads these before any kernel runs, and a

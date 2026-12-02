@@ -1,0 +1,242 @@
+edition 14;
+
+module manifest;
+
+import keys;
+
+// manifest.cho -- a program file's row, read (docs/manifest.md, section 4). `NAME.ROW` is what `cancho authority` said
+// of the program, one label a line: `name`, `name null` or `name "argument"`. Pure, and no bytes make it trap. What a
+// row lends becomes grants of the kind a key has (keys.cho), so that one code answers for a key and for a row.
+
+// How long a row may be: the file is read whole, and a longer one is not a row.
+pub fn room() -> [] int {
+    return 2048;
+}
+
+fn eq[&r](text: &r [byte], from: int, to: int, word: &static [byte]) -> [] bool {
+    if from < 0 || to > len(text) || to - from != len(word) {
+        return false;
+    }
+    var i = 0;
+    while i < len(word) {
+        if int_of(text[from + i]) != int_of(word[i]) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// The label that begins at or after `at` in `row[0..n]`: where the next begins, -1 when there is no more, -2 when what
+// is there is not a label. `s` is given where its name is (0, 1) and its argument (2, 3; -1 and -1 for none).
+pub fn next[&r, &s](row: &r [byte], n: int, at: int, s: &!s [int]) -> [] int {
+    if len(s) < 4 || n < 0 || n > len(row) || at < 0 {
+        return 0 - 2;
+    }
+    var i = at;
+    // empty lines
+    while i < n && (int_of(row[i]) == 10 || int_of(row[i]) == 13 || int_of(row[i]) == 32) {
+        i = i + 1;
+    }
+    if i >= n {
+        return 0 - 1;
+    }
+    s[0] = i;
+    while i < n && (int_of(row[i]) >= 'a' && int_of(row[i]) <= 'z' || int_of(row[i]) == '_' || int_of(row[i]) >= '0' && int_of(row[i]) <= '9') {
+        i = i + 1;
+    }
+    s[1] = i;
+    s[2] = 0 - 1;
+    s[3] = 0 - 1;
+    if s[1] == s[0] || s[1] - s[0] > 32 {
+        return 0 - 2;
+    }
+    if i < n && int_of(row[i]) == 32 {
+        i = i + 1;
+        if i < n && int_of(row[i]) == '"' {
+            s[2] = i + 1;
+            i = i + 1;
+            while i < n && int_of(row[i]) != '"' && int_of(row[i]) != 10 && int_of(row[i]) != 13 && int_of(row[i]) > 32 && int_of(row[i]) < 127 {
+                i = i + 1;
+            }
+            if i >= n || int_of(row[i]) != '"' {
+                return 0 - 2;
+            }
+            s[3] = i;
+            i = i + 1;
+        } else if eq(row, i, i + 4, "null") {
+            i = i + 4;
+        } else {
+            return 0 - 2;
+        }
+    }
+    if i < n && int_of(row[i]) == 13 {
+        i = i + 1;
+    }
+    if i < n && int_of(row[i]) != 10 {
+        return 0 - 2;
+    }
+    return i;
+}
+
+// What every program file has, whatever its row: its session's output and input, its arguments, its memory, the time.
+pub fn plain[&r](row: &r [byte], from: int, to: int) -> [] bool {
+    return eq(row, from, to, "io_write") || eq(row, from, to, "err_write") || eq(row, from, to, "io_read") || eq(row, from, to, "args") || eq(row, from, to, "heap") || eq(row, from, to, "clock");
+}
+
+// A label that says how files are used, not where: the place is an `fs_read` or `fs_write`.
+fn manner[&r](row: &r [byte], from: int, to: int) -> [] int {
+    if eq(row, from, to, "file_read") || eq(row, from, to, "dir_read") {
+        return 1;
+    }
+    if eq(row, from, to, "file_write") || eq(row, from, to, "dir_write") {
+        return 2;
+    }
+    return 0;
+}
+
+// One grant more, `word` and then `row[from..to]`: 0, or -4 if it is not one the kernel can hold, -3 if there is no room.
+fn lend[&r, &g](word: &static [byte], row: &r [byte], from: int, to: int, gr: &!g [int]) -> [] int {
+    var answer = 0;
+    region r {
+        let text = alloc_slice[r](96, byte_of(0));
+        var n = 0;
+        while n < len(word) {
+            text[n] = word[n];
+            n = n + 1;
+        }
+        var i = from;
+        while i < to && n < 96 {
+            text[n] = row[i];
+            n = n + 1;
+            i = i + 1;
+        }
+        if i < to {
+            answer = 0 - 4;
+        } else if gr[0] >= (len(gr) - 1) / 64 {
+            answer = 0 - 3;
+        } else if !keys.grant(text, 0, n, gr) {
+            answer = 0 - 4;
+        }
+    }
+    return answer;
+}
+
+// The row `row[0..n]`, as what it lends: grants into `gr` (keys.cho's, `keys.grant_room()` words), and into `facts`:
+// 0 whether it reads files, 1 whether it changes them, 2 how many connections out it names, 3 how many ports, and 4
+// where the label that could not be taken begins. 0; or why it is not a row a file can be lent: -1 it is not labels,
+// -2 a label for which the kernel has nothing to lend a file (foreign code, another program, a signal, a device, a
+// connection to anywhere), -3 more bounds than the four an entry holds, -4 a bound that is not a path of the disk,
+// `host:port`, or a port a program may answer on.
+pub fn read[&r, &g, &f](row: &r [byte], n: int, gr: &!g [int], facts: &!f [int]) -> [] int {
+    if len(gr) < keys.grant_room() || len(facts) < 5 || n < 0 || n > len(row) {
+        return 0 - 1;
+    }
+    gr[0] = 0;
+    var i = 0;
+    while i < 5 {
+        facts[i] = 0;
+        i = i + 1;
+    }
+    var answer = 0;
+    region r {
+        let s = alloc_slice[r](4, 0);
+        // how files are used, and whether a place is said to be written
+        var places_written = 0;
+        var at = 0;
+        while at >= 0 && at < n && answer == 0 {
+            let then = next(row, n, at, s);
+            if then == 0 - 2 {
+                facts[4] = at;
+                answer = 0 - 1;
+            } else if then >= 0 {
+                let m = manner(row, s[0], s[1]);
+                if m == 1 {
+                    facts[0] = 1;
+                } else if m == 2 {
+                    facts[1] = 1;
+                } else if eq(row, s[0], s[1], "fs_write") {
+                    places_written = places_written + 1;
+                }
+            }
+            at = then;
+        }
+        at = 0;
+        while at >= 0 && at < n && answer == 0 {
+            let then = next(row, n, at, s);
+            if then >= 0 && !plain(row, s[0], s[1]) && manner(row, s[0], s[1]) == 0 {
+                let place = eq(row, s[0], s[1], "fs_read") || eq(row, s[0], s[1], "fs_write");
+                if s[2] < 0 {
+                    // a place, a machine or a port that is any: nothing so wide is lent
+                    answer = 0 - 2;
+                } else if place {
+                    // the whole disk is `/` to a grant
+                    var from = s[2];
+                    var to = s[3];
+                    while from < to && int_of(row[from]) == '/' {
+                        from = from + 1;
+                    }
+                    var word = "read:/";
+                    if eq(row, s[0], s[1], "fs_write") || places_written == 0 && facts[1] != 0 {
+                        word = "write:/";
+                        facts[1] = 1;
+                    }
+                    answer = lend(word, row, from, to, gr);
+                } else if eq(row, s[0], s[1], "net_out") {
+                    answer = lend("net:", row, s[2], s[3], gr);
+                    facts[2] = facts[2] + 1;
+                } else if eq(row, s[0], s[1], "net_in") {
+                    // the port: what follows the last `:`, or all of it
+                    var from = s[3];
+                    while from > s[2] && int_of(row[from - 1]) != ':' {
+                        from = from - 1;
+                    }
+                    answer = lend("listen:", row, from, s[3], gr);
+                    facts[3] = facts[3] + 1;
+                } else {
+                    answer = 0 - 2;
+                }
+                if answer != 0 {
+                    facts[4] = s[0];
+                }
+            }
+            at = then;
+        }
+    }
+    if answer != 0 {
+        gr[0] = 0;
+    }
+    return answer;
+}
+
+// Does the row `b[0..bn]` have the label `a[s[0]..]` with the same argument? (What differs between two rows is said
+// label by label: docs/manifest.md, section 5.)
+pub fn has[&a, &b, &s](a: &a [byte], s: &s [int], b: &b [byte], bn: int) -> [] bool {
+    if len(s) < 4 {
+        return false;
+    }
+    var found = false;
+    region r {
+        let t = alloc_slice[r](4, 0);
+        var at = 0;
+        while at >= 0 && at < bn && !found {
+            let then = next(b, bn, at, t);
+            if then >= 0 && t[1] - t[0] == s[1] - s[0] && (t[2] < 0) == (s[2] < 0) && t[3] - t[2] == s[3] - s[2] {
+                var same = true;
+                var i = 0;
+                while i < s[1] - s[0] {
+                    same = same && int_of(a[s[0] + i]) == int_of(b[t[0] + i]);
+                    i = i + 1;
+                }
+                i = 0;
+                while s[2] >= 0 && i < s[3] - s[2] {
+                    same = same && int_of(a[s[2] + i]) == int_of(b[t[2] + i]);
+                    i = i + 1;
+                }
+                found = same;
+            }
+            at = then;
+        }
+    }
+    return found;
+}

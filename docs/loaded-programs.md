@@ -1,8 +1,9 @@
 # Programs kept apart by the processor, and loaded from the card
 
-> **Status: built in QEMU (0.0.71): a program file runs at EL0 as a program of the table (sections 10 and 11) and is
-> answered every call, to read and never yet to change or to reach (section 12); what building changed in this design,
-> section 9. Not built: signatures and grants, a real board.**
+> **Status: built in QEMU (0.0.72): a program file runs at EL0 as a program of the table (sections 10 and 11), is
+> answered every call (section 12), and is lent what its row says once a person has approved it (section 13,
+> docs/manifest.md, which replaces the signatures of sections 4 and 6); what building changed in this design, section 9.
+> Not built: a real board.**
 
 Written 2026-11-30, before any code for it. The second of the three basic needs the owner named that day (several SSH
 sessions: docs/sessions.md; this; programs on the other cores: docs/cores.md). The owner's decision for it: **both** —
@@ -327,3 +328,16 @@ What it is not yet:
 - **Input** (`in`) is answered, and not shown: a program file's typing is not collected over SSH (`takes_input` knows
   only the image's tools).
 - **`virt` only**, still; and the built-in programs are still part of the image.
+
+## 13. Built: what a file is lent (2026-12-02, 0.0.72)
+
+Slice 4, and not as sections 4 and 6 had it. Those gave a file what a signature made on another machine vouched for.
+What is built is docs/manifest.md: the row beside the file is its manifest, a person says yes to the two on the board
+(`approve`, to a hash of them), and the kernel holds the program to the row at every call. No signature is read. Why
+the change: a signature says who vouched, on a machine the board cannot see; the yes is given here, to words the
+person was shown, and is in the record. (Signed files may still come: they would be another way to the same yes.)
+
+So section 12's decision is ended as it said it would be. A file with an approved row that changes files writes
+(`./approve.sh`: the first write by a program file); one whose row names a machine connects to it. And it is narrower
+than section 12 where nothing was said: a file with no row is lent nothing of the disk, and no longer reads what the
+key that ran it may read. `./loaded.sh` gives its four tools their rows and approves them (35 checks).
