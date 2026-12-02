@@ -747,11 +747,11 @@ fn memory_map[&mc, &mt, &mx, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000
         bad = bad + range(con, tab, k, apply, "programs", k[14] + table.high_start(), k[14] + k[table.top_at()], 2);
     }
     bad = bad + range(con, tab, k, apply, "peripherals", k[7], k[8], 3);
-    // QEMU's virt machine has a PCI bus (pci.cho, docs/usb.md): its memory windows and its configuration space are
-    // device memory. No Pi has one, so these are virt's alone.
+    // QEMU's virt machine has a PCI bus (pci.cho, docs/usb.md): its memory windows are device memory here. No Pi has one,
+    // so these are virt's alone. Its configuration space is not mapped at boot: it is in the programs' shared table's slot,
+    // and `pci.list` maps it while it runs.
     if k[1] == 1 {
         bad = bad + range(con, tab, k, apply, "pci windows", 0x10000000, 0x3eff0000, 3);
-        bad = bad + range(con, tab, k, apply, "pci configuration", 0x4010000000, 0x4020000000, 3);
     }
     if apply {
         // the 257th gigabyte is a program's (docs/loaded-programs.md, section 9): through one table, in the staging memory,
@@ -1757,7 +1757,7 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                     heap_try(con, k, heap);
                 } else if same(line, n, "pci") {
                     // the PCI bus of virt, listed, and each memory BAR given an address (pci.cho, docs/usb.md): console and owner only
-                    pci.list(con, pc, k);
+                    pci.list(cpu, con, pc, stage, k);
                 } else if same(line, n, "restart") {
                     restart_soon(con, vio, dma, k, 0);
                 } else if n > 5 && same(line, 5, "load ") {
