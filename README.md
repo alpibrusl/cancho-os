@@ -54,6 +54,7 @@ and the same session lists a directory and hashes a file, with the board's uptim
 | The compiler's `check` and `authority`, on the board | [docs/compile.md](docs/compile.md) |
 | The board building its own kernel (design) | [docs/build.md](docs/build.md) |
 | A program file of the card, run apart from the kernel by the processor: `NAME.ELF` | [docs/loaded-programs.md](docs/loaded-programs.md) |
+| What a program file is lent: its row, and a person's yes to it (`approve`) | [docs/manifest.md](docs/manifest.md) |
 | What an agentic OS is, as properties that can be failed, and this kernel's results | [docs/agentic-os.md](docs/agentic-os.md) |
 | An agent's loop as a program on the board: `agent`, a model on the network asked | [docs/agent.md](docs/agent.md) |
 | The date, asked of a machine on the network | [docs/clock.md](docs/clock.md) |

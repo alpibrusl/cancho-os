@@ -144,12 +144,17 @@ Rules of the road
   own interrupts stay masked), at a call that must wait, at its end, or at a fault, and the state goes in the block's
   first word as a built-in program's does. The shared second-level table is a page of the staging memory
   (`loaded.shared`: 0x7f0000 into it; keep the input and the kept line clear of it). `./loaded.sh` with `tests/loaded/` is
-  the judge (thirty-two checks, counted in CI), and `tests/loaded/make.py` makes the files that misbehave.
+  the judge (thirty-five checks, counted in CI), and `tests/loaded/make.py` makes the files that misbehave.
   Every call (section 12) is answered by the function of `ksys` a built-in program is answered by, never by code of its own:
   a NEW operation goes in `loaded.turn` with its pointer's register in `pr`, its bytes copied in or out, and FUZZ.ELF run
   again (`FUZZ_SEED=n` for others). Arithmetic on a number a program gave can stop the kernel (cancho checks it): judge
-  the number first. A program file is lent nothing that changes or reaches (30 from `ksys`, -13 for `dial` and `listener`)
-  until a manifest says what it does (#107): do not lend either before then. Its memory begins at `user.placed(at)`, a
+  the number first. A program file is lent what its row says (`NAME.ROW`, docs/manifest.md) and only once
+  a person approved the file and the row to a hash (`approve`, `src/approved.cho`, `APPROVED.TXT`, which nothing else writes); with
+  no row it is lent nothing of the disk or the network, and with a row nobody approved it does not run. The row becomes grants
+  (`src/manifest.cho`, pure) kept in the program's block, and `loaded.turn` asks them (`row_may`, `keys.net_allows`) BEFORE the
+  kernel's function, for every call that names a path, a machine or a port: a NEW call that names one must ask too, and must
+  not make a path of a handle before the handle is known to be one (the fuzzing file found that). `./approve.sh` is the judge
+  (thirty-eight checks, counted in CI), with `tests/approval.py` making the number another way. Its memory begins at `user.placed(at)`, a
   whole 2 MB: the tables' entries are only right for that.
 - What this kernel is measured against (docs/agentic-os.md, epic #105): seven properties, and a suite that prints one line a
   property, `holds` or `FAILS`. `./agentic.sh` is its injection part: a model that obeys a hostile note. It exits 0 when its

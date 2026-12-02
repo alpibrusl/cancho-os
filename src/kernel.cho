@@ -5,6 +5,7 @@ import calibration;
 import kinematics;
 import safety;
 import inet;
+import approved;
 import base;
 import timer;
 import clock;
@@ -840,7 +841,7 @@ fn run[&f, &mc, &mu, &mt, &mx, &mz, &s, &r, &nv, &nd, &nn, &na, &nb, &nw, &nt, &
         return 0;
     }
     if same(line, n, "help") {
-        base.puts(con, k, "commands: help, about, echo <text>, uptime, ticks, mem, board, random [n], now, fetch <host> <port> [path], disk, ls [path], cat <path>, sum <path> (list, peek and hash, in text), copy <from> <to>, remove <name>, mkdir <path>, ls <path>, versions, purge <number>, record, put <name> <bytes> <sha256> (over SSH), restart, heap, tell <words>, check <files> and authority <files> (cancho check and cancho authority, docs/compile.md), build <args> (cancho build of an image, docs/build.md; @NAME: a file's words), agent [--format text] <address> <port> <model> <question> (a model on the network asked, which may read this disk: docs/agent.md), <NAME.ELF> [words] (a program file of the card, kept apart by the processor: docs/loaded-programs.md), fail trap|spin|memory|deep|wait|busy <n>|draft, start <line>, programs, end <n>, said <n>, watch on|off and timer stop (at the console), net [up|down|eth|dhcp], net ssh [on|off], net time <address> [port] [back], time, lookup <name>, ping <address or name>, http <address or name> <port>, servo via <address> <port>|off, servo scan, servo pos, arm zero, arm pose, arm check <5 angles>, crash [null|write], load <bytes>\r\n");
+        base.puts(con, k, "commands: help, about, echo <text>, uptime, ticks, mem, board, random [n], now, fetch <host> <port> [path], disk, ls [path], cat <path>, sum <path> (list, peek and hash, in text), copy <from> <to>, remove <name>, mkdir <path>, ls <path>, versions, purge <number>, record, put <name> <bytes> <sha256> (over SSH), restart, heap, tell <words>, check <files> and authority <files> (cancho check and cancho authority, docs/compile.md), build <args> (cancho build of an image, docs/build.md; @NAME: a file's words), agent [--format text] <address> <port> <model> <question> (a model on the network asked, which may read this disk: docs/agent.md), <NAME.ELF> [words] (a program file of the card, kept apart by the processor: docs/loaded-programs.md), approve [NAME.ELF [digits]] and approve --no NAME.ELF (what a program file wants, and the yes to it: docs/manifest.md), fail trap|spin|memory|deep|wait|busy <n>|draft, start <line>, programs, end <n>, said <n>, watch on|off and timer stop (at the console), net [up|down|eth|dhcp], net ssh [on|off], net time <address> [port] [back], time, lookup <name>, ping <address or name>, http <address or name> <port>, servo via <address> <port>|off, servo scan, servo pos, arm zero, arm pose, arm check <5 angles>, crash [null|write], load <bytes>\r\n");
         // the tools are not listed by hand: their names, and which of them change a file, are the compiler's word
         base.puts(con, k, "tools, of cancho-tools (each says how it is used if it is run with nothing):");
         var t = 0;
@@ -854,7 +855,7 @@ fn run[&f, &mc, &mu, &mt, &mx, &mz, &s, &r, &nv, &nd, &nn, &na, &nb, &nw, &nt, &
         }
         base.puts(con, k, "\r\n(* changes a file: not for a key that may only read)\r\n");
     } else if same(line, n, "about") {
-        base.puts(con, k, "cancho-os 0.0.71: a kernel written in cancho (");
+        base.puts(con, k, "cancho-os 0.0.72: a kernel written in cancho (");
         if k[1] >= 3 {
             base.puts(con, k, "Raspberry Pi ");
             base.put_dec(con, k, k[1]);
@@ -1673,6 +1674,8 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                     }
                 } else if k[31] > 4 && same(cmd, 4, "put ") {
                     put_begin(con, k, cmd, k[31], pend);
+                } else if same(cmd, k[31], "approve") || k[31] > 8 && same(cmd, 8, "approve ") {
+                    approved.command(con, vio, dma, stage, k, cmd, k[31]);
                 } else if files.command(con, vio, dma, k, cmd, k[31], false) != 0 {
                     // (run: a command that uses the disk; one that may have changed who may log in)
                     if k[31] > 7 && (same(cmd, 7, "remove ") || same(cmd, 5, "copy ")) {
@@ -1752,6 +1755,8 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                     restart_soon(con, vio, dma, k, 0);
                 } else if n > 5 && same(line, 5, "load ") {
                     load(cpu, con, stage, probe, k, line, n);
+                } else if same(line, n, "approve") || n > 8 && same(line, 8, "approve ") {
+                    approved.command(con, vio, dma, stage, k, line, n);
                 } else if files.command(con, vio, dma, k, line, n, true) != 0 {
                     // (a file was changed: it may be the one that says who may log in)
                     if n > 7 && (same(line, 7, "remove ") || same(line, 5, "copy ")) {

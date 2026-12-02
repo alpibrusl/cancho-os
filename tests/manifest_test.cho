@@ -1,0 +1,201 @@
+edition 14;
+
+import std.test;
+import manifest;
+import keys;
+
+// `manifest` with no disk under it. The rows are the compiler's: `cancho authority --output json` of cancho-tools' `write`
+// and `hash`, each label a line as build.sh makes them (build/tools/write.labels, hash.labels), copied here.
+
+fn write_row() -> [] &static [byte] {
+    return "args null\ndir_read null\ndir_write null\nerr_write null\nfile_read null\nfile_write null\nfs_read \"\"\nheap null\nio_read null\nio_write null\n";
+}
+
+fn hash_row() -> [] &static [byte] {
+    return "args null\ndir_read null\nerr_write null\nfile_read null\nfs_read \"\"\nheap null\nio_write null\n";
+}
+
+fn taken[&g, &f](row: &static [byte], gr: &!g [int], facts: &!f [int]) -> [] int {
+    return manifest.read(row, len(row), gr, facts);
+}
+
+fn test_a_tool_that_reads_is_lent_reading_and_nothing_else() -> [] int {
+    region a {
+        let gr = alloc_slice[a](keys.grant_room(), 0);
+        let facts = alloc_slice[a](5, 0);
+        test.assert_eq(taken(hash_row(), gr, facts), 0);
+        test.assert_eq(gr[0], 1);
+        test.assert_eq(facts[0], 1);
+        test.assert_eq(facts[1], 0);
+        test.assert_eq(facts[2], 0);
+        test.assert_eq(facts[3], 0);
+        test.assert(keys.covers(gr, 1, "WORK/NOTE.TXT"));
+        test.assert(keys.covers(gr, 1, "NOTE.TXT"));
+        test.assert(!keys.covers(gr, 2, "WORK/NOTE.TXT"));
+        test.assert(!keys.net_allows(gr, "10.0.0.1", 80));
+        test.assert(!keys.listen_allows(gr, 8080));
+    }
+    return 0;
+}
+
+fn test_a_tool_that_writes_through_its_directory_is_lent_writing_there() -> [] int {
+    region a {
+        let gr = alloc_slice[a](keys.grant_room(), 0);
+        let facts = alloc_slice[a](5, 0);
+        test.assert_eq(taken(write_row(), gr, facts), 0);
+        test.assert_eq(gr[0], 1);
+        test.assert_eq(facts[1], 1);
+        test.assert(keys.covers(gr, 2, "WORK/OUT.TXT"));
+        test.assert(keys.covers(gr, 1, "WORK/OUT.TXT"));
+    }
+    return 0;
+}
+
+fn test_a_place_is_only_that_place() -> [] int {
+    region a {
+        let gr = alloc_slice[a](keys.grant_room(), 0);
+        let facts = alloc_slice[a](5, 0);
+        test.assert_eq(taken("io_write\nfile_read null\nfs_read \"WORK\"\n", gr, facts), 0);
+        test.assert(keys.covers(gr, 1, "WORK/COPY.TXT"));
+        test.assert(keys.covers(gr, 1, "work/copy.txt"));
+        test.assert(!keys.covers(gr, 1, "NOTE.TXT"));
+        test.assert(!keys.covers(gr, 1, "WORKS/COPY.TXT"));
+        test.assert(!keys.covers(gr, 2, "WORK/COPY.TXT"));
+        // a place read and another written: each is what it says
+        test.assert_eq(taken("file_read\nfile_write\nfs_read \"/DOCS/\"\nfs_write \"WORK/OUT\"\n", gr, facts), 0);
+        test.assert_eq(gr[0], 2);
+        test.assert(keys.covers(gr, 1, "DOCS/A.TXT"));
+        test.assert(!keys.covers(gr, 2, "DOCS/A.TXT"));
+        test.assert(keys.covers(gr, 2, "WORK/OUT/A.TXT"));
+        test.assert(!keys.covers(gr, 2, "WORK/A.TXT"));
+    }
+    return 0;
+}
+
+fn test_a_machine_and_a_port() -> [] int {
+    region a {
+        let gr = alloc_slice[a](keys.grant_room(), 0);
+        let facts = alloc_slice[a](5, 0);
+        test.assert_eq(taken("io_write null\nnet_out \"10.0.0.1:8795\"\nnet_in \"0.0.0.0:8080\"\n", gr, facts), 0);
+        test.assert_eq(gr[0], 2);
+        test.assert_eq(facts[0], 0);
+        test.assert_eq(facts[1], 0);
+        test.assert_eq(facts[2], 1);
+        test.assert_eq(facts[3], 1);
+        test.assert(keys.net_allows(gr, "10.0.0.1", 8795));
+        test.assert(!keys.net_allows(gr, "10.0.0.1", 8796));
+        test.assert(!keys.net_allows(gr, "10.0.0.2", 8795));
+        test.assert(keys.listen_allows(gr, 8080));
+        test.assert(!keys.listen_allows(gr, 8081));
+        test.assert(!keys.covers(gr, 1, "NOTE.TXT"));
+        test.assert_eq(taken("net_in \"9000\"\n", gr, facts), 0);
+        test.assert(keys.listen_allows(gr, 9000));
+    }
+    return 0;
+}
+
+fn test_a_row_with_nothing_of_the_disk_or_the_network_lends_nothing() -> [] int {
+    region a {
+        let gr = alloc_slice[a](keys.grant_room(), 0);
+        let facts = alloc_slice[a](5, 0);
+        test.assert_eq(taken("clock\nio_write\n", gr, facts), 0);
+        test.assert_eq(gr[0], 0);
+        test.assert_eq(taken("", gr, facts), 0);
+        test.assert_eq(gr[0], 0);
+        test.assert_eq(taken("\n\r\nclock null\r\n\n", gr, facts), 0);
+        test.assert_eq(gr[0], 0);
+    }
+    return 0;
+}
+
+fn test_what_cannot_be_lent_is_refused_and_lends_nothing() -> [] int {
+    region a {
+        let gr = alloc_slice[a](keys.grant_room(), 0);
+        let facts = alloc_slice[a](5, 0);
+        // foreign code, another program; a connection to anywhere, the whole network
+        test.assert_eq(taken("io_write\nffi\n", gr, facts), 0 - 2);
+        test.assert_eq(facts[4], 9);
+        test.assert_eq(taken("fs_read \"\"\nexec \"/bin/sh\"\n", gr, facts), 0 - 2);
+        test.assert_eq(gr[0], 0);
+        test.assert_eq(taken("net_out null\n", gr, facts), 0 - 2);
+        test.assert_eq(taken("net_out\n", gr, facts), 0 - 2);
+        test.assert_eq(taken("fs_read null\n", gr, facts), 0 - 2);
+        // not labels
+        test.assert_eq(taken("Hello there\n", gr, facts), 0 - 1);
+        test.assert_eq(taken("fs_read \"WORK\n", gr, facts), 0 - 1);
+        test.assert_eq(taken("fs_read \"WORK\" and more\n", gr, facts), 0 - 1);
+        test.assert_eq(taken("fs_read WORK\n", gr, facts), 0 - 1);
+        test.assert_eq(taken("fs_read \"a b\"\n", gr, facts), 0 - 1);
+        // bounds the kernel does not hold: a name that begins with a dot, a port that is the kernel's, no port
+        test.assert_eq(taken("fs_read \"WORK/../\"\n", gr, facts), 0 - 4);
+        test.assert_eq(taken("fs_read \".ssh\"\n", gr, facts), 0 - 4);
+        test.assert_eq(taken("net_in \"22\"\n", gr, facts), 0 - 4);
+        test.assert_eq(taken("net_out \"example.org\"\n", gr, facts), 0 - 4);
+        // more than four
+        test.assert_eq(taken("fs_read \"A\"\nfs_read \"B\"\nfs_read \"C\"\nfs_read \"D\"\n", gr, facts), 0);
+        test.assert_eq(gr[0], 4);
+        test.assert_eq(taken("fs_read \"A\"\nfs_read \"B\"\nfs_read \"C\"\nfs_read \"D\"\nfs_read \"E\"\n", gr, facts), 0 - 3);
+        test.assert_eq(gr[0], 0);
+    }
+    return 0;
+}
+
+fn test_no_bytes_make_it_trap() -> [] int {
+    region a {
+        let gr = alloc_slice[a](keys.grant_room(), 0);
+        let facts = alloc_slice[a](5, 0);
+        let row = alloc_slice[a](300, byte_of(0));
+        var seed = 20261202;
+        var round = 0;
+        while round < 2000 {
+            var i = 0;
+            while i < 300 {
+                seed = (seed * 1103515245 + 12345) % 2147483648;
+                let pick = seed >> 8 & 15;
+                var c = seed >> 12 & 255;
+                if pick < 6 {
+                    c = int_of("fs_read \"net_o"[seed >> 16 & 13]);
+                } else if pick < 8 {
+                    c = 10;
+                }
+                row[i] = byte_of(c);
+                i = i + 1;
+            }
+            let n = seed >> 20 & 255;
+            let got = manifest.read(row, n, gr, facts);
+            test.assert(got <= 0 && got >= 0 - 4);
+            test.assert(gr[0] >= 0 && gr[0] <= 4);
+            round = round + 1;
+        }
+        // lengths that are not the row's, and too little room
+        test.assert_eq(manifest.read(row, 301, gr, facts), 0 - 1);
+        test.assert_eq(manifest.read(row, 0 - 1, gr, facts), 0 - 1);
+        test.assert_eq(manifest.read(row, 10, gr[0..5], facts), 0 - 1);
+        test.assert_eq(manifest.read(row, 10, gr, facts[0..2]), 0 - 1);
+    }
+    return 0;
+}
+
+fn in_row(label: &static [byte], row: &static [byte]) -> [] bool {
+    var yes = false;
+    region a {
+        let s = alloc_slice[a](4, 0);
+        if manifest.next(label, len(label), 0, s) >= 0 {
+            yes = manifest.has(label, s, row, len(row));
+        }
+    }
+    return yes;
+}
+
+fn test_what_differs_between_two_rows_is_a_label() -> [] int {
+    test.assert(in_row("file_write null", write_row()));
+    test.assert(in_row("file_write", write_row()));
+    test.assert(!in_row("file_write null", hash_row()));
+    test.assert(in_row("fs_read \"\"", hash_row()));
+    test.assert(!in_row("fs_read \"WORK\"", hash_row()));
+    test.assert(!in_row("fs_read", hash_row()));
+    test.assert(!in_row("net_out \"10.0.0.1:8795\"", hash_row()));
+    test.assert(in_row("net_out \"10.0.0.1:8795\"", "io_write\nnet_out \"10.0.0.1:8795\"\n"));
+    test.assert(!in_row("net_out \"10.0.0.1:8796\"", "io_write\nnet_out \"10.0.0.1:8795\"\n"));
+    return 0;
+}
