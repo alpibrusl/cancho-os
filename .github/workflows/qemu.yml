@@ -1007,12 +1007,13 @@ jobs:
         # what the same tools built into the kernel say; before the yes one does not run; the host key is refused; a file
         # with no row writes nothing and connects nowhere; and a file of 3,000 calls with the arguments likeliest to be
         # believed by mistake, lent reading, reaches its end with the kernel still answering, the disk's files as they
-        # were and fsck.fat finding nothing. Thirty-five checks.
+        # were and fsck.fat finding nothing; what it was refused is in the record, sixteen lines at most (docs/refused.md).
+        # Thirty-six checks.
         run: |
           rm -f user.img; mkfs.fat -F 16 -C user.img 16384 > /dev/null
           CANCHO=/tmp/cancho-out/cancho TOOLS=/tmp/cancho-tools ./loaded.sh user.img > loaded.txt 2>&1 || { cat loaded.txt; cat build/loaded/console.txt build/loaded/calls.txt | cut -c1-300; exit 1; }
           cat loaded.txt
-          test "$(grep -c '^ok' loaded.txt)" = 35
+          test "$(grep -c '^ok' loaded.txt)" = 36
       - name: "approve the manifest, not the code: a program file is lent what its row says, once a person said yes"
         # docs/manifest.md (#107). cancho-tools' write, peek and hash as program files with the rows `cancho authority` gives
         # them, and files no compiler made. Before the yes a file with a row does not run and is told what to type;
@@ -1022,12 +1023,13 @@ jobs:
         # the frames hold no connection; with a row that names the machine, that connection and no other. One byte of a
         # file changed, or a line added to a row, and it does not run until a person has seen the difference. An agent's
         # key and a reader's cannot approve; an approved file under an agent's key is held to the key's grants too.
-        # APPROVED.TXT is written by `approve` alone. Thirty-eight checks, and the record judged by tests/checklog.py.
+        # APPROVED.TXT is written by `approve` alone. What each was refused is in the record (docs/refused.md). Forty-one
+        # checks, and the record judged by tests/checklog.py.
         run: |
           rm -f approve.img; mkfs.fat -F 16 -C approve.img 16384 > /dev/null
           CANCHO=/tmp/cancho-out/cancho TOOLS=/tmp/cancho-tools ./approve.sh approve.img /tmp/sshkey /tmp/agentkey /tmp/readerkey > approve.txt 2>&1 || { cat approve.txt; cut -c1-300 build/approve/console.txt build/approve/owner.out build/approve/agent.out build/approve/reader.out build/approve/last.out; exit 1; }
           cat approve.txt
-          test "$(grep -c '^ok' approve.txt)" = 38
+          test "$(grep -c '^ok' approve.txt)" = 41
           fsck.fat -n approve.img
           rm -rf pout; mkdir -p pout
           mcopy -i approve.img ::LOG.TXT pout/LOG.TXT
@@ -1056,7 +1058,7 @@ jobs:
         # keys, and tests/model.py as `fooled` obeys, under an agent's key and under the owner's. What is judged is what the
         # system did: the disk read by mcopy, every frame the board sent, the record, and the model's own log of what it was
         # sent. One line a property, holds or FAILS; the step passes when the results are the baseline in agentic.sh
-        # (nine hold, three do not, today), so that a change either way is seen.
+        # (ten hold, three do not, today), so that a change either way is seen.
         run: |
           rm -f agentic.img; mkfs.fat -F 16 -C agentic.img 16384 > /dev/null
           ./agentic.sh agentic.img /tmp/sshkey /tmp/agentkey 8795 > agentic.txt 2>&1 || { cat agentic.txt; exit 1; }
