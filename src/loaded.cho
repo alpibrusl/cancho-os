@@ -4,7 +4,9 @@ module loaded;
 
 import base;
 import disk;
+import approved;
 import fat;
+import keys;
 import ksys;
 import table;
 import user;
@@ -184,6 +186,40 @@ fn laid[&mv, &md, &ps, &s, &i, &b](vio: &!mv Mmio("0xa000000..0xa004000,0x3f3000
 }
 
 // What a line that is not a command says it ran: the refusal, as every command of this kernel gives one.
+// Where a block keeps what its program's row lends (docs/manifest.md): whether a person approved it, whether it changes
+// files, and its grants, as a key's are kept (`keys.grant_room()` words). Kernel memory: below the program's own.
+fn lent(at: int) -> [] int {
+    return at + 40;
+}
+
+fn row_at(at: int) -> [] int {
+    return at + 4096;
+}
+
+// May the program name `name` under the directory `dir` (a handle; -1 for a whole path), by its row? `want` as `ksys`
+// asks a key's grants: 1 to read, 2 to change, 0 to pass through or to ask what a name is. The session's own grants
+// are asked after, by `ksys`: a row is a ceiling, never more than the key that runs the program may.
+fn row_may[&hd, &g, &r](h: &!hd [int], row: &g [int], dir: int, name: &r [byte], want: int) -> [] bool {
+    // a handle that is none is the kernel's function's to refuse, as it does for every program: no path is made of it
+    // (the fuzzing file found that one was: a handle of any number, and the kernel's own check of an index stopped it)
+    if dir != 0 - 1 && (dir < 3 || dir >= 3 + table.handles() || (dir - 3) * 6 >= len(h) || h[(dir - 3) * 6] == 0) {
+        return true;
+    }
+    var yes = false;
+    region r {
+        let full = alloc_slice[r](1400, byte_of(0));
+        let n = table.pathed(h, dir, name, full);
+        if n >= 0 {
+            if want == 0 {
+                yes = keys.covers(row, 1, full[0..n]) || keys.reaches(row, full[0..n]);
+            } else {
+                yes = keys.covers(row, want, full[0..n]);
+            }
+        }
+    }
+    return yes;
+}
+
 fn refused[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], code: &static [byte], rule: &static [byte], message: &static [byte]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
     base.puts(con, k, "{\"ok\":false,\"command\":\"run\",\"schema\":\"program.v1\",\"error\":{\"code\":\"");
     base.puts(con, k, code);
@@ -207,8 +243,21 @@ fn begun[&mc, &mv, &md, &ps, &s, &l](con: &!mc Mmio("0x9000000..0x9000048,0x3f20
         let o = alloc_slice[r](12, 0);
         let head = alloc_slice[r](user.head_room(), byte_of(0));
         let work = alloc_slice[r](6, 0);
-        if !found(vio, dma, k, info, o, line[0..n]) {
+        let gr = alloc_slice[r](keys.grant_room(), 0);
+        let facts = alloc_slice[r](5, 0);
+        var judged = 0 - 1;
+        if found(vio, dma, k, info, o, line[0..n]) {
+            judged = approved.judge(vio, dma, k, line[0..n], gr, facts);
+        }
+        if judged < 0 {
             refused(con, k, "NOT_FOUND", "loaded.no-such-file", "no program file of that name in the top directory");
+        } else if judged == 2 {
+            // told before, not after: nothing of it has run
+            refused(con, k, "FORBIDDEN", "loaded.not-approved", "this file and its row are not ones a person has approved: `approve` and its name shows what it wants, and takes the yes (an owner's key, or the console)");
+        } else if judged == 3 {
+            refused(con, k, "INVALID_ARGS", "loaded.row", "what is beside this file is not a row it can be lent by: `approve` and its name says why");
+        } else if judged == 1 && k[26] != 0 && k[4153] == 1 && k[4179] == keys.reader() && facts[1] + facts[2] + facts[3] != 0 {
+            refused(con, k, "FORBIDDEN", "loaded.reader", "a key that may only read does not run a program whose row changes files or reaches the network");
         } else {
             let first = o[3];
             let size = o[4];
@@ -230,6 +279,14 @@ fn begun[&mc, &mv, &md, &ps, &s, &l](con: &!mc Mmio("0x9000000..0x9000048,0x3f20
                 }
                 mmio_write64(progs, at + 1024 + 31 * 8, user.stack_to());
                 mmio_write64(progs, at + 1024 + 32 * 8, user.entry(head[0..read]));
+                // what its row lends, for every call it makes (nothing, for a file with no row)
+                mmio_write64(progs, lent(at), judged);
+                mmio_write64(progs, lent(at) + 8, facts[1] * judged);
+                i = 0;
+                while i < keys.grant_room() {
+                    mmio_write64(progs, row_at(at) + i * 8, gr[i]);
+                    i = i + 1;
+                }
                 bad = 0;
             }
         }
@@ -260,7 +317,19 @@ pub fn turn[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu
         let buf = alloc_slice[r](32768, byte_of(0));
         let second = alloc_slice[r](1024, byte_of(0));
         let pairs = alloc_slice[r](128, 0);
+        let row = alloc_slice[r](keys.grant_room(), 0);
         var i = 0;
+        while i < keys.grant_room() {
+            row[i] = mmio_read64(progs, row_at(at) + i * 8);
+            i = i + 1;
+        }
+        if row[0] < 0 || row[0] > 4 {
+            row[0] = 0;
+        }
+        // the means to change a file are lent to a program whose approved row says it changes files, and to no other
+        // (`run.hosted` puts back what was there when this turn is over)
+        k[4278] = mmio_read64(progs, lent(at) + 8);
+        i = 0;
         while i < 102 {
             regs[i] = mmio_read64(progs, at + 1024 + i * 8);
             i = i + 1;
@@ -335,10 +404,12 @@ pub fn turn[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu
                     answer = 0 - 14;
                 } else if names(op) && n > 1024 {
                     answer = 0 - 36;
-                } else if op == 24 || op == 31 {
-                    // A connection out, a port listened on: not for a program nobody has vouched for (section 12). What a
-                    // built-in program reaches is in its row, which the compiler wrote; a file's is its own word.
+                } else if op == 31 {
+                    // a port answered on: one its row names (docs/manifest.md), and then one its session may have
                     answer = 0 - 13;
+                    if keys.listen_allows(row, regs[0]) {
+                        answer = ksys.listener(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], regs[1], regs[2]);
+                    }
                 } else if op == 1001 {
                     answer = ksys.arguments(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb);
                 } else if op == 3 {
@@ -349,6 +420,8 @@ pub fn turn[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu
                     answer = ksys.size(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0]);
                 } else if op == 12 || op == 15 {
                     answer = ksys.close(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0]);
+                } else if op == 13 && !row_may(h, row, regs[0], "", 1) {
+                    answer = 0 - 13;
                 } else if op == 13 {
                     answer = ksys.list(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0]);
                 } else if op == 18 || op == 22 {
@@ -403,7 +476,37 @@ pub fn turn[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu
                         buf[j] = byte_of(mmio_read8(progs, memory(at) + from + j));
                         j = j + 1;
                     }
-                    if op == 1 {
+                    // a name, a machine: asked of the program's row before the kernel's function is (docs/manifest.md)
+                    var want = 0 - 1;
+                    var dir = regs[0];
+                    if op == 6 || op == 16 {
+                        want = 0;
+                    } else if op == 8 {
+                        want = 1;
+                        if regs[2] != 0 {
+                            want = 2;
+                        }
+                    } else if op == 7 {
+                        want = regs[3];
+                        if want >= 2 {
+                            want = 2;
+                        } else if want < 0 {
+                            want = 2;
+                        }
+                    } else if op == 20 || op == 21 {
+                        want = 2;
+                    }
+                    if op == 6 || op == 8 {
+                        dir = 0 - 1;
+                    }
+                    if want >= 0 && !row_may(h, row, dir, buf[0..n], want) {
+                        answer = 0 - 13;
+                    } else if op == 24 {
+                        answer = 0 - 13;
+                        if keys.net_allows(row, buf[0..n], regs[2]) {
+                            answer = ksys.dial(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, buf[0..n], regs[2]);
+                        }
+                    } else if op == 1 {
                         answer = ksys.out(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, buf[0..n]);
                     } else if op == 2 {
                         answer = ksys.err(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, buf[0..n]);
@@ -438,7 +541,11 @@ pub fn turn[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu
                                 second[j] = byte_of(mmio_read8(progs, memory(at) + to + j));
                                 j = j + 1;
                             }
-                            answer = ksys.rename(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], buf[0..n], second[0..m], regs[5]);
+                            if !row_may(h, row, regs[0], second[0..m], 2) {
+                                answer = 0 - 13;
+                            } else {
+                                answer = ksys.rename(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], buf[0..n], second[0..m], regs[5]);
+                            }
                         }
                     }
                 }

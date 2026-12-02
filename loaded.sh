@@ -18,7 +18,8 @@
 # Then every call (section 12), in a second run, on the disk made writable:
 #   HASH, LIST, PEEK, SEEK  cancho-tools' own tools (TOOLS names them, as for build.sh) built as program files: each line
 #          they say is the line the same tool built into the kernel says, and the hash is Python's;
-#   PEEK   of HOSTKEY.BIN: refused, as it is to everything; WRITE: a program nobody has vouched for writes nothing;
+#   each of the four with its row, approved at the console (docs/manifest.md); before the yes HASH does not run;
+#   PEEK   of HOSTKEY.BIN: refused, as it is to everything; WRITE, which has no row: lent nothing of the disk;
 #   CLOCK  asks the time twice; DIAL asks for a connection and is answered -13;
 #   FUZZ   3,000 calls with the arguments likeliest to be believed by mistake: it ends, the kernel goes on, and
 #          afterwards every file of the disk has the bytes it had and another system's checker finds nothing wrong.
@@ -35,13 +36,24 @@ for t in hash list peek seek write; do
     "$CANCHO" build "$TOOLS/tools/$t/$t.cho" "$TOOLS"/contract/*.cho "$TOOLS/generated/$t/built.cho" --std --target aarch64-none-elf --program --emit obj -o $D/tool-$t.o || exit 1
     ld.lld -T board/program.ld $D/tool-$t.o -o $D/$(echo $t | tr a-z A-Z).ELF || exit 1
 done
+# The rows of the four tools that read (docs/manifest.md): what `cancho authority` says of each, a label a line, as build.sh
+# makes them for the tools of the image. A file is lent what its row says once a person has approved the two; the
+# number `approve` shows is made here by another implementation (tests/approval.py), and typed back as the yes.
+for t in hash list peek seek; do
+    "$CANCHO" authority "$TOOLS/tools/$t/$t.cho" "$TOOLS"/contract/*.cho "$TOOLS/generated/$t/built.cho" --std --output json \
+        | sed -n -e 's/.*{ "name": "\([a-z_]*\)", "argument": null,.*/\1/p' -e 's/.*{ "name": "\([a-z_]*\)", "argument": \("[^"]*"\),.*/\1 \2/p' > $D/$(echo $t | tr a-z A-Z).ROW
+    [ -s $D/$(echo $t | tr a-z A-Z).ROW ] || { echo "loaded.sh: no row could be read for $t" >&2; exit 1; }
+done
 for t in hello loops reach clock; do
     "$CANCHO" build tests/loaded/$t.cho --std --target aarch64-none-elf --program --emit obj -o $D/$t.o || exit 1
     ld.lld -T board/program.ld $D/$t.o -o $D/$(echo $t | tr a-z A-Z).ELF || exit 1
 done
 # the kernel's own code on this machine: RAM begins at 1 GB, the image half a megabyte in
 python3 tests/loaded/make.py $D 0x40080000 || exit 1
-mcopy -o -i "$DISK" $D/*.ELF :: || exit 1
+# the fuzzing file is lent reading, so that its calls reach the kernel's functions and not only the row's refusal
+printf 'dir_read\nfile_read\nfs_read ""\n' > $D/FUZZ.ROW
+mcopy -o -i "$DISK" $D/*.ELF $D/*.ROW :: || exit 1
+yes() { echo "approve $1.ELF $(python3 -I tests/approval.py $D/$1.ELF $D/$1.ROW | cut -c1-16)"; }
 # what the tools are asked about: 200,000 bytes (more than one call's worth, several times), a text, a directory
 python3 -I -c "
 import random, sys
@@ -84,9 +96,10 @@ n=0; while [ $n -lt 150 ] && ! grep -q '^and the kernel went on' $D/console.txt 
 sleep 2
 cat $D/deaf-answers.txt
 # the second run: every call. What the disk holds is taken before and after by another tool (mtools).
-taken() { mkdir -p "$1"; for f in BIG.BIN NOTE.TXT WORK/COPY.TXT HASH.ELF FUZZ.ELF; do mcopy -o -i "$DISK" "::$f" "$1/$(basename $f)" || return 1; done; mdir -b -/ -i "$DISK" :: | grep -v 'LOG.TXT' | sort > "$1/names.txt"; }
+taken() { mkdir -p "$1"; for f in BIG.BIN NOTE.TXT WORK/COPY.TXT HASH.ELF FUZZ.ELF; do mcopy -o -i "$DISK" "::$f" "$1/$(basename $f)" || return 1; done; mdir -b -/ -i "$DISK" :: | grep -v -e 'LOG.TXT' -e 'APPROVED.TXT' -e '/OLD' | sort > "$1/names.txt"; }
 taken $D/before || exit 1
-MACHINE=virt DISKRW="$DISK" SETTLE=120 ./test.sh 'hash BIG.BIN' 'HASH.ELF BIG.BIN' 'list .' 'LIST.ELF .' 'peek NOTE.TXT' 'PEEK.ELF NOTE.TXT' \
+python3 -I tests/approval.py $D/HASH.ELF $D/HASH.ROW | cut -c1-16 > $D/hash.digits
+MACHINE=virt DISKRW="$DISK" SETTLE=120 ./test.sh 'HASH.ELF BIG.BIN' 'approve HASH.ELF' "$(yes HASH)" "$(yes LIST)" "$(yes PEEK)" "$(yes SEEK)" "$(yes FUZZ)" 'approve' 'hash BIG.BIN' 'HASH.ELF BIG.BIN' 'list .' 'LIST.ELF .' 'peek NOTE.TXT' 'PEEK.ELF NOTE.TXT' \
     'seek 399 NOTE.TXT WORK/COPY.TXT' 'SEEK.ELF 399 NOTE.TXT WORK/COPY.TXT' 'PEEK.ELF HOSTKEY.BIN' 'WRITE.ELF --create --stdin NEW.TXT' 'made by a program of the card' '^D' \
     'CLOCK.ELF' 'start DIAL.ELF' 'start FUZZ.ELF' 'fail wait 15000' 'programs' 'list .' 'echo and the kernel went on' | tr -d '\r' > $D/calls.txt
 taken $D/after || exit 1
@@ -102,7 +115,7 @@ def held(what, yes, shown=''):
     bad += not yes
 def after(line, nth=0):
     found = re.findall(r'^> %s\n(.*?)(?=^> )' % re.escape(line), text, re.S | re.M)
-    body = found[nth] if len(found) > nth else ''
+    body = found[nth] if len(found) > nth and found else ''
     objs = [json.loads(l) for l in body.splitlines() if l.startswith('{')]
     return body, objs
 def listed(nth, line):
@@ -149,9 +162,17 @@ held('while a program loops for ever the kernel answers the network: three times
 import filecmp, hashlib
 d = sys.argv[3]
 text = open(d + '/calls.txt').read()
+body, objs = after('HASH.ELF BIG.BIN')
+held('HASH with its row, before anyone has said yes: it does not run, and is told what to type (loaded.not-approved)',
+     objs and objs[-1].get('error', {}).get('rule') == 'loaded.not-approved' and '`approve`' in objs[-1]['error']['message'] and len(objs) == 1, body)
+body, objs = after('approve HASH.ELF')
+held('`approve` shows what HASH wants, in words, and the digits another implementation makes of the same bytes',
+     'wants: to read files, anywhere on the disk\n' in body and ('to say yes: approve HASH.ELF ' + open(d + '/hash.digits').read().strip()) in body, body)
+body, objs = after('approve')
+held('after the five yeses, `approve` lists five files with what each is lent', len([l for l in body.splitlines() if l.endswith('.ELF read:/')]) == 5, body)
 def same(tool, words, what):
     a, ao = after('%s %s' % (tool, words))
-    b, bo = after('%s.ELF %s' % (tool.upper(), words))
+    b, bo = after('%s.ELF %s' % (tool.upper(), words), -1)
     held('%s as a program file says, byte for byte, what the %s built into the kernel says: %s' % (tool.upper(), tool, what),
          a == b and ao and ao[-1].get('ok') is True and len(a) > 100, [a[-300:], b[-300:]])
     return ao
@@ -163,8 +184,8 @@ same('seek', '399 NOTE.TXT WORK/COPY.TXT', 'a word looked for in two files, one 
 body, objs = after('PEEK.ELF HOSTKEY.BIN')
 held('the host key is refused to a program file as to everything', objs and objs[-1].get('error', {}).get('rule') == 'io.permission-denied', body)
 body, objs = after('WRITE.ELF --create --stdin NEW.TXT')
-held('WRITE as a program file writes nothing: nobody has vouched for what it does (errno 30, a system that is read only)',
-     objs and objs[-1].get('ok') is False and objs[-1]['error']['detail'].get('errno') == 30, body)
+held('WRITE as a program file with no row writes nothing: it is lent nothing of the disk (errno 13)',
+     objs and objs[-1].get('ok') is False and objs[-1]['error']['detail'].get('errno') == 13, body)
 body, objs = after('CLOCK.ELF')
 held('CLOCK: the time asked twice, and it went on', body == 'the clock went on\n', body)
 dial, fuzz = listed(0, 'DIAL.ELF'), listed(0, 'FUZZ.ELF')

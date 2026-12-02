@@ -203,7 +203,7 @@ fn kept_top[&t](text: &t [byte], from: int, to: int) -> [] bool {
     while end < to && int_of(text[end]) != 47 {
         end = end + 1;
     }
-    return same_name(text, from, end, "OLD") || same_name(text, from, end, "LOG.TXT") || same_name(text, from, end, "KEYS.TXT") || same_name(text, from, end, "BOOT.TXT") || same_name(text, from, end, "HOSTKEY.BIN") || same_name(text, from, end, "KERNEL8.IMG") || same_name(text, from, end, "CONFIG.TXT");
+    return same_name(text, from, end, "OLD") || same_name(text, from, end, "LOG.TXT") || same_name(text, from, end, "APPROVED.TXT") || same_name(text, from, end, "KEYS.TXT") || same_name(text, from, end, "BOOT.TXT") || same_name(text, from, end, "HOSTKEY.BIN") || same_name(text, from, end, "KERNEL8.IMG") || same_name(text, from, end, "CONFIG.TXT");
 }
 
 fn same_name[&t](text: &t [byte], from: int, to: int, word: &static [byte]) -> [] bool {
@@ -278,6 +278,19 @@ fn grant_word[&t, &g](text: &t [byte], at: int, end: int, gr: &!g [int], e: int)
         gr[base + 2 + i - from] = int_of(text[i]);
         i = i + 1;
     }
+    return true;
+}
+
+// One grant more in `gr`, from the word `text[at..end]` as a line of KEYS.TXT has them (`read:WORK`, `net:host:port`):
+// true if it is one and there was room. For a program file's row (manifest.cho), which lends in the same words.
+pub fn grant[&t, &g](text: &t [byte], at: int, end: int, gr: &!g [int]) -> [] bool {
+    if len(gr) < 1 || gr[0] < 0 || gr[0] >= (len(gr) - 1) / 64 || at < 0 || end > len(text) {
+        return false;
+    }
+    if !grant_word(text, at, end, gr, gr[0]) {
+        return false;
+    }
+    gr[0] = gr[0] + 1;
     return true;
 }
 

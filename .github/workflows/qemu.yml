@@ -59,6 +59,7 @@ jobs:
           # TCP: whole conversations against segments the second implementation built, with the time made up
           /tmp/cancho-out/cancho test tests/tcp_test.cho src/inet.cho --std
           /tmp/cancho-out/cancho test tests/user_test.cho src/user.cho --std
+          /tmp/cancho-out/cancho test tests/manifest_test.cho src/manifest.cho src/keys.cho src/clock.cho --std
           # who may log in: lines of a keys file, with keys ssh-keygen made
           /tmp/cancho-out/cancho test tests/keys_test.cho src/keys.cho src/clock.cho --std
           /tmp/cancho-out/cancho test tests/clock_test.cho src/clock.cho --std
@@ -1006,15 +1007,36 @@ jobs:
         # nothing for ever is started, taken back by the timer at every tick, listed with its turns while the rest runs
         # beside it, and ended by `end`; meanwhile the kernel answers the network (#114).
         # Then every call (section 12), on the disk made writable: cancho-tools' hash, list, peek and seek built as program
-        # files say, byte for byte, what the same tools built into the kernel say; the host key is refused; a program
-        # nobody has vouched for writes nothing and connects nowhere; and a file of 3,000 calls with the arguments
-        # likeliest to be believed by mistake reaches its end with the kernel still answering, the disk's files as they
-        # were and fsck.fat finding nothing. Thirty-two checks.
+        # files, each with the row the compiler gives it and approved at the console (docs/manifest.md), say, byte for byte,
+        # what the same tools built into the kernel say; before the yes one does not run; the host key is refused; a file
+        # with no row writes nothing and connects nowhere; and a file of 3,000 calls with the arguments likeliest to be
+        # believed by mistake, lent reading, reaches its end with the kernel still answering, the disk's files as they
+        # were and fsck.fat finding nothing. Thirty-five checks.
         run: |
           rm -f user.img; mkfs.fat -F 16 -C user.img 16384 > /dev/null
           CANCHO=/tmp/cancho-out/cancho TOOLS=/tmp/cancho-tools ./loaded.sh user.img > loaded.txt 2>&1 || { cat loaded.txt; cat build/loaded/console.txt build/loaded/calls.txt | cut -c1-300; exit 1; }
           cat loaded.txt
-          test "$(grep -c '^ok' loaded.txt)" = 32
+          test "$(grep -c '^ok' loaded.txt)" = 35
+      - name: "approve the manifest, not the code: a program file is lent what its row says, once a person said yes"
+        # docs/manifest.md (#107). cancho-tools' write, peek and hash as program files with the rows `cancho authority` gives
+        # them, and files no compiler made. Before the yes a file with a row does not run and is told what to type;
+        # `approve` says in words what the row lends and shows sixteen digits of a hash that tests/approval.py makes another
+        # way; after the yes WRITE writes (read back by mtools). A row is a ceiling: peek's code with a row that says WORK
+        # is refused a file above it. The forged row: a file that dials with a row that does not say so is answered -13 and
+        # the frames hold no connection; with a row that names the machine, that connection and no other. One byte of a
+        # file changed, or a line added to a row, and it does not run until a person has seen the difference. An agent's
+        # key and a reader's cannot approve; an approved file under an agent's key is held to the key's grants too.
+        # APPROVED.TXT is written by `approve` alone. Thirty-eight checks, and the record judged by tests/checklog.py.
+        run: |
+          rm -f approve.img; mkfs.fat -F 16 -C approve.img 16384 > /dev/null
+          CANCHO=/tmp/cancho-out/cancho TOOLS=/tmp/cancho-tools ./approve.sh approve.img /tmp/sshkey /tmp/agentkey /tmp/readerkey > approve.txt 2>&1 || { cat approve.txt; cut -c1-300 build/approve/console.txt build/approve/owner.out build/approve/agent.out build/approve/reader.out build/approve/last.out; exit 1; }
+          cat approve.txt
+          test "$(grep -c '^ok' approve.txt)" = 38
+          fsck.fat -n approve.img
+          rm -rf pout; mkdir -p pout
+          mcopy -i approve.img ::LOG.TXT pout/LOG.TXT
+          python3 tests/checklog.py pout/LOG.TXT > plog.txt || { cat plog.txt; exit 1; }
+          tail -3 plog.txt
       - name: an agent's loop as a program, against a model that is a script
         # docs/agent.md, slice 1: `agent <address> <port> <model> <question>` is cancho-agent's conversation, request and
         # loop decisions as a program of the kernel. tests/model.py on this runner is the model: it asks for HELLO.TXT with
