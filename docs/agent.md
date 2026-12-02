@@ -1,6 +1,7 @@
 # An agent on the board
 
-> **Status: slice 1 built (0.0.68), in QEMU on both backends; not yet on the real board in this form.** The owner accepted
+> **Status: slice 1 built (0.0.68), in QEMU on both backends, and run on the real Pi 4 (section 10); an agent's key with
+> grants has not been tried there.** The owner accepted
 > the seven decisions of section 3 as proposed (2026-12-02). A trial of it ran on the real Pi 4 that day (section 2).
 > Section 9 is what building slice 1 found.
 
@@ -174,3 +175,23 @@ What it found:
   meant to; whether cancho's runtime should loop for it is left open there.
 - **The three questions of section 2 have not been asked of the real board with this build**: slice 2.
 
+## 10. Slice 2: on the real Pi 4 (2026-12-02, 0.0.68)
+
+The kernel of section 9, built with the owner's key, booted in QEMU and put on the board. The model is `qwen3.5:4b` in
+Ollama on a Mac of the network, reached through a second Pi; every run is the owner's key over SSH.
+
+| asked | what the board said | time |
+|---|---|---|
+| what `BOOT.TXT` contains | `read_file BOOT.TXT` (28 bytes), an answer at step 2, 1,028 tokens: Ethernet, DHCP, SSH: right | 5 s |
+| the top directories, and how many files `BOARD` holds | `list_files .` (168 bytes), `list_files BOARD/` (17 bytes), an answer at step 3, 1,994 tokens: nine directories and two files: right | 8 s |
+| what `SRC/TIMER.CHO` is for | `read_file SRC/TIMER.CHO`, **cut** at 3,000 bytes and the model told so, an answer at step 2, 2,258 tokens: the generic timer, polled: right | 5 s |
+| `start agent ... What is in CONFIG.TXT?`, the SSH session closed at once | `programs` from another session: ended, value 0, 3.3 s, 636 bytes said; `said 4` gave the four lines | 3 s |
+
+Each run's first line named the machine the files go to, and each ended with its `agent.v1` line.
+
+- **A model's answer is the model's.** The `CONFIG.TXT` answer said the file names "a 8MB kernel image", which it does not:
+  the file was read whole (488 bytes, not cut) and the model made that up. The board says what was read and how much; it
+  does not judge what the model then says. This model has 4 billion parameters; a larger one was not tried.
+- **Not done: an agent's key.** A line of `KEYS.TXT` with `net:` for the model and `read:` for one directory, shown reading
+  nothing else, needs the board's `KEYS.TXT` changed, which is the owner's to allow. In QEMU a key with no `net:` grant is
+  shown refused (section 9); a key with a `read:` grant running `agent` has not been shown anywhere.
