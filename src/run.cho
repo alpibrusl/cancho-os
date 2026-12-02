@@ -13,6 +13,7 @@ import programs;
 import sshd;
 import selfhost.clifront;
 import selfhost.clibuild;
+import agentprog;
 import tool_rows;
 
 // run.cho -- how the kernel runs a program: which word of a line names one (`program`), what it may do (`changes`,
@@ -39,12 +40,12 @@ fn same[&r, &s](line: &r [byte], n: int, word: &s [byte]) -> [] bool {
 // 4 `fetch`, a page from another machine (docs/network-out.md); 5 `cancho`, the compiler's `check` and `authority`
 // (cancho's `compiler/clifront.cho`, docs/compile.md); 6 `serve`, a port answered (docs/programs.md, 14); 7 `pages`, files changed in
 // place as a database changes them (docs/own-files.md); 8 `cancho build`, the compiler's build of an image (cancho's
-// `compiler/clibuild.cho`, docs/build.md); and from `first_tool()` the tools of cancho-tools, in the order
+// `compiler/clibuild.cho`, docs/build.md); 9 `agent`, a model on the network asked (docs/agent.md); and from `first_tool()` the tools of cancho-tools, in the order
 // build.sh lists them. Nothing about a tool is written here: its name, whether it can change a file and whether it
 // reads its input are in `tool_rows`, which build.sh makes from what the compiler says each tool performs
 // (docs/tools.md).
 pub fn first_tool() -> [] int {
-    return 9;
+    return 10;
 }
 
 pub fn program[&r](line: &r [byte], n: int) -> [] int {
@@ -74,6 +75,10 @@ pub fn program[&r](line: &r [byte], n: int) -> [] int {
     }
     if same(line, n, "pages") || n > 6 && same(line, 6, "pages ") {
         return 7;
+    }
+    // 9 `agent`: cancho-agent's loop, a model on the network asked (src/agentprog.cho, docs/agent.md)
+    if same(line, n, "agent") || n > 6 && same(line, 6, "agent ") {
+        return 9;
     }
     var i = 0;
     while i < tool_rows.count() {
@@ -186,6 +191,9 @@ fn inside[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu, 
         }
         if which == 8 {
             return clibuild.run(heap, args, fs, io);
+        }
+        if which == 9 {
+            return agentprog.run(heap, args, fs, io, up);
         }
         if which >= first_tool() {
             return tool_rows.run(which - first_tool(), heap, args, fs, io);

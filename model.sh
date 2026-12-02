@@ -1,0 +1,134 @@
+#!/bin/sh
+# An agent's loop as a program (docs/agent.md, slice 1), in QEMU's virt machine, against a model that is a script.
+#   ./model.sh <disk image> <owner key> <agent key> [port]
+# The image is written to; it must be a FAT volume, and `mcopy` must be here. The kernel must have been built with
+# AUTHORIZED=<owner key>.pub. tests/model.py is the model, on `port` (8790 if not given) of this machine, which the board
+# reaches at 10.0.0.1; what it does is chosen by the model's name. KEYS.TXT has one line: the agent's key, with no grant.
+# Then, with OpenSSH's client, as the owner unless said:
+#   reads     the model asks for HELLO.TXT, the board reads it, and the model's next request carries its bytes;
+#   lists     the same for the top directory;
+#   unknown   a tool the program does not have: the model is told, and goes on;
+#   and what must be refused, each with its rule: a model that never answers but with tools (agent.too-many-steps), an
+#   answer cut for length (agent.cut-off), a server's 500 (agent.model-refused), a body that is no answer
+#   (agent.not-an-answer), 2 MB (agent.answer-too-large), a connection closed with nothing said (agent.not-an-answer),
+#   a port nobody listens on (agent.no-model), too few words (agent.usage), and the agent's key, which has no `net:`
+#   grant (net.not-granted, and no request reaches the model);
+#   `--format text` gives a person's lines; the record has a line for each connection.
+# Not shown here: a model that says nothing for ten minutes (agent.no-answer).
+# Exit 0 if all of that held.
+set -u
+cd "$(dirname "$0")"
+DISK=$1; OWNER=$2; AGENT=$3; PORT=${4:-8790}
+NOBODY=$((PORT + 1))
+akey=$(awk '{print $2}' "$AGENT.pub")
+opts="-p 5522 -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=20"
+mkdir -p build/model
+printf 'agents first\nlent, not given\n' > build/model/hello.txt
+mcopy -o -i "$DISK" build/model/hello.txt ::HELLO.TXT || exit 1
+rm -f build/model/asked.log
+python3 tests/model.py "$PORT" build/model/asked.log build/model/hello.txt > build/model/server.log 2>&1 &
+SERVER=$!
+rm -f build/uart.in
+mkfifo build/uart.in
+qemu-system-aarch64 -M virt -cpu cortex-a57 -m 3G -global virtio-mmio.force-legacy=false \
+    -netdev user,id=n0,net=10.0.0.0/24,host=10.0.0.1,hostfwd=tcp:127.0.0.1:5522-10.0.0.2:22 \
+    -device virtio-net-device,netdev=n0 -device virtio-rng-device \
+    -drive file="$DISK",format=raw,if=none,id=d0 -device virtio-blk-device,drive=d0 \
+    -kernel build/kernel-virt.elf -serial stdio -display none -monitor none < build/uart.in > build/model/console.out 2>&1 &
+QEMU=$!
+exec 3> build/uart.in
+sleep 2
+say() { printf '%s\r' "$1" >&3; sleep "${2:-1}"; }
+as() { key=$1; shift; { ssh -i "$key" $opts cancho@127.0.0.1 "$@" < /dev/null 2>&1; echo "[exit $?]"; } | tr -d '\r'; }
+
+say 'write --create --stdin KEYS.TXT'; say "agent ssh-ed25519 $akey one with no grant"
+printf '\004' >&3; sleep 1
+say 'net up'
+say 'net ssh on' 4
+for m in reads lists unknown loops cut refuses garbage big hangs-up; do
+    as "$OWNER" "agent 10.0.0.1 $PORT $m What is in HELLO.TXT?" > "build/model/$m.out"
+done
+as "$OWNER" "agent 10.0.0.1 $NOBODY reads What is in HELLO.TXT?" > build/model/nobody.out
+as "$OWNER" "agent 10.0.0.1 $PORT" > build/model/usage.out
+as "$OWNER" "agent --format text 10.0.0.1 $PORT reads What is in HELLO.TXT?" > build/model/text.out
+before=$(wc -l < build/model/asked.log)
+as "$AGENT" "agent 10.0.0.1 $PORT reads What is in HELLO.TXT?" > build/model/nogrant.out
+after=$(wc -l < build/model/asked.log)
+as "$OWNER" 'cat LOG.TXT' > build/model/log.out
+exec 3>&-
+kill $QEMU 2>/dev/null
+wait $QEMU 2>/dev/null
+rm -f build/uart.in
+kill $SERVER 2>/dev/null
+wait $SERVER 2>/dev/null
+ok=0
+python3 -I - build/model "$PORT" "$NOBODY" <<'EOF' || ok=1
+import json, sys
+d, port, nobody = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+bad = 0
+def lines(name):
+    text = open('%s/%s.out' % (d, name)).read()
+    body, _, status = text.rpartition('[exit ')
+    out = []
+    for l in body.splitlines():
+        l = l.strip()
+        if l.startswith('{'):
+            out.append(json.loads(l))
+    return out, int(status.split(']')[0]), body
+def held(what, yes, shown=''):
+    global bad
+    print(('ok    ' if yes else 'FAILS ') + what + ('' if yes else ': ' + str(shown)[:300]))
+    bad += not yes
+def refused(name, rule, status=1):
+    ls, st, body = lines(name)
+    errs = [l for l in ls if l.get('type') == 'error']
+    end = ls[-1] if ls else {}
+    held('%s: refused as %s, and ends not ok with status %d' % (name, rule, status),
+         len(errs) == 1 and errs[0]['error']['rule'] == rule and errs[0]['error'].get('hint') and end.get('type') == 'end'
+         and end.get('ok') is False and end.get('schema') == 'agent.v1' and st == status, body)
+    return ls
+# the file read, and its bytes in the model's next request
+ls, st, body = lines('reads')
+hello = open(d + '/hello.txt').read()
+held('reads: the first line says where what is read goes', ls and ls[0] == {'type': 'model', 'host': '10.0.0.1', 'port': port, 'model': 'reads', 'reads_go_there': True}, body)
+tool = [l for l in ls if l.get('type') == 'tool']
+held('reads: one tool line, read_file of HELLO.TXT, its bytes counted, not cut',
+     tool == [{'type': 'tool', 'step': 1, 'name': 'read_file', 'args': {'path': 'HELLO.TXT'}, 'bytes': len(hello), 'cut': False}], body)
+ans = [l for l in ls if l.get('type') == 'answer']
+held('reads: the answer is the model\'s, made from the file', ans == [{'type': 'answer', 'step': 2, 'text': 'the file says: ' + hello.strip()}], body)
+held('reads: the end line', ls[-1] == {'type': 'end', 'ok': True, 'command': 'agent', 'schema': 'agent.v1', 'steps': 2, 'tokens': 122, 'tools': 1} and st == 0, body)
+asked = [json.loads(l) for l in open(d + '/asked.log')]
+mine = [a for a in asked if a['model'] == 'reads']
+held('reads: the model was asked twice at /v1/chat/completions, offered both tools, and the second request ends with the file\'s bytes',
+     len(mine) >= 2 and mine[0]['path'] == '/v1/chat/completions' and mine[0]['tools_offered'] == ['read_file', 'list_files']
+     and mine[0]['role'] == 'user' and mine[1]['role'] == 'tool' and mine[1]['last'] == hello, mine[:2])
+ls, st, body = lines('lists')
+ans = [l for l in ls if l.get('type') == 'answer']
+held('lists: the top directory\'s names reached the model', st == 0 and len(ans) == 1 and ans[0]['text'].startswith('names: ') and int(ans[0]['text'][7:]) >= 1, body)
+ls, st, body = lines('unknown')
+ans = [l for l in ls if l.get('type') == 'answer']
+held('unknown: a tool the program does not have is said to the model, which goes on',
+     st == 0 and len(ans) == 1 and ans[0]['text'] == 'the board said: error: there is no such tool', body)
+ls = refused('loops', 'agent.too-many-steps')
+held('loops: six steps, and no more requests than six', ls[-1]['steps'] == 6 and len([a for a in asked if a['model'] == 'loops']) == 6, ls[-1])
+refused('cut', 'agent.cut-off')
+ls = refused('refuses', 'agent.model-refused')
+held('refuses: the status and what the server said are the detail', [l for l in ls if l.get('type') == 'error'][0]['error'].get('detail', '').startswith('500 '), ls)
+refused('garbage', 'agent.not-an-answer')
+refused('big', 'agent.answer-too-large')
+refused('hangs-up', 'agent.not-an-answer')
+refused('nobody', 'agent.no-model')
+refused('usage', 'agent.usage', 2)
+text = open(d + '/text.out').read()
+held('--format text: a person\'s lines, and where what is read goes',
+     'is sent to 10.0.0.1' in text and 'tool: read_file {"path": "HELLO.TXT"}' in text and 'the file says: agents first' in text and '{"type"' not in text and '[exit 0]' in text, text)
+log = open(d + '/log.out').read()
+held('the record has a line for a connection to the model, by the owner\'s key, with bytes both ways',
+     any(' owner net 10.0.0.1:%d - ' % port in l for l in log.splitlines()), log[-600:])
+sys.exit(bad)
+EOF
+# the agent's key has no `net:` grant: refused where the connection is asked for, and the model is not asked
+grep -q "refused: net.not-granted 10.0.0.1:$PORT" build/model/nogrant.out && grep -q '"rule":"agent.no-model"' build/model/nogrant.out && [ "$before" = "$after" ] \
+    && echo "ok    a key with no net: grant reaches no model (net.not-granted), and no request arrived" \
+    || { echo "FAILS a key with no net: grant: $(head -c 400 build/model/nogrant.out)"; ok=1; }
+exit $ok
