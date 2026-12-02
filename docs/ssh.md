@@ -61,6 +61,14 @@ On the real Pi 4 (2026-11-26), on a home network, the image built with its owner
 `ssh board about` answered in 0.19 s with status 0; a shell session ran `uptime`, `mem`, `random`, `net`
 and `exit`; another key was refused.
 
+**SHA-256's rotations** (2026-12-02, cancho-ssh#2, `SSH_REF` 99a44ad): cancho-ssh's `rotr32` cuts its word to 32 bits first,
+which lets cancho's native backend (with cancho#966) write each rotation as one `ror`. The kernel hashes with that copy
+(`put`'s two checks, the record's lines, `approved`, SSH itself); `sum` is cancho-tools' `hash`, with its own SHA-256, and does
+not move. Built by cancho at `8ba8295`, the Pi image has 24 → **34** `ror w` (`objdump -b binary`), the ten of SHA-256 added to
+ChaCha20's. The same code built for Linux on AArch64 and run under `qemu-aarch64 -one-insn-per-tb`: a digest of 16 KiB executes
+2,661,208 → **2,217,112** instructions (−16.7 %, 3.0 a rotation), the same digest. With the image built so, `put` of 2 MB over SSH in QEMU (`virt`) is checked twice and stored, `sum` gives Linux's `sha256sum`, and `fsck.fat -n` finds nothing wrong. Measured in QEMU, as instructions; the time
+on the Pi 4 is not measured.
+
 ## What it does not do
 
 - **No passwords, no forwarding, no file transfer:** cancho-ssh has none.
