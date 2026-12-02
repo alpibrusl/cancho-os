@@ -1895,9 +1895,9 @@ fn main(world: World) -> [] int {
     // (`narrow` cuts at most eight pieces: the last is cut again)
     let (fault, dma, vio, rng, stage, fw, pm, progs2) = narrow(rest, "0x808000..0x808008,0x40808000..0x40808008", "0x810000..0x820000,0x40810000..0x40820000", "0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100", "0x3f104000..0x3f10400c,0xfe104000..0xfe104028", "0x820000..0x1020000,0x40820000..0x41020000", "0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4", "0x3f10001c..0x3f100028,0xfe10001c..0xfe100028", "0x10000000..0x3eff0000,0x42000000..0xfc000000,0x4010000000..0x4020000000");
     // the programs' RAM and the PCI bus are both in the last piece: cut apart here, no two sharing an address
+    let (progs, pcx) = narrow(progs2, "0x2a100000..0x3a100000,0x42000000..0xfc000000", "0x10000000..0x2a100000,0x3a100000..0x3eff0000,0x4010000000..0x4020000000");
     // the xHCI controller's 16 KB (at 0x10000000, where `pci.list` puts it) is cut out of the PCI bus's pieces
     let (pc, xh) = narrow(pcx, "0x10004000..0x2a100000,0x3a100000..0x3eff0000,0x4010000000..0x4020000000", "0x10000000..0x10004000");
-    let (progs, pcx) = narrow(progs2, "0x2a100000..0x3a100000,0x42000000..0xfc000000", "0x10000000..0x2a100000,0x3a100000..0x3eff0000,0x4010000000..0x4020000000");
     var status = 0;
     borrow mut cpu as &!r in {
         borrow mut con as &!c in {
