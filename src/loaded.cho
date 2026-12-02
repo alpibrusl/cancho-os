@@ -6,6 +6,7 @@ import base;
 import disk;
 import fat;
 import ksys;
+import table;
 import user;
 
 // loaded.cho -- a program that is not part of the kernel's image (docs/loaded-programs.md, sections 9 to 11): a file of
@@ -19,15 +20,20 @@ import user;
 //
 // The block: its first words are the state the table reads, as a built-in program's are (0 fresh, 1 running, 2 ended
 // and at 8 its value, 3 failed and at 8 why and at 16 where, 4 waiting); at 1024 the 102 words `cpu_run_el0` keeps
-// (the program's registers while it is not running); from 2 MB the program's 60 MB (`user.room`); after them its
-// tables. The program can reach the 60 MB and nothing else.
+// (the program's registers while it is not running); from the first whole 2 MB that is a megabyte in (`user.placed`)
+// the program's 60 MB (`user.room`); after them its tables. The program can reach the 60 MB and nothing else.
 
 fn later() -> [] int {
     return 0 - 9223372036854775807 - 1;
 }
 
+// The operations whose bytes are a name or a path: longer than 1,024 bytes is refused, never cut.
+fn names(op: int) -> [] bool {
+    return op == 6 || op == 7 || op == 8 || op == 16 || op == 20 || op == 21 || op == 24;
+}
+
 fn memory(at: int) -> [] int {
-    return at + 0x200000;
+    return user.placed(at);
 }
 
 fn tables(at: int) -> [] int {
@@ -128,7 +134,9 @@ fn laid[&mv, &md, &ps, &s, &i, &b](vio: &!mv Mmio("0xa000000..0xa004000,0x3f3000
     var bad = 0;
     region r {
         let work = alloc_slice[r](6, 0);
-        let buf = alloc_slice[r](4096, byte_of(0));
+        let buf = alloc_slice[r](32768, byte_of(0));
+        let second = alloc_slice[r](1024, byte_of(0));
+        let pairs = alloc_slice[r](128, 0);
         var p = 0;
         while p < user.headers(head) && bad == 0 {
             if user.part(head, size, p, work) == 0 && work[0] == 1 {
@@ -232,7 +240,7 @@ fn begun[&mc, &mv, &md, &ps, &s, &l](con: &!mc Mmio("0x9000000..0x9000048,0x3f20
 // One turn of the program in the block at `at` (see the top of this file). Answers the block's state, as it has just
 // written it.
 pub fn turn[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu, &nn, &nf, &nr, &nw, &nt, &ng, &nh, &ni, &nb, &no, &ps](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), stage: &!mg Mmio("0x820000..0x1020000,0x40820000..0x41020000"), pm: &!mk Mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028"), cpu: &!cq Cpu, k: &!s [int], line: &!l [byte], h: &!hd [int], io: &!i Io, args: &g Args, fs: &f Fs(""), heap: &!hp Heap, which: int, clk: &ck Clock, bus: &!nu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), ns: &!nn [int], frame: &!nf [byte], reply: &!nr [byte], wire: &!nw [byte], tcp: &!nt [int], bufs: &!ng [byte], inbox: &!nh [byte], si: &!ni [int], sb: &!nb [byte], up: &no Out(""), progs: &!ps Mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), at: int, size: int) -> [cpu("cntv_cval_el0"), cpu("el0"), cpu("tlbi_vmalle1"), mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), heap, mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028"), cpu("cntfrq_el0"), cpu("cntvct_el0")] int {
-    if size < memory(0) + user.room() + 0x100000 {
+    if size < 0x300000 + user.room() + 0x100000 {
         refused(con, k, "INVALID_ARGS", "loaded.memory", "a program file needs a block of 64 MB or more");
         mmio_write64(progs, at + 8, 1);
         mmio_write64(progs, at, 2);
@@ -249,7 +257,9 @@ pub fn turn[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu
     var state = 1;
     region r {
         let regs = alloc_slice[r](102, 0);
-        let buf = alloc_slice[r](4096, byte_of(0));
+        let buf = alloc_slice[r](32768, byte_of(0));
+        let second = alloc_slice[r](1024, byte_of(0));
+        let pairs = alloc_slice[r](128, 0);
         var i = 0;
         while i < 102 {
             regs[i] = mmio_read64(progs, at + 1024 + i * 8);
@@ -263,57 +273,174 @@ pub fn turn[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu
             i = i + 1;
         }
         cpu_do(cpu, "tlbi_vmalle1");
+        // A turn is a whole tick: the timer's time is moved on before the program is entered. The shell's loop wakes at a
+        // tick and may enter a program before it has moved it (the tick itself is counted from the counter: timer.cho);
+        // the program would then be taken back before its first instruction, and one that had just waited would ask
+        // its wait again from the start, at every tick, for ever (the fuzzing file found that).
+        cpu_write(cpu, "cntv_cval_el0", cpu_read(cpu, "cntvct_el0") + k[4]);
         while state == 1 {
             let why = cpu_run_el0(cpu, "el0", regs);
             if why == 1 {
                 // The timer: its line is taken down by moving the time it waits for (the shell's loop counts the tick, from
                 // the counter: timer.cho), and the program has had its turn: it is due again at once, and counted.
+                // Not while it has a draft: the draft's bytes are in the staging memory, which another program may need
+                // (ksys.cho, `turn`), so it goes on until the draft is stored or dropped.
                 cpu_write(cpu, "cntv_cval_el0", cpu_read(cpu, "cntvct_el0") + k[4]);
-                ksys.took(cpu, k);
-                state = 4;
+                if h[table.draft()] == 0 {
+                    ksys.took(cpu, k);
+                    state = 4;
+                }
             } else if why == 0 && regs[34] >> 26 & 63 == 21 {
+                // A call (docs/loaded-programs.md, section 12): the operation's number in x8, as the compiler's list has it,
+                // its arguments from x0, and the kernel's function for it asked as it is asked for a built-in program.
+                // What the program names is never used where it is: bytes it gives are copied in before the function
+                // is asked, bytes it is given are copied out after, a buffer's worth at most (a shorter answer says so).
                 let op = regs[8];
                 var answer = 0 - 38;
+                // which register has a pointer, and which how many bytes: none for most
+                var pr = 0 - 1;
+                if op == 1 || op == 2 || op == 6 || op == 8 || op == 24 {
+                    pr = 0;
+                } else if op == 5 || op == 7 || op == 9 || op == 14 || op == 16 || op == 17 || op == 20 || op == 21 || op == 25 || op == 26 || op == 30 {
+                    pr = 1;
+                } else if op == 10 || op == 33 {
+                    pr = 2;
+                }
+                var n = 0;
+                var from = 0;
+                if pr >= 0 {
+                    n = regs[pr + 1];
+                    if n > len(buf) && !names(op) {
+                        n = len(buf);
+                    }
+                    if op == 30 {
+                        if n > len(pairs) {
+                            n = len(pairs);
+                        }
+                        // (a length less than nothing is refused below; times eight it would not be a number at all,
+                        // and the kernel's own arithmetic would stop the kernel: the fuzzing file found that)
+                        if n >= 0 {
+                            from = user.span(regs[pr], n * 8);
+                        }
+                    } else {
+                        from = user.span(regs[pr], n);
+                    }
+                }
                 if op == 1000 {
                     mmio_write64(progs, at + 8, regs[0]);
                     state = 2;
+                } else if pr >= 0 && n < 0 {
+                    answer = 0 - 22;
+                } else if pr >= 0 && from < 0 {
+                    answer = 0 - 14;
+                } else if names(op) && n > 1024 {
+                    answer = 0 - 36;
+                } else if op == 24 || op == 31 {
+                    // A connection out, a port listened on: not for a program nobody has vouched for (section 12). What a
+                    // built-in program reaches is in its row, which the compiler wrote; a file's is its own word.
+                    answer = 0 - 13;
                 } else if op == 1001 {
                     answer = ksys.arguments(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb);
-                } else if op == 1 || op == 2 || op == 5 {
-                    // what the program names is copied: at most a buffer's worth at a time, which a short answer says
-                    var ptr = regs[0];
-                    var n = regs[1];
-                    if op == 5 {
-                        ptr = regs[1];
-                        n = regs[2];
-                    }
-                    if n > 4096 {
-                        n = 4096;
-                    }
-                    let from = user.span(ptr, n);
-                    if from < 0 {
-                        answer = 0 - 14;
-                    } else if op == 5 {
-                        answer = ksys.argument(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], buf[0..n]);
-                        var j = 0;
-                        while answer != later() && j < answer && j < n {
-                            mmio_write8(progs, memory(at) + from + j, int_of(buf[j]));
-                            j = j + 1;
-                        }
-                    } else {
-                        var j = 0;
-                        while j < n {
-                            buf[j] = byte_of(mmio_read8(progs, memory(at) + from + j));
-                            j = j + 1;
-                        }
-                        if op == 1 {
-                            answer = ksys.out(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, buf[0..n]);
-                        } else {
-                            answer = ksys.err(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, buf[0..n]);
-                        }
-                    }
+                } else if op == 3 {
+                    answer = ksys.key(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb);
                 } else if op == 4 {
                     answer = ksys.flush(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb);
+                } else if op == 11 {
+                    answer = ksys.size(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0]);
+                } else if op == 12 || op == 15 {
+                    answer = ksys.close(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0]);
+                } else if op == 13 {
+                    answer = ksys.list(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0]);
+                } else if op == 18 || op == 22 {
+                    answer = ksys.sync(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0]);
+                } else if op == 19 {
+                    answer = ksys.lock(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0]);
+                } else if op == 23 {
+                    answer = ksys.clock(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0]);
+                } else if op == 27 {
+                    answer = ksys.poller(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb);
+                } else if op == 28 {
+                    answer = ksys.watch(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], regs[1], regs[2], regs[3], regs[4]);
+                } else if op == 29 {
+                    answer = ksys.unwatch(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], regs[1]);
+                } else if op == 32 {
+                    answer = ksys.take(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0]);
+                } else if op == 34 {
+                    answer = ksys.cut(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], regs[1]);
+                } else if op == 30 {
+                    answer = ksys.wait(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], pairs[0..n], regs[3]);
+                    var j = 0;
+                    while answer != later() && j < answer * 2 && j < n {
+                        mmio_write64(progs, memory(at) + from + j * 8, pairs[j]);
+                        j = j + 1;
+                    }
+                } else if op == 5 || op == 9 || op == 10 || op == 14 || op == 25 {
+                    // bytes for the program
+                    if op == 5 {
+                        answer = ksys.argument(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], buf[0..n]);
+                    } else if op == 9 {
+                        answer = ksys.read(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], buf[0..n]);
+                    } else if op == 10 {
+                        answer = ksys.read_at(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], regs[1], buf[0..n]);
+                    } else if op == 14 {
+                        answer = ksys.next(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], buf[0..n]);
+                    } else {
+                        answer = ksys.receive(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], buf[0..n]);
+                    }
+                    var got = answer;
+                    if op == 14 {
+                        got = answer & 65535;
+                    }
+                    var j = 0;
+                    while answer != later() && answer > 0 && j < got && j < n {
+                        mmio_write8(progs, memory(at) + from + j, int_of(buf[j]));
+                        j = j + 1;
+                    }
+                } else if pr >= 0 {
+                    // bytes from the program
+                    var j = 0;
+                    while j < n {
+                        buf[j] = byte_of(mmio_read8(progs, memory(at) + from + j));
+                        j = j + 1;
+                    }
+                    if op == 1 {
+                        answer = ksys.out(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, buf[0..n]);
+                    } else if op == 2 {
+                        answer = ksys.err(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, buf[0..n]);
+                    } else if op == 6 {
+                        answer = ksys.folder(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, buf[0..n]);
+                    } else if op == 8 {
+                        answer = ksys.open(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, buf[0..n], regs[2]);
+                    } else if op == 7 {
+                        answer = ksys.step(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], buf[0..n], regs[3]);
+                    } else if op == 16 {
+                        answer = ksys.stat(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], buf[0..n], regs[3]);
+                    } else if op == 21 {
+                        answer = ksys.remove(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], buf[0..n]);
+                    } else if op == 17 {
+                        answer = ksys.write(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], buf[0..n]);
+                    } else if op == 26 {
+                        answer = ksys.send(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], buf[0..n]);
+                    } else if op == 33 {
+                        answer = ksys.write_at(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], regs[1], buf[0..n]);
+                    } else if op == 20 {
+                        // the name it is to have, after the name it has
+                        let m = regs[4];
+                        var to = 0 - 1;
+                        if m >= 0 && m <= 1024 {
+                            to = user.span(regs[3], m);
+                        }
+                        if to < 0 {
+                            answer = 0 - 14;
+                        } else {
+                            j = 0;
+                            while j < m {
+                                second[j] = byte_of(mmio_read8(progs, memory(at) + to + j));
+                                j = j + 1;
+                            }
+                            answer = ksys.rename(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], buf[0..n], second[0..m], regs[5]);
+                        }
+                    }
                 }
                 if state == 1 {
                     if answer == later() {

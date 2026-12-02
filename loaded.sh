@@ -14,6 +14,14 @@
 #   KPTR   the kernel asked to print its own memory: answered -14, and nothing printed;
 #   BADW, NOELF  files that are not programs: refused before anything runs; NOPE no file;
 # and while LOOPS loops, this machine speaks to the kernel's echo port and is answered at once (#114).
+#
+# Then every call (section 12), in a second run, on the disk made writable:
+#   HASH, LIST, PEEK, SEEK  cancho-tools' own tools (TOOLS names them, as for build.sh) built as program files: each line
+#          they say is the line the same tool built into the kernel says, and the hash is Python's;
+#   PEEK   of HOSTKEY.BIN: refused, as it is to everything; WRITE: a program nobody has vouched for writes nothing;
+#   CLOCK  asks the time twice; DIAL asks for a connection and is answered -13;
+#   FUZZ   3,000 calls with the arguments likeliest to be believed by mistake: it ends, the kernel goes on, and
+#          afterwards every file of the disk has the bytes it had and another system's checker finds nothing wrong.
 # Exit 0 if all of that held.
 set -u
 cd "$(dirname "$0")"
@@ -21,13 +29,27 @@ DISK=$1
 CANCHO=${CANCHO:-cancho}
 D=build/loaded
 rm -rf $D; mkdir -p $D
-for t in hello loops reach; do
+TOOLS=$(cd "${TOOLS:-../cancho-tools}" 2>/dev/null && pwd)
+[ -f "$TOOLS/tools/hash/hash.cho" ] || { echo "loaded.sh: no cancho-tools at $TOOLS (TOOLS=path)" >&2; exit 1; }
+for t in hash list peek seek write; do
+    "$CANCHO" build "$TOOLS/tools/$t/$t.cho" "$TOOLS"/contract/*.cho "$TOOLS/generated/$t/built.cho" --std --target aarch64-none-elf --program --emit obj -o $D/tool-$t.o || exit 1
+    ld.lld -T board/program.ld $D/tool-$t.o -o $D/$(echo $t | tr a-z A-Z).ELF || exit 1
+done
+for t in hello loops reach clock; do
     "$CANCHO" build tests/loaded/$t.cho --std --target aarch64-none-elf --program --emit obj -o $D/$t.o || exit 1
     ld.lld -T board/program.ld $D/$t.o -o $D/$(echo $t | tr a-z A-Z).ELF || exit 1
 done
 # the kernel's own code on this machine: RAM begins at 1 GB, the image half a megabyte in
 python3 tests/loaded/make.py $D 0x40080000 || exit 1
 mcopy -o -i "$DISK" $D/*.ELF :: || exit 1
+# what the tools are asked about: 200,000 bytes (more than one call's worth, several times), a text, a directory
+python3 -I -c "
+import random, sys
+random.seed(7)
+open(sys.argv[1] + '/big.bin', 'wb').write(bytes(random.getrandbits(8) for _ in range(200000)))
+open(sys.argv[1] + '/note.txt', 'w').write(''.join('line %d of the note\n' % i for i in range(400)))" $D
+mmd -i "$DISK" ::WORK 2> /dev/null
+mcopy -o -i "$DISK" $D/big.bin ::BIG.BIN && mcopy -o -i "$DISK" $D/note.txt ::NOTE.TXT && mcopy -o -i "$DISK" $D/note.txt ::WORK/COPY.TXT || exit 1
 (MACHINE=virt DISK="$DISK" SETTLE=120 ./test.sh 'net up' 'start LOOPS.ELF' 'programs' 'HELLO.ELF' 'REACH.ELF' 'KREAD.ELF' 'KWRITE.ELF' 'WCODE.ELF' \
     'XDATA.ELF' 'PRIV.ELF' 'MASK.ELF' 'start KPTR.ELF' 'BADW.ELF' 'NOELF.ELF' 'NOPE.ELF' 'HELLO.ELF' 'programs' 'said 1' 'end 1' 'programs' 'echo and the kernel went on' \
     | tr -d '\r' > $D/console.txt &)
@@ -61,7 +83,16 @@ PY
 n=0; while [ $n -lt 150 ] && ! grep -q '^and the kernel went on' $D/console.txt 2> /dev/null; do sleep 1; n=$((n + 1)); done
 sleep 2
 cat $D/deaf-answers.txt
-python3 -I - $D/console.txt $D/deaf-answers.txt <<'PY'
+# the second run: every call. What the disk holds is taken before and after by another tool (mtools).
+taken() { mkdir -p "$1"; for f in BIG.BIN NOTE.TXT WORK/COPY.TXT HASH.ELF FUZZ.ELF; do mcopy -o -i "$DISK" "::$f" "$1/$(basename $f)" || return 1; done; mdir -b -/ -i "$DISK" :: | grep -v 'LOG.TXT' | sort > "$1/names.txt"; }
+taken $D/before || exit 1
+MACHINE=virt DISKRW="$DISK" SETTLE=120 ./test.sh 'hash BIG.BIN' 'HASH.ELF BIG.BIN' 'list .' 'LIST.ELF .' 'peek NOTE.TXT' 'PEEK.ELF NOTE.TXT' \
+    'seek 399 NOTE.TXT WORK/COPY.TXT' 'SEEK.ELF 399 NOTE.TXT WORK/COPY.TXT' 'PEEK.ELF HOSTKEY.BIN' 'WRITE.ELF --create --stdin NEW.TXT' 'made by a program of the card' '^D' \
+    'CLOCK.ELF' 'start DIAL.ELF' 'start FUZZ.ELF' 'fail wait 15000' 'programs' 'list .' 'echo and the kernel went on' | tr -d '\r' > $D/calls.txt
+taken $D/after || exit 1
+if command -v fsck.fat > /dev/null; then fsck.fat -n "$DISK" > $D/checker.txt 2>&1; echo "checker $?" >> $D/checker.txt
+else fsck_msdos -n "$DISK" > $D/checker.txt 2>&1; echo "checker $?" >> $D/checker.txt; fi
+python3 -I - $D/console.txt $D/deaf-answers.txt $D <<'PY'
 import json, re, sys
 text = open(sys.argv[1]).read()
 bad = 0
@@ -113,5 +144,38 @@ deaf = open(sys.argv[2]).read().splitlines()
 good = [l.split() for l in deaf if l.startswith('answered ')]
 held('while a program loops for ever the kernel answers the network: three times, each within a second',
      len(good) == 3 and all(float(g[2]) < 1.0 for g in good), deaf)
+
+# ---- every call (the second run) ----
+import filecmp, hashlib
+d = sys.argv[3]
+text = open(d + '/calls.txt').read()
+def same(tool, words, what):
+    a, ao = after('%s %s' % (tool, words))
+    b, bo = after('%s.ELF %s' % (tool.upper(), words))
+    held('%s as a program file says, byte for byte, what the %s built into the kernel says: %s' % (tool.upper(), tool, what),
+         a == b and ao and ao[-1].get('ok') is True and len(a) > 100, [a[-300:], b[-300:]])
+    return ao
+ao = same('hash', 'BIG.BIN', '200,000 bytes read, and hashed')
+held('HASH: and the hash is the one Python gives the same bytes', ao and ao[0].get('hex') == hashlib.sha256(open(d + '/big.bin', 'rb').read()).hexdigest(), ao[:1])
+same('list', '.', 'the top directory')
+same('peek', 'NOTE.TXT', 'a text')
+same('seek', '399 NOTE.TXT WORK/COPY.TXT', 'a word looked for in two files, one in a directory')
+body, objs = after('PEEK.ELF HOSTKEY.BIN')
+held('the host key is refused to a program file as to everything', objs and objs[-1].get('error', {}).get('rule') == 'io.permission-denied', body)
+body, objs = after('WRITE.ELF --create --stdin NEW.TXT')
+held('WRITE as a program file writes nothing: nobody has vouched for what it does (errno 30, a system that is read only)',
+     objs and objs[-1].get('ok') is False and objs[-1]['error']['detail'].get('errno') == 30, body)
+body, objs = after('CLOCK.ELF')
+held('CLOCK: the time asked twice, and it went on', body == 'the clock went on\n', body)
+dial, fuzz = listed(0, 'DIAL.ELF'), listed(0, 'FUZZ.ELF')
+held('DIAL: a connection out is refused to a program nobody has vouched for (-13)', dial.get('state') == 'ended' and dial.get('value') == 13, dial)
+held('FUZZ: 3,000 calls with the arguments likeliest to be believed by mistake, and it reached its end', fuzz.get('state') == 'ended' and fuzz.get('value') == 90, fuzz)
+held('after all of it the kernel answers', '> echo and the kernel went on\nand the kernel went on\n' in text and 'halted' not in text and 'cancho trap' not in text, text[-400:])
+names = open(d + '/after/names.txt').read()
+held('the disk is as it was: the same names, no NEW.TXT, and the five files looked at have the bytes they had',
+     names == open(d + '/before/names.txt').read() and 'NEW.TXT' not in names
+     and all(filecmp.cmp('%s/before/%s' % (d, f), '%s/after/%s' % (d, f), shallow=False) for f in ('BIG.BIN', 'NOTE.TXT', 'COPY.TXT', 'HASH.ELF', 'FUZZ.ELF')), names)
+checker = open(d + '/checker.txt').read()
+held("another system's checker finds nothing wrong with the disk", checker.strip().endswith('checker 0'), checker[-300:])
 sys.exit(bad)
 PY

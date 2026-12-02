@@ -329,3 +329,20 @@ fn test_the_second_level_is_the_fine_tables_then_48_mb_then_nothing_then_the_sta
     test.assert_eq(user.second(3, memory, tables, 3) & 3, 1);
     return 0;
 }
+
+fn test_a_programs_memory_begins_at_a_whole_2_mb_wherever_its_block_is() -> [] int {
+    // the block a line's program is given in QEMU, and the first one on a Pi: neither a whole number of 2 MB
+    test.assert_eq(user.placed(0x6a100000), 0x6a200000);
+    test.assert_eq(user.placed(0x2a100000), 0x2a200000);
+    test.assert_eq(user.placed(0x42000000), 0x42200000);
+    var at = 0x2a100000;
+    while at < 0x2a100000 + 0x400000 {
+        let m = user.placed(at);
+        test.assert(m % 0x200000 == 0 && m >= at + 0x100000 && m <= at + 0x300000);
+        // so no block's entry has a bit the processor does not read: the address is all of bits 21 and up
+        test.assert_eq(user.second(5, m, m + user.room(), 1) & 0x1ff000, 0);
+        test.assert_eq(user.second(30, m, m + user.room(), 1) & 0x1ff000, 0);
+        at = at + 0x10000;
+    }
+    return 0;
+}
