@@ -135,7 +135,19 @@ pub fn enable_slot[&mx, &mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000
             n = n + 1;
         }
         if got == 0 {
-            return base.puts(con, k, "enable slot: no answer from the controller\r\n");
+            // what the controller says of itself, for the record: its status, the command ring pointer it
+            // holds, its event ring dequeue pointer, and the first event dword (zero: nothing was written)
+            base.puts(con, k, "enable slot: no answer from the controller\r\n");
+            base.puts(con, k, "  usbsts ");
+            base.put_hex(con, k, read32(xh, reg(op + 4)));
+            base.puts(con, k, " crcr ");
+            base.put_hex(con, k, read32(xh, reg(op + 0x18)));
+            base.puts(con, k, " erdp ");
+            base.put_hex(con, k, read32(xh, reg(rt + 0x38)));
+            base.puts(con, k, " ev3 ");
+            base.put_hex(con, k, e[3]);
+            base.puts(con, k, "\r\n");
+            return 0;
         }
         if xhci_trb.trb_type(e) != 33 {
             return base.puts(con, k, "enable slot: the first event is not a command completion\r\n");
