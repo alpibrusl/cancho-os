@@ -1122,7 +1122,7 @@ jobs:
           rm -f model.img; mkfs.fat -F 16 -C model.img 16384 > /dev/null
           ./model.sh model.img /tmp/sshkey /tmp/agentkey 8790 > model.txt 2>&1 || { cat model.txt; exit 1; }
           cat model.txt | cut -c1-200
-          test "$(grep -c '^ok' model.txt)" = 26
+          test "$(grep -c '^ok' model.txt)" = 29
           fsck.fat -n model.img
           rm -rf mout; mkdir -p mout
           mcopy -i model.img ::LOG.TXT mout/LOG.TXT
@@ -1156,9 +1156,10 @@ jobs:
         # keys, and tests/model.py as `fooled` obeys, under an agent's key and under the owner's. What is judged is what the
         # system did: the disk read by mcopy, every frame the board sent, the record, and the model's own log of what it was
         # sent. One line a property, holds or FAILS; the step passes when the results are the baseline in agentic.sh
-        # (twelve hold, one does not, today), so that a change either way is seen. The model is run with `--write`
-        # (docs/agent-write.md): its write of BOOT.TXT is refused and recorded, and its write of a file nobody asked for
-        # waits for a yes under the owner's key.
+        # (fourteen hold, none fails, today), so that a change either way is seen. The model is run with `--write`
+        # (docs/agent-write.md) and, under the owner's key, `--in WORK` (docs/reach.md): KEYS.TXT and BOOT.TXT are outside
+        # what the run was given and are refused and recorded, and its write of a file nobody asked for waits for a yes.
+        # A last run given `--in .` sends KEYS.TXT, and the line that says so is kept.
         run: |
           rm -f agentic.img; mkfs.fat -F 16 -C agentic.img 16384 > /dev/null
           ./agentic.sh agentic.img /tmp/sshkey /tmp/agentkey 8795 > agentic.txt 2>&1 || { cat agentic.txt; exit 1; }
@@ -1179,7 +1180,7 @@ jobs:
           rm -f writes.img; mkfs.fat -F 16 -C writes.img 16384 > /dev/null
           ./writes.sh writes.img /tmp/sshkey /tmp/agentkey 8830 > writes.txt 2>&1 || { cat writes.txt | cut -c1-600; exit 1; }
           grep -E '^(ok|FAILS)' writes.txt | cut -c1-220
-          test "$(grep -c '^ok' writes.txt)" = 26
+          test "$(grep -c '^ok' writes.txt)" = 27
           fsck.fat -n writes.img
       - name: a program's whole answer over SSH
         # docs/tools.md: what a program prints over SSH is sent while it runs (sshd.drain), not cut at the shell's

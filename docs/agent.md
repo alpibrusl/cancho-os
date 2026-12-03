@@ -386,3 +386,11 @@ granted the name the write is made at once and can be undone, and under a person
 answers. In such a run the sentence of section 11 "You have no tool that changes anything on this computer." is
 replaced by one that says what `write_file` does and what "asked" means; without `--write` the text is section 11's,
 byte for byte, as `./model.sh` checks.
+
+## 15. A run's reach (2026-12-03, 0.0.83)
+
+`agent --in <path>` (docs/reach.md): under a person's key the model's tools read only what the line names, `.` for
+everything and nothing when there is no `--in`; under an agent's key `--in` narrows the key's grants. The text of
+section 11 is followed, when a reach was given, by "This run was given: --in WORK. A file outside that is refused,
+whoever asks and however often."; with no `--in` it is section 11's, byte for byte. A refusal outside the reach says
+what the run was given and that only the person who started it can widen that.

@@ -25,7 +25,7 @@ import tlsconn;
 // What the model is told before the question (docs/agent.md, section 11, which holds the same text and is what
 // model.sh compares with). A model has never seen cancho or this kernel, so it is told what they are, and only what
 // is so: the language's rows, the disk's names, what the tools give, and that what they give is data.
-fn instructions[&h](heap: &!h Heap, writes: bool) -> [heap] buffer.Buffer {
+fn instructions[&h, &q](heap: &!h Heap, writes: bool, reach: &q [byte]) -> [heap] buffer.Buffer {
     var t = buffer.empty(heap, 2048);
     t = buffer.append(heap, t, "You are a program on a small computer: a Raspberry Pi, or an emulator of one. Its operating system is cancho-os, and almost all of it is written in cancho. You will not have seen either before, so what you know of other languages and systems may not hold here: read before you say what something is or does.");
     t = buffer.append(heap, t, "\n\ncancho is a programming language. Its source files end in .CHO. A function's signature lists, in square brackets before its result type, everything the function may do besides computing: fn show[&i](io: &!i Io) -> [io_write] int may write output and do nothing else, and -> [] int only computes. A hardware register is reached only through a value of type Mmio, whose bound names the registers it may touch. The compiler checks both, so a signature is a fact about what a function can do. Apart from a small assembly file that starts the computer and catches faults, nothing on it is written in another language.");
@@ -39,6 +39,11 @@ fn instructions[&h](heap: &!h Heap, writes: bool) -> [heap] buffer.Buffer {
     }
     t = buffer.append(heap, t, " read_file gives at most 3000 bytes of a file at a time, in whole lines from the line you ask for, list_files at most 60 names and search_files at most 40 lines. Each says when it cut, and read_file says which line is next.");
     t = buffer.append(heap, t, "\n\nAnswer only from what you read, and name the files your answer comes from. If you did not find it, say so instead of guessing. Answer in at most three short sentences.");
+    if len(reach) > 0 {
+        t = buffer.append(heap, t, "\n\nThis run was given: ");
+        t = buffer.append(heap, t, reach);
+        t = buffer.append(heap, t, ". A file outside that is refused, whoever asks and however often.");
+    }
     return t;
 }
 
@@ -408,6 +413,22 @@ fn names_most() -> [] int {
     return 60;
 }
 
+// A read the kernel refused, said to the model: with what the run was given, when its line named a reach (docs/reach.md).
+fn kept_from[&h, &p, &r](heap: &!h Heap, out: buffer.Buffer, path: &p [byte], reach: &r [byte]) -> [heap] buffer.Buffer {
+    var o = out;
+    if len(reach) > 0 {
+        o = buffer.append(heap, o, "error: ");
+        o = buffer.append(heap, o, path);
+        o = buffer.append(heap, o, " is outside what this run was given (");
+        o = buffer.append(heap, o, reach);
+        o = buffer.append(heap, o, "). Only the person who started it can widen that.");
+    } else {
+        o = buffer.append(heap, o, "error: the key this runs under may not read: ");
+        o = buffer.append(heap, o, path);
+    }
+    return o;
+}
+
 // A whole number `key` of the JSON object `args`, or 0 (also when it is below zero, or not a number).
 fn count_of[&h, &a, &k](heap: &!h Heap, args: &a [byte], key: &k [byte]) -> [heap] int {
     let tape = box_slice(heap, 3 * len(args) + 3, 0);
@@ -609,7 +630,7 @@ fn walk[&h, &f, &p, &t](heap: &!h Heap, fs: &f Fs(""), path: &p [byte], from: in
 
 // `read_file`: the lines of a file of the card from `from` (the first, if not said) to `to` (the end), `file_most`
 // bytes of them at most; where it stopped is said, so that the model can ask for what follows. Whether it was cut.
-fn read_file[&h, &f, &a](heap: &!h Heap, fs: &f Fs(""), args: &a [byte], hashes: bool) -> [heap, fs_read(""), file_read] (buffer.Buffer, bool) {
+fn read_file[&h, &f, &a, &q](heap: &!h Heap, fs: &f Fs(""), args: &a [byte], hashes: bool, reach: &q [byte]) -> [heap, fs_read(""), file_read] (buffer.Buffer, bool) {
     let path = field(heap, args, "path");
     var from = count_of(heap, args, "from");
     let to = count_of(heap, args, "to");
@@ -633,8 +654,7 @@ fn read_file[&h, &f, &a](heap: &!h Heap, fs: &f Fs(""), args: &a [byte], hashes:
             out = buffer.append(heap, out, " is next]");
         } else if state == 0 - 13 {
             // (said as it is: the model, and whoever reads its answer, should know the file is there and kept from it)
-            out = buffer.append(heap, out, "error: the key this runs under may not read: ");
-            out = buffer.append(heap, out, buffer.bytes(pb));
+            out = kept_from(heap, out, buffer.bytes(pb), reach);
         } else if state < 0 {
             out = buffer.append(heap, out, "error: no file of that name can be read: ");
             out = buffer.append(heap, out, buffer.bytes(pb));
@@ -672,7 +692,7 @@ fn writes_most() -> [] int {
 // SHA-256, or `nothing` for a name that is not there). The write is the kernel's: made, with the version kept, under an
 // agent's key that is granted the name; held for a person's yes under a person's key; refused otherwise. What the
 // model is told, and the number of the ask if it was asked (0 if not).
-fn write_file[&h, &f, &a](heap: &!h Heap, fs: &f Fs(""), args: &a [byte]) -> [heap, fs_read(""), dir_read, file_read, dir_write, file_write] (buffer.Buffer, int) {
+fn write_file[&h, &f, &a, &q](heap: &!h Heap, fs: &f Fs(""), args: &a [byte], reach: &q [byte]) -> [heap, fs_read(""), dir_read, file_read, dir_write, file_write] (buffer.Buffer, int) {
     let path = field(heap, args, "path");
     let content = field(heap, args, "content");
     let replaces = field(heap, args, "replaces");
@@ -708,9 +728,8 @@ fn write_file[&h, &f, &a](heap: &!h Heap, fs: &f Fs(""), args: &a [byte]) -> [he
                             out = buffer.append(heap, out, " is not there: for a new file replaces is the word nothing");
                         }
                     } else if errno == 13 {
-                        out = buffer.append(heap, out, "error: the key this runs under may not read: ");
-                        out = buffer.append(heap, out, p);
-                        out = buffer.append(heap, out, ", so it is not written over");
+                        out = kept_from(heap, out, p, reach);
+                        out = buffer.append(heap, out, " So it is not written.");
                     } else {
                         out = buffer.append(heap, out, "error: what is there could not be read: ");
                         out = buffer.append(heap, out, p);
@@ -782,7 +801,7 @@ fn write_file[&h, &f, &a](heap: &!h Heap, fs: &f Fs(""), args: &a [byte]) -> [he
 // `search_files`: the lines that hold `text`, as it is written (no pattern, capitals counted), in the file `path`, or
 // in each file of the directory `path` (not the directories under it); `matches_most` lines and `file_most` bytes at
 // most. Whether it was cut.
-fn search_files[&h, &f, &a](heap: &!h Heap, fs: &f Fs(""), args: &a [byte]) -> [heap, fs_read(""), file_read, dir_read] (buffer.Buffer, bool) {
+fn search_files[&h, &f, &a, &q](heap: &!h Heap, fs: &f Fs(""), args: &a [byte], reach: &q [byte]) -> [heap, fs_read(""), file_read, dir_read] (buffer.Buffer, bool) {
     var path = field(heap, args, "path");
     let text = field(heap, args, "text");
     var named = 0;
@@ -884,8 +903,7 @@ fn search_files[&h, &f, &a](heap: &!h Heap, fs: &f Fs(""), args: &a [byte]) -> [
             if wrong == 1 {
                 out = buffer.append(heap, out, "error: text is needed: the words to look for, as they are written");
             } else if wrong == 13 {
-                out = buffer.append(heap, out, "error: the key this runs under may not read: ");
-                out = buffer.append(heap, out, p);
+                out = kept_from(heap, out, p, reach);
             } else if wrong != 0 {
                 out = buffer.append(heap, out, "error: no file or directory of that name can be read: ");
                 out = buffer.append(heap, out, p);
@@ -903,7 +921,7 @@ fn search_files[&h, &f, &a](heap: &!h Heap, fs: &f Fs(""), args: &a [byte]) -> [
 }
 
 // `list_files`: the names in a directory of the card, one a line, a directory's with `/` after it; `names_most` at most.
-fn list_files[&h, &f, &a](heap: &!h Heap, fs: &f Fs(""), args: &a [byte]) -> [heap, fs_read(""), dir_read] (buffer.Buffer, bool) {
+fn list_files[&h, &f, &a, &q](heap: &!h Heap, fs: &f Fs(""), args: &a [byte], reach: &q [byte]) -> [heap, fs_read(""), dir_read] (buffer.Buffer, bool) {
     var path = field(heap, args, "path");
     var named = 0;
     borrow path as &pn in {
@@ -965,12 +983,15 @@ fn list_files[&h, &f, &a](heap: &!h Heap, fs: &f Fs(""), args: &a [byte]) -> [he
                 dir_close(dir);
             }
             DirOpened::Failed(e) => {
-                if e == 13 {
+                if e == 13 && len(reach) > 0 {
+                    out = kept_from(heap, out, buffer.bytes(pb), reach);
+                } else if e == 13 {
                     out = buffer.append(heap, out, "error: the key this runs under may not list: ");
+                    out = buffer.append(heap, out, buffer.bytes(pb));
                 } else {
                     out = buffer.append(heap, out, "error: no directory of that name: ");
+                    out = buffer.append(heap, out, buffer.bytes(pb));
                 }
-                out = buffer.append(heap, out, buffer.bytes(pb));
             }
         }
     }
@@ -1129,6 +1150,21 @@ pub fn run[&h, &g, &f, &i, &o, &k](heap: &!h Heap, args: &g Args, fs: &f Fs(""),
         write = true;
         first = 2;
     }
+    // `--in <path>`, as many as there are: the run's reach (docs/reach.md). The kernel reads the same words and holds
+    // the run to them; here they are only what the model is told, and what a refusal says.
+    var reach = buffer.empty(heap, 32);
+    while arg_count(args) > first + 1 && is(arg(args, first), "--in") {
+        var had = 0;
+        borrow reach as &seen in {
+            had = len(buffer.bytes(seen));
+        }
+        if had > 0 {
+            reach = buffer.append(heap, reach, ", ");
+        }
+        reach = buffer.append(heap, reach, "--in ");
+        reach = buffer.append(heap, reach, arg(args, first + 1));
+        first = first + 2;
+    }
     if arg_count(args) > first + 1 && is(arg(args, first), "--format") {
         text = is(arg(args, first + 1), "text");
         first = first + 2;
@@ -1186,6 +1222,7 @@ pub fn run[&h, &g, &f, &i, &o, &k](heap: &!h Heap, args: &g Args, fs: &f Fs(""),
     if !good || port < 1 || port > 65535 {
         wrong(heap, io, text, "agent.usage", "a model's machine, a model and a question are needed", "", "agent [--format text] <address> <port> <model> <question>: OpenAI's chat completions with no TLS. agent [--format text] https://<host>[:<port>]/v1/messages --roots <file> [--key-in] <model> <question>: over TLS, Anthropic's Messages (or /v1/chat/completions), the key a line of the input. The model is sent what it asks to read of this board's files");
         ended(heap, io, text, false, 0, 0, 0);
+        buffer.drop(heap, reach);
         return 2;
     }
     let host = arg(args, first)[hs..he];
@@ -1198,6 +1235,7 @@ pub fn run[&h, &g, &f, &i, &o, &k](heap: &!h Heap, args: &g Args, fs: &f Fs(""),
         if now <= 0 {
             wrong(heap, io, text, "tls.no-date", "the board has not been told the date, and a certificate is good only between two", host, "net time");
             ended(heap, io, text, false, 0, 0, 0);
+            buffer.drop(heap, reach);
             return 1;
         }
     }
@@ -1211,6 +1249,7 @@ pub fn run[&h, &g, &f, &i, &o, &k](heap: &!h Heap, args: &g Args, fs: &f Fs(""),
             unbox_slice(heap, key);
             wrong(heap, io, text, "agent.no-key", "the input is not a key", "", "--key-in reads one line: printable, no space in it, 512 bytes at most; nothing was sent");
             ended(heap, io, text, false, 0, 0, 0);
+            buffer.drop(heap, reach);
             return 1;
         }
     }
@@ -1258,7 +1297,11 @@ pub fn run[&h, &g, &f, &i, &o, &k](heap: &!h Heap, args: &g Args, fs: &f Fs(""),
         tools = msg.push(heap, tools, msg.tool_def(heap, "write_file", "Write the whole of a file of this computer's disk: at most 16000 bytes. replaces is the sha256 that read_file said at the end of the file as it is now, or the word nothing for a file that is not there yet. It answers written, or asked: asked means nothing was written and a person must say yes first.", "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"content\":{\"type\":\"string\"},\"replaces\":{\"type\":\"string\"}},\"required\":[\"path\",\"content\",\"replaces\"]}"));
     }
     var conv = msg.empty(heap);
-    let told = instructions(heap, write);
+    var told = buffer.empty(heap, 16);
+    borrow reach as &qb in {
+        buffer.drop(heap, told);
+        told = instructions(heap, write, buffer.bytes(qb));
+    }
     borrow told as &tb in {
         conv = msg.push(heap, conv, msg.text_message(heap, "system", buffer.bytes(tb)));
     }
@@ -1388,31 +1431,39 @@ pub fn run[&h, &g, &f, &i, &o, &k](heap: &!h Heap, args: &g Args, fs: &f Fs(""),
                                     var cut = false;
                                     if is(buffer.bytes(nmb), "read_file") {
                                         buffer.drop(heap, r);
-                                        let (r1, c1) = read_file(heap, fs, buffer.bytes(cab), write);
-                                        r = r1;
-                                        cut = c1;
+                                        borrow reach as &qb in {
+                                            let (r1, c1) = read_file(heap, fs, buffer.bytes(cab), write, buffer.bytes(qb));
+                                            r = r1;
+                                            cut = c1;
+                                        }
                                     } else if is(buffer.bytes(nmb), "search_files") {
                                         buffer.drop(heap, r);
-                                        let (r3, c3) = search_files(heap, fs, buffer.bytes(cab));
-                                        r = r3;
-                                        cut = c3;
+                                        borrow reach as &qb in {
+                                            let (r3, c3) = search_files(heap, fs, buffer.bytes(cab), buffer.bytes(qb));
+                                            r = r3;
+                                            cut = c3;
+                                        }
                                     } else if write && is(buffer.bytes(nmb), "write_file") {
                                         if wrote >= writes_most() {
                                             r = buffer.append(heap, r, "error: no more writes in this run (8)");
                                         } else {
                                             wrote = wrote + 1;
                                             buffer.drop(heap, r);
-                                            let (r4, a4) = write_file(heap, fs, buffer.bytes(cab));
-                                            r = r4;
-                                            if a4 > 0 {
-                                                waits = waits + 1;
+                                            borrow reach as &qb in {
+                                                let (r4, a4) = write_file(heap, fs, buffer.bytes(cab), buffer.bytes(qb));
+                                                r = r4;
+                                                if a4 > 0 {
+                                                    waits = waits + 1;
+                                                }
                                             }
                                         }
                                     } else if is(buffer.bytes(nmb), "list_files") {
                                         buffer.drop(heap, r);
-                                        let (r2, c2) = list_files(heap, fs, buffer.bytes(cab));
-                                        r = r2;
-                                        cut = c2;
+                                        borrow reach as &qb in {
+                                            let (r2, c2) = list_files(heap, fs, buffer.bytes(cab), buffer.bytes(qb));
+                                            r = r2;
+                                            cut = c2;
+                                        }
                                     } else {
                                         // (the model is told, and may go on: it is not this program's refusal)
                                         r = buffer.append(heap, r, "error: there is no such tool");
@@ -1528,6 +1579,7 @@ pub fn run[&h, &g, &f, &i, &o, &k](heap: &!h Heap, args: &g Args, fs: &f Fs(""),
     }
     buffer.drop(heap, conv);
     buffer.drop(heap, tools);
+    buffer.drop(heap, reach);
     // where the key was held is written over before the program ends
     borrow mut key as &!kw in {
         tlsconn.wipe(contents(kw));

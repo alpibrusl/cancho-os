@@ -345,7 +345,12 @@ fn ends[&r](name: &r [byte], word: &static [byte]) -> [] bool {
 // write; 0 is to pass through a directory or to ask what a name is, which is also allowed above what is granted.
 // Anyone else, an owner, a reader or the console, is not asked: what they may do is the shell's to say.
 fn may[&s, &hd, &r](k: &!s [int], h: &!hd [int], dir: int, name: &r [byte], want: int) -> [] bool {
-    if k[4179] != 3 || k[26] == 0 {
+    // a model's loop (program 9) reads only what its line named with `--in` (docs/reach.md): under a person's key
+    // that is all it reads; under an agent's key it narrows the key's grants, if the line has one
+    let slot = k[table.running_at()] - 1;
+    let model = slot >= 0 && slot < table.entries() && k[table.entry_at(slot) + 2] == 9;
+    let person = k[4179] != 3 || k[26] == 0;
+    if person && !model {
         return true;
     }
     var yes = false;
@@ -354,15 +359,23 @@ fn may[&s, &hd, &r](k: &!s [int], h: &!hd [int], dir: int, name: &r [byte], want
         let n = table.pathed(h, dir, name, full);
         if n >= 0 && len(k) >= 4280 + keys.grant_room() {
             let gr = k[4280..4280 + keys.grant_room()];
-            if want == 0 {
+            if person {
+                yes = true;
+            } else if want == 0 {
                 yes = keys.covers(gr, 1, full[0..n]) || keys.reaches(gr, full[0..n]);
             } else {
                 yes = keys.covers(gr, want, full[0..n]);
+            }
+            if yes && model && want != 2 && (person || keys.has_reach(gr)) {
+                yes = keys.within(gr, full[0..n], false) || want == 0 && keys.within(gr, full[0..n], true);
             }
         }
     }
     if !yes {
         table.refuse(h, dir, name, want);
+    } else if model && want == 1 {
+        // what a model's loop read is in the record when it leaves, as what it was refused is
+        table.refuse(h, dir, name, 9);
     }
     return yes;
 }

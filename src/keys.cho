@@ -541,6 +541,92 @@ pub fn covers[&g, &p](gr: &g [int], want: int, path: &p [byte]) -> [] bool {
     return false;
 }
 
+// ---- a run's reach (docs/reach.md) ------------------------------------------------------------------------------
+// What a person named on a model's line with `--in`: kept with the grants as kind 6, which no word of KEYS.TXT makes
+// and `covers` does not read. A path as a grant has it; `.` is the whole disk, kept as a path of no bytes.
+
+// `text[from..to]` added to `gr` as a part of the reach. False if there is no room (four entries, the key's own grants
+// among them) or it is longer than a grant's path may be.
+pub fn reach_add[&t, &g](text: &t [byte], from: int, to: int, gr: &!g [int]) -> [] bool {
+    var a = from;
+    var b = to;
+    while a < b && int_of(text[a]) == 47 {
+        a = a + 1;
+    }
+    while b > a && int_of(text[b - 1]) == 47 {
+        b = b - 1;
+    }
+    if b - a == 1 && int_of(text[a]) == 46 {
+        b = a;
+    }
+    if len(gr) < 1 || gr[0] < 0 || gr[0] >= (len(gr) - 1) / 64 || b - a > 62 {
+        return false;
+    }
+    let base = 1 + gr[0] * 64;
+    gr[base] = 6;
+    gr[base + 1] = b - a;
+    var i = a;
+    while i < b {
+        gr[base + 2 + i - a] = int_of(text[i]);
+        i = i + 1;
+    }
+    gr[0] = gr[0] + 1;
+    return true;
+}
+
+pub fn has_reach[&g](gr: &g [int]) -> [] bool {
+    var e = 0;
+    while len(gr) > 0 && e < gr[0] && 1 + (e + 1) * 64 <= len(gr) {
+        if gr[1 + e * 64] == 6 {
+            return true;
+        }
+        e = e + 1;
+    }
+    return false;
+}
+
+// Is `path` in the reach (`above` false: it is a part of it, or under one), or a directory above a part of it
+// (`above` true), which may be passed through on the way there?
+pub fn within[&g, &p](gr: &g [int], path: &p [byte], above: bool) -> [] bool {
+    if len(gr) < 1 {
+        return false;
+    }
+    var from = 0;
+    var to = len(path);
+    while from < to && int_of(path[from]) == 47 {
+        from = from + 1;
+    }
+    while to > from && int_of(path[to - 1]) == 47 {
+        to = to - 1;
+    }
+    let m = to - from;
+    var e = 0;
+    while e < gr[0] && 1 + (e + 1) * 64 <= len(gr) {
+        let base = 1 + e * 64;
+        let n = gr[base + 1];
+        if gr[base] == 6 && n >= 0 && n <= 62 {
+            var shorter = n;
+            if m < n {
+                shorter = m;
+            }
+            var same = !above && n <= m || above && n > m;
+            var i = 0;
+            while i < shorter && same {
+                same = lower(gr[base + 2 + i]) == lower(int_of(path[from + i]));
+                i = i + 1;
+            }
+            if same && !above && (n == 0 || n == m || int_of(path[from + n]) == 47) {
+                return true;
+            }
+            if same && above && (m == 0 || gr[base + 2 + m] == 47) {
+                return true;
+            }
+        }
+        e = e + 1;
+    }
+    return false;
+}
+
 // Is `path` a directory above something that is granted? Then it may be passed through on the way there, and seen
 // to be a directory, without what else it holds being granted.
 pub fn reaches[&g, &p](gr: &g [int], path: &p [byte]) -> [] bool {

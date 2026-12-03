@@ -415,6 +415,8 @@ pub fn refusals_logged() -> [] int {
 // as `pathed` takes them; `want` 2 for a change, anything else for a reading. The same name refused again is counted
 // in its line, not written twice; past `refusals_logged()` different names, the rest are counted in one last line.
 // Kinds: 5 a reading refused, 6 a change refused, 8 the others; [1] is how many times.
+// `want` 9 is not a refusal: a name a model's loop read (docs/reach.md), kind 9, eight names of them and then one
+// line for the others (10), counted apart from the refusals.
 pub fn refuse[&hd, &r](h: &!hd [int], dir: int, name: &r [byte], want: int) -> [] int {
     let at = log_at();
     if at + 1 + connections_logged() * 68 > len(h) || h[at] < 0 || h[at] > connections_logged() {
@@ -426,6 +428,13 @@ pub fn refuse[&hd, &r](h: &!hd [int], dir: int, name: &r [byte], want: int) -> [
     var kind = 5;
     if want == 2 {
         kind = 6;
+    }
+    var rest = 8;
+    var most = refusals_logged();
+    if want == 9 {
+        kind = 9;
+        rest = 10;
+        most = 9;
     }
     region r {
         let full = alloc_slice[r](1400, byte_of(0));
@@ -464,10 +473,10 @@ pub fn refuse[&hd, &r](h: &!hd [int], dir: int, name: &r [byte], want: int) -> [
         var i = 0;
         while i < h[at] && !found && n > from {
             let e = at + 1 + i * 68;
-            if h[e] == 8 {
+            if h[e] == rest {
                 others = e;
             }
-            if h[e] == 5 || h[e] == 6 || h[e] == 8 {
+            if rest == 8 && (h[e] == 5 || h[e] == 6 || h[e] == 8) || rest == 10 && (h[e] == 9 || h[e] == 10) {
                 held = held + 1;
             }
             if h[e] == kind && h[e + 3] == n - from {
@@ -493,8 +502,8 @@ pub fn refuse[&hd, &r](h: &!hd [int], dir: int, name: &r [byte], want: int) -> [
                 h[e + 1] = 1;
                 h[e + 2] = 0;
                 h[e + 67] = 0;
-                if held + 1 >= refusals_logged() {
-                    h[e] = 8;
+                if held + 1 >= most {
+                    h[e] = rest;
                     let word = "others";
                     h[e + 3] = len(word);
                     var j = 0;
