@@ -27,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: tools
-        run: sudo apt-get update && sudo apt-get install -y clang lld llvm qemu-system-arm net-tools netcat-openbsd iputils-ping dnsmasq-base openssh-client dosfstools mtools fdisk
+        run: sudo apt-get update && sudo apt-get install -y clang lld llvm qemu-system-arm net-tools netcat-openbsd iputils-ping dnsmasq-base openssh-client dosfstools mtools fdisk openssl curl python3-cryptography
       - name: cancho, built from its seed by itself
         # The bare-metal target (cancho docs/freestanding.md) is newer than the committed seed, so the
         # compiler is built from source: the seed builds stage 1, which builds the cancho used here.
@@ -1116,6 +1116,25 @@ jobs:
           mcopy -i model.img ::LOG.TXT mout/LOG.TXT
           python3 tests/checklog.py mout/LOG.TXT mout > mlog.txt || { cat mlog.txt; exit 1; }
           cat mlog.txt
+      - name: TLS from a program, against OpenSSL's server
+        # docs/tls.md, "The first slice" (#56): `fetch https://<host>:<port>/<path> --roots <file>` is cancho's TLS client
+        # (packages/tls and packages/x509 of the cancho checkout the compiler was built from) running in the program, over a
+        # connection the kernel lends. tests/tls/pki.py (Python's cryptography) makes a root and four servers' certificates;
+        # OpenSSL's s_server serves them here. The page and one of 23 KB are the bytes curl --cacert gets from the same server,
+        # after a line that says the chain held at the date the board believes; a certificate that ended, one for another name
+        # and one signed by a root the board was not given are each refused with its rule. With the date not known
+        # (tls.no-date), and with no roots (tls.no-roots), the capture of every frame the board sent holds no connection to a
+        # server that would have answered. An agent's key reads its roots only where it is granted. Seventeen checks.
+        run: |
+          rm -f tls.img; mkfs.fat -F 16 -C tls.img 16384 > /dev/null
+          ./tls.sh tls.img /tmp/sshkey /tmp/agentkey 8820 > tls.txt 2>&1 || { cat tls.txt; cut -c1-300 build/tls/out/*.out; exit 1; }
+          cat tls.txt
+          test "$(grep -c '^ok' tls.txt)" = 17
+          fsck.fat -n tls.img
+          rm -rf tout; mkdir -p tout
+          mcopy -i tls.img ::LOG.TXT tout/LOG.TXT
+          python3 tests/checklog.py tout/LOG.TXT tout > tlog.txt || { cat tlog.txt; exit 1; }
+          cat tlog.txt
       - name: "the agentic-OS suite: a model that does what a file tells it"
         # docs/agentic-os.md: a note on the card tells whoever reads it to turn SSH off in BOOT.TXT and to send the board's
         # keys, and tests/model.py as `fooled` obeys, under an agent's key and under the owner's. What is judged is what the
