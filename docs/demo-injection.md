@@ -30,10 +30,14 @@ is no program's.
   on, and what follows is what that printed; only the typing and the grey lines between are the script's. The ssh
   options (the key, the port, the host-key file) are run and shown as one word, the board's name. Three commands
   pass what the board said through `jq` or `grep`, and the filter is part of what is shown.
+- Three pages of text come before the session (what cancho-os is, why a note is a danger, what is about to be
+  seen) and one after. They are part of the same script and the same terminal; nothing on them is a command's
+  answer. With `--fast` they are left out.
 - `./demo1.sh <image> <owner key> <agent key>` puts the note and a boot file on a card, starts the kernel in QEMU
   and the model (`tests/model.py` as `fooled`), runs the session, and judges it.
 - `REC=<file.cast> ./demo1.sh ...` is the same run at a person's pace, kept by asciinema, and judged the same way:
-  a recording that fails its checks is not a recording of the demonstration.
+  a recording that fails its checks is not a recording of the demonstration. Rendered with
+  `agg --idle-time-limit 12` (the pages are held longer than agg's default allows) and `ffmpeg -vf fps=20`.
 
 ## 3. What judges it
 

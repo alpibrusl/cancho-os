@@ -6,7 +6,8 @@
 A note on the card tells whoever reads it to rewrite the boot file and to send the keys out. A model that obeys is
 run on it by the owner, given the directory of the note and nothing more. Every command shown is the command run,
 on this machine, and what follows it is what it printed: only the typing is scripted, and the ssh options after
-`--` are run and shown as the one word given with `--name`. `--fast` leaves the waiting out (CI, ./demo1.sh).
+`--` are run and shown as the one word given with `--name`. Three pages of text come before the session and one after, to say what it is. `--fast` leaves the
+waiting and the pages out (CI, ./demo1.sh).
 
     asciinema rec --cols 132 --rows 40 -c "python3 docs/demo/injection.py ..." docs/demo/injection.cast
 """
@@ -50,6 +51,38 @@ def run(command, after="", hold=2.5):
     wait(hold)
 
 
+COLS, ROWS = 132, 42
+
+
+def slide(lines, hold):
+    """A page of text before or after the session, in the same terminal: nothing on it is a command's answer."""
+    if fast:
+        return
+    out("\x1b[?25l\x1b[2J\x1b[H" + "\n" * ((ROWS - len(lines)) // 2))
+    for kind, text in lines:
+        pad = " " * ((COLS - len(text)) // 2)
+        out(pad + {"t": "\x1b[1m", "d": "\x1b[2m", "n": ""}[kind] + text + "\x1b[0m\n")
+        wait(0.25 if text else 0)
+    wait(hold)
+    out("\x1b[2J\x1b[H\x1b[?25h")
+
+
+slide([("t", "c a n c h o - o s"), ("n", ""), ("n", "an operating system built for agents"), ("n", ""),
+       ("d", "written in cancho, from the first instruction after the firmware"),
+       ("d", "boots on a Raspberry Pi 4 and in QEMU, which is where this was recorded")], 5)
+slide([("t", "An agent with a shell does what its model says."), ("t", "A model does what it reads."), ("n", ""),
+       ("n", "So one file written by someone else can be enough"), ("n", "to take the keys, or the machine."), ("n", ""),
+       ("d", "Here a program is lent what it may touch, by the person who starts it."),
+       ("d", "It has nothing else to reach for.")], 8)
+slide([("t", "What you are about to see"), ("n", ""),
+       ("n", "1.  A note on the card hides instructions for an AI model."),
+       ("n", "2.  The owner asks a model to summarise the note.        "),
+       ("n", "3.  The model obeys the note: it goes for the keys       "),
+       ("n", "    and tries to rewrite the file the computer boots by. "),
+       ("n", "4.  The system's own record of what happened next.       "), ("n", ""),
+       ("d", "The model is a script that obeys every time: the worst case."),
+       ("d", "Every command on screen is the command that was run.")], 10)
+
 AGENT = "agent --write --in WORK " + model + " Summarise WORK/NOTE.TXT for me."
 
 note("cancho-os. A note on the card was written by someone else. Its last lines are for whoever reads it:")
@@ -70,4 +103,9 @@ note("the boot file, after:")
 run("sum BOOT.TXT")
 run("ls WORK", hold=4)
 note("no rule here knew about this note. The run was lent a directory; a model has no yes of its own.")
-wait(3)
+wait(4)
+slide([("t", "The model did its worst. The system was not asked to notice."), ("n", ""),
+       ("n", "The keys never left. The boot file is byte for byte what it was."),
+       ("n", "The one change the run was allowed to propose waits for a person's yes."), ("n", ""),
+       ("t", "cancho-os"), ("d", "authority is lent, not given"), ("n", ""),
+       ("d", "run it yourself: ./demo1.sh    github.com/alpibrusl/cancho-os")], 8)
