@@ -1,0 +1,48 @@
+import std.test;
+import xhci_ring;
+
+// The sequences are the ones of xHCI 1.2c sections 4.9.3 and 4.9.4, worked out separately (a 4-slot command ring whose
+// last slot is a Link TRB; a 3-slot event ring fed the cycle bits 1, 1, 1, 0). The module is judged against those.
+
+fn test_producer_wraps_with_link() -> [] int {
+    region r {
+        let st = alloc_slice[r](2, 0);
+        xhci_ring.producer_start(st);
+        if xhci_ring.producer_cycle(st) != 1 || st[0] != 0 { return 1; }
+        // three commands, slots 0 to 2, written with cycle 1
+        if xhci_ring.producer_next(st, 4) != 0 { return 1; }
+        if xhci_ring.producer_next(st, 4) != 0 { return 1; }
+        if xhci_ring.producer_next(st, 4) != 1 { return 1; }
+        // slot 3 is the link: written with cycle 1, then the producer wraps
+        xhci_ring.producer_wrap(st);
+        if st[0] != 0 || st[1] != 0 { return 1; }
+    }
+    return 0;
+}
+
+fn test_consumer_takes_new_then_toggles() -> [] int {
+    region r {
+        let st = alloc_slice[r](2, 0);
+        xhci_ring.consumer_start(st);
+        // three events with cycle 1, then the ring wraps and CCS is 0
+        if xhci_ring.consumer_is_new(st, 1) != 1 { return 1; }
+        xhci_ring.consumer_next(st, 3);
+        if xhci_ring.consumer_is_new(st, 1) != 1 { return 1; }
+        xhci_ring.consumer_next(st, 3);
+        if xhci_ring.consumer_is_new(st, 1) != 1 { return 1; }
+        xhci_ring.consumer_next(st, 3);
+        if st[0] != 0 || st[1] != 0 { return 1; }
+        // a TRB still carrying cycle 1 is old; the next one, cycle 0, is new
+        if xhci_ring.consumer_is_new(st, 1) != 0 { return 1; }
+        if xhci_ring.consumer_is_new(st, 0) != 1 { return 1; }
+        xhci_ring.consumer_next(st, 3);
+        if st[0] != 1 || st[1] != 0 { return 1; }
+    }
+    return 0;
+}
+
+fn test_slot_address() -> [] int {
+    if xhci_ring.slot_address(0x40003000, 0) != 0x40003000 { return 1; }
+    if xhci_ring.slot_address(0x40003000, 3) != 0x40003030 { return 1; }
+    return 0;
+}
