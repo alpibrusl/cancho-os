@@ -493,7 +493,23 @@ both backends). The server is `tests/tls/echo.py`, Python's `ssl`, which keeps e
 4. **The secret** is in the request the server got and in nothing else: not in what the board said over SSH or on
    its console, not in the record, not in the frames QEMU kept, not in one sector of the card's image.
 
-**Not shown**: the service itself and anything on a board (next); an answer that is chunked or compressed, which
+**On the real Pi 4, against the service** (2026-12-03, one board, one session, 0.0.79 built with cancho's own backend,
+started from the card; the board's Ethernet through a second machine as before). The body, a request of 249 bytes for
+Anthropic's Messages API, was sent with `put`; the three header lines, the owner's key among them, were given as
+input over SSH and were not on the card:
+
+```
+ssh board 'fetch https://api.anthropic.com/v1/messages --roots ROOTS.PEM --post MSG2.TXT --header-in' < the three lines
+tls: api.anthropic.com showed a chain to a root of ROOTS.PEM that held at 2026-12-03 08:31:03 UTC, the date the board believes; handshake 85 ms
+HTTP/1.1 200 OK
+```
+
+and the model's answer in the body, unchunked: "Hello, cancho-os owner. Your bare-metal Pi 4 has reached me." (66 tokens
+asked, 104 answered). A first request with room for 64 tokens was answered 200 too, with no text: the model had used
+them. The key is not in what the board answered either time. Not checked on the board: the card and the record were
+not searched for the key there (searching would put it in a line); that is what the test in QEMU does.
+
+**Not shown**: an answer that is chunked or compressed, which
 `fetch` gives as it came; a header line folded or longer than fits; that the SSH engine's own buffers no longer hold
 the input once it is read (they are not written over; only the kernel's staging copy and the program's are); the
 console as the way in, where what is typed is echoed; a body larger than 65,535 bytes.
