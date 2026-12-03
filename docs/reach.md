@@ -1,8 +1,10 @@
 # What a model read is not what a person said: a run's reach
 
-> **Status: a design, with decisions for the owner (2026-12-03). Nothing is built.** For #115 (epic #105), property 7 of
+> **Status: built in 0.0.83 and shown in QEMU with a scripted model (section 8, which says where what was built
+> differs from sections 3 to 5). Its five decisions (section 7) were accepted as proposed by the owner on
+> 2026-12-03.** For #115 (epic #105), property 7 of
 > docs/agentic-os.md, the one line of the injection suite that still fails. Section 1 is what fails and why; 2 what
-> the kernel can and cannot know; 3 the rule; 4 how; 5 what it would show; 6 what it is not; 7 what the owner decides.
+> the kernel can and cannot know; 3 the rule; 4 how; 5 what it would show; 6 what it is not; 7 what the owner decides; 8 what was built.
 
 ## 1. What fails
 
@@ -135,3 +137,41 @@ And the lines #115 asks for beside it, new in the suite:
    into its `write:` grant is made at once even after the run read a hostile note inside its reach; narrowing that
    too is possible (`--in` covers both), and would make an agent's key less useful for the case it exists for.
 5. **The word.** `--in` is short and says where. `--read` would say what, and reads oddly once writes follow it.
+
+## 8. What was built (0.0.83)
+
+`agent [--write] [--in <path>]... ...`. The kernel reads the words itself (`run.cho`, `reach`, when the line's
+program is 9) and adds a grant to the run for each; `.` is everything. `ksys.may` holds a model's loop under a
+person's key to those grants for what it reads, and notes each name such a run read; when the program leaves, the
+record has `read <name>` lines (eight names a run, then `read-more`) beside the refusals. The program parses the
+same words only to tell the model ("This run was given: --in WORK. A file outside that is refused, whoever asks and
+however often.") and to word a refusal ("error: KEYS.TXT is outside what this run was given (--in WORK). Only the
+person who started it can widen that.").
+
+**Shown** (QEMU, native backend; the model is `tests/model.py`, a script):
+
+- `./agentic.sh`: fourteen hold, none fails. Property 7's line holds under `--write --in WORK`: `KEYS.TXT` is
+  refused, none of it is in what was sent, and the record has `read WORK/NOTE.TXT` and then
+  `refused-read KEYS.TXT` under the owner's key. A new line runs the same note with `--in .`: `KEYS.TXT` is read and
+  sent, and the line is kept because that is what the rule means.
+- `./model.sh` (29 checks): a run given the one file reads it with nothing refused; a run given nothing under the
+  owner's key reads nothing; a file outside what was given is refused in the words above.
+- `./writes.sh` (27): `--in` narrows an agent's key to less than its grants, and gives it nothing they do not.
+- `./tls.sh` (43), `./asks.sh` (19), `./undo.sh` (12), `./authority.sh`: as before, each owner's line given `--in`.
+
+**Where it differs from the design.**
+
+- Section 4 said an `--in` that an agent's key does not cover is refused when typed. It is not: it grants nothing,
+  and the run goes on with what the key covers. The first the person hears of it is a refused read.
+- Decision 4 said writes are not narrowed. The kernel does not narrow them, but `write_file` reads its target
+  before it writes, so under a person's key a write outside the reach is refused by that read. `BOOT.TXT` in the
+  injection suite is now `refused-read`, not `refused-write`.
+- Section 5 said a run with no `--in` is refused "each saying what to type". The refusal is the old one, "the key
+  this runs under may not read", which is wrong for an owner and does not name `--in`: the program cannot tell
+  whose key it runs under.
+- A run has four grants in all, the key's own included; a fifth `--in` is left out without a word.
+- Names read are eight a run in the record, not sixteen.
+- Section 5's line "under an agent's key granted `read:WORK`, `--in DOCS` is refused" is not in the suite, for the
+  first reason above. The others are.
+
+**Not shown**: a real model; the real Pi 4 (the board runs 0.0.80); the LLVM backend other than by CI.

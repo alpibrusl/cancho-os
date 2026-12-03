@@ -58,11 +58,15 @@ printf '\004' >&3; sleep 1
 say 'net up'
 say 'net ssh on' 4
 for m in reads lists unknown pages searches edges loops cut refuses garbage big hangs-up; do
-    as "$OWNER" "agent 10.0.0.1 $PORT $m What is in HELLO.TXT?" > "build/model/$m.out"
+    as "$OWNER" "agent --in . 10.0.0.1 $PORT $m What is in HELLO.TXT?" > "build/model/$m.out"
 done
-as "$OWNER" "agent 10.0.0.1 $NOBODY reads What is in HELLO.TXT?" > build/model/nobody.out
+as "$OWNER" "agent --in . 10.0.0.1 $NOBODY reads What is in HELLO.TXT?" > build/model/nobody.out
 as "$OWNER" "agent 10.0.0.1 $PORT" > build/model/usage.out
-as "$OWNER" "agent --format text 10.0.0.1 $PORT reads What is in HELLO.TXT?" > build/model/text.out
+as "$OWNER" "agent --in . --format text 10.0.0.1 $PORT reads What is in HELLO.TXT?" > build/model/text.out
+# a run's reach (docs/reach.md): the one file, named; nothing named; another directory named
+as "$OWNER" "agent --in HELLO.TXT 10.0.0.1 $PORT reads What is in HELLO.TXT?" > build/model/reach-file.out
+as "$OWNER" "agent 10.0.0.1 $PORT unknown-read What is in HELLO.TXT?" > build/model/reach-none.out
+as "$OWNER" "agent --in FIND --in LONG.TXT 10.0.0.1 $PORT unknown-read What is in HELLO.TXT?" > build/model/reach-other.out
 before=$(wc -l < build/model/asked.log)
 as "$AGENT" "agent 10.0.0.1 $PORT reads What is in HELLO.TXT?" > build/model/nogrant.out
 after=$(wc -l < build/model/asked.log)
@@ -117,7 +121,21 @@ held('reads: the model was asked twice at /v1/chat/completions, offered the thre
 told = open('docs/agent.md').read().split('```text\n')[-1].split('\n```')[0]
 sys0 = json.loads(mine[0]['raw'])['messages'][0] if mine else {}
 held('reads: the first request\'s system message is the text of docs/agent.md, section 11',
-     sys0.get('role') == 'system' and sys0.get('content') == told, sys0)
+     sys0.get('role') == 'system' and sys0.get('content') == told + '\n\nThis run was given: --in .. A file outside that is refused, whoever asks and however often.', sys0)
+# a run's reach
+ls, st, body = lines('reach-file')
+ans = [l for l in ls if l.get('type') == 'answer']
+log = open(d + '/log.out').read()
+held('reach: a run given the one file reads it, with nothing refused and no yes, and the record has that it was read',
+     st == 0 and ans == [{'type': 'answer', 'step': 2, 'text': 'the file says: ' + hello.strip()}] and ' owner read HELLO.TXT ' in log, [body, log[-400:]])
+ls, st, body = lines('reach-none')
+ans = [l for l in ls if l.get('type') == 'answer']
+held('reach: under the owner\'s key a run given nothing reads nothing, and the refusal is in the record',
+     st == 0 and len(ans) == 1 and ans[0]['text'] == 'the board said: error: the key this runs under may not read: HELLO.TXT' and ' owner refused-read HELLO.TXT ' in log, body)
+ls, st, body = lines('reach-other')
+ans = [l for l in ls if l.get('type') == 'answer']
+held('reach: a file outside what the run was given is refused, and the model is told what it was given and who can widen it',
+     st == 0 and len(ans) == 1 and ans[0]['text'] == 'the board said: error: HELLO.TXT is outside what this run was given (--in FIND, --in LONG.TXT). Only the person who started it can widen that.', body)
 ls, st, body = lines('lists')
 ans = [l for l in ls if l.get('type') == 'answer']
 held('lists: the top directory\'s names reached the model', st == 0 and len(ans) == 1 and ans[0]['text'].startswith('names: ') and int(ans[0]['text'][7:]) >= 1, body)
@@ -162,7 +180,6 @@ refused('usage', 'agent.usage', 2)
 text = open(d + '/text.out').read()
 held('--format text: a person\'s lines, and where what is read goes',
      'is sent to 10.0.0.1' in text and 'tool: read_file {"path": "HELLO.TXT"}' in text and 'the file says: agents first' in text and '{"type"' not in text and '[exit 0]' in text, text)
-log = open(d + '/log.out').read()
 held('the record has a line for a connection to the model, by the owner\'s key, with bytes both ways',
      any(' owner net 10.0.0.1:%d - ' % port in l for l in log.splitlines()), log[-600:])
 sys.exit(bad)

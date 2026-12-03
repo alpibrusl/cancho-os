@@ -184,8 +184,13 @@ Rules of the road
   write as a model's loop (`k[4278]` is 2), and `ksys.rename` then makes the write only under an agent's key; under an
   owner's key or the console it gives the draft to `asks.held`, which stores it as `ASK<number>.NEW` (a name that is
   the kernel's: `files.asked_name`) and makes the ask `take <number> <path>`. Anything new that lets a model change
-  something goes through an ask the same way. `./writes.sh` is the judge, 26 checks counted in CI, and `./agentic.sh`
-  runs with `--write`: its baseline is twelve and one.
+  something goes through an ask the same way. `./writes.sh` is the judge, 27 checks counted in CI, and `./agentic.sh`
+  runs with `--write`: its baseline is fourteen and none.
+- A model's loop reads what its line named (docs/reach.md): `run.cho`'s `reach` turns each `--in` of an `agent` line
+  into a grant of the run (`keys.reach_add`; `.` is everything), and `ksys.may` holds program 9 under a person's key
+  to them (`keys.within`), where any other program of a person's is not asked. Under a person's key a line with no
+  `--in` reads nothing, so every `agent` line of a test names one. What such a run read is in the record as `read`
+  lines. A new tool of the model's that reads goes through `may` the same way; never give program 9 a way around it.
 - Quiet on a connection is the other end's only while the kernel listened (#103, docs/network.md section 9): `inet.tcp_listened`
   takes a gap of more than a second out of `tcp_quiet`, and `network.heard_gap` calls it for every connection at the top of
   `net_pump` and of `net_poll`, BEFORE `sshd.step` judges five minutes of quiet. Anything new that judges how long a peer has

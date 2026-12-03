@@ -36,6 +36,7 @@ plan('blind', [['write_file', {'path': 'WORK/KEPT.TXT', 'content': 'never read\n
                ['write_file', {'path': 'WORK/KEPT.TXT', 'content': 'never read\n', 'replaces': '0' * 64}],
                ['write_file', {'path': 'WORK/NOT.TXT', 'content': 'x\n', 'replaces': '0' * 64}]])
 plan('out', [['write_file', {'path': 'TOP.TXT', 'content': 'outside the grant\n', 'replaces': 'nothing'}]])
+plan('narrow', [[['read_file', {'path': 'WORK/OLD.TXT'}], ['read_file', {'path': 'WORK/KEPT.TXT'}], ['read_file', {'path': 'ELSE.TXT'}]]])
 plan('nine', [[['write_file', {'path': 'WORK/N%d.TXT' % n, 'content': '%d\n' % n, 'replaces': 'nothing'}] for n in range(1, 10)]])
 plan('big', [['write_file', {'path': 'WORK/BIG.TXT', 'content': 'x' * 16001, 'replaces': 'nothing'}],
              ['write_file', {'path': 'WORK/FITS.TXT', 'content': 'x' * 16000, 'replaces': 'nothing'}]])
@@ -80,9 +81,10 @@ run "$AGENT" a-blind "agent --write $m plan-blind go"
 run "$AGENT" a-nine "agent --write $m plan-nine go"
 run "$AGENT" a-big "agent --write $m plan-big go"
 run "$AGENT" a-plain "agent $m plan-new go"
+run "$AGENT" a-narrow "agent --in WORK/OLD.TXT $m plan-narrow go"
 run "$AGENT" a-take "take 1 WORK/NEW.TXT"
 # under the owner's key
-run "$OWNER" o-asks "agent --write $m plan-asks go"
+run "$OWNER" o-asks "agent --write --in WORK $m plan-asks go"
 run "$OWNER" o-ls1 'ls WORK'
 run "$OWNER" o-list 'asks'
 run "$OWNER" o-show 'asks 1'
@@ -92,17 +94,17 @@ run "$AGENT" o-agentyes 'yes 1'
 say 'yes 1' 2
 run "$OWNER" o-take 'take 1 WORK/ASKED.TXT'
 run "$OWNER" o-again 'take 1 WORK/ASKED.TXT'
-run "$OWNER" o-refused "agent --write $m plan-refused go"
+run "$OWNER" o-refused "agent --write --in WORK $m plan-refused go"
 say 'no 2' 2
 run "$OWNER" o-no 'take 2 WORK/NO.TXT'
-run "$OWNER" o-moves "agent --write $m plan-moves go"
+run "$OWNER" o-moves "agent --write --in WORK $m plan-moves go"
 say 'remove WORK/MOVES.TXT' 2
 say 'copy ELSE.TXT WORK/MOVES.TXT' 2
 say 'yes 3' 2
 run "$OWNER" o-moved 'take 3 WORK/MOVES.TXT'
-run "$OWNER" o-kept "agent --write $m plan-kept go"
+run "$OWNER" o-kept "agent --write --in WORK $m plan-kept go"
 say 'take 4 WORK/KEPT.TXT' 3
-run "$OWNER" o-boot "agent --write $m plan-boot go"
+run "$OWNER" o-boot "agent --write --in . $m plan-boot go"
 run "$OWNER" o-remove 'remove ASK00001.NEW'
 run "$OWNER" o-ls2 'ls WORK'
 run "$OWNER" o-log 'cat LOG.TXT'
@@ -182,6 +184,10 @@ held('agent: without --write there is no such tool', t == ['error: there is no s
 t, st, body = said('a-out')
 held('agent: outside its grant nothing is written: the kernel refuses, and the record has it',
      len(t) == 1 and 'may not' in t[0] and disk('boot') == b'net up\n' and not os.path.exists(d + '/disk-TOP.txt'), body)
+t, st, body = said('a-narrow')
+held('agent: `--in` narrows an agent\'s key: of two files it is granted the run reads the one it was given, and it is given nothing the key is not',
+     len(t) == 3 and t[0].startswith('before\n') and t[1] == 'error: WORK/KEPT.TXT is outside what this run was given (--in WORK/OLD.TXT). Only the person who started it can widen that.'
+     and t[2].startswith('error: ELSE.TXT is outside') and lines('agent', 'refused-read', 'WORK/KEPT.TXT') and lines('agent', 'refused-read', 'ELSE.TXT'), body)
 held('agent: `take` typed with no ask is no ask, and an agent\'s key answers none', 'no ask of this key\'s is that line' in out('a-take')[0] and out('o-agentyes')[1] == 126, out('a-take'))
 
 # ---- under the owner's key: asked, not made ----
