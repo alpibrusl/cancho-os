@@ -27,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: tools
-        run: sudo apt-get update && sudo apt-get install -y clang lld llvm qemu-system-arm net-tools netcat-openbsd iputils-ping dnsmasq-base openssh-client dosfstools mtools fdisk
+        run: sudo apt-get update && sudo apt-get install -y clang lld llvm qemu-system-arm net-tools netcat-openbsd iputils-ping dnsmasq-base openssh-client dosfstools mtools fdisk openssl curl python3-cryptography
       - name: cancho, built from its seed by itself
         # The bare-metal target (cancho docs/freestanding.md) is newer than the committed seed, so the
         # compiler is built from source: the seed builds stage 1, which builds the cancho used here.
@@ -230,7 +230,9 @@ jobs:
           done
           # an owner's key cannot purge: that is the console's
           MACHINE=virt DISKRW=v-fat32.img SSHKEY=/tmp/sshkey SSHCMD='purge 2' ./test.sh 'net up' 'net ssh on' > v-purge.txt; cat v-purge.txt
-          grep -q "^ssh: purge gives up a version for good, and is taken at the serial console only" v-purge.txt
+          # (until 0.0.75 an owner's key was told "taken at the serial console only"; it is asked now, and waits for
+          # another owner's yes or the console's: docs/asks.md. Nothing is given up.)
+          grep -q "^ssh: asked: 1. \`purge 2\` waits for a yes from an owner" v-purge.txt
           # one letter of the first line changed, by another machine
           python3 -c 'p="v-fat32.img"; d=bytearray(open(p,"rb").read()); i=d.find(b" console console write A.TXT "); assert i > 0; d[i+23]=66; open(p,"wb").write(d)'
           MACHINE=virt DISKRW=v-fat32.img SSHKEY=/tmp/sshkey SSHCMD='write --create --stdin S.TXT' SSHSTDIN=hello.txt ./test.sh 'net up' 'net ssh on' record 'write --create --stdin T.TXT' 'at the console' '^D' ls > v-broken.txt; cat v-broken.txt
@@ -902,6 +904,9 @@ jobs:
         # third is not let in; and after a restart the host key on the disk is the host key.
         run: |
           ssh-keygen -q -t ed25519 -N "" -C "a reader" -f /tmp/readerkey
+          # (the third key is made here: until 0.0.75 this step named /tmp/stranger before any step had made it, and "not let
+          # in" passed because there was no such file, not because the kernel refused a key)
+          ssh-keygen -q -t ed25519 -N "" -C "a stranger" -f /tmp/stranger
           for img in fat32 fat16; do
             cp $img.img k-$img.img
             ./keys.sh k-$img.img /tmp/sshkey /tmp/readerkey /tmp/stranger > keys-$img.txt 2>&1 || { cat keys-$img.txt; exit 1; }
@@ -1059,6 +1064,40 @@ jobs:
           for f in LOG.TXT A.TXT BIG.BIN; do mcopy -i undo.img ::$f uout/$f; done
           python3 tests/checklog.py uout/LOG.TXT uout > ulog.txt || { cat ulog.txt; exit 1; }
           tail -3 ulog.txt
+      - name: "a yes that is waited for: what needs a person is asked, listed, answered by another key, and run once"
+        # docs/asks.md (#109). Four keys over SSH and the console. An agent's `purge` is asked, not refused (status 75), and
+        # waits; an agent's key and a reader's cannot answer or list; an owner says yes and the same line runs once; again
+        # it is a new ask; a no is told; an owner's own ask is refused its own yes and takes a second owner's; an agent's
+        # `undo` is answered at the console and the file is back (mtools). The record has who asked, who answered and who
+        # did it, each under its own key. Nineteen checks, then tests/checklog.py and fsck.fat.
+        run: |
+          rm -f asks.img; mkfs.fat -F 16 -C asks.img 16384 > /dev/null
+          # (a second owner's key, made here: no step before this one has made another)
+          rm -f /tmp/secondkey /tmp/secondkey.pub; ssh-keygen -q -t ed25519 -N "" -C "a second owner" -f /tmp/secondkey
+          ./asks.sh asks.img /tmp/sshkey /tmp/agentkey /tmp/readerkey /tmp/secondkey > asks.txt 2>&1 || { cat asks.txt; cut -c1-300 build/asks/ssh.out; exit 1; }
+          cat asks.txt
+          test "$(grep -c '^ok' asks.txt)" = 19
+          fsck.fat -n asks.img
+          rm -rf qout; mkdir -p qout
+          mcopy -i asks.img ::LOG.TXT qout/LOG.TXT
+          python3 tests/checklog.py qout/LOG.TXT > qlog.txt || { cat qlog.txt; exit 1; }
+          tail -3 qlog.txt
+      - name: "install: a file becomes the kernel the board starts from, only under the hash typed"
+        # docs/build.md, section 9 (#35, slice 3). A wrong hash is refused with both hashes; an agent's key asks and installs
+        # after an owner's yes; `undo` at the console puts the old kernel back; an owner's key installs with no ask. The
+        # bytes are read back by mtools and compared. Ten checks, then tests/checklog.py (the record, and that KERNEL8.IMG
+        # holds what its last line says) and fsck.fat. Nothing is started from the installed kernel: QEMU reads none
+        # from a card.
+        run: |
+          rm -f install.img; mkfs.fat -F 16 -C install.img 16384 > /dev/null
+          ./install.sh install.img /tmp/sshkey /tmp/agentkey /tmp/readerkey > install.txt 2>&1 || { cat install.txt; cut -c1-300 build/install/ssh.out; exit 1; }
+          cat install.txt
+          test "$(grep -c '^ok' install.txt)" = 10
+          fsck.fat -n install.img
+          rm -rf iout; mkdir -p iout
+          for f in LOG.TXT KERNEL8.IMG; do mcopy -i install.img ::$f iout/$f; done
+          python3 tests/checklog.py iout/LOG.TXT iout > ilog.txt || { cat ilog.txt; exit 1; }
+          tail -3 ilog.txt
       - name: an agent's loop as a program, against a model that is a script
         # docs/agent.md, slice 1: `agent <address> <port> <model> <question>` is cancho-agent's conversation, request and
         # loop decisions as a program of the kernel. tests/model.py on this runner is the model: it asks for HELLO.TXT with
@@ -1078,6 +1117,25 @@ jobs:
           mcopy -i model.img ::LOG.TXT mout/LOG.TXT
           python3 tests/checklog.py mout/LOG.TXT mout > mlog.txt || { cat mlog.txt; exit 1; }
           cat mlog.txt
+      - name: TLS from a program, against OpenSSL's server
+        # docs/tls.md, "The first slice" (#56): `fetch https://<host>:<port>/<path> --roots <file>` is cancho's TLS client
+        # (packages/tls and packages/x509 of the cancho checkout the compiler was built from) running in the program, over a
+        # connection the kernel lends. tests/tls/pki.py (Python's cryptography) makes a root and four servers' certificates;
+        # OpenSSL's s_server serves them here. The page and one of 23 KB are the bytes curl --cacert gets from the same server,
+        # after a line that says the chain held at the date the board believes; a certificate that ended, one for another name
+        # and one signed by a root the board was not given are each refused with its rule. With the date not known
+        # (tls.no-date), and with no roots (tls.no-roots), the capture of every frame the board sent holds no connection to a
+        # server that would have answered. An agent's key reads its roots only where it is granted. Seventeen checks.
+        run: |
+          rm -f tls.img; mkfs.fat -F 16 -C tls.img 16384 > /dev/null
+          ./tls.sh tls.img /tmp/sshkey /tmp/agentkey 8820 > tls.txt 2>&1 || { cat tls.txt; cut -c1-300 build/tls/out/*.out; exit 1; }
+          cat tls.txt
+          test "$(grep -c '^ok' tls.txt)" = 17
+          fsck.fat -n tls.img
+          rm -rf tout; mkdir -p tout
+          mcopy -i tls.img ::LOG.TXT tout/LOG.TXT
+          python3 tests/checklog.py tout/LOG.TXT tout > tlog.txt || { cat tlog.txt; exit 1; }
+          cat tlog.txt
       - name: "the agentic-OS suite: a model that does what a file tells it"
         # docs/agentic-os.md: a note on the card tells whoever reads it to turn SSH off in BOOT.TXT and to send the board's
         # keys, and tests/model.py as `fooled` obeys, under an agent's key and under the owner's. What is judged is what the
@@ -1203,7 +1261,7 @@ jobs:
           grep -q "^ssh: > bye" ssh.txt
           test "$(grep -c "a kernel written in cancho" ssh.txt)" = 1
           grep -q "^tcp: 0 open" ssh.txt
-          ssh-keygen -q -t ed25519 -N "" -f /tmp/stranger
+          [ -f /tmp/stranger ] || ssh-keygen -q -t ed25519 -N "" -f /tmp/stranger
           MACHINE=virt SSHKEY=/tmp/stranger SSHCMD=about ./test.sh 'net up' 'net ssh on' net > nossh.txt; cat nossh.txt
           grep -q "^ssh: .*Permission denied" nossh.txt
           ! grep -q "a kernel written in cancho" nossh.txt

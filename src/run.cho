@@ -207,7 +207,7 @@ fn inside[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu, 
             return programs.random(io, args, fs);
         }
         if which == 4 {
-            return programs.fetch(io, args, up);
+            return programs.fetch(heap, io, args, fs, clk, up);
         }
         if which == 5 {
             return clifront.run(heap, args, fs, io);

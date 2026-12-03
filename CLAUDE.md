@@ -160,7 +160,13 @@ Rules of the road
   refusal of that kind calls it too, and never writes the record while the program runs. `undo <line>` (`src/undo.cho`,
   docs/undo.md, `./undo.sh`, twelve checks) puts a file's change back with the shell's own `remove` and `copy`, only while the
   file still holds what the line wrote: a NEW kind of change must leave what undo needs (a version, the hash of what was
-  written) or be said not to be undoable. `src/kernel.cho` is at 1,981 lines of the rule's 2,000: a new command goes in a module. Its memory begins at `user.placed(at)`, a
+  written) or be said not to be undoable. What needs a person's yes is asked, not refused (`src/asks.cho`, docs/asks.md, `./asks.sh`, nineteen checks): `asks.gate` sees
+  every line that comes over SSH under a key before the shell judges it; a NEW askable line is added in `askable` and run there
+  once its yes is used, and what it changes must be recorded under the key that typed it, never the console. Asks live in the
+  kernel's memory (`table.asks_at`), not on the disk. `install PATH SHA256` (`src/install.cho`, docs/build.md section 9,
+  `./install.sh`, ten checks) makes a file `KERNEL8.IMG` only under the hash typed, through `files.store_as`; it has not been
+  started from on any board, and QEMU cannot show that. `src/kernel.cho` is at 1,985 lines of the rule's 2,000: a new command goes
+  in a module. Its memory begins at `user.placed(at)`, a
   whole 2 MB: the tables' entries are only right for that.
 - What this kernel is measured against (docs/agentic-os.md, epic #105): seven properties, and a suite that prints one line a
   property, `holds` or `FAILS`. `./agentic.sh` is its injection part: a model that obeys a hostile note. It exits 0 when its
