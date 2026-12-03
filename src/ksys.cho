@@ -2,6 +2,7 @@ edition 14;
 
 module ksys;
 
+import asks;
 import base;
 import disk;
 import fat;
@@ -1141,6 +1142,10 @@ pub fn rename[&mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr, &nw
             if !boot && (!files.put_name(full, 0, n) || files.tool_kept(full, 0, n)) {
                 table.refuse(h, 0 - 1, full[0..n], 2);
                 answer = 0 - 13;
+            } else if k[4278] == 2 && (k[26] == 0 || k[4179] != 3) {
+                // a model's loop under a person's key: not written, held for a yes (asks.cho, docs/agent-write.md)
+                answer = asks.held(con, vio, dma, stage, k, full[0..n], h[table.draft() + 1]);
+                h[table.draft()] = 0;
             } else {
                 // who: a key over SSH while a line from the network is being run, else the console
                 var who = 0;

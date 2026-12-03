@@ -174,12 +174,18 @@ Rules of the road
   section 3 of the document in the same commit. Judges are never the agent's own account: the disk, the frames, the record.
 - An agent's loop as a program (docs/agent.md): program 9, `agent`, is `src/agentprog.cho` over cancho-agent's `msg`, `openai`
   and `agent` modules, which build.sh copies from `AGENT` (default `../cancho-agent`; CI pins `AGENT_REF`) into `build/agent`.
-  It reads and connects out and writes nothing: keep its row that way, and any tool that changes something is a decision of the
-  owner's first (docs/agent.md, decision 5). What a tool reads is sent to the model's machine, and its first line says so.
+  It reads and connects out; it writes only when its line begins `agent --write`, and then as the next point says
+  (decision 5 of docs/agent.md was reopened on 2026-12-03). What a tool reads is sent to the model's machine, and its first line says so.
   `./model.sh` with `tests/model.py`, a model that is a script, is the judge; its 26 checks are counted in CI.
   Its tools are `read_file` (lines `from` to `to`, 3,000 bytes a call, whole lines, the next line said when cut), `list_files`
   and `search_files` (a literal text, 40 lines): written in the program over `Fs`, until a program can call cancho-tools' own
   (docs/agent-tools.md).
+- A model never writes with a person's authority (docs/agent-write.md): `agent --write` lends the program the means to
+  write as a model's loop (`k[4278]` is 2), and `ksys.rename` then makes the write only under an agent's key; under an
+  owner's key or the console it gives the draft to `asks.held`, which stores it as `ASK<number>.NEW` (a name that is
+  the kernel's: `files.asked_name`) and makes the ask `take <number> <path>`. Anything new that lets a model change
+  something goes through an ask the same way. `./writes.sh` is the judge, 26 checks counted in CI, and `./agentic.sh`
+  runs with `--write`: its baseline is twelve and one.
 - Quiet on a connection is the other end's only while the kernel listened (#103, docs/network.md section 9): `inet.tcp_listened`
   takes a gap of more than a second out of `tcp_quiet`, and `network.heard_gap` calls it for every connection at the top of
   `net_pump` and of `net_poll`, BEFORE `sshd.step` judges five minutes of quiet. Anything new that judges how long a peer has

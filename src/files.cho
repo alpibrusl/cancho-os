@@ -182,10 +182,32 @@ fn word[&r](text: &r [byte], from: int, n: int) -> [] int {
     return i;
 }
 
+// Is `text[from..to]` a name a model's write waits under for a person's yes (asks.cho, docs/agent-write.md)?
+// `ASK`, five digits, `.NEW`, at the top. Written by the kernel alone: what a person said yes to must be what is taken.
+pub fn asked_name[&r](text: &r [byte], from: int, to: int) -> [] bool {
+    if to - from != 12 || from < 0 || to > len(text) {
+        return false;
+    }
+    let shape = "ASK00000.NEW";
+    var i = 0;
+    while i < 12 {
+        let c = int_of(text[from + i]);
+        if i >= 3 && i < 8 {
+            if c < '0' || c > '9' {
+                return false;
+            }
+        } else if c != int_of(shape[i]) && c != (int_of(shape[i]) | 32) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
 // The names the shell does not write, add to, copy onto or remove: the host key, the directory the versions
 // are kept in, the record, and the programs a person approved (`approve` alone writes that: docs/manifest.md).
 fn kept_name[&r](text: &r [byte], from: int, to: int) -> [] bool {
-    return secret(text, from, to) || fat.named("OLD", 3, text, from, to) || fat.named("LOG.TXT", 7, text, from, to) || fat.named("APPROVED.TXT", 12, text, from, to);
+    return asked_name(text, from, to) || secret(text, from, to) || fat.named("OLD", 3, text, from, to) || fat.named("LOG.TXT", 7, text, from, to) || fat.named("APPROVED.TXT", 12, text, from, to);
 }
 
 // Is `text[from..to]` a file the board starts from? The firmware reads these before any kernel runs, and a

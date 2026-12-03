@@ -36,7 +36,9 @@ could have said yes.
 | `undo <line>` (docs/undo.md) | an agent's key | an owner's key or the console (they still need no ask) |
 | `install <path> <sha256>` (docs/build.md, section 9; since 0.0.76) | an agent's key | an owner's key or the console (they still need no ask) |
 
-Both run, once the yes is there, as the line would at the console, and the record's lines for what they change carry the
+| `take <number> <path>` (docs/agent-write.md; since 0.0.82) | made by the kernel for a model's write under a person's key, never typed first; run by the key that asked | — |
+
+They run, once the yes is there, as the line would at the console, and the record's lines for what they change carry the
 asker's key and role. Nothing else is askable yet: a line of any other kind typed by an agent's key is refused as
 before. `approve` is the next (it needs its own check of who is asking taken out of it).
 

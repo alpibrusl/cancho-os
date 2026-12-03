@@ -377,3 +377,12 @@ happened.
 **Not shown**: a real model using them (only the script has); the real Pi 4; a search under a key that may not read
 the path (the code answers `error: the key this runs under may not read`, and no check asks it). **Known and accepted for now**:
 these are a second implementation of what cancho-tools' `peek` and `seek` do, and can come to differ from them.
+
+## 14. A tool that writes (2026-12-03, 0.0.82)
+
+Decision 5 ("no tool of the model's changes anything") was reopened by the owner on 2026-12-03: docs/agent-write.md
+is the design and what was built. With `agent --write` the model has `write_file`; under an agent's key that is
+granted the name the write is made at once and can be undone, and under a person's key it is an ask that a person
+answers. In such a run the sentence of section 11 "You have no tool that changes anything on this computer." is
+replaced by one that says what `write_file` does and what "asked" means; without `--write` the text is section 11's,
+byte for byte, as `./model.sh` checks.
