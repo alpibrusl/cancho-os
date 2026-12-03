@@ -574,6 +574,29 @@ pub fn reach_add[&t, &g](text: &t [byte], from: int, to: int, gr: &!g [int], kin
     return true;
 }
 
+// The parts of a reach in `old` (kinds 6 and 7) added to `gr`, in their order: what a run's line lent it stays the
+// run's when its key's grants are read again (`run.regrant`). False if they do not all fit.
+pub fn reach_keep[&o, &g](old: &o [int], gr: &!g [int]) -> [] bool {
+    var e = 0;
+    while len(old) > 0 && e < old[0] && 1 + (e + 1) * 64 <= len(old) {
+        let from = 1 + e * 64;
+        if old[from] == 6 || old[from] == 7 {
+            if len(gr) < 1 || gr[0] < 0 || gr[0] >= (len(gr) - 1) / 64 {
+                return false;
+            }
+            let to = 1 + gr[0] * 64;
+            var i = 0;
+            while i < 64 {
+                gr[to + i] = old[from + i];
+                i = i + 1;
+            }
+            gr[0] = gr[0] + 1;
+        }
+        e = e + 1;
+    }
+    return true;
+}
+
 pub fn has_reach[&g](gr: &g [int], kind: int) -> [] bool {
     var e = 0;
     while len(gr) > 0 && e < gr[0] && 1 + (e + 1) * 64 <= len(gr) {

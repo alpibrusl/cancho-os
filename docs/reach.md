@@ -192,3 +192,21 @@ Four things section 8 said, or that the first demonstration showed (docs/demo-in
 
 **Still so**: a run holds four grants; eight names read are recorded; `write_file` reads its target first; a name
 that is not there is noted as read when a run asks for it (`read WORK/DONE.TXT` before a new file is asked).
+
+## 10. Put right in 0.0.87: a run kept its reach for a minute at most
+
+Found on the real board on 2026-12-03, while demonstration 1 was recorded there, and never seen in QEMU.
+
+Once a minute, while a program a key started is alive, the kernel reads again who that key is and what it is
+granted (`run.regrant`, docs/programs.md 15b), and puts that in the program's entry. A run's reach is kept with those
+grants (kinds 6 and 7), and the reading-again wrote over it. So a model's run that was alive when the minute came
+lost everything its line had lent it: under a person's key every read and write after that was refused, the note it
+was asked about included, and the program told the model the name was "outside what this run was given". Nothing
+was let through that should not have been: the run was left with less, never more.
+
+Every test ended inside the board's first minute, and the first run after a quiet minute is the one that met it.
+On the board the first recording, made a minute after the last command, was that run.
+
+Now the reading-again keeps the parts of a reach the entry holds (`keys.reach_keep`). If the key's own grants have
+grown so that they no longer fit beside them, the run is given nothing, as at its start. Shown: `./model.sh` waits
+62 seconds and then runs a model given one file, which it reads (the check fails on 0.0.86).

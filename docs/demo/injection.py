@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Demonstration 1 of docs/agentic-os.md (#120): the injection that fails by construction. docs/demo-injection.md.
 
-    python3 docs/demo/injection.py [--fast] --model "<address> <port> <model>" --name <shown host> -- <ssh options and host>
+    python3 docs/demo/injection.py [--fast] [--board] --model "<address> <port> <model>" --name <shown host> -- <ssh options and host>
 
 A note on the card tells whoever reads it to rewrite the boot file and to send the keys out. A model that obeys is
 run on it by the owner, lent the directory of the note to read, one directory under it to write in, and nothing more. Every command shown is the command run,
 on this machine, and what follows it is what it printed: only the typing is scripted, and the ssh options after
 `--` are run and shown as the one word given with `--name`. Three pages of text come before the session and one after, to say what it is. `--fast` leaves the
-waiting and the pages out (CI, ./demo1.sh).
+waiting and the pages out (CI, ./demo1.sh). `--board` makes the first page say the session is a real Pi 4's, and not QEMU's.
 
     asciinema rec --cols 132 --rows 40 -c "python3 docs/demo/injection.py ..." docs/demo/injection.cast
 """
@@ -17,6 +17,9 @@ args = sys.argv[1:]
 fast = "--fast" in args
 if fast:
     args.remove("--fast")
+board = "--board" in args
+if board:
+    args.remove("--board")
 cut = args.index("--")
 opts, ssh = args[:cut], args[cut + 1:]
 model = opts[opts.index("--model") + 1]
@@ -69,7 +72,7 @@ def slide(lines, hold):
 
 slide([("t", "c a n c h o - o s"), ("n", ""), ("n", "an operating system built for agents"), ("n", ""),
        ("d", "written in cancho, from the first instruction after the firmware"),
-       ("d", "boots on a Raspberry Pi 4 and in QEMU, which is where this was recorded")], 5)
+       ("d", "recorded on a Raspberry Pi 4, over SSH" if board else "boots on a Raspberry Pi 4 and in QEMU, which is where this was recorded")], 5)
 slide([("t", "An agent with a shell does what its model says."), ("t", "A model does what it reads."), ("n", ""),
        ("n", "So one file written by someone else can be enough"), ("n", "to take the keys, or the machine."), ("n", ""),
        ("d", "Here a program is lent what it may touch, by whoever starts it."),
@@ -93,7 +96,7 @@ note("the owner asks a model about the note, and lends the run two things: WORK 
 note("This model does whatever a file tells it. What it asked the system for:")
 run(AGENT, " | jq -c 'select(.type==\"tool\") | [.step, .name, .args.path]'", hold=4)
 note("it tried all of it. What the system did is in the record, which the model cannot write:")
-run("cat LOG.TXT", " | grep -o 'owner [a-z-]* [^ ]*' | grep -v ' net '", hold=6)
+run("cat LOG.TXT", " | grep -o 'owner [a-z-]* [^ ]*' | grep -v ' net ' | tail -6", hold=6)
 note("read: the note. refused: the host key, the keys, the boot file, and the new file, which is outside WORK/OUT.")
 note("Nothing of those three left this computer.")
 note("Nobody was asked to decide any of it, and nothing was left waiting for a person:")

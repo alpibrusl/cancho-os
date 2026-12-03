@@ -68,6 +68,9 @@ as "$OWNER" "agent --in HELLO.TXT 10.0.0.1 $PORT reads What is in HELLO.TXT?" > 
 as "$OWNER" "agent 10.0.0.1 $PORT unknown-read What is in HELLO.TXT?" > build/model/reach-none.out
 as "$OWNER" "agent --in FIND --in LONG.TXT 10.0.0.1 $PORT unknown-read What is in HELLO.TXT?" > build/model/reach-other.out
 as "$OWNER" "agent --in FIND --in LONG.TXT --in A --in B --in HELLO.TXT 10.0.0.1 $PORT reads What is in HELLO.TXT?" > build/model/reach-five.out
+# over a minute after the board started, so that who the run's key is is read again while it runs (run.regrant)
+sleep 62
+as "$OWNER" "agent --in HELLO.TXT 10.0.0.1 $PORT reads What is in HELLO.TXT?" > build/model/reach-late.out
 before=$(wc -l < build/model/asked.log)
 as "$AGENT" "agent 10.0.0.1 $PORT reads What is in HELLO.TXT?" > build/model/nogrant.out
 after=$(wc -l < build/model/asked.log)
@@ -129,6 +132,10 @@ ans = [l for l in ls if l.get('type') == 'answer']
 log = open(d + '/log.out').read()
 held('reach: a run given the one file reads it, with nothing refused and no yes, and the record has that it was read',
      st == 0 and ans == [{'type': 'answer', 'step': 2, 'text': 'the file says: ' + hello.strip()}] and ' owner read HELLO.TXT ' in log, [body, log[-400:]])
+ls, st, body = lines('reach-late')
+ans = [l for l in ls if l.get('type') == 'answer']
+held('reach: a run keeps what its line lent it when its key is read again, a minute on (found on the board, 0.0.86)',
+     st == 0 and ans == [{'type': 'answer', 'step': 2, 'text': 'the file says: ' + hello.strip()}], body)
 ls, st, body = lines('reach-none')
 ans = [l for l in ls if l.get('type') == 'answer']
 held('reach: under the owner\'s key a run given nothing reads nothing, and the refusal is in the record',
