@@ -369,8 +369,39 @@ fn may[&s, &hd, &r](k: &!s [int], h: &!hd [int], dir: int, name: &r [byte], want
             } else {
                 yes = keys.covers(gr, want, full[0..n]);
             }
-            if yes && model && want != 2 && (person || keys.has_reach(gr)) {
-                yes = keys.within(gr, full[0..n], false) || want == 0 && keys.within(gr, full[0..n], true);
+            if yes && model && want == 2 && (person || keys.has_reach(gr, 7)) {
+                // a write is made where the line named with `--out`, and nowhere else (docs/independent.md). A
+                // draft or a lock of NAME is judged as NAME, so that one file can be what was named.
+                var ls = 0;
+                var i = 0;
+                while i < n {
+                    if int_of(full[i]) == 47 {
+                        ls = i + 1;
+                    }
+                    i = i + 1;
+                }
+                var m = n;
+                if ends(name, ".lexsys-lock") {
+                    m = n - 12;
+                } else if ends(name, ".lexsys-tmp") {
+                    // `.NAME.<hash>.lexsys-tmp`: the hash goes too
+                    m = n - 11;
+                    while m > ls && int_of(full[m - 1]) != 46 {
+                        m = m - 1;
+                    }
+                    m = m - 1;
+                }
+                if m > ls + 1 && m < n && int_of(full[ls]) == 46 {
+                    i = ls;
+                    while i + 1 < m {
+                        full[i] = full[i + 1];
+                        i = i + 1;
+                    }
+                    m = m - 1;
+                }
+                yes = keys.within(gr, full[0..m], false, true);
+            } else if yes && model && want != 2 && (person || keys.has_reach(gr, 6)) {
+                yes = keys.within(gr, full[0..n], false, false) || want == 0 && keys.within(gr, full[0..n], true, false);
             }
         }
     }
@@ -1158,10 +1189,6 @@ pub fn rename[&mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr, &nw
             if !boot && (!files.put_name(full, 0, n) || files.tool_kept(full, 0, n)) {
                 table.refuse(h, 0 - 1, full[0..n], 2);
                 answer = 0 - 13;
-            } else if k[4278] == 2 && (k[26] == 0 || k[4179] != 3) {
-                // a model's loop under a person's key: not written, held for a yes (asks.cho, docs/agent-write.md)
-                answer = asks.held(con, vio, dma, stage, k, full[0..n], h[table.draft() + 1]);
-                h[table.draft()] = 0;
             } else {
                 // who: a key over SSH while a line from the network is being run, else the console
                 var who = 0;

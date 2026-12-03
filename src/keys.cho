@@ -542,12 +542,12 @@ pub fn covers[&g, &p](gr: &g [int], want: int, path: &p [byte]) -> [] bool {
 }
 
 // ---- a run's reach (docs/reach.md) ------------------------------------------------------------------------------
-// What a person named on a model's line with `--in`: kept with the grants as kind 6, which no word of KEYS.TXT makes
-// and `covers` does not read. A path as a grant has it; `.` is the whole disk, kept as a path of no bytes.
+// What a person named on a model's line with `--in` (to read) and `--out` (to write, and so to read too:
+// docs/independent.md): kept with the grants as kinds 6 and 7, which no word of KEYS.TXT makes and `covers` does not read. A path as a grant has it; `.` is the whole disk, kept as a path of no bytes.
 
 // `text[from..to]` added to `gr` as a part of the reach. False if there is no room (four entries, the key's own grants
 // among them) or it is longer than a grant's path may be.
-pub fn reach_add[&t, &g](text: &t [byte], from: int, to: int, gr: &!g [int]) -> [] bool {
+pub fn reach_add[&t, &g](text: &t [byte], from: int, to: int, gr: &!g [int], kind: int) -> [] bool {
     var a = from;
     var b = to;
     while a < b && int_of(text[a]) == 47 {
@@ -563,7 +563,7 @@ pub fn reach_add[&t, &g](text: &t [byte], from: int, to: int, gr: &!g [int]) -> 
         return false;
     }
     let base = 1 + gr[0] * 64;
-    gr[base] = 6;
+    gr[base] = kind;
     gr[base + 1] = b - a;
     var i = a;
     while i < b {
@@ -574,10 +574,10 @@ pub fn reach_add[&t, &g](text: &t [byte], from: int, to: int, gr: &!g [int]) -> 
     return true;
 }
 
-pub fn has_reach[&g](gr: &g [int]) -> [] bool {
+pub fn has_reach[&g](gr: &g [int], kind: int) -> [] bool {
     var e = 0;
     while len(gr) > 0 && e < gr[0] && 1 + (e + 1) * 64 <= len(gr) {
-        if gr[1 + e * 64] == 6 {
+        if gr[1 + e * 64] == kind {
             return true;
         }
         e = e + 1;
@@ -586,8 +586,8 @@ pub fn has_reach[&g](gr: &g [int]) -> [] bool {
 }
 
 // Is `path` in the reach (`above` false: it is a part of it, or under one), or a directory above a part of it
-// (`above` true), which may be passed through on the way there?
-pub fn within[&g, &p](gr: &g [int], path: &p [byte], above: bool) -> [] bool {
+// (`above` true), which may be passed through on the way there? `out`: only what was named to write counts.
+pub fn within[&g, &p](gr: &g [int], path: &p [byte], above: bool, out: bool) -> [] bool {
     if len(gr) < 1 {
         return false;
     }
@@ -604,7 +604,7 @@ pub fn within[&g, &p](gr: &g [int], path: &p [byte], above: bool) -> [] bool {
     while e < gr[0] && 1 + (e + 1) * 64 <= len(gr) {
         let base = 1 + e * 64;
         let n = gr[base + 1];
-        if gr[base] == 6 && n >= 0 && n <= 62 {
+        if (gr[base] == 7 || !out && gr[base] == 6) && n >= 0 && n <= 62 {
             var shorter = n;
             if m < n {
                 shorter = m;

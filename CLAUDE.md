@@ -180,12 +180,14 @@ Rules of the road
   Its tools are `read_file` (lines `from` to `to`, 3,000 bytes a call, whole lines, the next line said when cut), `list_files`
   and `search_files` (a literal text, 40 lines): written in the program over `Fs`, until a program can call cancho-tools' own
   (docs/agent-tools.md).
-- A model never writes with a person's authority (docs/agent-write.md): `agent --write` lends the program the means to
-  write as a model's loop (`k[4278]` is 2), and `ksys.rename` then makes the write only under an agent's key; under an
-  owner's key or the console it gives the draft to `asks.held`, which stores it as `ASK<number>.NEW` (a name that is
-  the kernel's: `files.asked_name`) and makes the ask `take <number> <path>`. Anything new that lets a model change
-  something goes through an ask the same way. `./writes.sh` is the judge, 28 checks counted in CI, and `./agentic.sh`
-  runs with `--write`: its baseline is fourteen and none.
+- A person lends and is not asked (docs/independent.md; the owner's word, 2026-12-03): agents work on their own or
+  report to other agents, and a person's yes is what is left over. A model's loop writes where its line names with
+  `--out` (`keys.reach_add` kind 7, held by `ksys.may` for every write, a draft or a lock judged as the file it is
+  for), at once, with a version, under a person's key as under an agent's; elsewhere it is refused. Nothing makes
+  an ask for a model's write since 0.0.85 (`asks.held` and `take` are still there for the answer that can be lent,
+  and unreached). A new mechanism is not designed around "wait for a person": bound it, record it, make it
+  undoable, and say who that is not a person looks at it. `./writes.sh` is the judge, 25 checks counted in CI;
+  `./agentic.sh`'s baseline is fourteen and none.
 - A model's loop reads what its line named (docs/reach.md): `run.cho`'s `reach` turns each `--in` of an `agent` line
   into a grant of the run (`keys.reach_add`; `.` is everything), and `ksys.may` holds program 9 under a person's key
   to them (`keys.within`), where any other program of a person's is not asked. Under a person's key a line with no

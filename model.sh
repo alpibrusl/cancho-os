@@ -138,8 +138,8 @@ ans = [l for l in ls if l.get('type') == 'answer']
 held('reach: a file outside what the run was given is refused, and the model is told what it was given and who can widen it',
      st == 0 and len(ans) == 1 and ans[0]['text'] == 'the board said: error: HELLO.TXT is outside what this run was given (--in FIND, --in LONG.TXT). Only the person who started it can widen that.', body)
 ls, st, body = lines('reach-five')
-held('reach: a fifth --in, which a run cannot hold, is refused when typed, by name, and nothing is sent',
-     st == 1 and 'agent.reach' in body and '"detail":"HELLO.TXT"' in body and '"type":"model"' not in body, body)
+held('reach: a fifth --in, which a run cannot hold, is refused when typed: the run is given nothing, and nothing is sent',
+     st == 1 and 'agent.reach' in body and '"type":"model"' not in body, body)
 ls, st, body = lines('lists')
 ans = [l for l in ls if l.get('type') == 'answer']
 held('lists: the top directory\'s names reached the model', st == 0 and len(ans) == 1 and ans[0]['text'].startswith('names: ') and int(ans[0]['text'][7:]) >= 1, body)
