@@ -1127,12 +1127,14 @@ jobs:
         # after a line that says the chain held at the date the board believes; a certificate that ended, one for another name
         # and one signed by a root the board was not given are each refused with its rule. With the date not known
         # (tls.no-date), and with no roots (tls.no-roots), the capture of every frame the board sent holds no connection to a
-        # server that would have answered. An agent's key reads its roots only where it is granted. Seventeen checks.
+        # server that would have answered. An agent's key reads its roots only where it is granted. The second slice: a POST of a
+        # file with header lines given as input, read by Python's ssl (tests/tls/echo.py); the secret among them is searched
+        # for in everything the board said, the record, the frames and the whole card. Twenty-five checks.
         run: |
           rm -f tls.img; mkfs.fat -F 16 -C tls.img 16384 > /dev/null
           ./tls.sh tls.img /tmp/sshkey /tmp/agentkey 8820 > tls.txt 2>&1 || { cat tls.txt; cut -c1-300 build/tls/out/*.out; exit 1; }
           cat tls.txt
-          test "$(grep -c '^ok' tls.txt)" = 17
+          test "$(grep -c '^ok' tls.txt)" = 25
           fsck.fat -n tls.img
           rm -rf tout; mkdir -p tout
           mcopy -i tls.img ::LOG.TXT tout/LOG.TXT

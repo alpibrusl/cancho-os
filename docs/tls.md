@@ -449,6 +449,71 @@ intermediate (since tried from a host, below: "The real chain, tried"); a large 
 docs/network-out.md); a date told too early making an ended certificate good again (the reason for rule 2's wording);
 and anything on the board.
 
+### The second slice: a request that carries something (0.0.79, in QEMU)
+
+The first slice asks and reads. A hosted model is asked with a body and with a key in a header (docs/agent.md, section
+11), and `tests/tls/client.cho` showed from a host that the service answers such a request in HTTP/1.0, unchunked. This
+is the least that lets the board make one, written before the code and corrected where building it changed it.
+
+```
+fetch https://<host>[:<port>][/<path>] --roots <file> [--post <file>] [--header-in]
+```
+
+- **`--post <file>`** makes the request a `POST` whose body is the file, read whole through the program's `Fs` (so
+  under the key's grants) **before anything is connected to**: at most 65,535 bytes, `Content-Length` said. A file that
+  is not there, may not be read or is larger is `fetch.no-body`.
+- **`--header-in`** adds header lines to the request, taken from the program's input: `name: value`, printable ASCII, a
+  line each, 2,048 bytes in all. Anything else is `fetch.header`, said before a connection is asked for and without
+  one byte of the input said back.
+- **Why input, and not a file or a word of the line.** A header may be a secret. A word of the line is in the record
+  and in the kept line; a file of the card that is written over or removed stays in `OLD` (docs/sealed.md, section 3).
+  Input over SSH goes from the session to memory to the connection, inside TLS, and is on the card at no time.
+  `ssh board fetch ... --header-in < lines` is how it is given; at the console what is typed is shown as it is typed.
+- **What `fetch` does with it.** The lines go into the request and nowhere else: never the output, never the error
+  stream. The buffer the request was built in is written over before the answer is read into it, and the program's
+  copy when it ends.
+- **What the kernel does with it** (for every program, not this one alone): a byte of a program's input is given
+  once, and the kernel's copy of it in the staging memory is written over as it is given (`ksys.key`).
+- **Only with `https://`.** The plain `fetch <host> <port>` gains neither word: a header that may be a secret is not
+  sent in the clear.
+- **Who.** As `fetch https://` already: the console and an owner's key anywhere, an agent's key where its `net:` grant
+  says, a reader's key never. `run.takes_input` says the line reads input only when it has `--header-in`, so every
+  other `fetch` over SSH is as before.
+
+**Measured** (`./tls.sh`, eight checks more, 25 in all; QEMU's virt machine, cancho's own backend, on a Mac; CI runs
+both backends). The server is `tests/tls/echo.py`, Python's `ssl`, which keeps each request as it came:
+
+1. `fetch https://10.0.0.1:<port>/v1/messages --roots ROOTS/CA.PEM --post BODY.TXT --header-in`, two lines as input,
+   one a secret made for the run: the server was sent `POST /v1/messages HTTP/1.0`, `Host`, `Connection: close`,
+   `Content-Length: 5773`, the two lines and the 5,773 bytes of the file, and nothing else. The board said the claim
+   and the server's answer.
+2. With no `--header-in`: the request has those four lines and no other.
+3. Input with a line that has no colon: `refused: fetch.header`, status 1, none of the input said back. A body that
+   is not there, and one of 70,000 bytes: `fetch.no-body`. The capture has no connection asked for any of the three.
+4. **The secret** is in the request the server got and in nothing else: not in what the board said over SSH or on
+   its console, not in the record, not in the frames QEMU kept, not in one sector of the card's image.
+
+**On the real Pi 4, against the service** (2026-12-03, one board, one session, 0.0.79 built with cancho's own backend,
+started from the card; the board's Ethernet through a second machine as before). The body, a request of 249 bytes for
+Anthropic's Messages API, was sent with `put`; the three header lines, the owner's key among them, were given as
+input over SSH and were not on the card:
+
+```
+ssh board 'fetch https://api.anthropic.com/v1/messages --roots ROOTS.PEM --post MSG2.TXT --header-in' < the three lines
+tls: api.anthropic.com showed a chain to a root of ROOTS.PEM that held at 2026-12-03 08:31:03 UTC, the date the board believes; handshake 85 ms
+HTTP/1.1 200 OK
+```
+
+and the model's answer in the body, unchunked: "Hello, cancho-os owner. Your bare-metal Pi 4 has reached me." (66 tokens
+asked, 104 answered). A first request with room for 64 tokens was answered 200 too, with no text: the model had used
+them. The key is not in what the board answered either time. Not checked on the board: the card and the record were
+not searched for the key there (searching would put it in a line); that is what the test in QEMU does.
+
+**Not shown**: an answer that is chunked or compressed, which
+`fetch` gives as it came; a header line folded or longer than fits; that the SSH engine's own buffers no longer hold
+the input once it is read (they are not written over; only the kernel's staging copy and the program's are); the
+console as the way in, where what is typed is echoed; a body larger than 65,535 bytes.
+
 ### The owner's decisions (2026-12-03)
 
 These were left open by the slice and decided by the owner on 2026-12-03 (docs/agent.md, section 11). None is built yet.

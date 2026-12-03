@@ -385,13 +385,13 @@ fn put_hex2[&i](io: &!i Io, v: int) -> [io_write] int {
 // came: the status line, the headers and the body. Written as it would be for Linux, with an `Out` and the four
 // builtins of a connection; on the board ksys answers them over the kernel's own TCP, and what it may reach is the
 // key's to say (docs/network-out.md).
-pub fn fetch[&h, &i, &g, &f, &k, &o](heap: &!h Heap, io: &!i Io, args: &g Args, fs: &f Fs(""), clk: &k Clock, up: &o Out("")) -> [heap, io_write, err_write, args, fs_read(""), file_read, clock, net_out(""), conn_read, conn_write] int {
+pub fn fetch[&h, &i, &g, &f, &k, &o](heap: &!h Heap, io: &!i Io, args: &g Args, fs: &f Fs(""), clk: &k Clock, up: &o Out("")) -> [heap, io_read, io_write, err_write, args, fs_read(""), file_read, clock, net_out(""), conn_read, conn_write] int {
     // over TLS, with the roots a file names (docs/tls.md): the engine runs here, in the program, never in the kernel
     if tlsconn.asked(args) {
         return tlsconn.fetch(heap, io, args, fs, clk, up);
     }
     if arg_count(args) < 3 || arg_count(args) > 4 {
-        write_bytes(io, "fetch <host> <port> [path]\nfetch https://<host>[:<port>][/<path>] --roots <file>\n");
+        write_bytes(io, "fetch <host> <port> [path]\nfetch https://<host>[:<port>][/<path>] --roots <file> [--post <file>] [--header-in]\n");
         return 2;
     }
     let host = arg(args, 1);
