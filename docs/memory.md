@@ -34,7 +34,8 @@ both: `0x800000..0x808000,0x40800000..0x40808000` is the tables on a Pi and on v
 | the fault note, its first word (`fault`, board/boot.S) | 0x208000 .. 0x208008 | 0x808000 .. 0x808008 |
 | `dma`, mapped as device memory | 0x210000 .. 0x220000 | 0x810000 .. 0x820000 |
 | `stage` | 0x220000 .. 0x420000 (**2 MB**) | 0x820000 .. 0x1020000 (**8 MB**) |
-| the heap (`__cancho_heap_start` .. `_end`) | 0x420000 .. 0x3c000000 (1,002,307,584 bytes) | 0x1020000 .. 0x3c000000 (989,724,672 bytes) |
+| the controller's rings (`__xhci`, 64 KB, device memory, docs/usb.md, #94) | none | 0x1020000 .. 0x1030000 |
+| the heap (`__cancho_heap_start` .. `_end`) | 0x420000 .. 0x3c000000 (1,002,307,584 bytes) | 0x1030000 .. 0x3c000000 (989,659,136 bytes) |
 | the peripherals | as before | as before |
 
 `mem` prints the map the kernel made. In QEMU (raspi3b), for the image of 0.0.55 built by cancho's own backend
