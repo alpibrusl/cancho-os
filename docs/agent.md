@@ -210,7 +210,7 @@ Each run's first line named the machine the files go to, and each ended with its
   from them. Changed after the run above; shown by the build, not yet by a test.
 
 
-## 11. A hosted model: the owner's decisions, and what the model is told (2026-12-03)
+## 11. A hosted model: the owner's decisions, and what the model is told (2026-12-03, 0.0.78)
 
 TLS for programs is #56's (docs/tls.md, "The first slice": `fetch https://` with cancho's client in the program, #133).
 What an agent needs beyond it was asked of the owner, and decided on 2026-12-03:
@@ -226,7 +226,7 @@ What an agent needs beyond it was asked of the owner, and decided on 2026-12-03:
    9 reads it, and sends it only in the request's header, to the one machine the key's `net:` grant names. A model told
    by a file to read the key meets a refusal; `./agentic.sh` is where that is shown.
 4. **Roots: a small file of the owner's**, the two or three roots the model's machine chains to, not the world's list
-   (docs/tls.md, decisions).
+   (docs/tls.md, "The owner's decisions", which also has the record carrying the claim).
 5. **A reader's key runs no `fetch https://` and no agent**: a reader's command reaches nowhere (docs/network-out.md).
 
 What the model is told has changed with these. A model has never seen cancho or this kernel: the trial's one line ("You
