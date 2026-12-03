@@ -445,7 +445,7 @@ block (docs/programs.md, slice 2) doing what it is for, seen by accident.
 
 **Not shown**: a host given by name and looked up (the tests use an address, for want of a name for the host in QEMU's
 network); TLS 1.2 and ChaCha20-Poly1305 from the board (both on the Mac, in the spike); a chain with an RSA root or an
-intermediate; a large answer (the page of 23 KB is the largest; the TCP inbox of 256 bytes makes a large one slow,
+intermediate (since tried from a host, below: "The real chain, tried"); a large answer (the page of 23 KB is the largest; the TCP inbox of 256 bytes makes a large one slow,
 docs/network-out.md); a date told too early making an ended certificate good again (the reason for rule 2's wording);
 and anything on the board.
 
@@ -468,6 +468,69 @@ These were left open by the slice and decided by the owner on 2026-12-03 (docs/a
 
 Before any of these is built, the real chain of the model's machine is to be tried against this engine from the host:
 RSA keys and intermediate certificates were not shown by this slice (above, "Not shown"), and a public chain has both.
+
+### The real chain, tried (2026-12-03, from a host, not the board)
+
+**The engine accepts the chain of `api.anthropic.com`**, under either root it leads to. Measured once, on a Mac, with
+`tests/tls/client.cho` built for that machine from cancho at `c4499c7` (`packages/tls`, `packages/x509`) and this
+repository at 0.0.78. The machine's HTTPS is not intercepted: OpenSSL's own `s_client` showed a public authority as the
+issuer. Nothing here ran in QEMU or on a board, and no key of the service was used: the request was `GET /` with none.
+
+What the server sent, as OpenSSL 4.1 read it (TLS 1.3, the handshake signed `ecdsa_secp256r1_sha256`):
+
+| | subject | issuer | key | signed with |
+|---|---|---|---|---|
+| 0 | `CN=api.anthropic.com` (the one name) | Google Trust Services, `WE1` | P-256 | ECDSA, SHA-256 |
+| 1 | `WE1` (a CA, path length 0) | `GTS Root R4` | P-256 | ECDSA, SHA-384 |
+| 2 | `GTS Root R4`, signed by another authority | `GlobalSign Root CA` | P-384 | RSA, SHA-256 |
+
+So two roots end it: `GTS Root R4` itself (P-384, in the system's store) after certificate 1, and `GlobalSign Root CA`
+(RSA, 2,048 bits) after certificate 2. Each was taken from macOS's store of roots into a file of its own
+(`security find-certificate -c "<name>" -p /System/Library/Keychains/SystemRootCertificates.keychain`).
+
+```
+cancho build tests/tls/client.cho <cancho>/packages/tls/{record,message,slot,cident,client12,client}.cho \
+    <cancho>/packages/x509/{verify,names,x509,key}.cho --std -o client
+client <address> 443 api.anthropic.com <roots.pem> <seconds> 1 /
+```
+
+| the roots file holds | name asked, date | the client said |
+|---|---|---|
+| `GTS Root R4` | `api.anthropic.com`, now | `handshakes 1 of 1`, then the server's `HTTP/1.1 403` (329 bytes) |
+| `GlobalSign Root CA` | the same | `handshakes 1 of 1`, the same answer |
+| both | the same, three times | `handshakes 3 of 3` |
+| `ISRG Root X1` (a public root of another authority) | the same | `refused x509-unknown-issuer` |
+| `GTS Root R4` | the same, a date in 2030 | `refused x509-expired` |
+| `GlobalSign Root CA` | the same, the last days of 2027 | `refused x509-expired` |
+
+The 403 is the service's answer to a request with no `Host` line (the client asks in HTTP/1.0); the question was the
+handshake and the chain. The first row is an intermediate and a P-384 root, with SHA-384 in the chain. The second is
+that and an RSA root checking an RSA signature over a P-384 certificate. Neither was shown before.
+
+**A wrong name could not be shown on that machine.** It chooses its certificate by the name asked: for
+`api.example.com` it sent another site's chain (the client said `refused x509-unknown-issuer`, which is true of it), and
+for a name it does not have it ended the handshake (`refused tls-alert`). So the name was tried where a server gives its
+own certificate whatever is asked, `www.google.com`'s, whose chain is RSA all the way (a 2,048-bit certificate and
+intermediate, `GTS Root R1` of 4,096 bits signed by the same `GlobalSign Root CA`, the handshake signed
+`rsa_pss_rsae_sha256`):
+
+| the roots file holds | name asked | the client said |
+|---|---|---|
+| `GlobalSign Root CA` | `www.google.com` | `handshakes 1 of 1` (94,859 bytes answered) |
+| `GlobalSign Root CA` | `wrong-name.example.org` | `refused x509-name-mismatch` |
+| `ISRG Root X1` | `www.google.com` | `refused x509-unknown-issuer` |
+
+What this does not show:
+
+- **Nothing of the board.** The same engine is in the program (`fetch https://`), with SHA and AES in software there;
+  what a chain of three with P-384 and RSA costs in QEMU or on a Pi, in time and in stack, was not measured. The
+  handshakes above took 6 to 26 ms on the Mac, which says nothing of it.
+- **The chain is the service's to change.** The certificate of `api.anthropic.com` seen here ends on 2027-02-17 and the
+  one that ties `GTS Root R4` to GlobalSign on 2028-01-28. A file of roots with `GTS Root R4` alone outlives both; one
+  with `GlobalSign Root CA` alone does not outlive the second. Which roots go in the owner's file is the owner's.
+- **A server that speaks only TLS 1.2 without the extended master secret** is refused before its chain is looked at
+  (`refused tls-extended-master-secret`: `badssl.com`, tried for the wrong name first). Not this service's case.
+- One run, one day, one address of the service, one network.
 
 ## What it needs of the tasks before it
 
