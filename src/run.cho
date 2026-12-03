@@ -1042,9 +1042,15 @@ pub fn regrant[&mc, &mv, &md, &f, &s, &hd, &t, &ps, &x](con: &!mc Mmio("0x900000
                     if k[e + 3] == 3 && n > 0 {
                         keys.grants_for(file, n, key, gr, wall);
                     }
+                    // what the run's line lent it (docs/reach.md) is not the key's, and stays; a run whose key now
+                    // holds so much that it no longer fits is given nothing
+                    let at = table.grants_of(e);
+                    if !keys.reach_keep(k[at..at + keys.grant_room()], gr) {
+                        gr[0] = 0;
+                    }
                     g = 0;
                     while g < keys.grant_room() {
-                        k[table.grants_of(e) + g] = gr[g];
+                        k[at + g] = gr[g];
                         g = g + 1;
                     }
                 }
