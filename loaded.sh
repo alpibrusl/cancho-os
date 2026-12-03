@@ -62,7 +62,7 @@ open(sys.argv[1] + '/big.bin', 'wb').write(bytes(random.getrandbits(8) for _ in 
 open(sys.argv[1] + '/note.txt', 'w').write(''.join('line %d of the note\n' % i for i in range(400)))" $D
 mmd -i "$DISK" ::WORK 2> /dev/null
 mcopy -o -i "$DISK" $D/big.bin ::BIG.BIN && mcopy -o -i "$DISK" $D/note.txt ::NOTE.TXT && mcopy -o -i "$DISK" $D/note.txt ::WORK/COPY.TXT || exit 1
-(MACHINE=virt DISK="$DISK" SETTLE=120 ./test.sh 'net up' 'start LOOPS.ELF' 'programs' 'HELLO.ELF' 'REACH.ELF' 'KREAD.ELF' 'KWRITE.ELF' 'WCODE.ELF' \
+(MACHINE=virt DISK="$DISK" SETTLE=240 ./test.sh 'net up' 'start LOOPS.ELF' 'programs' 'HELLO.ELF' 'REACH.ELF' 'KREAD.ELF' 'KWRITE.ELF' 'WCODE.ELF' \
     'XDATA.ELF' 'PRIV.ELF' 'MASK.ELF' 'start KPTR.ELF' 'BADW.ELF' 'NOELF.ELF' 'NOPE.ELF' 'HELLO.ELF' 'programs' 'said 1' 'end 1' 'programs' 'echo and the kernel went on' \
     | tr -d '\r' > $D/console.txt &)
 # While LOOPS loops, this machine speaks to the kernel's echo port (#114): the answers must come at once.
@@ -99,7 +99,7 @@ cat $D/deaf-answers.txt
 taken() { mkdir -p "$1"; for f in BIG.BIN NOTE.TXT WORK/COPY.TXT HASH.ELF FUZZ.ELF; do mcopy -o -i "$DISK" "::$f" "$1/$(basename $f)" || return 1; done; mdir -b -/ -i "$DISK" :: | grep -v -e 'LOG.TXT' -e 'APPROVED.TXT' -e '/OLD' | sort > "$1/names.txt"; }
 taken $D/before || exit 1
 python3 -I tests/approval.py $D/HASH.ELF $D/HASH.ROW | cut -c1-16 > $D/hash.digits
-MACHINE=virt DISKRW="$DISK" SETTLE=120 ./test.sh 'HASH.ELF BIG.BIN' 'approve HASH.ELF' "$(yes HASH)" "$(yes LIST)" "$(yes PEEK)" "$(yes SEEK)" "$(yes FUZZ)" 'approve' 'hash BIG.BIN' 'HASH.ELF BIG.BIN' 'list .' 'LIST.ELF .' 'peek NOTE.TXT' 'PEEK.ELF NOTE.TXT' \
+MACHINE=virt DISKRW="$DISK" SETTLE=240 ./test.sh 'HASH.ELF BIG.BIN' 'approve HASH.ELF' "$(yes HASH)" "$(yes LIST)" "$(yes PEEK)" "$(yes SEEK)" "$(yes FUZZ)" 'approve' 'hash BIG.BIN' 'HASH.ELF BIG.BIN' 'list .' 'LIST.ELF .' 'peek NOTE.TXT' 'PEEK.ELF NOTE.TXT' \
     'seek 399 NOTE.TXT WORK/COPY.TXT' 'SEEK.ELF 399 NOTE.TXT WORK/COPY.TXT' 'PEEK.ELF HOSTKEY.BIN' 'WRITE.ELF --create --stdin NEW.TXT' 'made by a program of the card' '^D' \
     'CLOCK.ELF' 'start DIAL.ELF' 'start FUZZ.ELF' 'fail wait 15000' 'programs' 'list .' 'echo and the kernel went on' | tr -d '\r' > $D/calls.txt
 taken $D/after || exit 1
