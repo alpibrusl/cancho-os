@@ -440,8 +440,8 @@ pub fn refuse[&hd, &r](h: &!hd [int], dir: int, name: &r [byte], want: int) -> [
         let full = alloc_slice[r](1400, byte_of(0));
         var n = pathed(h, dir, name, full);
         // a tool asks for the lock of a file, or for its draft, before the file: the record names the file
-        let lock = ".lexsys-lock";
-        let draft = ".lexsys-tmp";
+        let lock = ".cancho-lock";
+        let draft = ".cancho-tmp";
         var cut = n > len(lock);
         var j = 0;
         while cut && j < len(lock) {

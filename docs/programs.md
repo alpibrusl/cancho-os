@@ -524,7 +524,7 @@ Each boots in QEMU in CI. The first two are the compiler's and change nothing a 
    `fail memory` and `fail deep` over SSH each answer the failure, and the same session then lists a directory;
    the board does not reset; a hundred of each in one boot and the free memory is what it was; `fail trap` in the
    kernel's own code (`crash`) still resets. `fail draft`, which makes a draft and traps before the rename, leaves
-   no file and no name with `lexsys` in it. *Judged by:* OpenSSH's client for the session, `tests/checklog.py` for
+   no file and no tool's lock or draft (`.cancho-lock`, `.cancho-tmp`). *Judged by:* OpenSSH's client for the session, `tests/checklog.py` for
    the three lines, `fsck.fat -n` for the volume, and the seven tools' answers still the same bytes as on another
    machine.
 
@@ -1147,7 +1147,7 @@ As 15b says, with these differences, each found while building it:
   and the entry says `"why":"revoked"`. `end` and a revocation are one function, `run.stop`.
 - **An agent may run `fail later`**, and no other `fail`: it writes only through what the key is granted, which is what
   15c tries. `run.agent_runs` says so, for a line and for `start`.
-- **`fail draft`'s draft is the `write` tool's**: a new file `<name>.lexsys-tmp` beside the name, written, then the trap
+- **`fail draft`'s draft is the `write` tool's**: a new file `<name>.cancho-tmp` beside the name, written, then the trap
   before its rename. The trap is after the directory is closed (a value of the language cannot be left open by it).
 - **`src/table.cho`** holds the handles' layout, the table of programs and what the shell's loop asks of it (`due`,
   `ready`); `ksys.cho` is 1,767 lines.
@@ -1163,7 +1163,7 @@ the disk" in CI):
 - its `fail later 65000 WORK/OUT/L4.TXT` under `write:WORK/OUT until:2026-11-27`, and the board then told a date three days
   on: within the minute the program is given nothing, and its write is `refused: 13`, with `KEYS.TXT` not changed;
 - `fail draft T.TXT` at the console and `fail draft S.TXT` over SSH: both `programs.trap` (status 1 over SSH); neither
-  name nor any `lexsys` name on the volume; macOS's `fsck_msdos` finds nothing; the record has the two `fail-trap` and
+  name nor any tool's lock or draft on the volume; macOS's `fsck_msdos` finds nothing; the record has the two `fail-trap` and
   no write. `fail later 500 L.TXT`: written, and recorded.
 - The same with cancho's own backend; and `tests/serve.py`, `tests/turns.py` in both ways, `./netout.sh`, `./keys.sh`,
   `./authority.sh` and every check of slices 3 to 5.

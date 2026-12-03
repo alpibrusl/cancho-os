@@ -87,7 +87,10 @@ change one on a system: it holds a lock, makes
 a temporary file beside the one it changes, writes the new contents to it, has it kept, and renames it over the name.
 Here those five steps are one write of the disk, and it is not the tool that makes it:
 
-- **The lock** (`<name>.lexsys-lock`, opened to add to) is a handle and nothing else. Nothing runs while a program
+The two names below are cancho-tools' own, and the kernel knows them by their ending. They ended `.lexsys-lock` and
+`.lexsys-tmp`, after the project's old name, until 0.0.86 (cancho-tools 78): the kernel and the tools change together.
+
+- **The lock** (`<name>.cancho-lock`, opened to add to) is a handle and nothing else. Nothing runs while a program
   does, so it is held by being asked for; no file is made.
 - **The temporary** (`dir_open_new`) is the draft: its bytes wait in memory, where a file sent with `put` waits
   (4 MB less 1 KB, 4,193,280 bytes, from 0.0.55; until then 1 MB less 1 KB, which this line said was 2 MB less a
@@ -201,7 +204,7 @@ directory and one with a long name:
   is not one, a name that is not there, a path with `..`, a dry run) answer the same bytes as the same tool on the
   Mac, twelve lines with the four hashes asked afterwards; the four files are then the same bytes as the Mac's.
 - macOS's `fsck_msdos` finds nothing wrong with either volume; `OLD/00000001.V` is the file as it was; no name
-  with `lexsys` in it is on the volume; `tests/checklog.py` follows the four lines of the record and finds each
+  that is a tool's lock or draft (`.cancho-lock`, `.cancho-tmp`) is on the volume; `tests/checklog.py` follows the four lines of the record and finds each
   file to be what its line says.
 - on the Pi 3's SD card in QEMU the same; over SSH with the owner's key the record's line says `key:` and its
   first sixteen digits, and `owner`; with a key that may only read the shell refuses (`./keys.sh`).
