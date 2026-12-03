@@ -1,6 +1,7 @@
 # A model's write: made under an agent's grant, asked under a person's key
 
-> **Status: a design, with decisions for the owner (2026-12-03). Nothing is built.** For #108 and #109 (epic #105),
+> **Status: a design. Its four decisions (section 8) were accepted as proposed by the owner on 2026-12-03. Nothing is
+> built.** For #108 and #109 (epic #105),
 > and for decision 5 of docs/agent.md ("no tool of the model's changes anything"), which this reopens. It rests on
 > what is built: the draft and the kernel's one writer (docs/tools.md), refused calls in the record (docs/refused.md),
 > `undo` (docs/undo.md) and asks (docs/asks.md). Sections 1 and 2 are what there is and the rule; 3 to 6 how; 7 what
