@@ -396,3 +396,11 @@ whoever asks and however often."; with no `--in` it is section 11's, byte for by
 what the run was given and that only the person who started it can widen that. From 0.0.84 an `--in` the run cannot
 be given ends it when typed (`agent.reach`, status 1, nothing sent), and with no `--in` the refusal says that a
 person's run reads only what its line names.
+
+## 16. The line lends writing (2026-12-03, 0.0.85)
+
+`agent --out <path>` (docs/independent.md, A): the run writes there at once, under a person's key or an agent's,
+and is refused elsewhere; under a person's key nothing is asked any more. The sentence about `write_file` in the
+text of section 11 is, in a run that may write: "You have one tool that changes something, write_file: a whole file
+of at most 16000 bytes, at most 8 times in a run. It writes at once, and only where this run was given to write.
+Anywhere else it is refused, and asking again does not change that: say in your answer what was not written."

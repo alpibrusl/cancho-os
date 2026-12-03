@@ -161,7 +161,7 @@ pub fn reading[&r](line: &r [byte], n: int) -> [] bool {
     if same(line, n, "net") || same(line, n, "disk") || same(line, n, "ls") || n > 3 && same(line, 3, "ls ") || same(line, n, "versions") || same(line, n, "record") || same(line, n, "exit") || same(line, n, "arm zero") || n == 0 {
         return true;
     }
-    return n > 4 && (same(line, 4, "cat ") || same(line, 4, "sum ")) || n > 5 && same(line, 5, "echo ") || program(line, n) >= 0 && !changes(program(line, n)) && !(n > 14 && same(line, 14, "agent --write "));
+    return n > 4 && (same(line, 4, "cat ") || same(line, 4, "sum ")) || n > 5 && same(line, 5, "echo ") || program(line, n) >= 0 && !changes(program(line, n)) && !lends_write(line, n);
 }
 
 // The one place the kernel lends itself as a system: for the length of the block, what a hosted program asks of
@@ -639,7 +639,7 @@ fn enter[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu, &
     k[4270] = k[input + 2];
     k[4271] = k[input + 3];
     k[4278] = writes(k[e + 2]);
-    if k[e + 2] == 9 && k[e + 15] > 14 && len(line) > 14 && same(line, 14, "agent --write ") {
+    if k[e + 2] == 9 && lends_write(line, k[e + 15]) {
         // a model's loop asked to write (docs/agent-write.md): 2, so that `ksys.rename` knows whose writes these are
         k[4278] = 2;
     }
@@ -720,11 +720,32 @@ fn word_end[&l](line: &l [byte], at: int, m: int) -> [] int {
     return i;
 }
 
+// Does the line of a model's loop lend it writing: `--write` (what the key may write) or an `--out <path>` (what the
+// person named: docs/independent.md), among the words that follow `agent`?
+pub fn lends_write[&l](line: &l [byte], m: int) -> [] bool {
+    if m < 7 || len(line) < m || !same(line, 6, "agent ") {
+        return false;
+    }
+    var at = 6;
+    while at < m {
+        let to = word_end(line, at, m);
+        if to - at == 7 && same(line[at..to], 7, "--write") || to - at == 5 && same(line[at..to], 5, "--out") {
+            return true;
+        }
+        if to - at != 4 || !same(line[at..to], 4, "--in") {
+            return false;
+        }
+        at = word_end(line, to + 1, m) + 1;
+    }
+    return false;
+}
+
 // The reach of a model's loop (docs/reach.md), read from its line by the kernel and added to the entry's grants: each
 // `--in <path>` that follows `agent` (after `--write`, if that is there), and the file `--roots` names, which the
 // person named too and the program must read. Under a person's key these are all the run reads (`ksys.may`); under an
-// agent's key they narrow the key's grants, and with no `--in` nothing is added. What does not fit is left out, and
-// is then refused where it is asked for.
+// agent's key they narrow the key's grants, and with no `--in` nothing is added. `--out <path>` is where it
+// writes (kind 7, docs/independent.md). A person's run starts with no grants; a line that names more than a run holds
+// is given none, and its program says so before it starts.
 fn reach[&s, &l](k: &!s [int], e: int, line: &l [byte], m: int) -> [] int {
     if m < 7 || len(line) < m || !same(line, 6, "agent ") {
         return 0;
@@ -736,25 +757,39 @@ fn reach[&s, &l](k: &!s [int], e: int, line: &l [byte], m: int) -> [] int {
             gr[g] = k[table.grants_of(e) + g];
             g = g + 1;
         }
+        if k[e + 3] != 3 || k[e + 7] == 0 {
+            // a person's run holds what its line names and nothing else: not what the last key's line left here
+            gr[0] = 0;
+        }
         var at = 6;
-        var to = word_end(line, at, m);
-        if to - at == 7 && same(line[at..to], 7, "--write") {
-            at = to + 1;
-            to = word_end(line, at, m);
+        var more = true;
+        var fits = true;
+        while more && at < m {
+            let to = word_end(line, at, m);
+            if to - at == 7 && same(line[at..to], 7, "--write") {
+                at = to + 1;
+            } else if to + 1 < m && to - at == 4 && same(line[at..to], 4, "--in") {
+                let b = word_end(line, to + 1, m);
+                fits = keys.reach_add(line, to + 1, b, gr, 6) && fits;
+                at = b + 1;
+            } else if to + 1 < m && to - at == 5 && same(line[at..to], 5, "--out") {
+                let b = word_end(line, to + 1, m);
+                fits = keys.reach_add(line, to + 1, b, gr, 7) && fits;
+                at = b + 1;
+            } else {
+                more = false;
+            }
         }
-        while at < m && to - at == 4 && same(line[at..to], 4, "--in") && to + 1 < m {
-            let a = to + 1;
-            let b = word_end(line, a, m);
-            keys.reach_add(line, a, b, gr);
-            at = b + 1;
-            to = word_end(line, at, m);
+        if !fits {
+            // more was named than a run holds: the run is given nothing, and its program says so before it starts
+            gr[0] = 0;
         }
-        if k[e + 3] != 3 || k[e + 7] == 0 || keys.has_reach(gr) {
+        if fits && (k[e + 3] != 3 || k[e + 7] == 0 || keys.has_reach(gr, 6)) {
             var found = false;
             while at < m && !found {
-                to = word_end(line, at, m);
+                let to = word_end(line, at, m);
                 if to - at == 7 && same(line[at..to], 7, "--roots") && to + 1 < m {
-                    keys.reach_add(line, to + 1, word_end(line, to + 1, m), gr);
+                    keys.reach_add(line, to + 1, word_end(line, to + 1, m), gr, 6);
                     found = true;
                 }
                 at = to + 1;

@@ -1,6 +1,8 @@
 # A model's write: made under an agent's grant, asked under a person's key
 
-> **Status: built in QEMU (2026-12-03, 0.0.82), native backend; the LLVM backend is CI's; not on a real board, and
+> **Status: superseded in part by docs/independent.md (0.0.85): under a person's key a model's write is no longer
+> an ask. It is made at once where the line named with `--out`, and refused elsewhere. What this document says of an
+> agent's key, of `write_file`, its bounds and `replaces` still holds. As first built (2026-12-03, 0.0.82), native backend; the LLVM backend is CI's; not on a real board, and
 > no real model has used it.** The four decisions of section 8 were accepted as proposed by the owner on 2026-12-03.
 > Sections 1 to 9 are the design, written before the code; **section 10 is what was built, where it differs from the
 > design, and what was measured.** For #108 and #109 (epic #105),
