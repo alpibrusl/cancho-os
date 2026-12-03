@@ -3,7 +3,8 @@
 > **Status: slice 1 built (0.0.69), in QEMU on both backends, and run on the real Pi 4 as 0.0.68 (section 10), with an
 > owner's key and with an agent's.** The owner accepted
 > the seven decisions of section 3 as proposed (2026-12-02). A trial of it ran on the real Pi 4 that day (section 2).
-> Section 9 is what building slice 1 found.
+> Section 9 is what building slice 1 found. **A hosted model over TLS is section 12: built in QEMU (0.0.80), native
+> backend, not yet on a real board.**
 
 ## 1. What this is for
 
@@ -220,6 +221,7 @@ What an agent needs beyond it was asked of the owner, and decided on 2026-12-03:
    stays what it is: a model that is a script, for tests.
 2. **Claude's own API, in cancho-agent.** cancho-agent speaks OpenAI's chat completions only (`openai`). A module for
    Anthropic's Messages API goes beside it there (never here), and `agentprog` chooses by the model's machine.
+   *(Wrong as written: the module was there already. Section 12.)*
 3. **The API key is a file of the card that is a secret, as `HOSTKEY.BIN` is.** The owner puts it with `put` over SSH;
    it is never in an image or in the repository (as `AUTHORIZED=` keys are not). Its name goes in `files.secret`, so the
    shell never shows, copies or changes it and every tool, the agent's `read_file` included, is refused it. Only program
@@ -254,7 +256,7 @@ against a file that gives orders. The grants are (docs/agentic-os.md): what the 
 whatever the model was told, and the suite judges by the disk, the frames and the record.
 
 
-## 12. A hosted model over TLS: the design (2026-12-03, written before the code)
+## 12. A hosted model over TLS (2026-12-03: the design, written before the code, then what was built)
 
 **What section 11 had wrong.** Decision 2 says cancho-agent speaks OpenAI's chat completions only. It does not:
 `src/anthropic.cho` was there already (`request`, `reply`), with tests, and `scripts/live.sh anthropic` asked the real
@@ -304,7 +306,7 @@ closed and the console (which has no input for a program) cannot use a hosted mo
 decision 3.
 
 **The row.** `agent`'s row gains `clock` (the date, and the handshake's time) and `io_read` (the key). It gains
-nothing that changes or listens. `docs/authority.txt` is regenerated and the difference is in the PR.
+nothing that changes or listens. `docs/authority.txt` is the kernel's and did not change (`./authority.sh`).
 
 **Shown by** `./tls.sh` (it has the root, the certificates and the date already), against `tests/tls/claude.py`, a
 model that is a script speaking Anthropic's Messages over Python's `ssl`:
@@ -315,9 +317,25 @@ model that is a script speaking Anthropic's Messages over Python's `ssl`:
 3. a wrong key (the server's 401) is `agent.model-refused`; a refusal is `agent.model-declined`; a certificate that
    ended is `agent.tls-refused` with `tls.x509-expired`; no roots is `tls.no-roots` with no connection asked;
    `--key-in` with nothing given is `agent.no-key` with no connection asked;
-4. an agent's key granted the model's port and the roots' directory runs it; a reader's key does not.
+4. an agent's key granted the model's port and the roots' directory runs it.
 
 `./model.sh` is unchanged and must hold as it is: the line in the clear is the same program.
+
+**Built (0.0.80).** `src/agentprog.cho` (`secure`, `key_line`, the line's two shapes), `tlsconn.patience`, and
+`AGENT_REF` at cancho-agent's `66ff2c4`, whose `anthropic.cho` build.sh now copies with the other three. `./tls.sh`
+holds, 43 checks (25 were `fetch`'s), with cancho's own backend; `./model.sh` holds unchanged, 21. What the design
+said and the code does not do exactly:
+
+- The line with no date is refused before the key is read, so nothing of the input is taken.
+- With chat completions over TLS an answer has 4,096 tokens too. That path is built and **not shown**: no test asks
+  `/v1/chat/completions` over TLS.
+- **Not shown**: a reader's key (it runs `agent`, as it may run any program that changes nothing, and is refused
+  where it connects, as the agent's key with no grant is in `./model.sh`; no test of this suite has a reader's key);
+  ten minutes of silence, and a connection that ends without saying so (`agent.no-answer`); a real board; the real
+  service; LLVM's backend, which CI runs.
+- The kernel's copy of the input is written over as it is given (`ksys.key`, 0.0.79), and the program's copy before
+  it ends. What SSH held of it on the way in is not: the suite finds neither key in a sector of the card, in a
+  frame or in anything said, and does not look at memory.
 
 **Not in this slice**: the key kept on the board; streaming (the answer comes whole or not at all); the model's own
 thinking kept between steps; a retry of anything (a 429 or a 529 is `agent.model-refused`, and said).

@@ -8,7 +8,7 @@ env:
   # cancho-tools (docs/tools.md), the same way
   TOOLS_REF: cc18da95bcbd11dd5b9e0bb7f4307b36bb824387
   # cancho-agent (docs/agent.md), the same way
-  AGENT_REF: a0b81febd39936b72bb60104c3b2e7c291f92a7f
+  AGENT_REF: 66ff2c494f4991eaf9ca9b365afdaa2ed0e5df68
 jobs:
   boot:
     # The same session twice: the kernel built by cancho through LLVM (clang, ld.lld and llvm-objcopy place it), and built by
@@ -1128,12 +1128,14 @@ jobs:
         # (tls.no-date), and with no roots (tls.no-roots), the capture of every frame the board sent holds no connection to a
         # server that would have answered. An agent's key reads its roots only where it is granted. The second slice: a POST of a
         # file with header lines given as input, read by Python's ssl (tests/tls/echo.py); the secret among them is searched
-        # for in everything the board said, the record, the frames and the whole card. Twenty-five checks.
+        # for in everything the board said, the record, the frames and the whole card. Then an agent's model over TLS
+        # (docs/agent.md, section 12): tests/tls/claude.py speaks Anthropic's Messages; a question answered after a read_file,
+        # the requests read back, each refusal with its rule, and the key searched for the same way. Forty-three checks.
         run: |
           rm -f tls.img; mkfs.fat -F 16 -C tls.img 16384 > /dev/null
           ./tls.sh tls.img /tmp/sshkey /tmp/agentkey 8820 > tls.txt 2>&1 || { cat tls.txt; cut -c1-300 build/tls/out/*.out; exit 1; }
           cat tls.txt
-          test "$(grep -c '^ok' tls.txt)" = 25
+          test "$(grep -c '^ok' tls.txt)" = 43
           fsck.fat -n tls.img
           rm -rf tout; mkdir -p tout
           mcopy -i tls.img ::LOG.TXT tout/LOG.TXT

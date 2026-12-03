@@ -280,8 +280,11 @@ Rules of the road
   connected to before the date, the roots, the body and the input have each been judged. A secret reaches a program as its
   INPUT, never as a word of the line (the record and the kept line hold those) nor as a file (`OLD` keeps what a file was):
   `--header-in` is that, and what it read is written to the connection and nowhere else. `ksys.key` writes over the kernel's
-  copy of each byte of input as it gives it: keep that. `./tls.sh` is the judge (twenty-five checks, counted in CI): its
-  server for a request is Python's `ssl` (tests/tls/echo.py), and it searches the whole card and every frame for the secret.
+  copy of each byte of input as it gives it: keep that. `agent https://<host>/v1/messages --roots <file> --key-in` is the
+  same over `tlsconn` (docs/agent.md, 12): the API is the URL's path, the key one line of input, never a file until
+  docs/sealed.md is decided. `./tls.sh` is the judge (forty-three checks, counted in CI): its
+  servers for a request are Python's `ssl` (tests/tls/echo.py, and tests/tls/claude.py, a model that is a script), and it
+  searches the whole card and every frame for each secret.
 - BOOT.TXT (docs/boot.md): `src/boot.cho` (pure) holds the list of lines the kernel may type to itself at its
   start. Adding a command to that list is a decision: nothing that changes the disk, loads a kernel or restarts.
   The file is written at the console only (`files.boot_name`, `files.put_name`). A key in the first second stops it.
