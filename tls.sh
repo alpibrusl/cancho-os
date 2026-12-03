@@ -24,6 +24,14 @@
 #   nothing the board said, not in the record, not in the frames, and nowhere on the card;
 #   a POST with no input; input that is not header lines (`fetch.header`), a body that is not there and one too large
 #   (`fetch.no-body`): each refused with no connection asked of port+7, and the server was asked twice in all.
+# An agent's model over TLS (docs/agent.md, section 12): tests/tls/claude.py, Anthropic's Messages by Python's ssl, on
+# port+8, wants a key made here for this run. `agent https://10.0.0.1:<port+8>/v1/messages --roots ... --key-in`:
+#   before the date: `tls.no-date`; then a question answered after a read_file, the requests the server got read back
+#   (the key's header, the version's, the system text at the top, the file's bytes in a tool_result); another key (the
+#   server's 401: agent.model-refused); a model that declines (agent.model-declined); the certificate that ended
+#   (agent.tls-refused, tls.x509-expired); no roots (tls.no-roots), no key given (agent.no-key) and a path that is
+#   neither API's (agent.usage), each with no connection asked of port+9; the agent's key, granted port+8; and neither
+#   key in anything the board said, the record, the frames or the card.
 # Prints `ok` or `FAILS` a check, and the handshakes' times as the board's clock counted them (QEMU's, not a board's).
 # Exit 0 if every check held.
 set -u
@@ -45,6 +53,9 @@ open('$W/www/hello.txt', 'w').write('hello from another machine, over TLS\n')
 import secrets
 open('$W/secret', 'w').write(secrets.token_hex(24))
 open('$W/secret2', 'w').write(secrets.token_hex(24))
+open('$W/apikey', 'w').write('sk-test-' + secrets.token_hex(24) + chr(10))
+open('$W/apikey2', 'w').write('sk-test-' + secrets.token_hex(24) + chr(10))
+open('$W/hello-file.txt', 'w').write('agents first' + chr(10) + 'lent, not given' + chr(10))
 open('$W/body.txt', 'w').write(('{^model^:^a-model^,^max_tokens^:32,^messages^:[{^role^:^user^,^content^:^' + ' '.join(random.choice(w) for _ in range(900)) + '^}]}').replace('^', chr(34)))
 open('$W/big.bin', 'wb').write(bytes(70000))
 open('$W/www/page.txt', 'w').write('\n'.join(' '.join(random.choice(w) for _ in range(12)) for _ in range(300)) + '\n')
@@ -54,6 +65,7 @@ mcopy -o -i "$DISK" "$W/pki/ca.pem" ::ROOTS/CA.PEM || exit 1
 mcopy -o -i "$DISK" "$W/pki/ca.pem" ::OTHER/CA.PEM || exit 1
 mcopy -o -i "$DISK" "$W/body.txt" ::BODY.TXT || exit 1
 mcopy -o -i "$DISK" "$W/big.bin" ::BIG.BIN || exit 1
+mcopy -o -i "$DISK" "$W/hello-file.txt" ::HELLO.TXT || exit 1
 SECRET=$(cat "$W/secret"); SECRET2=$(cat "$W/secret2")
 printf 'x-api-key: %s\ncontent-type: application/json\n' "$SECRET" > "$W/headers.in"
 printf 'x-api-key: %s\nthis line has no colon\n' "$SECRET2" > "$W/badheaders.in"
@@ -64,8 +76,9 @@ serve "$PORT" good; serve $((PORT + 1)) ended; serve $((PORT + 2)) othername; se
 serve $((PORT + 4)) good; serve $((PORT + 5)) good
 python3 tests/sntp.py "$SNTP" now > /dev/null 2>&1 & SERVERS="$SERVERS $!"
 python3 tests/tls/echo.py $((PORT + 6)) "$W/pki/good.pem" "$W/pki/good.key" "$W/got" > "$W/echo.log" 2>&1 & SERVERS="$SERVERS $!"
+python3 tests/tls/claude.py $((PORT + 8)) "$W/pki/good.pem" "$W/pki/good.key" "$W/got" "$W/apikey" "$W/hello-file.txt" > "$W/claude.log" 2>&1 & SERVERS="$SERVERS $!"
 # every server listening before the board is started, or the test says which did not and why
-for p in $PORT $((PORT + 1)) $((PORT + 2)) $((PORT + 3)) $((PORT + 4)) $((PORT + 5)) $((PORT + 6)); do
+for p in $PORT $((PORT + 1)) $((PORT + 2)) $((PORT + 3)) $((PORT + 4)) $((PORT + 5)) $((PORT + 6)) $((PORT + 8)); do
     n=0
     until python3 -I -c "import socket,sys; socket.create_connection(('127.0.0.1', int(sys.argv[1])), 1).close()" "$p" 2>/dev/null; do
         n=$((n + 1))
@@ -97,11 +110,13 @@ as() { key=$1; out=$2; shift 2; { ssh -i "$key" $opts cancho@127.0.0.1 "$@" < /d
 as_in() { key=$1; out=$2; in=$3; shift 3; { ssh -i "$key" $opts cancho@127.0.0.1 "$@" < "$in" 2>&1; echo "[exit $?]"; } > "$W/out/$out.out"; }
 url() { echo "https://10.0.0.1:$1/$2"; }
 
-say 'write --create --stdin KEYS.TXT'; say "agent ssh-ed25519 $akey net:10.0.0.1:$PORT read:ROOTS the tls fetcher"
+say 'write --create --stdin KEYS.TXT'; say "agent ssh-ed25519 $akey net:10.0.0.1:$PORT net:10.0.0.1:$((PORT + 8)) read:ROOTS the tls fetcher"
 printf '\004' >&3; sleep 1
 say 'net up'
 say 'net ssh on' 4
 as "$OWNER" nodate fetch "$(url $((PORT + 4)) hello.txt)" --roots ROOTS/CA.PEM
+M="https://10.0.0.1:$((PORT + 8))/v1/messages"; N="https://10.0.0.1:$((PORT + 9))/v1/messages"; Q="What is in HELLO.TXT?"
+as_in "$OWNER" m-nodate "$W/apikey" agent "$N" --roots ROOTS/CA.PEM --key-in reads "$Q"
 say "net time 10.0.0.1 $SNTP" 2
 as "$OWNER" noroots fetch "$(url $((PORT + 5)) hello.txt)" --roots ROOTS/NONE.PEM
 as "$OWNER" hello fetch "$(url "$PORT" hello.txt)" --roots ROOTS/CA.PEM
@@ -117,6 +132,15 @@ as "$OWNER" post-plain fetch "$(url $((PORT + 6)) plain)" --roots ROOTS/CA.PEM -
 as_in "$OWNER" post-badheader "$W/badheaders.in" fetch "$(url $((PORT + 7)) x)" --roots ROOTS/CA.PEM --post BODY.TXT --header-in
 as "$OWNER" post-nobody fetch "$(url $((PORT + 7)) x)" --roots ROOTS/CA.PEM --post NONE.TXT
 as "$OWNER" post-big fetch "$(url $((PORT + 7)) x)" --roots ROOTS/CA.PEM --post BIG.BIN
+as_in "$OWNER" m-reads "$W/apikey" agent "$M" --roots ROOTS/CA.PEM --key-in reads "$Q"
+as_in "$OWNER" m-text "$W/apikey" agent --format text "$M" --roots ROOTS/CA.PEM --key-in reads "$Q"
+as_in "$OWNER" m-wrongkey "$W/apikey2" agent "$M" --roots ROOTS/CA.PEM --key-in reads "$Q"
+as_in "$OWNER" m-declines "$W/apikey" agent "$M" --roots ROOTS/CA.PEM --key-in declines "$Q"
+as_in "$OWNER" m-ended "$W/apikey" agent "https://10.0.0.1:$((PORT + 1))/v1/messages" --roots ROOTS/CA.PEM --key-in reads "$Q"
+as_in "$OWNER" m-noroots "$W/apikey" agent "$N" --roots ROOTS/NONE.PEM --key-in reads "$Q"
+as "$OWNER" m-nokey agent "$N" --roots ROOTS/CA.PEM --key-in reads "$Q"
+as_in "$OWNER" m-usage "$W/apikey" agent "https://10.0.0.1:$((PORT + 9))/v2/other" --roots ROOTS/CA.PEM --key-in reads "$Q"
+as_in "$AGENT" m-agent "$W/apikey" agent "$M" --roots ROOTS/CA.PEM --key-in reads "$Q"
 as "$OWNER" log cat LOG.TXT
 exec 3>&-
 kill $QEMU 2>/dev/null
@@ -216,6 +240,80 @@ held('post-nobody: refused (fetch.no-body), status 1', body.startswith(b'refused
 body, st = out('post-big')
 held('post-big: a body of 70,000 bytes is refused (fetch.no-body), status 1', body.startswith(b'refused: fetch.no-body BIG.BIN: larger than 65,535 bytes') and st == 1, body)
 held('the server was asked twice, and the capture has no connection asked of port %d' % (port + 7), len(got) == 2 and syns.get(port + 7, 0) == 0 and syns.get(port + 6, 0) == 2, (len(got), syns))
+# an agent's model over TLS (docs/agent.md, section 12)
+import json
+apikey, apikey2 = open(w + '/apikey', 'rb').read().strip(), open(w + '/apikey2', 'rb').read().strip()
+def lines(name):
+    body, st = out(name)
+    got = []
+    for l in body.replace(apikey, b'<key>').replace(apikey2, b'<key>').decode('latin-1').splitlines():
+        try:
+            got.append(json.loads(l))
+        except ValueError:
+            got.append({'type': 'not-json', 'line': l})
+    return got, st
+def failed(name, rule, status=1, detail=None):
+    got, st = lines(name)
+    errs = [l['error'] for l in got if l.get('type') == 'error']
+    end = got[-1] if got else {}
+    held('%s: refused as %s, an end line that is not ok, status %d' % (name, rule, status),
+         len(errs) == 1 and errs[0].get('rule') == rule and end.get('type') == 'end' and end.get('ok') is False and st == status
+         and (detail is None or detail in errs[0].get('detail', '')), got)
+failed('m-nodate', 'tls.no-date')
+got, st = lines('m-reads')
+kinds = [l.get('type') for l in got]
+held('m-reads: where what is read goes and that it is TLS, the claim, the tool, the answer, the end: in that order, status 0',
+     kinds == ['model', 'tls', 'tool', 'answer', 'end'] and st == 0 and got[0].get('tls') is True and got[0].get('roots') == 'ROOTS/CA.PEM'
+     and got[0].get('host') == '10.0.0.1' and got[0].get('port') == port + 8, got)
+if kinds == ['model', 'tls', 'tool', 'answer', 'end']:
+    held('m-reads: the claim is the chain, the roots and the date the board believes', got[1].get('roots') == 'ROOTS/CA.PEM' and abs(got[1].get('held_at', 0) - time.time()) < 600 and got[1].get('ms', -1) >= 0, got[1])
+    times.append(got[1].get('ms'))
+    held('m-reads: read_file of HELLO.TXT, 29 bytes, and the answer is the model\'s, made from the file',
+         got[2].get('name') == 'read_file' and got[2].get('args') == {'path': 'HELLO.TXT'} and got[2].get('bytes') == 29 and got[2].get('cut') is False
+         and got[3].get('text') == 'the file says: agents first\nlent, not given' and got[4].get('ok') is True and got[4].get('steps') == 2 and got[4].get('tokens') == 122, got[2:])
+asks = [open(n, 'rb').read() for n in sorted(glob.glob(w + '/got/ask-*.bin'), key=lambda n: int(n.rsplit('-', 1)[1][:-4]))]
+def parts(raw):
+    head, _, body = raw.partition(b'\r\n\r\n')
+    return head.split(b'\r\n'), body
+h1, b1 = parts(asks[0]) if asks else ([], b'')
+h2, b2 = parts(asks[1]) if len(asks) > 1 else ([], b'{}')
+held('m-reads: the first request the server got is a POST of /v1/messages with the host, the length, the version and the key in x-api-key, and no line more',
+     h1 == [b'POST /v1/messages HTTP/1.0', b'Host: 10.0.0.1', b'Connection: close', b'Content-Type: application/json', b'Content-Length: %d' % len(b1),
+            b'anthropic-version: 2023-06-01', b'x-api-key: ' + apikey], [l.replace(apikey, b'<key>') for l in h1])
+try:
+    a1, a2 = json.loads(b1), json.loads(b2)
+except ValueError:
+    a1, a2 = {}, {}
+told = open('docs/agent.md').read().split('```text\n')[1].split('\n```')[0]
+held('m-reads: its body is a Messages request: the system text of docs/agent.md at the top, one user message, both tools with input_schema, 4096 tokens',
+     a1.get('system') == told and a1.get('max_tokens') == 4096 and a1.get('model') == 'reads' and a1.get('messages') == [{'role': 'user', 'content': 'What is in HELLO.TXT?'}]
+     and [t.get('name') for t in a1.get('tools', [])] == ['read_file', 'list_files'] and all('input_schema' in t for t in a1.get('tools', [])), b1[:300])
+m2 = a2.get('messages', [])
+held('m-reads: the second carries the model\'s tool_use back (and nothing of its thinking), then the file\'s bytes in a tool_result for that id',
+     len(m2) == 3 and m2[1] == {'role': 'assistant', 'content': [{'type': 'tool_use', 'id': 'toolu_1', 'name': 'read_file', 'input': {'path': 'HELLO.TXT'}}]}
+     and m2[2] == {'role': 'user', 'content': [{'type': 'tool_result', 'tool_use_id': 'toolu_1', 'content': 'agents first\nlent, not given\n'}]}, m2[1:])
+body, st = out('m-text')
+held('m-text: a person\'s lines: where what is read goes, the claim, the tool, the answer', st == 0 and b'is sent to 10.0.0.1)' in body and b'(tls: 10.0.0.1 showed a chain to a root of ROOTS/CA.PEM that held at ' in body
+     and b'tool: read_file' in body and b'the file says: agents first' in body, body.replace(apikey, b'<key>'))
+failed('m-wrongkey', 'agent.model-refused', detail='401')
+failed('m-declines', 'agent.model-declined')
+failed('m-ended', 'agent.tls-refused', detail='tls.x509-expired')
+failed('m-noroots', 'tls.no-roots', detail='ROOTS/NONE.PEM')
+failed('m-nokey', 'agent.no-key')
+failed('m-usage', 'agent.usage', status=2)
+got, st = lines('m-agent')
+held('m-agent: the agent\'s key, granted that port and the roots\' directory, is answered', st == 0 and [l.get('type') for l in got] == ['model', 'tls', 'tool', 'answer', 'end'] and got[-1].get('ok') is True, got)
+held('the model\'s server was asked %d times in all, and the capture has no connection asked of port %d (no date, no roots, no key, no such API)' % (len(asks), port + 9),
+     len(asks) == 8 and syns.get(port + 9, 0) == 0 and syns.get(port + 8, 0) == 8, (len(asks), syns))
+held('the record: the owner\'s connections to the model and the agent\'s, with bytes both ways',
+     re.search(r' owner net 10\.0\.0\.1:%d - \d+ \d+ - ' % (port + 8), log) is not None and re.search(r' agent net 10\.0\.0\.1:%d - \d+ \d+ - ' % (port + 8), log) is not None, log[-800:])
+keys_at = []
+for name in sorted(glob.glob(d + '/*')) + [pcap, disk]:
+    text = open(name, 'rb').read()
+    if apikey in text or apikey2 in text:
+        keys_at.append(os.path.basename(name))
+held('the keys: the right one in every request the server got, and neither in anything the board said, the record, the frames or one sector of the card',
+     len(asks) == 8 and sum(apikey in a for a in asks) == 7 and sum(apikey2 in a for a in asks) == 1 and keys_at == [], keys_at)
 where = []
 for name in sorted(glob.glob(d + '/*')) + [pcap, disk]:
     text = open(name, 'rb').read()

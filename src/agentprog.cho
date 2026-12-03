@@ -6,10 +6,14 @@ import std.buffer;
 import std.conns;
 import std.json;
 import agent;
+import anthropic;
 import msg;
 import openai;
+import tls_client;
+import tlsconn;
 
-// agentprog.cho -- `agent [--format text] <address> <port> <model> <question>`: cancho-agent's loop as a program of this
+// agentprog.cho -- `agent [--format text] <address> <port> <model> <question>`, or with a URL over TLS (below, and
+// docs/agent.md section 12): cancho-agent's loop as a program of this
 // kernel (docs/agent.md). The conversation, the request and the reading of the answer are cancho-agent's (`msg`, `openai`,
 // `agent`), unchanged; what is here is what a program on the board brings: one HTTP POST over a connection the kernel
 // lends (`Out`), with no TLS (#56), so the model is one on the same network that speaks OpenAI's chat completions in the
@@ -61,6 +65,221 @@ fn head_end[&t](text: &t [byte]) -> [] int {
 // The most of an answer's body that is read (docs/agent.md, section 5).
 fn body_most() -> [] int {
     return 1048576;
+}
+
+// Of all that came over a connection that ended well (`ended` 0): 0 and the body, of a 200; 5 when it is not an HTTP
+// answer; 6 and the status with the body's beginning, of another. Anything else that `ended` is, is given back as it is.
+fn sorted[&h](heap: &!h Heap, ended: int, all: buffer.Buffer) -> [heap] (int, buffer.Buffer) {
+    var what = ended;
+    var out = buffer.empty(heap, 16);
+    if what == 0 {
+        what = 5;
+        borrow all as &lb in {
+            let t = buffer.bytes(lb);
+            let at = head_end(t);
+            if at > 12 {
+                if int_of(t[9]) == '2' && int_of(t[10]) == '0' && int_of(t[11]) == '0' {
+                    what = 0;
+                    out = buffer.append(heap, out, t[at..len(t)]);
+                } else {
+                    what = 6;
+                    var to = len(t);
+                    if to > at + 200 {
+                        to = at + 200;
+                    }
+                    out = buffer.append(heap, out, t[9..12]);
+                    out = buffer.append(heap, out, " ");
+                    out = buffer.append(heap, out, t[at..to]);
+                }
+            }
+        }
+    }
+    buffer.drop(heap, all);
+    return (what, out);
+}
+
+// The same POST over TLS (docs/agent.md, section 12): `path` asked of `host`, whose chain must reach a root of the file
+// `roots` at `now`, with `key` (if any) in the header the API reads it from, `x-api-key` for Anthropic's Messages
+// (`messages`) and `Authorization: Bearer` for chat completions. What came of it as `exchange` says, and: 7 TLS refused,
+// with the engine's word as a rule; 8 no random bytes; 9 no roots, with why. The third is the handshake's milliseconds.
+// The key is given to the connection from where the caller holds it and is copied nowhere here.
+fn secure[&h, &o, &f, &k, &a, &p, &y, &s, &b](heap: &!h Heap, up: &o Out(""), fs: &f Fs(""), clk: &k Clock, host: &a [byte], port: int, path: &p [byte], messages: bool, key: &y [byte], roots: &s [byte], now: int, body: &b [byte]) -> [heap, fs_read(""), file_read, clock, net_out(""), conn_read, conn_write] (int, buffer.Buffer, int) {
+    var pem = box_slice(heap, tlsconn.roots_room(), byte_of(0));
+    var store = box_slice(heap, tlsconn.roots_room(), byte_of(0));
+    var used = 0;
+    borrow mut pem as &!pw in {
+        borrow mut store as &!sw in {
+            used = tlsconn.roots(fs, roots, contents(pw), contents(sw));
+        }
+    }
+    unbox_slice(heap, pem);
+    if used < 0 {
+        unbox_slice(heap, store);
+        var why = buffer.append(heap, buffer.empty(heap, 64), roots);
+        if used == 0 - 4 {
+            why = buffer.append(heap, why, ": the key this runs under may not read it, and nobody else is trusted");
+        } else if used == 0 - 1 {
+            why = buffer.append(heap, why, ": no such file can be read, and nobody else is trusted");
+        } else if used == 0 - 2 {
+            why = buffer.append(heap, why, ": larger than 256 KB");
+        } else {
+            why = buffer.append(heap, why, ": no certificate in it");
+        }
+        return (9, why, 0);
+    }
+    var head = buffer.append(heap, buffer.empty(heap, 256), "POST ");
+    head = buffer.append(heap, head, path);
+    head = buffer.append(heap, head, " HTTP/1.0\r\nHost: ");
+    head = buffer.append(heap, head, host);
+    head = buffer.append(heap, head, "\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: ");
+    head = buffer.push_nat(heap, head, len(body));
+    head = buffer.append(heap, head, "\r\n");
+    if messages {
+        head = buffer.append(heap, head, "anthropic-version: 2023-06-01\r\n");
+    }
+    if len(key) > 0 {
+        if messages {
+            head = buffer.append(heap, head, "x-api-key: ");
+        } else {
+            head = buffer.append(heap, head, "Authorization: Bearer ");
+        }
+    }
+    var all = buffer.empty(heap, 4096);
+    var held = 0;
+    var what = 1;
+    var ms = 0;
+    var word = 0;
+    var ints = box_slice(heap, tls_client.ints_len(), 0);
+    var bytes = box_slice(heap, tls_client.bytes_len(), byte_of(0));
+    var wire = box_slice(heap, tlsconn.wire_len(), byte_of(0));
+    region r {
+        let random = alloc_slice[r](96, byte_of(0));
+        let at = alloc_slice[r](tlsconn.at_len(), 0);
+        let into = alloc_slice[r](4096, byte_of(0));
+        if !tlsconn.draw(fs, random) {
+            what = 8;
+        } else {
+            match tcp_connect(up, host, port) {
+                Dialed::Ok(c) => {
+                    var conn = c;
+                    borrow mut conn as &!ch in {
+                        borrow mut ints as &!iw in {
+                            borrow mut bytes as &!bw in {
+                                borrow mut wire as &!ww in {
+                                    borrow store as &sr in {
+                                        let roots_of = contents(sr)[0..used];
+                                        // ten minutes of nothing, where a page is given one (section 5)
+                                        tlsconn.patience(at, 60);
+                                        let t0 = clock_ms(clk);
+                                        let code = tlsconn.handshake(ch, contents(iw), contents(bw), contents(ww), at, roots_of, host, random, now);
+                                        ms = clock_ms(clk) - t0;
+                                        if code != 0 {
+                                            what = 7;
+                                            word = code;
+                                        } else {
+                                            what = 2;
+                                            var got = 0;
+                                            borrow head as &hb in {
+                                                got = tlsconn.send_all(ch, contents(iw), contents(bw), contents(ww), buffer.bytes(hb));
+                                            }
+                                            if got == 0 && len(key) > 0 {
+                                                got = tlsconn.send_all(ch, contents(iw), contents(bw), contents(ww), key);
+                                                if got == 0 {
+                                                    got = tlsconn.send_all(ch, contents(iw), contents(bw), contents(ww), "\r\n");
+                                                }
+                                            }
+                                            if got == 0 {
+                                                got = tlsconn.send_all(ch, contents(iw), contents(bw), contents(ww), "\r\n");
+                                            }
+                                            var sent = 0;
+                                            while got == 0 && sent < len(body) {
+                                                var to = sent + 4096;
+                                                if to > len(body) {
+                                                    to = len(body);
+                                                }
+                                                got = tlsconn.send_all(ch, contents(iw), contents(bw), contents(ww), body[sent..to]);
+                                                sent = to;
+                                            }
+                                            if got == 0 {
+                                                what = 3;
+                                                var more = true;
+                                                while more {
+                                                    got = tlsconn.receive(ch, contents(iw), contents(bw), contents(ww), at, roots_of, into);
+                                                    if got > 0 && held + got > body_most() + 4096 {
+                                                        what = 4;
+                                                        more = false;
+                                                    } else if got > 0 {
+                                                        all = buffer.append(heap, all, into[0..got]);
+                                                        held = held + got;
+                                                    } else {
+                                                        // 0: it said it had finished, so what came is whole. Anything else may be cut short.
+                                                        if got == 0 {
+                                                            what = 0;
+                                                        }
+                                                        more = false;
+                                                    }
+                                                }
+                                            }
+                                            tlsconn.finish(ch, contents(iw), contents(bw), contents(ww));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    conn_close(conn);
+                }
+                Dialed::Failed(e) => {
+                }
+            }
+        }
+    }
+    borrow mut ints as &!iw in {
+        borrow mut bytes as &!bw in {
+            tls_client.drop(contents(iw), contents(bw));
+        }
+    }
+    unbox_slice(heap, ints);
+    unbox_slice(heap, bytes);
+    unbox_slice(heap, wire);
+    unbox_slice(heap, store);
+    buffer.drop(heap, head);
+    if what == 7 {
+        buffer.drop(heap, all);
+        var rule = buffer.append(heap, buffer.empty(heap, 40), "tls.");
+        rule = buffer.append(heap, rule, tlsconn.refusal(word));
+        return (7, rule, ms);
+    }
+    let (w, out) = sorted(heap, what, all);
+    return (w, out, ms);
+}
+
+// The key, from the program's input: its first line, printable with no space in it, as many bytes as it is; or -1 when
+// there is none, it does not fit, or something else came with it, and then nothing of it is left in `out`. The input
+// is read to its end either way. It is written to the connection and nowhere else.
+fn key_line[&i, &o](io: &!i Io, out: &!o [byte]) -> [io_read] int {
+    var n = 0;
+    var bad = false;
+    var first = true;
+    var c = getchar(io);
+    while c >= 0 {
+        if c == 10 {
+            first = false;
+        } else if c != 13 {
+            if !first || c < 33 || c > 126 || n >= len(out) {
+                bad = true;
+            } else {
+                out[n] = byte_of(c);
+                n = n + 1;
+            }
+        }
+        c = getchar(io);
+    }
+    if bad || n == 0 {
+        tlsconn.wipe(out);
+        return 0 - 1;
+    }
+    return n;
 }
 
 // One POST of `body` to `/v1/chat/completions`. What came of it: 0 the answer's body, of a 200; 1 no connection; 2 the
@@ -148,31 +367,8 @@ fn exchange[&h, &o, &a, &b](heap: &!h Heap, up: &o Out(""), host: &a [byte], por
         }
     }
     buffer.drop(heap, ask);
-    var out = buffer.empty(heap, 16);
-    if what == 0 {
-        what = 5;
-        borrow all as &lb in {
-            let t = buffer.bytes(lb);
-            let at = head_end(t);
-            if at > 12 {
-                if int_of(t[9]) == '2' && int_of(t[10]) == '0' && int_of(t[11]) == '0' {
-                    what = 0;
-                    out = buffer.append(heap, out, t[at..len(t)]);
-                } else {
-                    what = 6;
-                    var to = len(t);
-                    if to > at + 200 {
-                        to = at + 200;
-                    }
-                    out = buffer.append(heap, out, t[9..12]);
-                    out = buffer.append(heap, out, " ");
-                    out = buffer.append(heap, out, t[at..to]);
-                }
-            }
-        }
-    }
-    buffer.drop(heap, all);
-    return (what, out);
+    let (w, out) = sorted(heap, what, all);
+    return (w, out);
 }
 
 // The text of the string `key` of the JSON object `args`, or nothing.
@@ -422,6 +618,48 @@ fn ended[&h, &i](heap: &!h Heap, io: &!i Io, text: bool, ok: bool, steps: int, t
     return line(heap, io, w);
 }
 
+// Does `x` begin with `y`?
+fn begins[&a, &b](x: &a [byte], y: &b [byte]) -> [] bool {
+    if len(x) < len(y) {
+        return false;
+    }
+    return is(x[0..len(y)], y);
+}
+
+// What the connection claims (docs/tls.md, rule 2): that the chain held at the date the board believes, and no more.
+fn held_line[&h, &i, &a, &r](heap: &!h Heap, io: &!i Io, text: bool, host: &a [byte], roots: &r [byte], now: int, ms: int) -> [heap, io_write] int {
+    if text {
+        var t = buffer.append(heap, buffer.empty(heap, 160), "(tls: ");
+        t = buffer.append(heap, t, host);
+        t = buffer.append(heap, t, " showed a chain to a root of ");
+        t = buffer.append(heap, t, roots);
+        t = buffer.append(heap, t, " that held at ");
+        t = buffer.push_nat(heap, t, now);
+        t = buffer.append(heap, t, " seconds since 1970, the date the board believes; handshake ");
+        t = buffer.push_nat(heap, t, ms);
+        t = buffer.append(heap, t, " ms)\n");
+        borrow t as &tb in {
+            say(io, buffer.bytes(tb));
+        }
+        buffer.drop(heap, t);
+        return 0;
+    }
+    var w = json.writer(heap, 160);
+    w = json.begin_object(heap, w);
+    w = json.put_key(heap, w, "type");
+    w = json.put_string(heap, w, "tls");
+    w = json.put_key(heap, w, "host");
+    w = json.put_string(heap, w, host);
+    w = json.put_key(heap, w, "roots");
+    w = json.put_string(heap, w, roots);
+    w = json.put_key(heap, w, "held_at");
+    w = json.put_int(heap, w, now);
+    w = json.put_key(heap, w, "ms");
+    w = json.put_int(heap, w, ms);
+    w = json.end_object(heap, w);
+    return line(heap, io, w);
+}
+
 // Is `text` JSON (so that a tool's arguments can be said as they are, and not as a string)?
 fn is_json[&h, &t](heap: &!h Heap, text: &t [byte]) -> [heap] bool {
     let tape = box_slice(heap, 3 * len(text) + 3, 0);
@@ -434,28 +672,98 @@ fn is_json[&h, &t](heap: &!h Heap, text: &t [byte]) -> [heap] bool {
     return yes;
 }
 
-pub fn run[&h, &g, &f, &i, &o](heap: &!h Heap, args: &g Args, fs: &f Fs(""), io: &!i Io, up: &o Out("")) -> [heap, args, fs_read(""), file_read, dir_read, io_write, net_out(""), conn_read, conn_write] int {
+pub fn run[&h, &g, &f, &i, &o, &k](heap: &!h Heap, args: &g Args, fs: &f Fs(""), io: &!i Io, up: &o Out(""), clk: &k Clock) -> [heap, args, fs_read(""), file_read, dir_read, io_read, io_write, clock, net_out(""), conn_read, conn_write] int {
     var text = false;
     var first = 1;
     if arg_count(args) > 2 && is(arg(args, 1), "--format") {
         text = is(arg(args, 2), "text");
         first = 3;
     }
+    // the two shapes of the line: an address and a port, in the clear; or a URL, over TLS (section 12)
+    var https = false;
+    var messages = false;
+    var key_in = false;
+    var roots_at = 0;
     var port = 0 - 1;
-    if arg_count(args) >= first + 4 {
+    var hs = 0;
+    var he = 0;
+    var ps = 0;
+    var mi = first + 2;
+    var good = arg_count(args) >= first + 4;
+    if arg_count(args) > first && begins(arg(args, first), "https://") {
+        https = true;
+        let u = arg(args, first);
+        hs = 8;
+        he = 8;
+        while he < len(u) && int_of(u[he]) != ':' && int_of(u[he]) != '/' {
+            he = he + 1;
+        }
+        port = 443;
+        ps = he;
+        if ps < len(u) && int_of(u[ps]) == ':' {
+            port = 0;
+            ps = ps + 1;
+            while ps < len(u) && int_of(u[ps]) >= '0' && int_of(u[ps]) <= '9' && port <= 65535 {
+                port = port * 10 + int_of(u[ps]) - '0';
+                ps = ps + 1;
+            }
+        }
+        messages = is(u[ps..len(u)], "/v1/messages");
+        good = he > 8 && he - 8 <= 255 && (messages || is(u[ps..len(u)], "/v1/chat/completions"));
+        mi = first + 1;
+        var options = true;
+        while options && mi < arg_count(args) {
+            if is(arg(args, mi), "--roots") && mi + 1 < arg_count(args) && roots_at == 0 {
+                roots_at = mi + 1;
+                mi = mi + 2;
+            } else if is(arg(args, mi), "--key-in") && !key_in {
+                key_in = true;
+                mi = mi + 1;
+            } else {
+                options = false;
+            }
+        }
+        good = good && roots_at != 0 && arg_count(args) >= mi + 2;
+    } else if good {
         port = number(arg(args, first + 1));
+        he = len(arg(args, first));
+        ps = he;
     }
-    if arg_count(args) < first + 4 || port < 1 || port > 65535 {
-        wrong(heap, io, text, "agent.usage", "an address, a port, a model and a question are needed", "", "agent [--format text] <address> <port> <model> <question>: the model speaks OpenAI's chat completions with no TLS, and is sent what it asks to read of this board's files");
+    if !good || port < 1 || port > 65535 {
+        wrong(heap, io, text, "agent.usage", "a model's machine, a model and a question are needed", "", "agent [--format text] <address> <port> <model> <question>: OpenAI's chat completions with no TLS. agent [--format text] https://<host>[:<port>]/v1/messages --roots <file> [--key-in] <model> <question>: over TLS, Anthropic's Messages (or /v1/chat/completions), the key a line of the input. The model is sent what it asks to read of this board's files");
         ended(heap, io, text, false, 0, 0, 0);
         return 2;
     }
-    let host = arg(args, first);
-    let model = arg(args, first + 2);
+    let host = arg(args, first)[hs..he];
+    let path = arg(args, first)[ps..len(arg(args, first))];
+    let model = arg(args, mi);
+    // with the date not known nothing whose trust rests on dates is connected to (docs/tls.md, rule 1)
+    var now = 0;
+    if https {
+        now = clock_unix_ms(clk) / 1000;
+        if now <= 0 {
+            wrong(heap, io, text, "tls.no-date", "the board has not been told the date, and a certificate is good only between two", host, "net time");
+            ended(heap, io, text, false, 0, 0, 0);
+            return 1;
+        }
+    }
+    var key = box_slice(heap, 512, byte_of(0));
+    var keyn = 0;
+    if key_in {
+        borrow mut key as &!kw in {
+            keyn = key_line(io, contents(kw));
+        }
+        if keyn < 0 {
+            unbox_slice(heap, key);
+            wrong(heap, io, text, "agent.no-key", "the input is not a key", "", "--key-in reads one line: printable, no space in it, 512 bytes at most; nothing was sent");
+            ended(heap, io, text, false, 0, 0, 0);
+            return 1;
+        }
+    }
     var question = buffer.empty(heap, 256);
-    var a = first + 3;
+    var a = mi + 1;
     while a < arg_count(args) {
-        if a > first + 3 {
+        if a > mi + 1 {
             question = buffer.append(heap, question, " ");
         }
         question = buffer.append(heap, question, arg(args, a));
@@ -479,6 +787,12 @@ pub fn run[&h, &g, &f, &i, &o](heap: &!h Heap, args: &g Args, fs: &f Fs(""), io:
         w = json.put_string(heap, w, model);
         w = json.put_key(heap, w, "reads_go_there");
         w = json.put_bool(heap, w, true);
+        if https {
+            w = json.put_key(heap, w, "tls");
+            w = json.put_bool(heap, w, true);
+            w = json.put_key(heap, w, "roots");
+            w = json.put_string(heap, w, arg(args, roots_at));
+        }
         w = json.end_object(heap, w);
         line(heap, io, w);
     }
@@ -506,23 +820,65 @@ pub fn run[&h, &g, &f, &i, &o](heap: &!h Heap, args: &g Args, fs: &f Fs(""), io:
         borrow conv as &cb in {
             borrow tools as &tb in {
                 buffer.drop(heap, body);
-                body = openai.request(heap, model, 1200, buffer.bytes(cb), buffer.bytes(tb));
+                if messages {
+                    // (a model that thinks spends tokens before its first word: section 12)
+                    body = anthropic.request(heap, model, 4096, buffer.bytes(cb), buffer.bytes(tb));
+                } else if https {
+                    body = openai.request(heap, model, 4096, buffer.bytes(cb), buffer.bytes(tb));
+                } else {
+                    body = openai.request(heap, model, 1200, buffer.bytes(cb), buffer.bytes(tb));
+                }
             }
         }
         var got = false;
         var m = buffer.empty(heap, 8);
         var fin = msg.fin_other();
         borrow body as &bb in {
-            let (what, out) = exchange(heap, up, host, port, buffer.bytes(bb));
+            var what = 1;
+            var out = buffer.empty(heap, 16);
+            if https {
+                borrow key as &kb in {
+                    let (w1, o1, ms) = secure(heap, up, fs, clk, host, port, path, messages, contents(kb)[0..keyn], arg(args, roots_at), now, buffer.bytes(bb));
+                    buffer.drop(heap, out);
+                    what = w1;
+                    out = o1;
+                    // what the connection may claim (docs/tls.md, rule 2), once, before any answer
+                    if steps == 1 && what != 1 && what != 7 && what != 8 && what != 9 {
+                        held_line(heap, io, text, host, arg(args, roots_at), now, ms);
+                    }
+                }
+            } else {
+                let (w2, o2) = exchange(heap, up, host, port, buffer.bytes(bb));
+                buffer.drop(heap, out);
+                what = w2;
+                out = o2;
+            }
             borrow out as &ob in {
                 if what == 0 {
-                    let (o3, m3, f3, a3, b3) = openai.reply(heap, buffer.bytes(ob));
-                    got = o3;
-                    buffer.drop(heap, m);
-                    m = m3;
-                    fin = f3;
-                    tokens = tokens + a3 + b3;
-                    if !got {
+                    if messages {
+                        let (o4, m4, f4, a4, b4) = anthropic.reply(heap, buffer.bytes(ob));
+                        got = o4;
+                        buffer.drop(heap, m);
+                        m = m4;
+                        fin = f4;
+                        tokens = tokens + a4 + b4;
+                    } else {
+                        let (o3, m3, f3, a3, b3) = openai.reply(heap, buffer.bytes(ob));
+                        got = o3;
+                        buffer.drop(heap, m);
+                        m = m3;
+                        fin = f3;
+                        tokens = tokens + a3 + b3;
+                    }
+                    if !got && fin == msg.fin_refused() {
+                        wrong(heap, io, text, "agent.model-declined", "the model declined to answer", "", "asking again with the same question would give the same; nothing it said before declining was used");
+                    } else if !got && messages {
+                        var to = len(buffer.bytes(ob));
+                        if to > 200 {
+                            to = 200;
+                        }
+                        wrong(heap, io, text, "agent.not-an-answer", "what the model sent is not an answer of Anthropic's Messages", buffer.bytes(ob)[0..to], "is that address a model's, and does it speak /v1/messages?");
+                    } else if !got {
                         var to = len(buffer.bytes(ob));
                         if to > 200 {
                             to = 200;
@@ -537,6 +893,12 @@ pub fn run[&h, &g, &f, &i, &o](heap: &!h Heap, args: &g Args, fs: &f Fs(""), io:
                     wrong(heap, io, text, "agent.model-refused", "the model's server did not answer 200", buffer.bytes(ob), "the status and the beginning of what it said are the detail; is the model's name one it has?");
                 } else if what == 5 {
                     wrong(heap, io, text, "agent.not-an-answer", "what came back is not an HTTP answer", "", "is that address a model's?");
+                } else if what == 7 {
+                    wrong(heap, io, text, "agent.tls-refused", "the model's machine did not show a chain this board accepts", buffer.bytes(ob), "the detail is TLS's own rule (docs/tls.md); nothing was sent, the key least of all");
+                } else if what == 8 {
+                    wrong(heap, io, text, "tls.no-random", "the board has no random bytes to give", "", "random");
+                } else if what == 9 {
+                    wrong(heap, io, text, "tls.no-roots", "no root to trust", buffer.bytes(ob), "--roots names a file of the certificates this board is to trust for that machine");
                 } else {
                     wrong(heap, io, text, "agent.no-answer", "the model did not finish an answer", "", "the request was sent, or part of it; nothing more came for ten minutes, or the connection broke");
                 }
@@ -689,6 +1051,11 @@ pub fn run[&h, &g, &f, &i, &o](heap: &!h Heap, args: &g Args, fs: &f Fs(""), io:
     }
     buffer.drop(heap, conv);
     buffer.drop(heap, tools);
+    // where the key was held is written over before the program ends
+    borrow mut key as &!kw in {
+        tlsconn.wipe(contents(kw));
+    }
+    unbox_slice(heap, key);
     ended(heap, io, text, rc == 0, steps, tokens, used);
     return rc;
 }

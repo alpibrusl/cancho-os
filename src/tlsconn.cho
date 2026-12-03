@@ -14,7 +14,7 @@ import x509_verify;
 // A connection's state is the caller's, as `inet`'s and the engine's are: `ints` (`tls_client.ints_len()` words),
 // `bytes` (`tls_client.bytes_len()`), `wire` (`wire_len()`: what came in, then what goes out) and `at` (`at_len()`:
 // where the bytes not yet given to the engine begin and end in `wire`, whether the connection has ended, and how many
-// times in a row it said nothing). `store` is the roots, as `roots` loads them.
+// times in a row it said nothing, and how many are waited for: `patience`). `store` is the roots, as `roots` loads them.
 //
 // `fetch https://...` is the program over it (below); an agent asking a model through TLS is meant to be another, over
 // the same four functions: `handshake`, `send_all`, `receive`, `finish`.
@@ -28,7 +28,14 @@ pub fn wire_len() -> [] int {
 }
 
 pub fn at_len() -> [] int {
-    return 4;
+    return 5;
+}
+
+// How long a connection that says nothing is waited for, in tens of seconds: `at[4]`, six (a minute) when it was not
+// said. A page comes at once or not at all; a model may think for minutes before its first byte (docs/agent.md, 12).
+pub fn patience[&a](at: &!a [int], tens: int) -> [] int {
+    at[4] = tens;
+    return 0;
 }
 
 // The file of roots and the store made of it: at most this many bytes each.
@@ -95,7 +102,7 @@ fn pump[&c, &i, &b, &w, &a, &s](conn: &!c Conn, ints: &!i [int], bytes: &!b [byt
                 }
             }
         }
-        if at[3] >= 6 {
+        if at[4] <= 0 && at[3] >= 6 || at[4] > 0 && at[3] >= at[4] {
             at[2] = 1;
         }
         if at[2] != 0 {
@@ -333,7 +340,7 @@ fn headers[&i, &o](io: &!i Io, out: &!o [byte]) -> [io_read] int {
     return n;
 }
 
-fn wipe[&o](out: &!o [byte]) -> [] int {
+pub fn wipe[&o](out: &!o [byte]) -> [] int {
     var i = 0;
     while i < len(out) {
         out[i] = byte_of(0);
@@ -577,7 +584,7 @@ pub fn fetch[&h, &i, &g, &f, &k, &o](heap: &!h Heap, io: &!i Io, args: &g Args, 
 
 // 96 random bytes, read from `/dev/urandom` through the program's `Fs`, which the kernel answers from its pool
 // (docs/random.md). false when there are none: the program is never given bytes that look random and are not.
-fn draw[&f, &r](fs: &f Fs(""), random: &!r [byte]) -> [fs_read(""), file_read] bool {
+pub fn draw[&f, &r](fs: &f Fs(""), random: &!r [byte]) -> [fs_read(""), file_read] bool {
     var n = 0;
     match open_read(fs, "/dev/urandom") {
         Opened::Ok(f) => {

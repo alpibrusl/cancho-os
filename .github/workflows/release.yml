@@ -17,7 +17,7 @@ env:
   CANCHO_REF: main
   SSH_REF: 99a44adb0e419e8112dc17bafcefc9bf5f00c8e6
   TOOLS_REF: cc18da95bcbd11dd5b9e0bb7f4307b36bb824387
-  AGENT_REF: a0b81febd39936b72bb60104c3b2e7c291f92a7f
+  AGENT_REF: 66ff2c494f4991eaf9ca9b365afdaa2ed0e5df68
   # cancho-oci (alpibrusl/cancho-oci) at one commit; it is built with the compiler its own cancho.toml pins
   OCI_REF: fb59bdb8ce5b8913462e1f9f771d3dbb2665a498
 jobs:
