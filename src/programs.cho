@@ -155,7 +155,7 @@ fn same_word[&a](word: &a [byte], want: &static [byte]) -> [] bool {
 }
 
 // After `ms` milliseconds, `path` is written with one line, as a tool writes a file: a new file beside it (its name and
-// `.lexsys-tmp`), then renamed over it. With `trap`, the program traps after the new file is written and before the
+// `.cancho-tmp`), then renamed over it. With `trap`, the program traps after the new file is written and before the
 // rename, so that what it wrote is a draft that was never on the disk. Answers 0, or why it was refused.
 fn write_later[&h, &i, &f, &p](heap: &!h Heap, io: &!i Io, fs: &f Fs(""), path: &p [byte], ms: int, trap: bool) -> [heap, io_write, poll, fs_read(""), dir_write, file_write] int {
     if ms > 0 {
@@ -189,7 +189,7 @@ fn write_later[&h, &i, &f, &p](heap: &!h Heap, io: &!i Io, fs: &f Fs(""), path: 
     region r {
         let temp = alloc_slice[r](len(name) + 11, byte_of(0));
         var n = put(temp, 0, name);
-        n = put(temp, n, ".lexsys-tmp");
+        n = put(temp, n, ".cancho-tmp");
         match open_dir(fs, path[0..parent]) {
             DirOpened::Failed(e) => {
                 why = e;

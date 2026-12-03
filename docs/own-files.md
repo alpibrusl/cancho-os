@@ -78,7 +78,7 @@ Under an own directory, and only there:
 | `dir_remove` | the file is taken away, its clusters given back, and the record gains `own-remove` |
 
 Not yet, each answered 30: renaming an own file, or renaming anything into an own directory (cancho-db does not), and a
-tool's draft there (a name that ends `.lexsys-tmp`: a tool's `write` into an own directory). The shell's `put`, its writer
+tool's draft there (a name that ends `.cancho-tmp`: a tool's `write` into an own directory). The shell's `put`, its writer
 for the tools' drafts (`files.store_as`), `copy` onto an own file and `remove` of one refuse it with "that is a program's
 own"; `ls`, `cat` and `sum` read one as any file. (built: `purge` was on this list, but it acts on versions, and an own file
 has none; `mkdir` under an own directory is the shell's as anywhere.)

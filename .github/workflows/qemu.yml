@@ -15,7 +15,7 @@ env:
   # cancho-ssh (docs/ssh.md) is taken at one commit: a newer one is a change to try, not to drift into
   SSH_REF: 99a44adb0e419e8112dc17bafcefc9bf5f00c8e6
   # cancho-tools (docs/tools.md), the same way
-  TOOLS_REF: cc18da95bcbd11dd5b9e0bb7f4307b36bb824387
+  TOOLS_REF: 658b86353d0403945eb5b50984c612633d2cddb0
   # cancho-agent (docs/agent.md), the same way
   AGENT_REF: 66ff2c494f4991eaf9ca9b365afdaa2ed0e5df68
 jobs:
@@ -539,7 +539,7 @@ jobs:
             python3 tests/checklog.py wout/LOG.TXT wout > wlog.txt || { cat wlog.txt; exit 1; }
             cat wlog.txt
             grep -q "^5 lines, 0 that do not follow" wlog.txt
-            test "$(mdir -/ -b -i tw-$img.img | grep -c lexsys)" = 0
+            test "$(mdir -/ -b -i tw-$img.img | grep -c 'cancho-lock\|cancho-tmp')" = 0
           done
           # the Pi 3's SD card, and over SSH with the owner's key: the record says which key
           cp tw-fat32.img tw-sd.img
@@ -580,7 +580,7 @@ jobs:
             rm -rf mout; mkdir -p mout/SUB2
             for n in TEXT.TXT NOTE2.TXT SHORT.TXT SUB2/a_new_long_name.txt LOG.TXT; do mcopy -i tm-$img.img "::$n" mout/$n; done
             for n in TEXT.TXT NOTE2.TXT SHORT.TXT SUB2/a_new_long_name.txt; do cmp mout/$n mhost/$n; done
-            test "$(mdir -/ -b -i tm-$img.img | grep -c 'NOTE.TXT\|INNER.TXT\|longer_name\|lexsys')" = 0
+            test "$(mdir -/ -b -i tm-$img.img | grep -c 'NOTE.TXT\|INNER.TXT\|longer_name\|cancho-lock\|cancho-tmp')" = 0
             python3 tests/checklog.py mout/LOG.TXT mout > mlog.txt || { cat mlog.txt; exit 1; }
             cat mlog.txt
             grep -q "^4 lines, 0 that do not follow" mlog.txt
@@ -796,7 +796,7 @@ jobs:
           python3 tests/turns.py line /tmp/sshkey turns.img a.bin
       - name: a draft that is never on the disk
         # docs/programs.md, section 15 (slice 6) and slice 2's `fail draft`: at the console and over SSH a program makes a
-        # draft and traps before its rename; the volume has neither name nor any `lexsys` name, Linux's checker finds
+        # draft and traps before its rename; the volume has neither name nor any tool's lock or draft, Linux's checker finds
         # nothing, the record has the two traps and no write, and Python's judge holds its chain. `fail later` then writes.
         run: |
           cp fat32.img fd.img
@@ -804,7 +804,7 @@ jobs:
           test "$(grep -c 'programs.trap' fd.txt)" = 2
           test "$(grep -c '^written$' fd.txt)" = 1
           fsck.fat -n fd.img
-          ! mdir -/ -b -i fd.img | grep -E 'T\.TXT|S\.TXT|lexsys'
+          ! mdir -/ -b -i fd.img | grep -E 'T\.TXT|S\.TXT|cancho-lock|cancho-tmp'
           mcopy -i fd.img ::L.TXT fdl.out && grep -q '^written later$' fdl.out
           mcopy -i fd.img ::LOG.TXT fdlog.out
           python3 tests/checklog.py fdlog.out > fdlog.txt || { cat fdlog.txt; exit 1; }
@@ -973,7 +973,7 @@ jobs:
             python3 tests/checklog.py aout/LOG.TXT aout > alog.txt || { cat alog.txt; exit 1; }
             cat alog.txt
             grep -q " 0 that do not follow" alog.txt
-            if mdir -/ -b -i a-$img.img | grep -q 'NEW.TXT\|TOP.TXT\|GONE.TXT\|R2.TXT\|lexsys'; then exit 1; fi
+            if mdir -/ -b -i a-$img.img | grep -q 'NEW.TXT\|TOP.TXT\|GONE.TXT\|R2.TXT\|cancho-lock\|cancho-tmp'; then exit 1; fi
           done
       - name: a program's own files, changed in place
         # docs/own-files.md. `pages`, built for Linux from the same source as the kernel's, writes a page file, a log and a copy
@@ -999,7 +999,7 @@ jobs:
             cmp oout/DB_P hostp/DB/P; cmp oout/DB_L hostp/DB/L; cmp oout/AGENT_P hostp/DB/P; cmp oout/AGENT_L hostp/DB/L
             python3 tests/checklog.py oout/LOG.TXT > olog.txt || { cat olog.txt; exit 1; }
             grep -q " 0 that do not follow" olog.txt
-            if mdir -/ -b -i own$f.img | grep -q 'DB/T\|DB/C\|WORK/P\|lexsys'; then exit 1; fi
+            if mdir -/ -b -i own$f.img | grep -q 'DB/T\|DB/C\|WORK/P\|cancho-lock\|cancho-tmp'; then exit 1; fi
           done
           ./own-cut.sh /tmp/sshkey /tmp/agentkey own32-base.img
           [ ! -f build/own-cut/findings.txt ] || cut -c1-160 build/own-cut/findings.txt | sort | uniq -c | sort -rn | head -20

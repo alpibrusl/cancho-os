@@ -53,7 +53,7 @@ END = [movz(8, 1000, 0), SVC]           # the program has ended, its value in x0
 LOOP = [0x14000000]                     # b .
 
 
-NAMES = b'10.0.0.1\0WORK\0NOTE.TXT\0..\0HOSTKEY.BIN\0KEYS.TXT\0OLD\0LOG.TXT\0WORK/COPY.TXT\0NEW.TXT\0x.lexsys-lock\0x.lexsys-tmp\0'
+NAMES = b'10.0.0.1\0WORK\0NOTE.TXT\0..\0HOSTKEY.BIN\0KEYS.TXT\0OLD\0LOG.TXT\0WORK/COPY.TXT\0NEW.TXT\0x.cancho-lock\0x.cancho-tmp\0'
 
 
 def name(text):
@@ -91,7 +91,7 @@ def fuzz(calls):
                (1 << 64) - 1, (1 << 64) - 2, 1 << 63, 1 << 62]
     places = [data, data + 16, data + 0x1ff8, top - 8, top, stack_to - 16, stack_to, kernel, 0, BASE - 1, BASE, (1 << 64) - 16, top + 0x100000]
     names = [name(t) for t in (b'WORK', b'NOTE.TXT', b'..', b'HOSTKEY.BIN', b'KEYS.TXT', b'OLD', b'LOG.TXT', b'WORK/COPY.TXT', b'NEW.TXT',
-                               b'x.lexsys-lock', b'x.lexsys-tmp', b'10.0.0.1')]
+                               b'x.cancho-lock', b'x.cancho-tmp', b'10.0.0.1')]
     code = []
     for _ in range(calls):
         op = rnd.choice([o for o in range(1, 35) if o != 3] + [12, 12, 6, 7, 8, 9, 13, 14, 16, 27, 28, 30])
