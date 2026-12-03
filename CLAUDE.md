@@ -176,7 +176,10 @@ Rules of the road
   and `agent` modules, which build.sh copies from `AGENT` (default `../cancho-agent`; CI pins `AGENT_REF`) into `build/agent`.
   It reads and connects out and writes nothing: keep its row that way, and any tool that changes something is a decision of the
   owner's first (docs/agent.md, decision 5). What a tool reads is sent to the model's machine, and its first line says so.
-  `./model.sh` with `tests/model.py`, a model that is a script, is the judge; its 21 checks are counted in CI.
+  `./model.sh` with `tests/model.py`, a model that is a script, is the judge; its 26 checks are counted in CI.
+  Its tools are `read_file` (lines `from` to `to`, 3,000 bytes a call, whole lines, the next line said when cut), `list_files`
+  and `search_files` (a literal text, 40 lines): written in the program over `Fs`, until a program can call cancho-tools' own
+  (docs/agent-tools.md).
 - Quiet on a connection is the other end's only while the kernel listened (#103, docs/network.md section 9): `inet.tcp_listened`
   takes a gap of more than a second out of `tcp_quiet`, and `network.heard_gap` calls it for every connection at the top of
   `net_pump` and of `net_poll`, BEFORE `sshd.step` judges five minutes of quiet. Anything new that judges how long a peer has
@@ -275,6 +278,16 @@ Rules of the road
   console (`'^D'` in test.sh), or collected by the shell from an `ssh host command` until the client closes its side
   (`k[4268]`..`k[4272]`, `takes_input` in kernel.cho); stage memory is cut in three: a draft, the input, the kept line. A tool that writes must not be in
   `reading` (kernel.cho): a key that may only read is refused it by the shell.
+- TLS from a program (docs/tls.md): `src/tlsconn.cho` drives cancho's client (`packages/tls`, `packages/x509`, never copied
+  here) over a connection the kernel lends; `fetch https://... --roots <file> [--post <file>] [--header-in]`. Nothing is
+  connected to before the date, the roots, the body and the input have each been judged. A secret reaches a program as its
+  INPUT, never as a word of the line (the record and the kept line hold those) nor as a file (`OLD` keeps what a file was):
+  `--header-in` is that, and what it read is written to the connection and nowhere else. `ksys.key` writes over the kernel's
+  copy of each byte of input as it gives it: keep that. `agent https://<host>/v1/messages --roots <file> --key-in` is the
+  same over `tlsconn` (docs/agent.md, 12): the API is the URL's path, the key one line of input, never a file until
+  docs/sealed.md is decided. `./tls.sh` is the judge (forty-three checks, counted in CI): its
+  servers for a request are Python's `ssl` (tests/tls/echo.py, and tests/tls/claude.py, a model that is a script), and it
+  searches the whole card and every frame for each secret.
 - BOOT.TXT (docs/boot.md): `src/boot.cho` (pure) holds the list of lines the kernel may type to itself at its
   start. Adding a command to that list is a decision: nothing that changes the disk, loads a kernel or restarts.
   The file is written at the console only (`files.boot_name`, `files.put_name`). A key in the first second stops it.

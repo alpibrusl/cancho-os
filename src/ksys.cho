@@ -85,6 +85,8 @@ pub fn key[&mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr, &nw, &
             return 0 - 1;
         }
         let b = mmio_read8(stage, k[14] + 0x820000 + input_at() + k[4270]);
+        // a byte of the input is given once, and the kernel's copy of it is written over: it may be a secret (docs/tls.md)
+        mmio_write8(stage, k[14] + 0x820000 + input_at() + k[4270], 0);
         k[4270] = k[4270] + 1;
         return b;
     }

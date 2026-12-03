@@ -127,7 +127,29 @@ pub fn failing[&r](line: &r [byte], n: int) -> [] bool {
     return n > 5 && same(line, 5, "fail ");
 }
 
-pub fn takes_input(which: int) -> [] bool {
+// Does the line's program read input? A tool says so in its row; `fetch` (program 4) reads it only when the line asks
+// for the request's headers to come that way (docs/tls.md, "The second slice"), and `agent` (9) only for its key.
+pub fn takes_input[&r](line: &r [byte], n: int) -> [] bool {
+    let which = program(line, n);
+    if which == 4 || which == 9 {
+        // (`agent` reads its key so: docs/agent.md, section 12)
+        var word = " --header-in";
+        if which == 9 {
+            word = " --key-in";
+        }
+        var i = 0;
+        while i + len(word) <= n {
+            var j = 0;
+            while j < len(word) && int_of(line[i + j]) == int_of(word[j]) {
+                j = j + 1;
+            }
+            if j == len(word) && (i + j == n || int_of(line[i + j]) == ' ') {
+                return true;
+            }
+            i = i + 1;
+        }
+        return false;
+    }
     return which >= first_tool() && tool_rows.reads_input(which - first_tool());
 }
 
@@ -222,7 +244,7 @@ fn inside[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu, 
             return clibuild.run(heap, args, fs, io);
         }
         if which == 9 {
-            return agentprog.run(heap, args, fs, io, up);
+            return agentprog.run(heap, args, fs, io, up, clk);
         }
         if which >= first_tool() {
             return tool_rows.run(which - first_tool(), heap, args, fs, io);

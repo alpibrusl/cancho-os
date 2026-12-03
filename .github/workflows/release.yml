@@ -1,14 +1,23 @@
 name: release image
-# The OS as an OCI image (docs/release.md), built by cancho-oci with no key in the kernel. On every push and pull request
+# The OS as an OCI image (docs/release.md), built by cancho-oci with no key in the kernel. On main and on every pull request
 # it is built twice (the same digest, or the job fails) and judged by tools that are not cancho-oci: skopeo reads and
 # copies it, Docker loads it, the files are checked against SHA256SUMS, and the QEMU kernel taken out of it boots to the
 # shell. Signing and pushing to a registry are later steps of docs/release.md, decided by the owner.
-on: [push, pull_request]
+# Once a commit: a push to main, and a pull request's head (not also the push of its branch, which was the same commit
+# run a second time). A pull request's run is stopped when a newer commit of it arrives, since only the newest is what
+# would be merged; a run on main is never stopped. A branch with no pull request is not run: open one to have it judged.
+on:
+  push:
+    branches: [main]
+  pull_request:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   CANCHO_REF: main
   SSH_REF: 99a44adb0e419e8112dc17bafcefc9bf5f00c8e6
   TOOLS_REF: cc18da95bcbd11dd5b9e0bb7f4307b36bb824387
-  AGENT_REF: a0b81febd39936b72bb60104c3b2e7c291f92a7f
+  AGENT_REF: 66ff2c494f4991eaf9ca9b365afdaa2ed0e5df68
   # cancho-oci (alpibrusl/cancho-oci) at one commit; it is built with the compiler its own cancho.toml pins
   OCI_REF: fb59bdb8ce5b8913462e1f9f771d3dbb2665a498
 jobs:
