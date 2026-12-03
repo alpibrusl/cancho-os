@@ -189,3 +189,61 @@ What the design decided in the build, which the proposals did not say:
 - **Not yet.** Bus 1 and beyond, multi-function devices, I/O BARs, 64-bit BARs above 4 GB, and interrupts (the controller
   is polled, D4). The xHCI itself is #94.
 
+
+## #94, the rings: the design before the kernel code (Rev 1.2c)
+
+Read from xHCI Rev 1.2c (Intel document 868295, the copy the owner supplied). Page numbers are the document's.
+Nothing here is built into the kernel yet: the pure parts are `src/xhci_trb.cho` (TRBs, p. 427 to 474) and
+`src/xhci_ring.cho` (the producer and consumer cursors, pp. 161 to 170).
+
+### The registers the rings need
+
+Offsets are from the controller's base (its BAR, 0x10000000 on virt). The capability registers give the rest:
+DBOFF (p. 353, offset 0x14) is the doorbell array; RTSOFF (p. 354, offset 0x18) is the runtime register set.
+
+| register | where | size | what software writes | page |
+|---|---|---|---|---|
+| USBCMD | operational + 0x00 | 32 | R/S (bit 0), HCRST (bit 1), INTE (bit 2) | 359 to 362 |
+| USBSTS | operational + 0x04 | 32 | HCH (bit 0, read), CNR (bit 11, read); HSE, EINT, HCE RW1C | 363 to 365 |
+| CRCR | operational + 0x18 | 64 | the command ring's pointer (bits 63:6) and RCS (bit 0), written while CRR is 0 | 367 to 368 |
+| DCBAAP | operational + 0x30 | 64 | the device context base address array (64-byte aligned) | 369 |
+| CONFIG | operational + 0x38 | 32 | MaxSlotsEn (bits 7:0), written before R/S | 369 to 370 |
+| IMAN (interrupter 0) | runtime + 0x20 | 32 | IE (bit 1); IP (bit 0) is RW1C | 391 |
+| ERSTSZ | runtime + 0x28 | 32 | the number of valid ERST entries | 393 |
+| ERSTBA | runtime + 0x30 | 64 | the ERST's address (64-byte aligned); writing it starts the event ring | 393 to 394 |
+| ERDP | runtime + 0x38 | 64 | the address of the last event TRB processed, bit 3 EHB RW1C | 394 to 395 |
+| doorbell 0 | doorbell + 0 | 32 | the command ring: DB Target 0 | 396 |
+| doorbell n | doorbell + 4n | 32 | DB Target 1 (control endpoint 0 enqueue update) | 396 |
+
+The order at start (pp. 161, 164, 368): write CONFIG's MaxSlotsEn; CRCR and DCBAAP; ERSTSZ, then ERDP, then ERSTBA
+last (ERSTBA starts the event ring state machine); then R/S. Every 64-bit register is written low dword first.
+
+### The structures in memory
+
+- **Command ring:** TRBs of 16 bytes, the last one a Link TRB back to the first (`xhci_ring.producer_next` says
+  when). 64-byte aligned (p. 368). A command's data buffer must not cross a page boundary (p. 449).
+- **Event ring:** an ERST of 16-byte entries (p. 474): segment base in bits 63:6, which must be 64-byte aligned,
+  and the segment size in TRBs, 16 to 4096 (p. 474). One segment is enough to start.
+- **Device context base address array:** 64-byte aligned, entry 0 is the scratchpad pointer, entries 1 to MaxSlots
+  the device contexts (p. 404; not yet read in full).
+
+### The memory decision (for the owner)
+
+All of it fits in 64 KB, and it has to be memory the controller reads and writes on its own, so it is device memory
+like `dma`, not heap. The layout (`docs/memory.md`, `board/virt.layout`, `board/pi.layout`) has no such room:
+
+- `dma` (0x810000 to 0x820000) is shared with virtio and the SD card, so a ring there would be overwritten by them
+  and they by it, whenever both run.
+- A new 64 KB region after `dma` would move `stage` up and change the stage bound, which is written in every
+  signature that carries it, and the heap start, which is in `docs/memory.md`'s table.
+- The heap is normal memory, not device memory, and a controller on a real Pi may not see the CPU's cache.
+
+So the choice is for the owner: **(a)** a new 64 KB region after `dma` in the layout, the stage and heap bounds moved
+by it (the change `docs/memory.md` describes for the stage, once more); or **(b)** the top 64 KB of the stage
+(an 8 MB stage becomes 8 MB less 64 KB), with the same bound changes. Either is mechanical, and neither is made here.
+
+### Not done, and why
+
+- No kernel code: the region and the bounds are the owner's choice above, and every kernel change is checked only by CI here.
+- The Device Context layouts (section 6.2, pp. 406 to 426) and the slot and endpoint states (section 4.5, pp. 82 to 90)
+  are not read yet; they are needed for Address Device and the first control transfer.
