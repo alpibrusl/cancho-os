@@ -214,10 +214,9 @@ pub fn finish[&c, &i, &b, &w](conn: &!c Conn, ints: &!i [int], bytes: &!b [byte]
     return 0;
 }
 
-// The roots: the file `path` read into `pem` and its certificates loaded into `store`. How many bytes of `store` they
-// take, or minus why there are none: 1 the file cannot be read, 2 it is larger than `pem`, 3 no certificate in it, 4 the
+// A file of the card, whole, into `into`: how many bytes, or minus why not: 1 it cannot be read, 2 it does not fit, 4 the
 // key the program runs under may not read it.
-pub fn roots[&f, &p, &q, &w](fs: &f Fs(""), path: &p [byte], pem: &!q [byte], store: &!w [byte]) -> [fs_read(""), file_read] int {
+fn slurp[&f, &p, &q](fs: &f Fs(""), path: &p [byte], into: &!q [byte]) -> [fs_read(""), file_read] int {
     var n = 0;
     var bad = 0;
     match open_read(fs, path) {
@@ -226,11 +225,11 @@ pub fn roots[&f, &p, &q, &w](fs: &f Fs(""), path: &p [byte], pem: &!q [byte], st
             var more = true;
             borrow mut file as &!fh in {
                 while more {
-                    if n >= len(pem) {
+                    if n >= len(into) {
                         bad = 2;
                         more = false;
                     } else {
-                        match file_read(fh, pem[n..len(pem)]) {
+                        match file_read(fh, into[n..len(into)]) {
                             Read::Got(got) => {
                                 n = n + got;
                                 if got == 0 {
@@ -260,6 +259,17 @@ pub fn roots[&f, &p, &q, &w](fs: &f Fs(""), path: &p [byte], pem: &!q [byte], st
     if bad != 0 {
         return 0 - bad;
     }
+    return n;
+}
+
+// The roots: the file `path` read into `pem` and its certificates loaded into `store`. How many bytes of `store` they
+// take, or minus why there are none: 1 the file cannot be read, 2 it is larger than `pem`, 3 no certificate in it, 4 the
+// key the program runs under may not read it.
+pub fn roots[&f, &p, &q, &w](fs: &f Fs(""), path: &p [byte], pem: &!q [byte], store: &!w [byte]) -> [fs_read(""), file_read] int {
+    let n = slurp(fs, path, pem);
+    if n < 0 {
+        return n;
+    }
     var used = 0;
     region r {
         let info = alloc_slice[r](2, 0);
@@ -271,6 +281,65 @@ pub fn roots[&f, &p, &q, &w](fs: &f Fs(""), path: &p [byte], pem: &!q [byte], st
         return 0 - 3;
     }
     return used;
+}
+
+// How large a body `--post` may send, less one byte: the file is read whole before anything is connected to.
+pub fn body_room() -> [] int {
+    return 65536;
+}
+
+// The header lines a request is to carry, from the program's input (docs/tls.md, "The second slice"): each `name: value`
+// in printable ASCII, a line each. Into `out` as HTTP has them, each ended \r\n: how many bytes, or -1 when what came is
+// not that or does not fit, and then nothing of it is left in `out`. The input is read to its end either way. What is
+// read here may be a secret: it is written to the connection and nowhere else, never to the output or the error stream.
+fn headers[&i, &o](io: &!i Io, out: &!o [byte]) -> [io_read] int {
+    var n = 0;
+    var start = 0;
+    var colon = false;
+    var bad = false;
+    var c = getchar(io);
+    var ended = false;
+    while !ended {
+        if c < 0 || c == 10 {
+            if n > start {
+                if !colon || n + 2 > len(out) {
+                    bad = true;
+                } else {
+                    out[n] = byte_of(13);
+                    out[n + 1] = byte_of(10);
+                    n = n + 2;
+                }
+            }
+            start = n;
+            colon = false;
+            ended = c < 0;
+        } else if c != 13 {
+            if c < 32 || c > 126 || n + 3 > len(out) {
+                bad = true;
+            } else {
+                colon = colon || c == ':' && n > start;
+                out[n] = byte_of(c);
+                n = n + 1;
+            }
+        }
+        if !ended {
+            c = getchar(io);
+        }
+    }
+    if bad {
+        wipe(out);
+        return 0 - 1;
+    }
+    return n;
+}
+
+fn wipe[&o](out: &!o [byte]) -> [] int {
+    var i = 0;
+    while i < len(out) {
+        out[i] = byte_of(0);
+        i = i + 1;
+    }
+    return 0;
 }
 
 // The engine's word as a rule: `tls.` and it (`tls.x509-expired`, `tls.x509-name-mismatch`, ...).
@@ -294,18 +363,28 @@ pub fn asked[&g](args: &g Args) -> [args] bool {
 
 // The program: a page over TLS, the request and the whole answer as `fetch` gives one in the clear. Before a packet
 // leaves it refuses, each with its rule: no date (`tls.no-date`: every certificate's trust rests on one, docs/tls.md
-// rule 1), no roots (`tls.no-roots`: there is no store every program trusts), no random bytes (`tls.no-random`). Then
-// the engine's refusals (`tls.x509-expired`, ...). When the chain held, a line on the error stream says what that
-// means, before the first byte of the answer: that it held at the date the board believes, and no more (rule 2).
-pub fn fetch[&h, &i, &g, &f, &k, &o](heap: &!h Heap, io: &!i Io, args: &g Args, fs: &f Fs(""), clk: &k Clock, up: &o Out("")) -> [heap, io_write, err_write, args, fs_read(""), file_read, clock, net_out(""), conn_read, conn_write] int {
+// rule 1), no roots (`tls.no-roots`: there is no store every program trusts), no random bytes (`tls.no-random`), a body
+// that cannot be read (`fetch.no-body`), input that is not header lines (`fetch.header`). Then the engine's refusals
+// (`tls.x509-expired`, ...). When the chain held, a line on the error stream says what that means, before the first
+// byte of the answer: that it held at the date the board believes, and no more (rule 2). `--post <file>` sends the file
+// as the body of a POST; `--header-in` adds the lines of the program's input to the request's headers.
+pub fn fetch[&h, &i, &g, &f, &k, &o](heap: &!h Heap, io: &!i Io, args: &g Args, fs: &f Fs(""), clk: &k Clock, up: &o Out("")) -> [heap, io_read, io_write, err_write, args, fs_read(""), file_read, clock, net_out(""), conn_read, conn_write] int {
     var url = 0;
     var file = 0;
-    var bad = arg_count(args) != 4;
+    var post = 0;
+    var header_in = false;
+    var bad = false;
     var w = 1;
     while w < arg_count(args) && !bad {
         if same(arg(args, w), "--roots") && w + 1 < arg_count(args) && file == 0 {
             file = w + 1;
             w = w + 2;
+        } else if same(arg(args, w), "--post") && w + 1 < arg_count(args) && post == 0 {
+            post = w + 1;
+            w = w + 2;
+        } else if same(arg(args, w), "--header-in") && !header_in {
+            header_in = true;
+            w = w + 1;
         } else if starts(arg(args, w), "https://") && url == 0 {
             url = w;
             w = w + 1;
@@ -314,7 +393,7 @@ pub fn fetch[&h, &i, &g, &f, &k, &o](heap: &!h Heap, io: &!i Io, args: &g Args, 
         }
     }
     if bad || url == 0 || file == 0 {
-        write_bytes(io, "fetch https://<host>[:<port>][/<path>] --roots <file>\n");
+        write_bytes(io, "fetch https://<host>[:<port>][/<path>] --roots <file> [--post <file>] [--header-in]\n");
         return 2;
     }
     let u = arg(args, url);
@@ -332,8 +411,8 @@ pub fn fetch[&h, &i, &g, &f, &k, &o](heap: &!h Heap, io: &!i Io, args: &g Args, 
             p = p + 1;
         }
     }
-    if e == 8 || e - 8 > 255 || port < 1 || port > 65535 || p < len(u) && int_of(u[p]) != '/' {
-        write_bytes(io, "fetch: https://, a host, a port from 1 to 65535, then a path that begins with /\n");
+    if e == 8 || e - 8 > 255 || len(u) - p > 1024 || port < 1 || port > 65535 || p < len(u) && int_of(u[p]) != '/' {
+        write_bytes(io, "fetch: https://, a host, a port from 1 to 65535, then a path that begins with / (1,024 bytes at most)\n");
         return 2;
     }
     let host = u[8..e];
@@ -371,6 +450,27 @@ pub fn fetch[&h, &i, &g, &f, &k, &o](heap: &!h Heap, io: &!i Io, args: &g Args, 
         unbox_slice(heap, store);
         return 1;
     }
+    var body = box_slice(heap, body_room(), byte_of(0));
+    var length = 0;
+    if post != 0 {
+        borrow mut body as &!dw in {
+            length = slurp(fs, arg(args, post), contents(dw));
+        }
+    }
+    if length < 0 {
+        write_bytes(io, "refused: fetch.no-body ");
+        write_bytes(io, arg(args, post));
+        if length == 0 - 4 {
+            write_bytes(io, ": the key this runs under may not read it\n");
+        } else if length == 0 - 2 {
+            write_bytes(io, ": larger than 65,535 bytes\n");
+        } else {
+            write_bytes(io, ": no such file can be read\n");
+        }
+        unbox_slice(heap, body);
+        unbox_slice(heap, store);
+        return 1;
+    }
     var ints = box_slice(heap, tls_client.ints_len(), 0);
     var bytes = box_slice(heap, tls_client.bytes_len(), byte_of(0));
     var wire = box_slice(heap, wire_len(), byte_of(0));
@@ -378,7 +478,15 @@ pub fn fetch[&h, &i, &g, &f, &k, &o](heap: &!h Heap, io: &!i Io, args: &g Args, 
         let random = alloc_slice[r](96, byte_of(0));
         let at = alloc_slice[r](at_len(), 0);
         let into = alloc_slice[r](4096, byte_of(0));
-        if !draw(fs, random) {
+        let text = alloc_slice[r](32, byte_of(0));
+        let extra = alloc_slice[r](2048, byte_of(0));
+        var extras = 0;
+        if header_in {
+            extras = headers(io, extra);
+        }
+        if extras < 0 {
+            write_bytes(io, "refused: fetch.header: the input is not header lines (`name: value`, printable, 2,048 bytes at most); nothing was sent\n");
+        } else if !draw(fs, random) {
             write_bytes(io, "refused: tls.no-random: the board has no random bytes to give (random)\n");
         } else {
             match tcp_connect(up, host, port) {
@@ -388,7 +496,7 @@ pub fn fetch[&h, &i, &g, &f, &k, &o](heap: &!h Heap, io: &!i Io, args: &g Args, 
                         borrow mut ints as &!iw in {
                             borrow mut bytes as &!bw in {
                                 borrow mut wire as &!ww in {
-                                    borrow store as &sr in {
+                                    borrow store as &sr in { borrow body as &dr in {
                                         let roots_of = contents(sr)[0..used];
                                         let t0 = clock_ms(clk);
                                         let code = handshake(ch, contents(iw), contents(bw), contents(ww), at, roots_of, host, random, now);
@@ -401,8 +509,19 @@ pub fn fetch[&h, &i, &g, &f, &k, &o](heap: &!h Heap, io: &!i Io, args: &g Args, 
                                             write_bytes(io, "\n");
                                         } else {
                                             claim(io, host, arg(args, file), now, ms, into);
-                                            let ask = request(into, host, u[p..len(u)]);
+                                            let ask = request(into, host, u[p..len(u)], post != 0, length, extra[0..extras], text);
                                             var got = send_all(ch, contents(iw), contents(bw), contents(ww), into[0..ask]);
+                                            // (the lines of the input were in it: it is written over before anything is read into it)
+                                            wipe(into);
+                                            var sent = 0;
+                                            while got == 0 && sent < length {
+                                                var to = sent + 4096;
+                                                if to > length {
+                                                    to = length;
+                                                }
+                                                got = send_all(ch, contents(iw), contents(bw), contents(ww), contents(dr)[sent..to]);
+                                                sent = to;
+                                            }
                                             if got == 0 {
                                                 got = receive(ch, contents(iw), contents(bw), contents(ww), at, roots_of, into);
                                                 while got > 0 {
@@ -419,7 +538,7 @@ pub fn fetch[&h, &i, &g, &f, &k, &o](heap: &!h Heap, io: &!i Io, args: &g Args, 
                                             }
                                             finish(ch, contents(iw), contents(bw), contents(ww));
                                         }
-                                    }
+                                    } }
                                 }
                             }
                         }
@@ -441,6 +560,7 @@ pub fn fetch[&h, &i, &g, &f, &k, &o](heap: &!h Heap, io: &!i Io, args: &g Args, 
                 }
             }
         }
+        wipe(extra);
     }
     borrow mut ints as &!iw in {
         borrow mut bytes as &!bw in {
@@ -451,6 +571,7 @@ pub fn fetch[&h, &i, &g, &f, &k, &o](heap: &!h Heap, io: &!i Io, args: &g Args, 
     unbox_slice(heap, bytes);
     unbox_slice(heap, wire);
     unbox_slice(heap, store);
+    unbox_slice(heap, body);
     return status;
 }
 
@@ -502,9 +623,16 @@ fn claim[&i, &h, &f, &t](io: &!i Io, host: &h [byte], file: &f [byte], now: int,
     return 0;
 }
 
-// `GET <path> HTTP/1.0`, the host named, the connection to close after: into `into`, how many bytes.
-fn request[&o, &h, &p](into: &!o [byte], host: &h [byte], path: &p [byte]) -> [] int {
-    var n = put(into, 0, "GET ");
+// `GET <path> HTTP/1.0` or `POST`, the host named, the connection to close after, a body's length, and the lines
+// `extra` holds: into `into`, how many bytes. (What `fetch` lets through fits: a path of 1,024 bytes, a host of 255,
+// 2,048 of lines.) `text` is where the length is written.
+fn request[&o, &h, &p, &x, &t](into: &!o [byte], host: &h [byte], path: &p [byte], post: bool, length: int, extra: &x [byte], text: &!t [byte]) -> [] int {
+    var n = 0;
+    if post {
+        n = put(into, 0, "POST ");
+    } else {
+        n = put(into, 0, "GET ");
+    }
     if len(path) == 0 {
         n = put(into, n, "/");
     } else {
@@ -512,7 +640,15 @@ fn request[&o, &h, &p](into: &!o [byte], host: &h [byte], path: &p [byte]) -> []
     }
     n = put(into, n, " HTTP/1.0\r\nHost: ");
     n = put(into, n, host);
-    n = put(into, n, "\r\nConnection: close\r\n\r\n");
+    n = put(into, n, "\r\nConnection: close\r\n");
+    if post {
+        n = put(into, n, "Content-Length: ");
+        let m = number(length, text);
+        n = put(into, n, text[0..m]);
+        n = put(into, n, "\r\n");
+    }
+    n = put(into, n, extra);
+    n = put(into, n, "\r\n");
     return n;
 }
 
