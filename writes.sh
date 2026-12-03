@@ -82,6 +82,7 @@ run "$AGENT" a-nine "agent --write $m plan-nine go"
 run "$AGENT" a-big "agent --write $m plan-big go"
 run "$AGENT" a-plain "agent $m plan-new go"
 run "$AGENT" a-narrow "agent --in WORK/OLD.TXT $m plan-narrow go"
+run "$AGENT" a-wider "agent --in ELSE.TXT $m plan-narrow go"
 run "$AGENT" a-take "take 1 WORK/NEW.TXT"
 # under the owner's key
 run "$OWNER" o-asks "agent --write --in WORK $m plan-asks go"
@@ -188,6 +189,8 @@ t, st, body = said('a-narrow')
 held('agent: `--in` narrows an agent\'s key: of two files it is granted the run reads the one it was given, and it is given nothing the key is not',
      len(t) == 3 and t[0].startswith('before\n') and t[1] == 'error: WORK/KEPT.TXT is outside what this run was given (--in WORK/OLD.TXT). Only the person who started it can widen that.'
      and t[2].startswith('error: ELSE.TXT is outside') and lines('agent', 'refused-read', 'WORK/KEPT.TXT') and lines('agent', 'refused-read', 'ELSE.TXT'), body)
+held('agent: an `--in` the key does not cover is refused when typed, and nothing is sent to the model',
+     'agent.reach' in out('a-wider')[0] and 'ELSE.TXT' in out('a-wider')[0] and out('a-wider')[1] == 1 and '"type":"model"' not in out('a-wider')[0], out('a-wider'))
 held('agent: `take` typed with no ask is no ask, and an agent\'s key answers none', 'no ask of this key\'s is that line' in out('a-take')[0] and out('o-agentyes')[1] == 126, out('a-take'))
 
 # ---- under the owner's key: asked, not made ----

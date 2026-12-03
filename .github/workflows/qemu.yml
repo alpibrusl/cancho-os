@@ -1113,7 +1113,7 @@ jobs:
           rm -f model.img; mkfs.fat -F 16 -C model.img 16384 > /dev/null
           ./model.sh model.img /tmp/sshkey /tmp/agentkey 8790 > model.txt 2>&1 || { cat model.txt; exit 1; }
           cat model.txt | cut -c1-200
-          test "$(grep -c '^ok' model.txt)" = 29
+          test "$(grep -c '^ok' model.txt)" = 30
           fsck.fat -n model.img
           rm -rf mout; mkdir -p mout
           mcopy -i model.img ::LOG.TXT mout/LOG.TXT
@@ -1171,7 +1171,7 @@ jobs:
           rm -f writes.img; mkfs.fat -F 16 -C writes.img 16384 > /dev/null
           ./writes.sh writes.img /tmp/sshkey /tmp/agentkey 8830 > writes.txt 2>&1 || { cat writes.txt | cut -c1-600; exit 1; }
           grep -E '^(ok|FAILS)' writes.txt | cut -c1-220
-          test "$(grep -c '^ok' writes.txt)" = 27
+          test "$(grep -c '^ok' writes.txt)" = 28
           fsck.fat -n writes.img
       - name: a program's whole answer over SSH
         # docs/tools.md: what a program prints over SSH is sent while it runs (sshd.drain), not cut at the shell's
