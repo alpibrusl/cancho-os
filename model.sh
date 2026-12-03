@@ -67,6 +67,7 @@ as "$OWNER" "agent --in . --format text 10.0.0.1 $PORT reads What is in HELLO.TX
 as "$OWNER" "agent --in HELLO.TXT 10.0.0.1 $PORT reads What is in HELLO.TXT?" > build/model/reach-file.out
 as "$OWNER" "agent 10.0.0.1 $PORT unknown-read What is in HELLO.TXT?" > build/model/reach-none.out
 as "$OWNER" "agent --in FIND --in LONG.TXT 10.0.0.1 $PORT unknown-read What is in HELLO.TXT?" > build/model/reach-other.out
+as "$OWNER" "agent --in FIND --in LONG.TXT --in A --in B --in HELLO.TXT 10.0.0.1 $PORT reads What is in HELLO.TXT?" > build/model/reach-five.out
 before=$(wc -l < build/model/asked.log)
 as "$AGENT" "agent 10.0.0.1 $PORT reads What is in HELLO.TXT?" > build/model/nogrant.out
 after=$(wc -l < build/model/asked.log)
@@ -131,11 +132,14 @@ held('reach: a run given the one file reads it, with nothing refused and no yes,
 ls, st, body = lines('reach-none')
 ans = [l for l in ls if l.get('type') == 'answer']
 held('reach: under the owner\'s key a run given nothing reads nothing, and the refusal is in the record',
-     st == 0 and len(ans) == 1 and ans[0]['text'] == 'the board said: error: the key this runs under may not read: HELLO.TXT' and ' owner refused-read HELLO.TXT ' in log, body)
+     st == 0 and len(ans) == 1 and ans[0]['text'] == 'the board said: error: the key this runs under may not read: HELLO.TXT. If a person started this run, it reads only what its line names with --in.' and ' owner refused-read HELLO.TXT ' in log, body)
 ls, st, body = lines('reach-other')
 ans = [l for l in ls if l.get('type') == 'answer']
 held('reach: a file outside what the run was given is refused, and the model is told what it was given and who can widen it',
      st == 0 and len(ans) == 1 and ans[0]['text'] == 'the board said: error: HELLO.TXT is outside what this run was given (--in FIND, --in LONG.TXT). Only the person who started it can widen that.', body)
+ls, st, body = lines('reach-five')
+held('reach: a fifth --in, which a run cannot hold, is refused when typed, by name, and nothing is sent',
+     st == 1 and 'agent.reach' in body and '"detail":"HELLO.TXT"' in body and '"type":"model"' not in body, body)
 ls, st, body = lines('lists')
 ans = [l for l in ls if l.get('type') == 'answer']
 held('lists: the top directory\'s names reached the model', st == 0 and len(ans) == 1 and ans[0]['text'].startswith('names: ') and int(ans[0]['text'][7:]) >= 1, body)

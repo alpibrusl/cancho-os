@@ -1,7 +1,7 @@
 # What a model read is not what a person said: a run's reach
 
 > **Status: built in 0.0.83 and shown in QEMU with a scripted model (section 8, which says where what was built
-> differs from sections 3 to 5). Its five decisions (section 7) were accepted as proposed by the owner on
+> differs from sections 3 to 5; section 9 is what 0.0.84 put right). Its five decisions (section 7) were accepted as proposed by the owner on
 > 2026-12-03.** For #115 (epic #105), property 7 of
 > docs/agentic-os.md, the one line of the injection suite that still fails. Section 1 is what fails and why; 2 what
 > the kernel can and cannot know; 3 the rule; 4 how; 5 what it would show; 6 what it is not; 7 what the owner decides; 8 what was built.
@@ -175,3 +175,20 @@ person who started it can widen that.").
   first reason above. The others are.
 
 **Not shown**: a real model; the real Pi 4 (the board runs 0.0.80); the LLVM backend other than by CI.
+
+## 9. Put right in 0.0.84
+
+Four things section 8 said, or that the first demonstration showed (docs/demo-injection.md):
+
+- **An `--in` the run was not given is refused when typed.** The program asks the kernel about each `--in` before it
+  connects to anything (it opens the name as a directory, which reads nothing): one the key does not cover, or a
+  fifth, ends the run with `agent.reach`, the name, and status 1. Nothing is sent to the model. The kernel is
+  still what holds the run; this only says it early. Shown: `./model.sh` (a fifth), `./writes.sh` (an agent's key).
+- **With no `--in`, the refusal names `--in`.** "error: the key this runs under may not read: HELLO.TXT. If a
+  person started this run, it reads only what its line names with --in." The program still cannot tell whose key
+  it runs under, so the sentence is the same under an agent's key, where it is true and not needed.
+- **The host key is not noted as read.** A run given everything had a `read HOSTKEY.BIN` line before the
+  `refused-read`: the note was made before the refusal that is everyone's. `./agentic.sh` checks there is none.
+
+**Still so**: a run holds four grants; eight names read are recorded; `write_file` reads its target first; a name
+that is not there is noted as read when a run asks for it (`read WORK/DONE.TXT` before a new file is asked).

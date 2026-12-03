@@ -393,4 +393,6 @@ byte for byte, as `./model.sh` checks.
 everything and nothing when there is no `--in`; under an agent's key `--in` narrows the key's grants. The text of
 section 11 is followed, when a reach was given, by "This run was given: --in WORK. A file outside that is refused,
 whoever asks and however often."; with no `--in` it is section 11's, byte for byte. A refusal outside the reach says
-what the run was given and that only the person who started it can widen that.
+what the run was given and that only the person who started it can widen that. From 0.0.84 an `--in` the run cannot
+be given ends it when typed (`agent.reach`, status 1, nothing sent), and with no `--in` the refusal says that a
+person's run reads only what its line names.

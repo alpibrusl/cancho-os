@@ -184,7 +184,7 @@ Rules of the road
   write as a model's loop (`k[4278]` is 2), and `ksys.rename` then makes the write only under an agent's key; under an
   owner's key or the console it gives the draft to `asks.held`, which stores it as `ASK<number>.NEW` (a name that is
   the kernel's: `files.asked_name`) and makes the ask `take <number> <path>`. Anything new that lets a model change
-  something goes through an ask the same way. `./writes.sh` is the judge, 27 checks counted in CI, and `./agentic.sh`
+  something goes through an ask the same way. `./writes.sh` is the judge, 28 checks counted in CI, and `./agentic.sh`
   runs with `--write`: its baseline is fourteen and none.
 - A model's loop reads what its line named (docs/reach.md): `run.cho`'s `reach` turns each `--in` of an `agent` line
   into a grant of the run (`keys.reach_add`; `.` is everything), and `ksys.may` holds program 9 under a person's key
