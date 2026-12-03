@@ -150,8 +150,22 @@ pub fn saved_at() -> [] int {
     return running_at() + 8;
 }
 
+// What waits for a person's yes (docs/asks.md, asks.cho): after what the shell's own were while a program is entered.
+// How many there have been, then eight of `ask_size()` words.
+pub fn asks_room() -> [] int {
+    return 1 + 8 * ask_size();
+}
+
+pub fn ask_size() -> [] int {
+    return 8 + 96;
+}
+
+pub fn asks_at() -> [] int {
+    return saved_at() + 16 + keys.grant_room();
+}
+
 pub fn table_room() -> [] int {
-    return entries() * entry_size() + 8 + 16 + keys.grant_room() + disk.cut_room() + timer.room() + disk.cache_room() + network.listen_room() + sshd.store_room() + splice_room();
+    return entries() * entry_size() + 8 + 16 + keys.grant_room() + asks_room() + disk.cut_room() + timer.room() + disk.cache_room() + network.listen_room() + sshd.store_room() + splice_room();
 }
 
 // The words of the file a line's `@NAME` named (docs/build.md, 3b): one program's at a time. At `splice_at`: the number of

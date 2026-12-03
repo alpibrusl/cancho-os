@@ -372,7 +372,7 @@ quarter (16 MB); the spike's worry, the verification of a chain on the bare targ
 - **Each check able to fail**: a planted mistake for each, in this repository's code and in a copy of cancho's
   `x509`, and which check caught it, written below once run.
 
-### Built (0.0.75), in QEMU
+### Built (0.0.76), in QEMU
 
 What building and running it found. Everything here is QEMU's `virt` machine on a Linux container (an
 x86-64 machine of four cores, QEMU 8.2.2, OpenSSL 3.0.13), with cancho at #969 (`2ed2f43` of its `bare-hw` branch).

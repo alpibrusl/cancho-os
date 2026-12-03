@@ -1,0 +1,325 @@
+edition 14;
+
+module asks;
+
+import base;
+import files;
+import ledger;
+import table;
+import undo;
+
+// asks.cho -- a yes that is waited for (docs/asks.md). A line that needs a person's yes is not refused: it becomes an
+// ask, with the key that asked and the line as typed, and ends with "asked". An owner's key that is not the asker's, or
+// the console, says `yes <number>` or `no <number>`; the asker runs the line again and it is run once. Kept in the
+// kernel's memory (`table.asks_at`), eight at most: 0 its state (0 none, 1 waiting, 2 yes, 3 no), 1 its number, 2 3 the
+// key that asked, 4 its role, 5 when the yes was given (ms), 6 how long the line is, and from 8 the line.
+
+fn most() -> [] int {
+    return 8;
+}
+
+// How long a yes is good for, in milliseconds.
+fn lasts() -> [] int {
+    return 600000;
+}
+
+fn entry(i: int) -> [] int {
+    return table.asks_at() + 1 + i * table.ask_size();
+}
+
+fn begins[&r](line: &r [byte], n: int, word: &static [byte]) -> [] bool {
+    if n < len(word) {
+        return false;
+    }
+    var i = 0;
+    while i < len(word) {
+        if int_of(line[i]) != int_of(word[i]) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// The number after `from` in `line[0..n]`, which must be all there is: -1 if it is not one.
+fn number[&r](line: &r [byte], from: int, n: int) -> [] int {
+    var v = 0;
+    var i = from;
+    while i < n && int_of(line[i]) >= '0' && int_of(line[i]) <= '9' && v < 100000000 {
+        v = v * 10 + int_of(line[i]) - '0';
+        i = i + 1;
+    }
+    if i != n || i == from {
+        return 0 - 1;
+    }
+    return v;
+}
+
+// Which askable line this is: 1 `purge <number>`, 2 `undo <line>`, 0 neither.
+fn askable[&r](line: &r [byte], n: int) -> [] int {
+    if begins(line, n, "purge ") && number(line, 6, n) > 0 {
+        return 1;
+    }
+    if begins(line, n, "undo ") && number(line, 5, n) > 0 {
+        return 2;
+    }
+    return 0;
+}
+
+fn put_key[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], hi: int, lo: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+    base.puts(con, k, "key:");
+    var i = 0;
+    while i < 16 {
+        var v = lo >> 28 - (i - 8) * 4 & 15;
+        if i < 8 {
+            v = hi >> 28 - i * 4 & 15;
+        }
+        if v < 10 {
+            base.putc(con, k, '0' + v);
+        } else {
+            base.putc(con, k, 'a' + v - 10);
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
+fn put_line[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], e: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+    var i = 0;
+    while i < k[e + 6] && i < 96 {
+        base.putc(con, k, k[e + 8 + i]);
+        i = i + 1;
+    }
+    return 0;
+}
+
+// A line of the record for ask `e`: `action`, `ask-<number>`, and its line with `_` where it has a space.
+fn note[&mc, &mv, &md, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], e: int, action: &static [byte]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+    region r {
+        let target = alloc_slice[r](16, byte_of(0));
+        let what = alloc_slice[r](96, byte_of(0));
+        let word = "ask-";
+        var t = 0;
+        while t < 4 {
+            target[t] = word[t];
+            t = t + 1;
+        }
+        var digits = 1;
+        while k[e + 1] / digits >= 10 {
+            digits = digits * 10;
+        }
+        while digits > 0 && t < 16 {
+            target[t] = byte_of('0' + k[e + 1] / digits % 10);
+            digits = digits / 10;
+            t = t + 1;
+        }
+        var i = 0;
+        while i < k[e + 6] && i < 96 {
+            var c = k[e + 8 + i];
+            if c == ' ' {
+                c = '_';
+            }
+            what[i] = byte_of(c);
+            i = i + 1;
+        }
+        var who = 0;
+        if k[26] != 0 {
+            who = 1;
+        }
+        ledger.note_from(con, vio, dma, k, who, action, target[0..t], what[0..i]);
+    }
+    return 0;
+}
+
+// The ask this key made of this line, if it has one: its entry, or -1.
+fn mine[&s, &r](k: &!s [int], line: &r [byte], n: int) -> [] int {
+    var i = 0;
+    while i < most() {
+        let e = entry(i);
+        if k[e] != 0 && k[e + 2] == k[4184] && k[e + 3] == k[4185] && k[e + 6] == n {
+            var same = true;
+            var j = 0;
+            while same && j < n {
+                same = k[e + 8 + j] == int_of(line[j]);
+                j = j + 1;
+            }
+            if same {
+                return e;
+            }
+        }
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+
+fn numbered[&s](k: &!s [int], number: int) -> [] int {
+    var i = 0;
+    while i < most() {
+        if k[entry(i)] != 0 && k[entry(i) + 1] == number {
+            return entry(i);
+        }
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+
+// `asks`, `yes <number>`, `no <number>`, from someone who may answer: `by_console`, or an owner's key over SSH.
+// 1 if the line was one of them.
+fn answer[&cq, &mc, &mv, &md, &s, &r](cpu: &!cq Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], line: &r [byte], n: int, by_console: bool) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+    if n == 4 && begins(line, n, "asks") {
+        var shown = 0;
+        var i = 0;
+        while i < most() {
+            let e = entry(i);
+            if k[e] != 0 {
+                base.put_dec(con, k, k[e + 1]);
+                if k[e] == 1 {
+                    base.puts(con, k, " waiting ");
+                } else if k[e] == 2 {
+                    base.puts(con, k, " yes ");
+                } else {
+                    base.puts(con, k, " no ");
+                }
+                put_key(con, k, k[e + 2], k[e + 3]);
+                if k[e + 4] == 3 {
+                    base.puts(con, k, " agent: ");
+                } else {
+                    base.puts(con, k, " owner: ");
+                }
+                put_line(con, k, e);
+                base.puts(con, k, "\r\n");
+                shown = shown + 1;
+            }
+            i = i + 1;
+        }
+        if shown == 0 {
+            base.puts(con, k, "nothing waits for a yes\r\n");
+        }
+        return 1;
+    }
+    var yes = false;
+    var from = 0;
+    if begins(line, n, "yes ") {
+        yes = true;
+        from = 4;
+    } else if begins(line, n, "no ") {
+        from = 3;
+    } else {
+        return 0;
+    }
+    let e = numbered(k, number(line, from, n));
+    if e < 0 || k[e] != 1 {
+        base.puts(con, k, "no ask of that number is waiting (`asks` lists them)\r\n");
+        k[4279] = 1;
+    } else if !by_console && k[e + 2] == k[4184] && k[e + 3] == k[4185] {
+        base.puts(con, k, "an ask is answered by another key, or at the console: not by the key that asked\r\n");
+        k[4279] = 1;
+    } else if yes {
+        k[e] = 2;
+        k[e + 5] = base.uptime_ms(cpu);
+        note(con, vio, dma, k, e, "yes");
+        base.puts(con, k, "yes to ask ");
+        base.put_dec(con, k, k[e + 1]);
+        base.puts(con, k, ": `");
+        put_line(con, k, e);
+        base.puts(con, k, "`, once, for ten minutes\r\n");
+    } else {
+        k[e] = 3;
+        note(con, vio, dma, k, e, "no");
+        base.puts(con, k, "no to ask ");
+        base.put_dec(con, k, k[e + 1]);
+        base.puts(con, k, "\r\n");
+    }
+    return 1;
+}
+
+// At the console: `asks`, `yes <number>`, `no <number>`. 1 if the line was one of them.
+pub fn console[&cq, &mc, &mv, &md, &s, &r](cpu: &!cq Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], line: &r [byte], n: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+    return answer(cpu, con, vio, dma, k, line, n, true);
+}
+
+// A line that came over SSH under a key, before the shell judges it. 0: not this file's, the shell goes on as it
+// did. 1: it was an answer, an ask, or a line a person said yes to, and has been dealt with; k[4279] is the status the
+// session ends with (75 while it waits).
+pub fn gate[&cq, &mc, &mv, &md, &s, &r](cpu: &!cq Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], line: &r [byte], n: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+    if k[26] == 0 || k[4153] != 1 {
+        return 0;
+    }
+    let role = k[4179];
+    if role == 2 && answer(cpu, con, vio, dma, k, line, n, false) != 0 {
+        return 1;
+    }
+    let kind = askable(line, n);
+    // an owner's key undoes with no ask (docs/undo.md); a reader's key asks nothing
+    if kind == 0 || role == 2 && kind == 2 || role != 2 && role != 3 {
+        return 0;
+    }
+    if n > 96 {
+        base.puts(con, k, "a line of more than 96 bytes cannot be asked\r\n");
+        k[4279] = 1;
+        return 1;
+    }
+    var e = mine(k, line, n);
+    if e >= 0 && k[e] == 2 && base.uptime_ms(cpu) - k[e + 5] > lasts() {
+        // a yes that was not used in its ten minutes is over: the line is asked anew
+        k[e] = 0;
+        e = 0 - 1;
+    }
+    if e >= 0 && k[e] == 3 {
+        base.puts(con, k, "an owner said no to ask ");
+        base.put_dec(con, k, k[e + 1]);
+        base.puts(con, k, ": nothing was done\r\n");
+        k[e] = 0;
+        k[4279] = 1;
+    } else if e >= 0 && k[e] == 1 {
+        base.puts(con, k, "still waiting for a yes from an owner: ask ");
+        base.put_dec(con, k, k[e + 1]);
+        base.puts(con, k, "\r\n");
+        k[4279] = 75;
+    } else if e >= 0 {
+        // the yes is used up by this run, whatever the line then says of itself
+        k[e] = 0;
+        if kind == 1 {
+            files.command(con, vio, dma, k, line, n, true);
+        } else {
+            undo.command(con, vio, dma, k, line, n, true);
+        }
+    } else {
+        var free = 0 - 1;
+        var i = 0;
+        while i < most() {
+            if k[entry(i)] == 0 && free < 0 {
+                free = entry(i);
+            }
+            i = i + 1;
+        }
+        if free < 0 {
+            base.puts(con, k, "eight asks wait already: an owner answers one first (`asks`)\r\n");
+            k[4279] = 1;
+        } else {
+            k[table.asks_at()] = k[table.asks_at()] + 1;
+            k[free] = 1;
+            k[free + 1] = k[table.asks_at()];
+            k[free + 2] = k[4184];
+            k[free + 3] = k[4185];
+            k[free + 4] = role;
+            k[free + 5] = 0;
+            k[free + 6] = n;
+            i = 0;
+            while i < n {
+                k[free + 8 + i] = int_of(line[i]);
+                i = i + 1;
+            }
+            note(con, vio, dma, k, free, "ask");
+            base.puts(con, k, "asked: ");
+            base.put_dec(con, k, k[free + 1]);
+            base.puts(con, k, ". `");
+            put_line(con, k, free);
+            base.puts(con, k, "` waits for a yes from an owner (`yes ");
+            base.put_dec(con, k, k[free + 1]);
+            base.puts(con, k, "`, by another key or at the console); run it again then\r\n");
+            k[4279] = 75;
+        }
+    }
+    return 1;
+}
