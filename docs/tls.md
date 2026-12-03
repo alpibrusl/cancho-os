@@ -522,15 +522,43 @@ intermediate, `GTS Root R1` of 4,096 bits signed by the same `GlobalSign Root CA
 
 What this does not show:
 
-- **Nothing of the board.** The same engine is in the program (`fetch https://`), with SHA and AES in software there;
-  what a chain of three with P-384 and RSA costs in QEMU or on a Pi, in time and in stack, was not measured. The
-  handshakes above took 6 to 26 ms on the Mac, which says nothing of it.
+- **Nothing of the board**, in this test: that is the next section. The handshakes above took 6 to 26 ms on the Mac.
 - **The chain is the service's to change.** The certificate of `api.anthropic.com` seen here ends on 2027-02-17 and the
   one that ties `GTS Root R4` to GlobalSign on 2028-01-28. A file of roots with `GTS Root R4` alone outlives both; one
   with `GlobalSign Root CA` alone does not outlive the second. Which roots go in the owner's file is the owner's.
 - **A server that speaks only TLS 1.2 without the extended master secret** is refused before its chain is looked at
   (`refused tls-extended-master-secret`: `badssl.com`, tried for the wrong name first). Not this service's case.
 - One run, one day, one address of the service, one network.
+
+### The same, on the real Pi 4 (2026-12-03)
+
+**The board accepts the chain too.** One Raspberry Pi 4, one session, kernel 0.0.78 built by cancho's own backend, sent
+with `board/put.sh` and started from the card. Its Ethernet goes to a second machine that lends it an address and
+passes its packets on. The date was set with `net time` from a public time server; the roots are the same files as
+above, sent with `put` (their SHA-256 on the card compared with the host's). Every line was typed over SSH under the
+owner's key; what is quoted is the board's own answer.
+
+| line | the board said |
+|---|---|
+| `fetch https://api.anthropic.com/ --roots ROOTS.PEM` (`GTS Root R4`) | `tls: api.anthropic.com showed a chain to a root of ROOTS.PEM that held at 2026-12-03 08:17:12 UTC, the date the board believes; handshake 95 ms`, then the server's `HTTP/1.1 404` |
+| the same, twice more | `handshake 67 ms`, `handshake 72 ms` |
+| `... --roots RSAROOT.PEM` (`GlobalSign Root CA`) | the same line, `handshake 68 ms` |
+| `... --roots OTHER.PEM` (`ISRG Root X1`) | `refused: tls.x509-unknown-issuer api.anthropic.com` |
+| `... --roots NONE.PEM` (no such file) | `refused: tls.no-roots NONE.PEM: no such file can be read, and nobody else is trusted` |
+| `fetch https://<the service's address>/ --roots ROOTS.PEM` | `refused: tls.tls-alert`: the service ends a handshake that names no host it has |
+| `fetch https://www.google.com/ --roots RSAROOT.PEM` | the chain line, `handshake 89 ms`, `HTTP/1.0 200 OK` and 95 KB; then `fetch: tls.tls-peer-closed: the answer may be cut short`, and the command fails |
+
+This is the first time each of these happened on a board: a handshake at all, a host **looked up by name** (the
+kernel's resolver, the name server DHCP gave), a chain with an intermediate, a P-384 root, an RSA root, and an answer of
+95 KB. The handshake's time is the board's own count and includes the network; the first is the slowest. The stack
+held: nothing trapped, and the board answered `about` afterwards.
+
+The last row is the engine doing what it should: that server ends the connection without TLS's own closing message,
+so nothing says the page is whole, and `fetch` says so and fails. A program that needs such a server's answer must
+judge its length some other way (HTTP's own), which `fetch` does not.
+
+Not shown on the board: a request that carries anything (a `POST`, a key), which `fetch` cannot make; the record's
+lines for these connections, which were not read; a date told wrong; more than this one session.
 
 ## What it needs of the tasks before it
 
