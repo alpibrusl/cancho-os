@@ -1088,7 +1088,7 @@ jobs:
         # server that would have answered. An agent's key reads its roots only where it is granted. Seventeen checks.
         run: |
           rm -f tls.img; mkfs.fat -F 16 -C tls.img 16384 > /dev/null
-          ./tls.sh tls.img /tmp/sshkey /tmp/agentkey 44431 > tls.txt 2>&1 || { cat tls.txt; cut -c1-300 build/tls/out/*.out; exit 1; }
+          ./tls.sh tls.img /tmp/sshkey /tmp/agentkey 8820 > tls.txt 2>&1 || { cat tls.txt; cut -c1-300 build/tls/out/*.out; exit 1; }
           cat tls.txt
           test "$(grep -c '^ok' tls.txt)" = 17
           fsck.fat -n tls.img

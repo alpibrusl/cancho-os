@@ -4,7 +4,7 @@
 # The image is written to; it must be a FAT volume, and mtools must be here. The kernel must have been built with
 # AUTHORIZED=<owner key>.pub. Needs OpenSSL's `s_server`, curl, and Python's `cryptography` (tests/tls/pki.py).
 # A root and four servers' certificates are made (tests/tls/pki.py); OpenSSL serves files on six ports of this machine
-# (`port`, 44431 if not given, and the five after it), which the board reaches at 10.0.0.1:
+# (`port`, 8820 if not given, and the five after it), which the board reaches at 10.0.0.1:
 #   port      a good certificate          port+3   one signed by a root the board was not given
 #   port+1    one that ended in 2021      port+4   good, asked only while the board has no date
 #   port+2    one for another name        port+5   good, asked only with no roots
@@ -22,7 +22,9 @@
 # Exit 0 if every check held.
 set -u
 cd "$(dirname "$0")"
-DISK=$1; OWNER=$2; AGENT=$3; PORT=${4:-44431}
+# PORT is below Linux's ephemeral range (32768..60999): a port in it can be held by any connection the machine makes,
+# and a server that cannot listen there leaves a case to be "refused" (CI found that at 44434).
+DISK=$1; OWNER=$2; AGENT=$3; PORT=${4:-8820}
 SNTP=$((PORT + 10))
 W=build/tls
 akey=$(awk '{print $2}' "$AGENT.pub")
@@ -44,7 +46,19 @@ serve() { (cd "$W/www" && exec openssl s_server -accept "127.0.0.1:$1" -cert "..
 serve "$PORT" good; serve $((PORT + 1)) ended; serve $((PORT + 2)) othername; serve $((PORT + 3)) unknown
 serve $((PORT + 4)) good; serve $((PORT + 5)) good
 python3 tests/sntp.py "$SNTP" now > /dev/null 2>&1 & SERVERS="$SERVERS $!"
-sleep 1
+# every server listening before the board is started, or the test says which did not and why
+for p in $PORT $((PORT + 1)) $((PORT + 2)) $((PORT + 3)) $((PORT + 4)) $((PORT + 5)); do
+    n=0
+    until python3 -I -c "import socket,sys; socket.create_connection(('127.0.0.1', int(sys.argv[1])), 1).close()" "$p" 2>/dev/null; do
+        n=$((n + 1))
+        if [ $n -gt 50 ]; then
+            echo "FAILS the server of port $p does not listen: $(cat "$W/s_server-$p.log")"
+            kill $SERVERS 2>/dev/null
+            exit 1
+        fi
+        sleep 0.2
+    done
+done
 # what another implementation gets from the same servers (curl, with OpenSSL), for the bytes to be compared
 for f in hello page; do
     curl -s -i --http1.0 --cacert "$W/pki/ca.pem" --connect-to "10.0.0.1:$PORT:127.0.0.1:$PORT" "https://10.0.0.1:$PORT/$f.txt" > "$W/out/$f.curl"
