@@ -15,7 +15,7 @@ env:
   # cancho-ssh (docs/ssh.md) is taken at one commit: a newer one is a change to try, not to drift into
   SSH_REF: 99a44adb0e419e8112dc17bafcefc9bf5f00c8e6
   # cancho-tools (docs/tools.md), the same way
-  TOOLS_REF: c6baca2fd1f55a93919e6abc41a2c20cff410bef
+  TOOLS_REF: 658b86353d0403945eb5b50984c612633d2cddb0
   # cancho-agent (docs/agent.md), the same way
   AGENT_REF: 66ff2c494f4991eaf9ca9b365afdaa2ed0e5df68
 jobs:
