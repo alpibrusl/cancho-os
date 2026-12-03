@@ -151,7 +151,7 @@ pub fn command[&mc, &mv, &md, &s, &r](con: &!mc Mmio("0x9000000..0x9000048,0x3f2
             }
             old[12] = byte_of('.');
             old[13] = byte_of('V');
-            let write = eq(ln, af, at_, "write") || eq(ln, af, at_, "copy") || eq(ln, af, at_, "put");
+            let write = eq(ln, af, at_, "write") || eq(ln, af, at_, "copy") || eq(ln, af, at_, "put") || eq(ln, af, at_, "install");
             let remove = eq(ln, af, at_, "remove");
             let move = eq(ln, af, at_, "move");
             var held = 0 - 1;

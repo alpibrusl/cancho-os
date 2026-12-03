@@ -1,7 +1,7 @@
 # The compiler on the board, step 2: the board builds its own kernel
 
 > **Status: slices 1 and 2 built (2026-12-01, 0.0.67); the build has run once on the real Pi 4** (section 8: the same bytes as
-> the Mac's). `install` (slice 3) and the rest of slice 4 (`sendtree.sh`, a kernel the board built started on it) are not. Step 2 of issue #35. Step 1 is docs/compile.md (`check` and
+> the Mac's). `install` (slice 3) is built in QEMU (2026-12-02, 0.0.76: section 9); the rest of slice 4 (`sendtree.sh`, a kernel the board built started on it) is not. Step 2 of issue #35. Step 1 is docs/compile.md (`check` and
 > `authority` on the board); the room it needed is docs/blocks.md (#57). The facts below were measured on a Mac and in
 > QEMU unless a line says the real Pi 4.
 
@@ -182,9 +182,39 @@ after.
 - **While a program computes, the kernel answers nothing**, the network included: during `authority` another machine's SSH got
   "No route to host" for minutes. A program is given the processor until its next call (docs/programs.md, 13c), and the
   compiler makes none for long stretches.
-- **Not done:** the image the board built has not been started on it (`install`, slice 3), so no kernel has yet built its
-  successor.
+- **Not done:** the image the board built has not been started on it (slice 4; `install` itself is section 9), so no kernel
+  has yet built its successor.
 - **Found on the way: a long listing never ended** (`ls` of a directory of two clusters or more; 30 ms for one cluster). Not
   the card and not the kernel: `dir_stat` asks the kernel three times, and told "later" at the second ask it went back to the
   first, which on this card takes more than the program's 10 ms turn (alpibrusl/cancho#948). With that compiler the same
   listings take 1 to 4 s (79 entries: 4 s). QEMU's card answers inside a turn, so no check here could see it.
+
+## 9. Built: `install` (slice 3, 2026-12-02, 0.0.76)
+
+`install PATH SHA256` (`src/install.cho`), as 3g has it: the file's SHA-256 is taken and must be the 64 digits typed, or
+both are shown and nothing is written; then the bytes go through `put`'s own writer (`files.store_as`): hashed again
+where they wait, read back from the disk and hashed a third time before `KERNEL8.IMG` means them, what was there to
+`OLD`, and a line `install` in the record with the hash. Nothing restarts.
+
+Who, with what was built since 3g was written (docs/asks.md):
+
+| typed by | |
+|---|---|
+| the console, an owner's key | installs: the hash typed is that person's word for the image (decision 5) |
+| an agent's key | is asked, and installs once an owner has said yes to that line, hash included |
+| a reader's key | refused |
+
+And it is a change like any other: `undo` of the line, at the console, puts the kernel that was there back
+(docs/undo.md). Over SSH the shell does not remove a file the board starts from, so that undo is the console's.
+
+Measured (`./install.sh`, QEMU's virt machine, 10 checks, both backends): a wrong hash refused with both hashes and the
+kernel as it was; an agent's ask, an owner's yes, the install (the board's own `sum` reads the new hash; one version of
+the old kernel's 100,000 bytes kept); `undo` at the console and the old kernel back, byte for byte as mtools reads it; an
+owner's install with no ask, and the disk's `KERNEL8.IMG` the new image byte for byte; the record with each install
+under the key that typed it; tests/checklog.py (which now counts `install` as a write) and `fsck`.
+
+**Not shown, and it is the point of slice 3 as it was written:** nothing has been started from an installed kernel.
+QEMU's machines are given the kernel with `-kernel` and read no `KERNEL8.IMG` from a card, so "then `restart` into it in
+QEMU's raspi4b with an SD card" cannot be done there. It is the real Pi 4's to show (slice 4), where a kernel that does
+not start cannot undo itself: the card is mended on another machine. A kernel that falls back by itself is #117.
+
