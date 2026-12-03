@@ -4,7 +4,7 @@
 > owner's key and with an agent's.** The owner accepted
 > the seven decisions of section 3 as proposed (2026-12-02). A trial of it ran on the real Pi 4 that day (section 2).
 > Section 9 is what building slice 1 found. **A hosted model over TLS is section 12: built in QEMU (0.0.80), native
-> backend, not yet on a real board.**
+> backend, and asked one question of the real service from the real Pi 4.**
 
 ## 1. What this is for
 
@@ -336,6 +336,19 @@ said and the code does not do exactly:
 - The kernel's copy of the input is written over as it is given (`ksys.key`, 0.0.79), and the program's copy before
   it ends. What SSH held of it on the way in is not: the suite finds neither key in a sector of the card, in a
   frame or in anything said, and does not look at memory.
+
+**On the real Pi 4, against the service** (2026-12-03, one board, one session, 0.0.80 built with cancho's own backend
+and the owner's key, booted in QEMU first; the date told by `net time`, the root GTS Root R4 in `ROOTS.PEM`, the key
+given as the session's input and never a word of a line):
+
+| asked | what the board said | time |
+|---|---|---|
+| `agent https://api.anthropic.com/v1/messages --roots ROOTS.PEM --key-in claude-haiku-5-5 What does BOOT.TXT make this computer do when it starts?` | the claim (handshake 79 ms), `read_file BOOT.TXT` (28 bytes, not cut), an answer at step 2 naming the three lines and the file it read, 2,542 tokens, `"ok":true` | 3 s, all of it |
+| the same with `--roots OTHER.PEM` (a root the service does not chain to) | `agent.tls-refused`, `tls.x509-unknown-issuer`, no step answered, `"ok":false` | — |
+
+The record has a line for each of the first run's two connections (`net api.anthropic.com:443`, bytes each way, the
+owner's key), and the key is not in the record. **Not looked at on the board**: the card's sectors and the frames,
+which only QEMU's suite searches. One question, one model, one run: nothing here says how often it holds.
 
 **Not in this slice**: the key kept on the board; streaming (the answer comes whole or not at all); the model's own
 thinking kept between steps; a retry of anything (a 429 or a 529 is `agent.model-refused`, and said).
