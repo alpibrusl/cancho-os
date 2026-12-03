@@ -11,6 +11,10 @@
 set -u
 cd "$(dirname "$0")"
 DISK=$1; OWNER=$2; READER=$3; STRANGER=$4
+# every key must be there: a key that is no file is refused by ssh itself, and "not let in" would then show nothing
+for key in "$OWNER" "$READER" "$STRANGER"; do
+    [ -f "$key" ] && [ -f "$key.pub" ] || { echo "keys.sh: no key at $key (and $key.pub)" >&2; exit 1; }
+done
 rkey=$(awk '{print $2}' "$READER.pub")
 opts="-p 5522 -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=20"
 start() {

@@ -4,6 +4,7 @@ module programs;
 
 import std.buffer;
 import std.conns;
+import tlsconn;
 
 // programs.cho -- the programs built into the image that were written for a system, not for this kernel: each
 // takes an `Io`, an `Args` or an `Fs` and has no word of the kernel in it (no `Mmio`, no `k`, no import of the
@@ -384,9 +385,13 @@ fn put_hex2[&i](io: &!i Io, v: int) -> [io_write] int {
 // came: the status line, the headers and the body. Written as it would be for Linux, with an `Out` and the four
 // builtins of a connection; on the board ksys answers them over the kernel's own TCP, and what it may reach is the
 // key's to say (docs/network-out.md).
-pub fn fetch[&i, &g, &o](io: &!i Io, args: &g Args, up: &o Out("")) -> [io_write, args, net_out(""), conn_read, conn_write] int {
+pub fn fetch[&h, &i, &g, &f, &k, &o](heap: &!h Heap, io: &!i Io, args: &g Args, fs: &f Fs(""), clk: &k Clock, up: &o Out("")) -> [heap, io_write, err_write, args, fs_read(""), file_read, clock, net_out(""), conn_read, conn_write] int {
+    // over TLS, with the roots a file names (docs/tls.md): the engine runs here, in the program, never in the kernel
+    if tlsconn.asked(args) {
+        return tlsconn.fetch(heap, io, args, fs, clk, up);
+    }
     if arg_count(args) < 3 || arg_count(args) > 4 {
-        write_bytes(io, "fetch <host> <port> [path]\n");
+        write_bytes(io, "fetch <host> <port> [path]\nfetch https://<host>[:<port>][/<path>] --roots <file>\n");
         return 2;
     }
     let host = arg(args, 1);

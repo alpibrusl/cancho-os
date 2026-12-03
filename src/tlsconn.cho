@@ -1,0 +1,602 @@
+edition 14;
+
+module tlsconn;
+
+import tls_client;
+import tls_record;
+import x509_verify;
+
+// tlsconn.cho -- TLS for a program, over a connection the kernel lends it (docs/tls.md, "The first slice"). cancho's
+// client (`packages/tls`, `packages/x509` of the compiler's repository) is the engine: it owns no socket and reads no
+// clock, so this file carries bytes between it and a `Conn`, and is given the date, the random bytes and the roots by
+// its caller. No word of the kernel is in it: no `Mmio`, no `k`, no import of the kernel's modules. The kernel never reads a certificate; a program that runs this does, in its own block.
+//
+// A connection's state is the caller's, as `inet`'s and the engine's are: `ints` (`tls_client.ints_len()` words),
+// `bytes` (`tls_client.bytes_len()`), `wire` (`wire_len()`: what came in, then what goes out) and `at` (`at_len()`:
+// where the bytes not yet given to the engine begin and end in `wire`, whether the connection has ended, and how many
+// times in a row it said nothing). `store` is the roots, as `roots` loads them.
+//
+// `fetch https://...` is the program over it (below); an agent asking a model through TLS is meant to be another, over
+// the same four functions: `handshake`, `send_all`, `receive`, `finish`.
+
+pub fn in_room() -> [] int {
+    return 8192;
+}
+
+pub fn wire_len() -> [] int {
+    return 8192 + 16640;
+}
+
+pub fn at_len() -> [] int {
+    return 4;
+}
+
+// The file of roots and the store made of it: at most this many bytes each.
+pub fn roots_room() -> [] int {
+    return 262144;
+}
+
+// Bytes of the engine's for the network, all given to the connection. false when the connection would not take them.
+fn flush[&c, &i, &b, &w](conn: &!c Conn, ints: &!i [int], bytes: &!b [byte], wire: &!w [byte]) -> [conn_write] bool {
+    let from = in_room();
+    var n = tls_client.take(ints, bytes, wire[from..len(wire)]);
+    while n > 0 {
+        var sent = 0;
+        var idle = 0;
+        while sent < n {
+            if idle > 100 {
+                return false;
+            }
+            match conn_write(conn, wire[from + sent..from + n]) {
+                Sent::Wrote(k) => {
+                    sent = sent + k;
+                    if k == 0 {
+                        idle = idle + 1;
+                    }
+                }
+                Sent::Again => {
+                    idle = idle + 1;
+                }
+                Sent::Failed(e) => {
+                    return false;
+                }
+            }
+        }
+        n = tls_client.take(ints, bytes, wire[from..len(wire)]);
+    }
+    return true;
+}
+
+// One step: bytes not yet given to the engine are given it, or, with none, more are read from the connection. 1 when
+// something moved, 0 when the connection has ended (the engine is told), minus the engine's word when it refused.
+fn pump[&c, &i, &b, &w, &a, &s](conn: &!c Conn, ints: &!i [int], bytes: &!b [byte], wire: &!w [byte], at: &!a [int], store: &s [byte]) -> [conn_read, conn_write] int {
+    if at[0] >= at[1] {
+        if at[2] != 0 {
+            return 0;
+        }
+        at[0] = 0;
+        at[1] = 0;
+        match conn_read(conn, wire[0..in_room()]) {
+            Received::Data(n) => {
+                at[1] = n;
+                at[3] = 0;
+            }
+            Received::End => {
+                at[2] = 1;
+            }
+            Received::Again => {
+                at[3] = at[3] + 1;
+            }
+            Received::Failed(e) => {
+                // 110: ten seconds with nothing (docs/network-out.md); six of them are a minute, and then it has ended
+                at[3] = at[3] + 1;
+                if e != 110 {
+                    at[2] = 1;
+                }
+            }
+        }
+        if at[3] >= 6 {
+            at[2] = 1;
+        }
+        if at[2] != 0 {
+            tls_client.peer_eof(ints, bytes);
+            flush(conn, ints, bytes, wire);
+            return 0;
+        }
+        if at[1] == 0 {
+            return 1;
+        }
+    }
+    let k = tls_client.feed(ints, bytes, wire[at[0]..at[1]], store);
+    if k < 0 {
+        flush(conn, ints, bytes, wire);
+        return k;
+    }
+    at[0] = at[0] + k;
+    if !flush(conn, ints, bytes, wire) {
+        at[2] = 1;
+        return 0;
+    }
+    return 1;
+}
+
+// The engine's word for why the connection is not going on: its failure, or that the other end went.
+fn why[&i](ints: &i [int]) -> [] int {
+    let f = tls_client.failure(ints);
+    if f < 0 {
+        return f;
+    }
+    return tls_record.peer_closed();
+}
+
+// The handshake, as `host` (the name the certificate must carry, and the server's name in the hello), the chain checked
+// against `store` at `now` (seconds since 1970) with 96 `random` bytes. 0 when the connection is established, or the
+// engine's word for why not (`refusal` says it as a rule).
+pub fn handshake[&c, &i, &b, &w, &a, &s, &h, &r](conn: &!c Conn, ints: &!i [int], bytes: &!b [byte], wire: &!w [byte], at: &!a [int], store: &s [byte], host: &h [byte], random: &r [byte], now: int) -> [conn_read, conn_write] int {
+    at[0] = 0;
+    at[1] = 0;
+    at[2] = 0;
+    at[3] = 0;
+    let code = tls_client.start(ints, bytes, host, random, now);
+    if code != 0 {
+        return code;
+    }
+    var result = 1;
+    while result == 1 {
+        let e = tls_client.event_after_take(ints);
+        if e == tls_client.event_established() {
+            result = 0;
+            if !flush(conn, ints, bytes, wire) {
+                result = tls_record.peer_closed();
+            }
+        } else if e == tls_client.event_failed() || e == tls_client.event_closed() {
+            flush(conn, ints, bytes, wire);
+            result = why(ints);
+        } else if !flush(conn, ints, bytes, wire) {
+            result = tls_record.peer_closed();
+        } else {
+            let p = pump(conn, ints, bytes, wire, at, store);
+            if p < 0 {
+                result = p;
+            } else if p == 0 {
+                result = why(ints);
+            }
+        }
+    }
+    return result;
+}
+
+// `data`, all of it, sealed and given to the connection. 0, or the engine's word for why not.
+pub fn send_all[&c, &i, &b, &w, &d](conn: &!c Conn, ints: &!i [int], bytes: &!b [byte], wire: &!w [byte], data: &d [byte]) -> [conn_write] int {
+    var done = 0;
+    var stuck = 0;
+    while done < len(data) {
+        let n = tls_client.send(ints, bytes, data[done..len(data)]);
+        if n < 0 {
+            return n;
+        }
+        done = done + n;
+        if !flush(conn, ints, bytes, wire) {
+            return tls_record.peer_closed();
+        }
+        if n == 0 {
+            stuck = stuck + 1;
+            if stuck > 3 {
+                return tls_record.peer_closed();
+            }
+        }
+    }
+    return 0;
+}
+
+// What the other end sent, opened, into `into`: how many bytes; 0 once it has said it has finished (its close_notify);
+// minus the engine's word when the connection failed, `tls-peer-closed` among them, when it ended without saying so and
+// what came may have been cut short (RFC 8446, 6.1).
+pub fn receive[&c, &i, &b, &w, &a, &s, &o](conn: &!c Conn, ints: &!i [int], bytes: &!b [byte], wire: &!w [byte], at: &!a [int], store: &s [byte], into: &!o [byte]) -> [conn_read, conn_write] int {
+    var n = tls_client.recv(ints, bytes, into);
+    while n == tls_client.would_block() {
+        let p = pump(conn, ints, bytes, wire, at, store);
+        if p < 0 {
+            return p;
+        }
+        n = tls_client.recv(ints, bytes, into);
+        if p == 0 && n == tls_client.would_block() {
+            n = why(ints);
+        }
+    }
+    return n;
+}
+
+// Says it has finished (close_notify), if the connection is still going. The caller closes the `Conn`.
+pub fn finish[&c, &i, &b, &w](conn: &!c Conn, ints: &!i [int], bytes: &!b [byte], wire: &!w [byte]) -> [conn_write] int {
+    tls_client.finish(ints, bytes);
+    flush(conn, ints, bytes, wire);
+    return 0;
+}
+
+// The roots: the file `path` read into `pem` and its certificates loaded into `store`. How many bytes of `store` they
+// take, or minus why there are none: 1 the file cannot be read, 2 it is larger than `pem`, 3 no certificate in it, 4 the
+// key the program runs under may not read it.
+pub fn roots[&f, &p, &q, &w](fs: &f Fs(""), path: &p [byte], pem: &!q [byte], store: &!w [byte]) -> [fs_read(""), file_read] int {
+    var n = 0;
+    var bad = 0;
+    match open_read(fs, path) {
+        Opened::Ok(f) => {
+            var file = f;
+            var more = true;
+            borrow mut file as &!fh in {
+                while more {
+                    if n >= len(pem) {
+                        bad = 2;
+                        more = false;
+                    } else {
+                        match file_read(fh, pem[n..len(pem)]) {
+                            Read::Got(got) => {
+                                n = n + got;
+                                if got == 0 {
+                                    more = false;
+                                }
+                            }
+                            Read::End => {
+                                more = false;
+                            }
+                            Read::Failed(e) => {
+                                bad = 1;
+                                more = false;
+                            }
+                        }
+                    }
+                }
+            }
+            file_close(file);
+        }
+        Opened::Failed(e) => {
+            bad = 1;
+            if e == 13 {
+                bad = 4;
+            }
+        }
+    }
+    if bad != 0 {
+        return 0 - bad;
+    }
+    var used = 0;
+    region r {
+        let info = alloc_slice[r](2, 0);
+        if x509_verify.store_load(pem[0..n], store, info) > 0 {
+            used = info[0];
+        }
+    }
+    if used <= 0 {
+        return 0 - 3;
+    }
+    return used;
+}
+
+// The engine's word as a rule: `tls.` and it (`tls.x509-expired`, `tls.x509-name-mismatch`, ...).
+pub fn refusal(code: int) -> [] &static [byte] {
+    return tls_record.refusal_tag(code);
+}
+
+// ---- fetch https://<host>[:<port>][/<path>] --roots <file> -----------------------------------------------------------
+
+// Does the line ask for a page over TLS: is one of its words a URL that begins with `https://`?
+pub fn asked[&g](args: &g Args) -> [args] bool {
+    var w = 1;
+    while w < arg_count(args) {
+        if starts(arg(args, w), "https://") {
+            return true;
+        }
+        w = w + 1;
+    }
+    return false;
+}
+
+// The program: a page over TLS, the request and the whole answer as `fetch` gives one in the clear. Before a packet
+// leaves it refuses, each with its rule: no date (`tls.no-date`: every certificate's trust rests on one, docs/tls.md
+// rule 1), no roots (`tls.no-roots`: there is no store every program trusts), no random bytes (`tls.no-random`). Then
+// the engine's refusals (`tls.x509-expired`, ...). When the chain held, a line on the error stream says what that
+// means, before the first byte of the answer: that it held at the date the board believes, and no more (rule 2).
+pub fn fetch[&h, &i, &g, &f, &k, &o](heap: &!h Heap, io: &!i Io, args: &g Args, fs: &f Fs(""), clk: &k Clock, up: &o Out("")) -> [heap, io_write, err_write, args, fs_read(""), file_read, clock, net_out(""), conn_read, conn_write] int {
+    var url = 0;
+    var file = 0;
+    var bad = arg_count(args) != 4;
+    var w = 1;
+    while w < arg_count(args) && !bad {
+        if same(arg(args, w), "--roots") && w + 1 < arg_count(args) && file == 0 {
+            file = w + 1;
+            w = w + 2;
+        } else if starts(arg(args, w), "https://") && url == 0 {
+            url = w;
+            w = w + 1;
+        } else {
+            bad = true;
+        }
+    }
+    if bad || url == 0 || file == 0 {
+        write_bytes(io, "fetch https://<host>[:<port>][/<path>] --roots <file>\n");
+        return 2;
+    }
+    let u = arg(args, url);
+    var e = 8;
+    while e < len(u) && int_of(u[e]) != ':' && int_of(u[e]) != '/' {
+        e = e + 1;
+    }
+    var port = 443;
+    var p = e;
+    if p < len(u) && int_of(u[p]) == ':' {
+        port = 0;
+        p = p + 1;
+        while p < len(u) && int_of(u[p]) >= '0' && int_of(u[p]) <= '9' && port <= 65535 {
+            port = port * 10 + int_of(u[p]) - '0';
+            p = p + 1;
+        }
+    }
+    if e == 8 || e - 8 > 255 || port < 1 || port > 65535 || p < len(u) && int_of(u[p]) != '/' {
+        write_bytes(io, "fetch: https://, a host, a port from 1 to 65535, then a path that begins with /\n");
+        return 2;
+    }
+    let host = u[8..e];
+    // rule 1 (docs/tls.md): with the date not known nothing whose trust rests on dates is connected to, and that is said
+    // before a packet leaves. `clock_unix_ms` answers 0 for "not told" (rule 4).
+    let now = clock_unix_ms(clk) / 1000;
+    if now <= 0 {
+        write_bytes(io, "refused: tls.no-date ");
+        write_bytes(io, host);
+        write_bytes(io, ": the board has not been told the date, and a certificate is good only between two (net time)\n");
+        return 1;
+    }
+    var status = 1;
+    var pem = box_slice(heap, roots_room(), byte_of(0));
+    var store = box_slice(heap, roots_room(), byte_of(0));
+    var used = 0;
+    borrow mut pem as &!pw in {
+        borrow mut store as &!sw in {
+            used = roots(fs, arg(args, file), contents(pw), contents(sw));
+        }
+    }
+    unbox_slice(heap, pem);
+    if used < 0 {
+        write_bytes(io, "refused: tls.no-roots ");
+        write_bytes(io, arg(args, file));
+        if used == 0 - 4 {
+            write_bytes(io, ": the key this runs under may not read it, and nobody else is trusted\n");
+        } else if used == 0 - 1 {
+            write_bytes(io, ": no such file can be read, and nobody else is trusted\n");
+        } else if used == 0 - 2 {
+            write_bytes(io, ": larger than 256 KB\n");
+        } else {
+            write_bytes(io, ": no certificate in it\n");
+        }
+        unbox_slice(heap, store);
+        return 1;
+    }
+    var ints = box_slice(heap, tls_client.ints_len(), 0);
+    var bytes = box_slice(heap, tls_client.bytes_len(), byte_of(0));
+    var wire = box_slice(heap, wire_len(), byte_of(0));
+    region r {
+        let random = alloc_slice[r](96, byte_of(0));
+        let at = alloc_slice[r](at_len(), 0);
+        let into = alloc_slice[r](4096, byte_of(0));
+        if !draw(fs, random) {
+            write_bytes(io, "refused: tls.no-random: the board has no random bytes to give (random)\n");
+        } else {
+            match tcp_connect(up, host, port) {
+                Dialed::Ok(c) => {
+                    var conn = c;
+                    borrow mut conn as &!ch in {
+                        borrow mut ints as &!iw in {
+                            borrow mut bytes as &!bw in {
+                                borrow mut wire as &!ww in {
+                                    borrow store as &sr in {
+                                        let roots_of = contents(sr)[0..used];
+                                        let t0 = clock_ms(clk);
+                                        let code = handshake(ch, contents(iw), contents(bw), contents(ww), at, roots_of, host, random, now);
+                                        let ms = clock_ms(clk) - t0;
+                                        if code != 0 {
+                                            write_bytes(io, "refused: tls.");
+                                            write_bytes(io, refusal(code));
+                                            write_bytes(io, " ");
+                                            write_bytes(io, host);
+                                            write_bytes(io, "\n");
+                                        } else {
+                                            claim(io, host, arg(args, file), now, ms, into);
+                                            let ask = request(into, host, u[p..len(u)]);
+                                            var got = send_all(ch, contents(iw), contents(bw), contents(ww), into[0..ask]);
+                                            if got == 0 {
+                                                got = receive(ch, contents(iw), contents(bw), contents(ww), at, roots_of, into);
+                                                while got > 0 {
+                                                    write_bytes(io, into[0..got]);
+                                                    got = receive(ch, contents(iw), contents(bw), contents(ww), at, roots_of, into);
+                                                }
+                                            }
+                                            if got == 0 {
+                                                status = 0;
+                                            } else {
+                                                write_bytes(io, "\nfetch: tls.");
+                                                write_bytes(io, refusal(got));
+                                                write_bytes(io, ": the answer may be cut short\n");
+                                            }
+                                            finish(ch, contents(iw), contents(bw), contents(ww));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    conn_close(conn);
+                }
+                Dialed::Failed(e) => {
+                    write_bytes(io, "fetch: no connection to ");
+                    write_bytes(io, host);
+                    if e == 13 {
+                        write_bytes(io, ": not granted (net.not-granted)\n");
+                    } else if e == 110 {
+                        write_bytes(io, ": no answer in time\n");
+                    } else if e == 111 {
+                        write_bytes(io, ": refused\n");
+                    } else {
+                        write_bytes(io, ": it failed\n");
+                    }
+                }
+            }
+        }
+    }
+    borrow mut ints as &!iw in {
+        borrow mut bytes as &!bw in {
+            tls_client.drop(contents(iw), contents(bw));
+        }
+    }
+    unbox_slice(heap, ints);
+    unbox_slice(heap, bytes);
+    unbox_slice(heap, wire);
+    unbox_slice(heap, store);
+    return status;
+}
+
+// 96 random bytes, read from `/dev/urandom` through the program's `Fs`, which the kernel answers from its pool
+// (docs/random.md). false when there are none: the program is never given bytes that look random and are not.
+fn draw[&f, &r](fs: &f Fs(""), random: &!r [byte]) -> [fs_read(""), file_read] bool {
+    var n = 0;
+    match open_read(fs, "/dev/urandom") {
+        Opened::Ok(f) => {
+            var file = f;
+            var more = true;
+            borrow mut file as &!fh in {
+                while more && n < len(random) {
+                    match file_read(fh, random[n..len(random)]) {
+                        Read::Got(got) => {
+                            n = n + got;
+                            more = got > 0;
+                        }
+                        Read::End => {
+                            more = false;
+                        }
+                        Read::Failed(e) => {
+                            more = false;
+                        }
+                    }
+                }
+            }
+            file_close(file);
+        }
+        Opened::Failed(e) => {
+        }
+    }
+    return n == len(random);
+}
+
+// Rule 2 (docs/tls.md): what the connection may claim, on the error stream, before the answer.
+fn claim[&i, &h, &f, &t](io: &!i Io, host: &h [byte], file: &f [byte], now: int, ms: int, text: &!t [byte]) -> [err_write] int {
+    write_err(io, "tls: ");
+    write_err(io, host);
+    write_err(io, " showed a chain to a root of ");
+    write_err(io, file);
+    write_err(io, " that held at ");
+    let n = date(now, text);
+    write_err(io, text[0..n]);
+    write_err(io, " UTC, the date the board believes; handshake ");
+    let m = number(ms, text);
+    write_err(io, text[0..m]);
+    write_err(io, " ms\n");
+    return 0;
+}
+
+// `GET <path> HTTP/1.0`, the host named, the connection to close after: into `into`, how many bytes.
+fn request[&o, &h, &p](into: &!o [byte], host: &h [byte], path: &p [byte]) -> [] int {
+    var n = put(into, 0, "GET ");
+    if len(path) == 0 {
+        n = put(into, n, "/");
+    } else {
+        n = put(into, n, path);
+    }
+    n = put(into, n, " HTTP/1.0\r\nHost: ");
+    n = put(into, n, host);
+    n = put(into, n, "\r\nConnection: close\r\n\r\n");
+    return n;
+}
+
+fn put[&o, &t](into: &!o [byte], n: int, text: &t [byte]) -> [] int {
+    var i = 0;
+    while i < len(text) && n + i < len(into) {
+        into[n + i] = text[i];
+        i = i + 1;
+    }
+    return n + i;
+}
+
+fn same[&a, &b](x: &a [byte], y: &b [byte]) -> [] bool {
+    return len(x) == len(y) && starts(x, y);
+}
+
+fn starts[&a, &b](x: &a [byte], y: &b [byte]) -> [] bool {
+    if len(x) < len(y) {
+        return false;
+    }
+    var i = 0;
+    while i < len(y) {
+        if int_of(x[i]) != int_of(y[i]) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// `unix` (seconds since 1970, not below zero) as `2026-12-02 22:51:04`, nineteen bytes into `out` (at least 19 long).
+// The civil date of a count of days, as Howard Hinnant's `civil_from_days` gives it. How many bytes.
+fn date[&o](unix: int, out: &!o [byte]) -> [] int {
+    let days = unix / 86400;
+    let secs = unix % 86400;
+    let z = days + 719468;
+    let era = z / 146097;
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    var m = mp + 3;
+    if mp >= 10 {
+        m = mp - 9;
+    }
+    var y = yoe + era * 400;
+    if m <= 2 {
+        y = y + 1;
+    }
+    var at = two(out, 0, y / 100);
+    at = two(out, at, y);
+    out[at] = byte_of('-');
+    at = two(out, at + 1, m);
+    out[at] = byte_of('-');
+    at = two(out, at + 1, d);
+    out[at] = byte_of(' ');
+    at = two(out, at + 1, secs / 3600);
+    out[at] = byte_of(':');
+    at = two(out, at + 1, secs / 60 % 60);
+    out[at] = byte_of(':');
+    return two(out, at + 1, secs % 60);
+}
+
+fn two[&o](out: &!o [byte], at: int, v: int) -> [] int {
+    out[at] = byte_of('0' + v / 10 % 10);
+    out[at + 1] = byte_of('0' + v % 10);
+    return at + 2;
+}
+
+// `n` (not below zero) in decimal at the start of `out`: how many bytes.
+fn number[&o](n: int, out: &!o [byte]) -> [] int {
+    var width = 1;
+    var v = n;
+    while v >= 10 {
+        v = v / 10;
+        width = width + 1;
+    }
+    v = n;
+    var i = width - 1;
+    while i >= 0 {
+        out[i] = byte_of('0' + v % 10);
+        v = v / 10;
+        i = i - 1;
+    }
+    return width;
+}

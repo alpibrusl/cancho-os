@@ -57,9 +57,11 @@ and the same session lists a directory and hashes a file, with the board's uptim
 | What a program file is lent: its row, and a person's yes to it (`approve`) | [docs/manifest.md](docs/manifest.md) |
 | What a program was refused is in the record | [docs/refused.md](docs/refused.md) |
 | A change put back from the record and the kept versions: `undo <line>` | [docs/undo.md](docs/undo.md) |
+| A yes that is waited for: `asks`, `yes`, `no` | [docs/asks.md](docs/asks.md) |
 | What an agentic OS is, as properties that can be failed, and this kernel's results | [docs/agentic-os.md](docs/agentic-os.md) |
 | An agent's loop as a program on the board: `agent`, a model on the network asked | [docs/agent.md](docs/agent.md) |
 | The date, asked of a machine on the network | [docs/clock.md](docs/clock.md) |
+| TLS from a program: `fetch https://`, cancho's client in the program, the roots a file the key may read (in QEMU) | [docs/tls.md](docs/tls.md) |
 | The arms, read through another machine | [docs/netbus.md](docs/netbus.md) |
 | What the kernel can touch | [docs/authority.txt](docs/authority.txt) |
 | Where the image, the tables, the stage and the heap are | [docs/memory.md](docs/memory.md) |
