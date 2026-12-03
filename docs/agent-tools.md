@@ -1,7 +1,8 @@
 # The board's tools as the model's tools
 
 > **Status: a design, with decisions for the owner (2026-12-03). Way C is built (0.0.81, docs/agent.md section 13),
-> by the owner's word; A or B is not, and decisions 2 to 4 are open.** Section 1 is what there was before. Slice 3 of docs/agent.md, whose
+> by the owner's word. For the real thing the owner chose A (2026-12-03): it is asked of the compiler in
+> alpibrusl/cancho#970, and nothing of it is built. Decisions 3 and 4 are open.** Section 1 is what there was before. Slice 3 of docs/agent.md, whose
 > decision 6 asked for "a design of its own for a program asks the kernel to run a tool". Sections 1 to 3 are what
 > was found by reading the kernel, the compiler and cancho-tools; section 4 the three ways; section 5 what is
 > proposed; section 6 what the owner decides.
