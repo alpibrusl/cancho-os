@@ -1,6 +1,7 @@
 # Where Forge's companies live
 
-> **Status: a design, with decisions for the owner (2026-12-03). Nothing of it is built or measured.** The owner
+> **Status: a design. Its five decisions (section 6) were accepted as proposed by the owner on 2026-12-03. Nothing of
+> it is built or measured.** The owner
 > said on 2026-12-03 that cancho-os should be where cancho-forge's companies live. Section 1 is what Forge is, as
 > read; 2 why this kernel is its place; 3 what is in the way; 4 four steps; 5 the first step in full; 6 what the
 > owner decides. **Read for it:** cancho-forge at `bee8a9c`: `README.md`, and of `docs/` the headings of
