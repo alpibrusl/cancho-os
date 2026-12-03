@@ -164,7 +164,7 @@ tests) has the row's reader with no disk under it: the compiler's own rows for `
 - Not the difference the compiler will give (cancho#952), nor budgets (#111).
 - Not built on the board: the row is made where the program is. The board's own `authority` of the sources says the
   same thing and could be compared, when the board builds program files (docs/build.md builds images).
-- **A call the row refused leaves no line in the record** (#108): only the program's own answer says it happened.
+- A call the row refused left no line in the record when this was built; since 0.0.73 it does (docs/refused.md).
 - **Not measured**: what hashing a file at every run costs (245,792 bytes are hashed a byte at a time before `WRITE`
   begins; it was not timed). Not on a real board. The fuzzing file was not run with a row that lends writing, so the
   kernel's functions that change the disk have been reached by program files only through cancho-tools' `write`.

@@ -1,0 +1,278 @@
+edition 14;
+
+module undo;
+
+import base;
+import files;
+import ledger;
+
+// undo.cho -- `undo <line>` (docs/undo.md): a change the record has, put back. The line says what was changed, which
+// version the change left in `OLD`, and the SHA-256 of what was written; the file is put back only while it still
+// holds that, so a later change is never lost by undoing an earlier one. Putting back is itself a change, made by the
+// shell's own `remove` and `copy` (files.cho): it keeps a version, has its lines in the record, and can be undone.
+
+fn eq[&r](text: &r [byte], from: int, to: int, word: &static [byte]) -> [] bool {
+    if to - from != len(word) {
+        return false;
+    }
+    var i = 0;
+    while i < len(word) {
+        if int_of(text[from + i]) != int_of(word[i]) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// `bytes` (32) are the 64 digits at `text[from..]`?
+fn hashed[&d, &r](bytes: &d [byte], text: &r [byte], from: int, to: int) -> [] bool {
+    if to - from != 64 {
+        return false;
+    }
+    var i = 0;
+    while i < 32 {
+        let hi = int_of(bytes[i]) >> 4 & 15;
+        let lo = int_of(bytes[i]) & 15;
+        var a = hi + '0';
+        if hi > 9 {
+            a = hi - 10 + 'a';
+        }
+        var b = lo + '0';
+        if lo > 9 {
+            b = lo - 10 + 'a';
+        }
+        if int_of(text[from + i * 2]) != a || int_of(text[from + i * 2 + 1]) != b {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// A line for the shell into `cmd`: `word`, then `a[af..at]`, and after a space `b[bf..bt]` when there is one. Its length.
+fn made[&c, &a, &b](cmd: &!c [byte], word: &static [byte], a: &a [byte], af: int, at: int, b: &b [byte], bf: int, bt: int) -> [] int {
+    var n = 0;
+    while n < len(word) {
+        cmd[n] = word[n];
+        n = n + 1;
+    }
+    var i = af;
+    while i < at && n < len(cmd) {
+        cmd[n] = a[i];
+        n = n + 1;
+        i = i + 1;
+    }
+    if bt > bf && n < len(cmd) {
+        cmd[n] = byte_of(' ');
+        n = n + 1;
+    }
+    i = bf;
+    while i < bt && n < len(cmd) {
+        cmd[n] = b[i];
+        n = n + 1;
+        i = i + 1;
+    }
+    return n;
+}
+
+// `undo <line>`. 1 if a file was changed (it may be the one that says who may log in), 0 if nothing was.
+pub fn command[&mc, &mv, &md, &s, &r](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], line: &r [byte], n: int, console: bool) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+    var number = 0;
+    var i = 5;
+    while i < n && int_of(line[i]) >= '0' && int_of(line[i]) <= '9' && number < 100000000 {
+        number = number * 10 + int_of(line[i]) - '0';
+        i = i + 1;
+    }
+    if n <= 5 || i != n || number == 0 {
+        base.puts(con, k, "usage: undo <line>   (a line of the record, `cat LOG.TXT`: a write, a copy, a put, a remove or a move is put back; docs/undo.md)\r\n");
+        return 0;
+    }
+    if k[26] != 0 && k[4153] == 1 && k[4179] != 2 {
+        base.puts(con, k, "undo is an owner's, or the console's\r\n");
+        return 0;
+    }
+    var changed = 0;
+    region r {
+        let ln = alloc_slice[r](600, byte_of(0));
+        let f = alloc_slice[r](24, 0);
+        let now = alloc_slice[r](32, byte_of(0));
+        let was = alloc_slice[r](32, byte_of(0));
+        let old = alloc_slice[r](16, byte_of(0));
+        let cmd = alloc_slice[r](600, byte_of(0));
+        let tag = alloc_slice[r](16, byte_of(0));
+        let got = files.walk(con, vio, dma, k, "LOG.TXT", 1, number, ln);
+        // its fields: number, ticks, who, role, action, target, from, version, bytes, contents, chain
+        var fields = 0;
+        var at = 0;
+        while got > 0 && got <= 600 && at < got && fields < 12 {
+            f[fields * 2] = at;
+            while at < got && int_of(ln[at]) != ' ' {
+                at = at + 1;
+            }
+            f[fields * 2 + 1] = at;
+            fields = fields + 1;
+            at = at + 1;
+        }
+        var who = 0;
+        if k[26] != 0 {
+            who = 1;
+        }
+        if got < 0 || got > 600 || fields != 11 {
+            base.puts(con, k, "the record has no such line\r\n");
+        } else {
+            let af = f[8];
+            let at_ = f[9];
+            let tf = f[10];
+            let tt = f[11];
+            // the version the change left, if it left one: OLD/0000000N.V
+            var version = 0;
+            var v = f[14];
+            while v < f[15] && int_of(ln[v]) >= '0' && int_of(ln[v]) <= '9' {
+                version = version * 10 + int_of(ln[v]) - '0';
+                v = v + 1;
+            }
+            if v != f[15] {
+                version = 0;
+            }
+            let lead = "OLD/";
+            i = 0;
+            while i < 4 {
+                old[i] = lead[i];
+                i = i + 1;
+            }
+            var div = 10000000;
+            i = 0;
+            while i < 8 {
+                old[4 + i] = byte_of('0' + version / div % 10);
+                div = div / 10;
+                i = i + 1;
+            }
+            old[12] = byte_of('.');
+            old[13] = byte_of('V');
+            let write = eq(ln, af, at_, "write") || eq(ln, af, at_, "copy") || eq(ln, af, at_, "put");
+            let remove = eq(ln, af, at_, "remove");
+            let move = eq(ln, af, at_, "move");
+            var held = 0 - 1;
+            if version > 0 {
+                held = files.walk(con, vio, dma, k, old[0..14], 0, 0, was);
+            }
+            let there = files.walk(con, vio, dma, k, ln[tf..tt], 0, 0, now);
+            if !write && !remove && !move {
+                base.puts(con, k, "line ");
+                base.put_dec(con, k, number);
+                base.puts(con, k, " is `");
+                base.puts(con, k, ln[af..at_]);
+                if eq(ln, af, at_, "approve") {
+                    base.puts(con, k, "`: a yes is taken back with approve --no\r\n");
+                } else if eq(ln, af, at_, "net") || eq(ln, af, at_, "net-in") {
+                    base.puts(con, k, "`: bytes that went to another machine cannot be taken back\r\n");
+                } else if eq(ln, af, at_, "purge") {
+                    base.puts(con, k, "`: a version given up is gone\r\n");
+                } else {
+                    base.puts(con, k, "`: not a change of a file that the record and OLD can put back\r\n");
+                }
+            } else if version > 0 && held < 0 {
+                base.puts(con, k, "what the file held before is no longer kept (");
+                base.puts(con, k, old[0..14]);
+                base.puts(con, k, " was given up): nothing was changed\r\n");
+            } else if move {
+                // the name it had: a move changes no contents, and is put back by the name alone
+                if there < 0 {
+                    base.puts(con, k, "nothing has that name any more: a later line changed it. Nothing was changed\r\n");
+                } else if files.rename(con, vio, dma, k, ln, tf, tt, ln, f[12], f[13], who) != 0 {
+                    base.puts(con, k, "the name it had could not be given back (it is taken, or is the kernel's): nothing was changed\r\n");
+                } else {
+                    changed = 1;
+                }
+            } else if remove {
+                if version == 0 {
+                    base.puts(con, k, "that line kept no version: nothing to put back\r\n");
+                } else if there >= 0 {
+                    base.puts(con, k, "a file of that name is there again: a later line made it. Nothing was changed\r\n");
+                } else {
+                    let hush = k[4267];
+                    k[4267] = 1;
+                    files.command(con, vio, dma, k, cmd, made(cmd, "copy ", old, 0, 14, ln, tf, tt), console);
+                    k[4267] = hush;
+                    changed = 1;
+                }
+            } else if there < 0 {
+                base.puts(con, k, "the file is not there any more: a later line removed or moved it. Nothing was changed\r\n");
+            } else if !hashed(now, ln, f[18], f[19]) {
+                base.puts(con, k, "the file no longer holds what that line wrote: a later change would be lost. Undo the later line first; nothing was changed\r\n");
+            } else {
+                // what the line wrote goes to OLD as any removed file does; then what was there before, if anything was
+                let quiet = k[4267];
+                k[4267] = 1;
+                files.command(con, vio, dma, k, cmd, made(cmd, "remove ", ln, tf, tt, ln, 0, 0), console);
+                k[4267] = quiet;
+                if files.walk(con, vio, dma, k, ln[tf..tt], 0, 0, now) >= 0 {
+                    base.puts(con, k, "that file is not the shell's to remove here (the kernel's name, a program's own, or one the console alone changes): nothing was changed\r\n");
+                } else {
+                    changed = 1;
+                    if version > 0 {
+                        k[4267] = 1;
+                        files.command(con, vio, dma, k, cmd, made(cmd, "copy ", old, 0, 14, ln, tf, tt), console);
+                        k[4267] = quiet;
+                    }
+                }
+            }
+            if changed != 0 {
+                // judged by what the disk now holds, not by what was asked of it
+                let after = files.walk(con, vio, dma, k, ln[tf..tt], 0, 0, now);
+                var good = true;
+                if move {
+                    good = after < 0;
+                } else if version > 0 {
+                    good = after == held;
+                    i = 0;
+                    while i < 32 {
+                        good = good && int_of(now[i]) == int_of(was[i]);
+                        i = i + 1;
+                    }
+                } else {
+                    good = after < 0;
+                }
+                let word = "line-";
+                i = 0;
+                while i < 5 {
+                    tag[i] = word[i];
+                    i = i + 1;
+                }
+                var digits = 1;
+                while number / digits >= 10 {
+                    digits = digits * 10;
+                }
+                while digits > 0 && i < 16 {
+                    tag[i] = byte_of('0' + number / digits % 10);
+                    digits = digits / 10;
+                    i = i + 1;
+                }
+                if !good {
+                    base.puts(con, k, "NOT undone: the disk does not hold what was to be put back. What the file held is in OLD (`versions`)\r\n");
+                } else {
+                    ledger.note_from(con, vio, dma, k, who, "undo", ln[tf..tt], tag[0..i]);
+                    base.puts(con, k, "undone: line ");
+                    base.put_dec(con, k, number);
+                    base.puts(con, k, ", ");
+                    base.puts(con, k, ln[af..at_]);
+                    base.putc(con, k, ' ');
+                    base.puts(con, k, ln[tf..tt]);
+                    if move {
+                        base.puts(con, k, ": it has the name it had, ");
+                        base.puts(con, k, ln[f[12]..f[13]]);
+                    } else if version > 0 {
+                        base.puts(con, k, ": it holds what it held before (");
+                        base.puts(con, k, old[0..14]);
+                        base.puts(con, k, ")");
+                    } else {
+                        base.puts(con, k, ": it was not there before, and is not now");
+                    }
+                    base.puts(con, k, "\r\n");
+                }
+            }
+        }
+    }
+    return changed;
+}

@@ -283,6 +283,14 @@ def recorded(action, target, source=None):
     return [l for l in log.splitlines() if (' %s %s ' % (action, target)) in l and (source is None or (' ' + source) in l)]
 held('the record has each yes with the number it was to, and the yes taken back',
      len(recorded('approve', 'WRITE.ELF')) == 2 and len(recorded('unapprove', 'WRITE.ELF')) == 1 and all(digits(n) in ' '.join(recorded('approve', n + '.ELF')) for n in ('WRITE', 'PEEK', 'HASH', 'INWORK', 'FORGED', 'DIALS')), log[-900:])
+# what was refused is in the record (docs/refused.md)
+def refused(kind, target, who):
+    return [l for l in log.splitlines() if (' %s %s ' % (kind, target)) in l and who in l]
+held('the record has what a file was refused by its row: NOTE.TXT, asked for by INWORK and by BARE at the console',
+     len(refused('refused-read', 'NOTE.TXT', ' console console ')) == 2, log[-1500:])
+held('and what an approved file was refused by the key that ran it: NOTE.TXT, under the agent\'s key, as an agent',
+     len([l for l in refused('refused-read', 'NOTE.TXT', ' agent ') if ' key:' in l]) == 1, log[-1500:])
+held('and the list of what is approved, which WRITE asked to replace', len(refused('refused-write', 'APPROVED.TXT', ' console console ')) == 1, log[-1500:])
 checker = open(d + '/checker.txt').read()
 held('another system\'s checker finds nothing wrong with the disk', checker.rstrip().endswith('checker 0'), checker[-300:])
 sys.exit(1 if bad else 0)

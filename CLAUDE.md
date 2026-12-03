@@ -144,7 +144,7 @@ Rules of the road
   own interrupts stay masked), at a call that must wait, at its end, or at a fault, and the state goes in the block's
   first word as a built-in program's does. The shared second-level table is a page of the staging memory
   (`loaded.shared`: 0x7f0000 into it; keep the input and the kept line clear of it). `./loaded.sh` with `tests/loaded/` is
-  the judge (thirty-five checks, counted in CI), and `tests/loaded/make.py` makes the files that misbehave.
+  the judge (thirty-six checks, counted in CI), and `tests/loaded/make.py` makes the files that misbehave.
   Every call (section 12) is answered by the function of `ksys` a built-in program is answered by, never by code of its own:
   a NEW operation goes in `loaded.turn` with its pointer's register in `pr`, its bytes copied in or out, and FUZZ.ELF run
   again (`FUZZ_SEED=n` for others). Arithmetic on a number a program gave can stop the kernel (cancho checks it): judge
@@ -154,7 +154,13 @@ Rules of the road
   (`src/manifest.cho`, pure) kept in the program's block, and `loaded.turn` asks them (`row_may`, `keys.net_allows`) BEFORE the
   kernel's function, for every call that names a path, a machine or a port: a NEW call that names one must ask too, and must
   not make a path of a handle before the handle is known to be one (the fuzzing file found that). `./approve.sh` is the judge
-  (thirty-eight checks, counted in CI), with `tests/approval.py` making the number another way. Its memory begins at `user.placed(at)`, a
+  (forty-one checks, counted in CI), with `tests/approval.py` making the number another way. A call refused because of
+  authority (`ksys.may`, `loaded.row_may`, the host key, a kernel's name written) goes in the program's log with
+  `table.refuse` and is a `refused-read` or `refused-write` line of the record when the program leaves (docs/refused.md): a NEW
+  refusal of that kind calls it too, and never writes the record while the program runs. `undo <line>` (`src/undo.cho`,
+  docs/undo.md, `./undo.sh`, twelve checks) puts a file's change back with the shell's own `remove` and `copy`, only while the
+  file still holds what the line wrote: a NEW kind of change must leave what undo needs (a version, the hash of what was
+  written) or be said not to be undoable. `src/kernel.cho` is at 1,981 lines of the rule's 2,000: a new command goes in a module. Its memory begins at `user.placed(at)`, a
   whole 2 MB: the tables' entries are only right for that.
 - What this kernel is measured against (docs/agentic-os.md, epic #105): seven properties, and a suite that prints one line a
   property, `holds` or `FAILS`. `./agentic.sh` is its injection part: a model that obeys a hostile note. It exits 0 when its
