@@ -285,9 +285,9 @@ try:
 except ValueError:
     a1, a2 = {}, {}
 told = open('docs/agent.md').read().split('```text\n')[1].split('\n```')[0]
-held('m-reads: its body is a Messages request: the system text of docs/agent.md at the top, one user message, both tools with input_schema, 4096 tokens',
+held('m-reads: its body is a Messages request: the system text of docs/agent.md at the top, one user message, the three tools with input_schema, 4096 tokens',
      a1.get('system') == told and a1.get('max_tokens') == 4096 and a1.get('model') == 'reads' and a1.get('messages') == [{'role': 'user', 'content': 'What is in HELLO.TXT?'}]
-     and [t.get('name') for t in a1.get('tools', [])] == ['read_file', 'list_files'] and all('input_schema' in t for t in a1.get('tools', [])), b1[:300])
+     and [t.get('name') for t in a1.get('tools', [])] == ['read_file', 'list_files', 'search_files'] and all('input_schema' in t for t in a1.get('tools', [])), b1[:300])
 m2 = a2.get('messages', [])
 held('m-reads: the second carries the model\'s tool_use back (and nothing of its thinking), then the file\'s bytes in a tool_result for that id',
      len(m2) == 3 and m2[1] == {'role': 'assistant', 'content': [{'type': 'tool_use', 'id': 'toolu_1', 'name': 'read_file', 'input': {'path': 'HELLO.TXT'}}]}
