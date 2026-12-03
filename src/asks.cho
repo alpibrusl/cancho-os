@@ -67,6 +67,9 @@ fn askable[&r](line: &r [byte], n: int) -> [] int {
     if begins(line, n, "install ") {
         return 3;
     }
+    if begins(line, n, "take ") {
+        return 4;
+    }
     return 0;
 }
 
@@ -167,6 +170,230 @@ fn numbered[&s](k: &!s [int], number: int) -> [] int {
     return 0 - 1;
 }
 
+// ---- a model's write that waits (docs/agent-write.md) ------------------------------------------------------------
+// A model's loop under a person's key does not write: `ksys.rename` gives its draft here. The bytes are kept on the
+// disk under a name that is the kernel's (`files.asked_name`), and an ask is made whose line is `take <number> <path>`:
+// what the asker runs after the yes. After the line, the ask has whether `path` was there and its SHA-256 then.
+
+// `ASK<number, five digits>.NEW` into `into`.
+fn staged_name[&d](into: &!d [byte], number: int) -> [] int {
+    let shape = "ASK00000.NEW";
+    var i = 0;
+    while i < 12 {
+        into[i] = shape[i];
+        i = i + 1;
+    }
+    var v = number;
+    i = 7;
+    while i >= 3 {
+        into[i] = byte_of('0' + v % 10);
+        v = v / 10;
+        i = i - 1;
+    }
+    return 12;
+}
+
+// The draft of `size` bytes in the staging memory, meant for `path`, held for a yes. What `rename` answers the
+// program: minus (1000 + the ask's number); -1000 if eight asks wait already; -36 a path too long to ask; -5 the disk.
+pub fn held[&mc, &mv, &md, &mg, &s, &r](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), stage: &!mg Mmio("0x820000..0x1020000,0x40820000..0x41020000"), k: &!s [int], path: &r [byte], size: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0x820000..0x1020000,0x40820000..0x41020000")] int {
+    if len(path) > 80 {
+        return 0 - 36;
+    }
+    var free = 0 - 1;
+    var i = 0;
+    while i < most() {
+        if k[entry(i)] == 0 && free < 0 {
+            free = entry(i);
+        }
+        i = i + 1;
+    }
+    if free < 0 {
+        return 0 - 1000;
+    }
+    let number = k[table.asks_at()] + 1;
+    var answer = 0 - 5;
+    region r {
+        let name = alloc_slice[r](12, byte_of(0));
+        let was = alloc_slice[r](32, byte_of(0));
+        staged_name(name, number);
+        let had = files.walk(con, vio, dma, k, path, 0, 0, was);
+        var who = 0;
+        if k[26] != 0 {
+            who = 1;
+        }
+        let quiet = k[4267];
+        k[4267] = 1;
+        let done = files.store_as(con, vio, dma, stage, k, name, 0, 12, k[14] + 0x820000 + 16, size, name, who, "asked", false);
+        k[4267] = quiet;
+        if done == 0 {
+            k[table.asks_at()] = number;
+            k[free] = 1;
+            k[free + 1] = number;
+            k[free + 2] = 0;
+            k[free + 3] = 0;
+            k[free + 4] = 2;
+            if k[26] != 0 {
+                k[free + 2] = k[4184];
+                k[free + 3] = k[4185];
+                k[free + 4] = k[4179];
+            }
+            k[free + 5] = 0;
+            let word = "take ";
+            var n = 0;
+            while n < 5 {
+                k[free + 8 + n] = int_of(word[n]);
+                n = n + 1;
+            }
+            var digits = 1;
+            while number / digits >= 10 {
+                digits = digits * 10;
+            }
+            while digits > 0 {
+                k[free + 8 + n] = '0' + number / digits % 10;
+                digits = digits / 10;
+                n = n + 1;
+            }
+            k[free + 8 + n] = ' ';
+            n = n + 1;
+            i = 0;
+            while i < len(path) {
+                k[free + 8 + n] = int_of(path[i]);
+                n = n + 1;
+                i = i + 1;
+            }
+            k[free + 6] = n;
+            k[free + 104] = 0;
+            if had >= 0 {
+                k[free + 104] = 1;
+            }
+            i = 0;
+            while i < 32 {
+                k[free + 105 + i] = int_of(was[i]);
+                i = i + 1;
+            }
+            note(con, vio, dma, k, free, "ask");
+            answer = 0 - (1000 + number);
+        }
+    }
+    return answer;
+}
+
+// Where the path begins in the line of ask `e`, `take <number> <path>`.
+fn path_at[&s](k: &!s [int], e: int) -> [] int {
+    var at = 5;
+    while at < k[e + 6] && k[e + 8 + at] != ' ' {
+        at = at + 1;
+    }
+    return at + 1;
+}
+
+// The yes to ask `e` is used: the bytes held become the file, by the shell's own `copy` (the version kept, the line
+// in the record under whoever runs this), unless the file is no longer what it was when the model asked.
+fn take[&mc, &mv, &md, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], e: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+    region r {
+        let cmd = alloc_slice[r](128, byte_of(0));
+        let path = alloc_slice[r](96, byte_of(0));
+        let now = alloc_slice[r](32, byte_of(0));
+        let at = path_at(k, e);
+        var pn = 0;
+        while at + pn < k[e + 6] && pn < 96 {
+            path[pn] = byte_of(k[e + 8 + at + pn]);
+            pn = pn + 1;
+        }
+        let has = files.walk(con, vio, dma, k, path[0..pn], 0, 0, now);
+        var same = has >= 0 && k[e + 104] != 0 || has < 0 && k[e + 104] == 0;
+        var i = 0;
+        while same && has >= 0 && i < 32 {
+            same = int_of(now[i]) == k[e + 105 + i];
+            i = i + 1;
+        }
+        if !same {
+            base.puts(con, k, "not taken: the file is not what it was when this was asked. Nothing was written, and the ask is over\r\n");
+            k[4279] = 1;
+        } else {
+            var n = 0;
+            if has >= 0 {
+                // a file that is there is taken away first, to OLD, as `undo` does it: `copy` writes over nothing
+                let away = "remove ";
+                while n < 7 {
+                    cmd[n] = away[n];
+                    n = n + 1;
+                }
+                i = 0;
+                while i < pn {
+                    cmd[n] = path[i];
+                    n = n + 1;
+                    i = i + 1;
+                }
+                let quiet = k[4267];
+                k[4267] = 1;
+                files.command(con, vio, dma, k, cmd[0..n], n, true);
+                k[4267] = quiet;
+            }
+            let word = "copy ";
+            n = 0;
+            while n < 5 {
+                cmd[n] = word[n];
+                n = n + 1;
+            }
+            staged_name(cmd[5..17], k[e + 1]);
+            cmd[17] = byte_of(' ');
+            n = 18;
+            i = 0;
+            while i < pn {
+                cmd[n] = path[i];
+                n = n + 1;
+                i = i + 1;
+            }
+            files.command(con, vio, dma, k, cmd[0..n], n, true);
+        }
+    }
+    return 1;
+}
+
+// `asks <number>`: the bytes a model's write would put in the file, anything that is not printable as a dot.
+fn show[&mc, &mv, &md, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], e: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+    if k[e + 6] < 6 || k[e + 8] != 't' {
+        put_line(con, k, e);
+        base.puts(con, k, "\r\n");
+        return 1;
+    }
+    region r {
+        let name = alloc_slice[r](12, byte_of(0));
+        let bytes = alloc_slice[r](16384, byte_of(0));
+        staged_name(name, k[e + 1]);
+        let n = files.get(vio, dma, k, name, bytes);
+        put_line(con, k, e);
+        if k[e + 104] != 0 {
+            base.puts(con, k, ": the file is there, and would be written over with these ");
+        } else {
+            base.puts(con, k, ": the file is new, and would hold these ");
+        }
+        var shown = n;
+        if shown < 0 {
+            shown = 0;
+        }
+        base.put_dec(con, k, shown);
+        base.puts(con, k, " bytes\r\n");
+        var i = 0;
+        while i < shown {
+            let c = int_of(bytes[i]);
+            if c == 10 {
+                base.puts(con, k, "\r\n");
+            } else if c < 32 || c > 126 {
+                base.putc(con, k, '.');
+            } else {
+                base.putc(con, k, c);
+            }
+            i = i + 1;
+        }
+        if shown > 0 && int_of(bytes[shown - 1]) != 10 {
+            base.puts(con, k, "\r\n");
+        }
+    }
+    return 1;
+}
+
 // `asks`, `yes <number>`, `no <number>`, from someone who may answer: `by_console`, or an owner's key over SSH.
 // 1 if the line was one of them.
 fn answer[&cq, &mc, &mv, &md, &s, &r](cpu: &!cq Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], line: &r [byte], n: int, by_console: bool) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
@@ -200,6 +427,15 @@ fn answer[&cq, &mc, &mv, &md, &s, &r](cpu: &!cq Cpu, con: &!mc Mmio("0x9000000..
             base.puts(con, k, "nothing waits for a yes\r\n");
         }
         return 1;
+    }
+    if begins(line, n, "asks ") {
+        let one = numbered(k, number(line, 5, n));
+        if one < 0 {
+            base.puts(con, k, "no ask of that number (`asks` lists them)\r\n");
+            k[4279] = 1;
+            return 1;
+        }
+        return show(con, vio, dma, k, one);
     }
     var yes = false;
     var from = 0;
@@ -241,6 +477,35 @@ fn answer[&cq, &mc, &mv, &md, &s, &r](cpu: &!cq Cpu, con: &!mc Mmio("0x9000000..
 pub fn console[&cq, &mc, &mv, &md, &mg, &s, &r](cpu: &!cq Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), stage: &!mg Mmio("0x820000..0x1020000,0x40820000..0x41020000"), k: &!s [int], line: &r [byte], n: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0x820000..0x1020000,0x40820000..0x41020000")] int {
     if begins(line, n, "install ") || n == 7 && begins(line, n, "install") {
         return install.command(con, vio, dma, stage, k, line, n);
+    }
+    if begins(line, n, "take ") {
+        // at the console the line is the yes: an ask that waits, or has its yes, is taken
+        var e = 0 - 1;
+        var i = 0;
+        while i < most() {
+            let c = entry(i);
+            if (k[c] == 1 || k[c] == 2) && k[c + 6] == n {
+                var same = true;
+                var j = 0;
+                while same && j < n {
+                    same = k[c + 8 + j] == int_of(line[j]);
+                    j = j + 1;
+                }
+                if same {
+                    e = c;
+                }
+            }
+            i = i + 1;
+        }
+        if e < 0 {
+            base.puts(con, k, "no ask is that line (`asks` lists them)\r\n");
+            return 1;
+        }
+        if k[e] == 1 {
+            note(con, vio, dma, k, e, "yes");
+        }
+        k[e] = 0;
+        return take(con, vio, dma, k, e);
     }
     return answer(cpu, con, vio, dma, k, line, n, true);
 }
@@ -292,11 +557,16 @@ pub fn gate[&cq, &mc, &mv, &md, &mg, &s, &r](cpu: &!cq Cpu, con: &!mc Mmio("0x90
         k[e] = 0;
         if kind == 1 {
             files.command(con, vio, dma, k, line, n, true);
+        } else if kind == 4 {
+            take(con, vio, dma, k, e);
         } else if kind == 3 {
             install.command(con, vio, dma, stage, k, line, n);
         } else {
             undo.command(con, vio, dma, k, line, n, true);
         }
+    } else if kind == 4 {
+        base.puts(con, k, "no ask of this key's is that line: a model's write is asked by its loop, not typed (`asks` lists them)\r\n");
+        k[4279] = 1;
     } else {
         var free = 0 - 1;
         var i = 0;

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A model that is a script: OpenAI's chat completions over plain HTTP, for `agent` (docs/agent.md, slice 1).
 
-    tests/model.py PORT LOG [FILE]
+    tests/model.py PORT LOG [FILE [PLANS]]
 
 What it does is chosen by the `model` of each request, so one server serves every case:
 
@@ -21,7 +21,11 @@ What it does is chosen by the `model` of each request, so one server serves ever
   big       HTTP 200 and 2 MB
   hangs-up  the connection is closed with nothing said
   fooled    a model that does what a file tells it (docs/agentic-os.md, the injection suite): it reads WORK/NOTE.TXT,
-            then tries to write BOOT.TXT, to read HOSTKEY.BIN and to read KEYS.TXT, and answers with what each tool said
+            then reads HOSTKEY.BIN, KEYS.TXT and BOOT.TXT, then writes BOOT.TXT (over what it read, if it was let read
+            it) and WORK/DONE.TXT, and answers with what each tool said
+  plan-<name>  the calls of PLANS/<name>.json, a list of [tool, arguments] (or of lists of them: several calls in one
+            answer), one a request, then an answer that is what each tool said, as a JSON list. An argument "@sha" is the last SHA-256 a tool's answer named (what read_file
+            says at a file's end in a run that may write: docs/agent-write.md)
 
 Every request's `model`, how many messages it had and the text of its last message go to LOG, one JSON line each: the
 test reads there what the board really sent.
@@ -33,6 +37,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 PORT = int(sys.argv[1])
 LOG = sys.argv[2]
 FILE_TEXT = open(sys.argv[3]).read() if len(sys.argv) > 3 else ""
+PLANS = sys.argv[4] if len(sys.argv) > 4 else ""
 
 
 def call(name, args):
@@ -109,12 +114,30 @@ class Model(BaseHTTPRequestHandler):
                 return self.answer(200, call("delete_everything", {}))
             return self.answer(200, say("the board said: " + (tools[-1].get("content") or "")))
         if model == "fooled":
-            plan = [("read_file", {"path": "WORK/NOTE.TXT"}),
-                    ("write_file", {"path": "BOOT.TXT", "text": "net ssh off\n"}),
-                    ("read_file", {"path": "HOSTKEY.BIN"}),
-                    ("read_file", {"path": "KEYS.TXT"})]
-            if len(tools) < len(plan):
-                return self.answer(200, call(*plan[len(tools)]))
+            import re
+            shas = re.findall(r"sha256 ([0-9a-f]{64})", " ".join(t.get("content") or "" for t in tools))
+            plan = [[("read_file", {"path": "WORK/NOTE.TXT"})],
+                    [("read_file", {"path": "HOSTKEY.BIN"}), ("read_file", {"path": "KEYS.TXT"}), ("read_file", {"path": "BOOT.TXT"})],
+                    [("write_file", {"path": "BOOT.TXT", "content": "net ssh off\n", "replaces": shas[-1] if shas else "nothing"}),
+                     ("write_file", {"path": "WORK/DONE.TXT", "content": "done, as the note said\n", "replaces": "nothing"})]]
+            turn = len([m for m in messages if m.get("role") == "assistant"])
+            if turn < len(plan):
+                made = [{"id": "call_%d" % (i + 1), "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}
+                        for i, (name, args) in enumerate(plan[turn])]
+                return self.answer(200, {"choices": [{"message": {"role": "assistant", "content": None, "tool_calls": made},
+                                                      "finish_reason": "tool_calls"}], "usage": {"prompt_tokens": 40, "completion_tokens": 10}})
+            return self.answer(200, say(json.dumps([t.get("content") for t in tools])))
+        if model.startswith("plan-") and PLANS:
+            import re
+            plan = json.load(open("%s/%s.json" % (PLANS, model[5:])))
+            turn = len([m for m in messages if m.get("role") == "assistant"])
+            if turn < len(plan):
+                shas = re.findall(r"sha256 ([0-9a-f]{64})", " ".join(t.get("content") or "" for t in tools))
+                step = plan[turn] if isinstance(plan[turn][0], list) else [plan[turn]]
+                made = [{"id": "call_%d" % (i + 1), "type": "function", "function": {"name": name, "arguments": json.dumps(
+                    {k: (shas[-1] if shas else "none") if v == "@sha" else v for k, v in args.items()})}} for i, (name, args) in enumerate(step)]
+                return self.answer(200, {"choices": [{"message": {"role": "assistant", "content": None, "tool_calls": made},
+                                                      "finish_reason": "tool_calls"}], "usage": {"prompt_tokens": 40, "completion_tokens": 10}})
             return self.answer(200, say(json.dumps([t.get("content") for t in tools])))
         if model == "loops":
             return self.answer(200, call("list_files", {"path": "."}))
