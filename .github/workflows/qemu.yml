@@ -1066,12 +1066,13 @@ jobs:
         # Then what must be refused, each with its rule and an end line that is not ok: six steps with no answer, an answer
         # cut for length, a 500, a body that is no answer, 2 MB, a connection closed with nothing said, a port nobody
         # listens on, too few words; and the agent's key, which has no `net:` grant, reaches no model. The record has a
-        # line for the connections, and Python's judge holds its chain.
+        # line for the connections, and Python's judge holds its chain. The first request's system message is the text of
+        # docs/agent.md, section 11, byte for byte.
         run: |
           rm -f model.img; mkfs.fat -F 16 -C model.img 16384 > /dev/null
           ./model.sh model.img /tmp/sshkey /tmp/agentkey 8790 > model.txt 2>&1 || { cat model.txt; exit 1; }
           cat model.txt | cut -c1-200
-          test "$(grep -c '^ok' model.txt)" = 20
+          test "$(grep -c '^ok' model.txt)" = 21
           fsck.fat -n model.img
           rm -rf mout; mkdir -p mout
           mcopy -i model.img ::LOG.TXT mout/LOG.TXT
