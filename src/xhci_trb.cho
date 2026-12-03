@@ -1,0 +1,122 @@
+edition 14;
+
+module xhci_trb;
+
+// xhci_trb.cho -- the 16-byte Transfer Request Blocks of xHCI's rings (xHCI 1.2c, section 6.4), as pure functions:
+// what a command, a link or an event looks like in four dwords, and what a dwords of one says. Nothing here touches a
+// register or memory: the rings themselves are the xHCI driver's (#94), in memory it is lent. Pure, so that it is
+// checked on its own (tests/xhci_trb_test.cho), against values worked out from the spec's bit positions.
+//
+// A TRB is `o`: o[0] the low dword, o[1] the high dword of a 64-bit pointer or data, o[2] the status dword,
+// o[3] the control dword (cycle bit in bit 0, TRB type in bits 15:10). Every value fits in 32 bits.
+
+// the TRB types of section 6.4.6, Table 6-91 (the ones this module builds or reads)
+pub fn type_normal() -> [] int {
+    return 1;
+}
+
+pub fn type_link() -> [] int {
+    return 6;
+}
+
+pub fn type_enable_slot() -> [] int {
+    return 9;
+}
+
+pub fn type_address_device() -> [] int {
+    return 11;
+}
+
+pub fn type_no_op_command() -> [] int {
+    return 23;
+}
+
+pub fn type_transfer_event() -> [] int {
+    return 32;
+}
+
+pub fn type_command_completion() -> [] int {
+    return 33;
+}
+
+pub fn type_port_status_change() -> [] int {
+    return 34;
+}
+
+// Enable Slot Command (section 6.4.3.2): the slot type is bits 20:16 of the control dword.
+pub fn enable_slot[&o](o: &!o [int], slot_type: int, cycle: int) -> [] int {
+    o[0] = 0;
+    o[1] = 0;
+    o[2] = 0;
+    o[3] = (9 << 10) | ((slot_type & 31) << 16) | (cycle & 1);
+    return 0;
+}
+
+// No Op Command (section 6.4.3.1): nothing but the type and the cycle bit.
+pub fn no_op_command[&o](o: &!o [int], cycle: int) -> [] int {
+    o[0] = 0;
+    o[1] = 0;
+    o[2] = 0;
+    o[3] = (23 << 10) | (cycle & 1);
+    return 0;
+}
+
+// Link TRB (section 6.4.4.1): the next segment's address (16-byte aligned), Toggle Cycle in bit 1 of the control
+// dword, and the cycle bit.
+pub fn link[&o](o: &!o [int], segment: int, toggle: int, cycle: int) -> [] int {
+    o[0] = segment & 0xffffffff;
+    o[1] = (segment >> 32) & 0xffffffff;
+    o[2] = 0;
+    o[3] = (6 << 10) | ((toggle & 1) << 1) | (cycle & 1);
+    return 0;
+}
+
+// Address Device Command (section 6.4.3.4): the input context's address (16-byte aligned), the slot in bits 31:24, the
+// Block Set Address Request in bit 9 (0 sends SET_ADDRESS to the device, 1 does not).
+pub fn address_device[&o](o: &!o [int], input: int, slot: int, bsr: int, cycle: int) -> [] int {
+    o[0] = input & 0xffffffff;
+    o[1] = (input >> 32) & 0xffffffff;
+    o[2] = 0;
+    o[3] = ((slot & 255) << 24) | (11 << 10) | ((bsr & 1) << 9) | (cycle & 1);
+    return 0;
+}
+
+// What a TRB of the event ring says, read from its dwords.
+
+pub fn trb_type[&o](o: &!o [int]) -> [] int {
+    return (o[3] >> 10) & 63;
+}
+
+pub fn cycle_of[&o](o: &!o [int]) -> [] int {
+    return o[3] & 1;
+}
+
+// The 64-bit pointer of an event's TRB (a Transfer Event or a Command Completion Event names the TRB it is about).
+pub fn pointer_of[&o](o: &!o [int]) -> [] int {
+    return (o[0] & 0xfffffff0) | (o[1] << 32);
+}
+
+// Completion Code, bits 31:24 of the status dword (section 6.4.5)
+pub fn completion_code[&o](o: &!o [int]) -> [] int {
+    return (o[2] >> 24) & 255;
+}
+
+// TRB Transfer Length, bits 23:0 of the status dword of a Transfer Event (the bytes not transferred)
+pub fn residual[&o](o: &!o [int]) -> [] int {
+    return o[2] & 0xffffff;
+}
+
+// Slot ID, bits 31:24 of the control dword
+pub fn slot_of[&o](o: &!o [int]) -> [] int {
+    return (o[3] >> 24) & 255;
+}
+
+// Endpoint ID, bits 20:16 of the control dword of a Transfer Event
+pub fn endpoint_of[&o](o: &!o [int]) -> [] int {
+    return (o[3] >> 16) & 31;
+}
+
+// Port ID, bits 31:24 of the low dword of a Port Status Change Event
+pub fn port_of[&o](o: &!o [int]) -> [] int {
+    return (o[0] >> 24) & 255;
+}
