@@ -102,6 +102,10 @@ mine = [a for a in asked if a['model'] == 'reads']
 held('reads: the model was asked twice at /v1/chat/completions, offered both tools, and the second request ends with the file\'s bytes',
      len(mine) >= 2 and mine[0]['path'] == '/v1/chat/completions' and mine[0]['tools_offered'] == ['read_file', 'list_files']
      and mine[0]['role'] == 'user' and mine[1]['role'] == 'tool' and mine[1]['last'] == hello, mine[:2])
+told = open('docs/agent.md').read().split('```text\n')[-1].split('\n```')[0]
+sys0 = json.loads(mine[0]['raw'])['messages'][0] if mine else {}
+held('reads: the first request\'s system message is the text of docs/agent.md, section 11',
+     sys0.get('role') == 'system' and sys0.get('content') == told, sys0)
 ls, st, body = lines('lists')
 ans = [l for l in ls if l.get('type') == 'answer']
 held('lists: the top directory\'s names reached the model', st == 0 and len(ans) == 1 and ans[0]['text'].startswith('names: ') and int(ans[0]['text'][7:]) >= 1, body)

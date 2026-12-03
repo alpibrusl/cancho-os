@@ -449,23 +449,25 @@ intermediate; a large answer (the page of 23 KB is the largest; the TCP inbox of
 docs/network-out.md); a date told too early making an ended certificate good again (the reason for rule 2's wording);
 and anything on the board.
 
-### Left to the owner
+### The owner's decisions (2026-12-03)
 
-These are not decided here.
+These were left open by the slice and decided by the owner on 2026-12-03 (docs/agent.md, section 11). None is built yet.
 
-1. **Where a hosted model's API key would live** (the agent's next step, docs/agent.md decision 2). A file under a
-   directory an agent's key is granted `read:` on would work today and needs nothing new, but then the key is
-   readable by every program that key runs, and the model's tools read files and send them to the model. A grant of
-   its own kind (a secret a program may send to one host and never read back), a key kept like `HOSTKEY.BIN`, or
-   nothing on the board at all are the others.
-2. **The world's roots on the card.** This slice trusts only what a file the owner put there says. A store of the
-   public roots (about 130 certificates, 333 KB of text on a Mac) is what reaching a hosted service needs; who puts
-   it there, who updates it, and whether a key's `read:` of it is the right gate is the owner's.
-3. **Whether the kernel should be told the claim.** Rule 2 says the record's line could carry it "if the kernel is
-   told". Today it is not: the record says a connection was made, and only the program's answer says the chain held.
-4. **Whether a program should be told where the date came from**, so its claim can say "as 10.0.0.1 said at 14:40".
-5. **Whether a reader's key may run `fetch https://`.** It may run `fetch` (it changes nothing), and reaches no host
-   (docs/network-out.md), so today it is refused at the connection. Nothing new is decided here.
+1. **A hosted model's API key** is a file of the card kept as `HOSTKEY.BIN` is: put there with `put` by the owner,
+   its name in `files.secret`, so the shell never shows, copies or changes it and every tool, the agent's `read_file`
+   included, is refused it. Only the agent's program reads it, and sends it only in the request's header to the one
+   machine its key's `net:` grant names. Not a file under a directory a key may read: the model's tools read files and
+   send them to the model.
+2. **No store of the world's roots.** A small file of the owner's: the two or three roots the model's machine chains
+   to, read under the key's `read:` grant as today. A change of the service's authority makes the handshake fail
+   (`tls.x509-unknown-issuer`), which is the failure wanted; the owner then changes the file.
+3. **The record carries the claim**: the kernel is to be told it, so the connection's line in `LOG.TXT` says the chain
+   held and to which root, not only the program's answer.
+4. **Where the date came from** is left for later: it matters only once the board has more than one way of knowing it.
+5. **A reader's key runs no `fetch https://`**: it reaches no host (docs/network-out.md), and that stays so.
+
+Before any of these is built, the real chain of the model's machine is to be tried against this engine from the host:
+RSA keys and intermediate certificates were not shown by this slice (above, "Not shown"), and a public chain has both.
 
 ## What it needs of the tasks before it
 

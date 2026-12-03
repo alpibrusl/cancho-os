@@ -176,7 +176,7 @@ Rules of the road
   and `agent` modules, which build.sh copies from `AGENT` (default `../cancho-agent`; CI pins `AGENT_REF`) into `build/agent`.
   It reads and connects out and writes nothing: keep its row that way, and any tool that changes something is a decision of the
   owner's first (docs/agent.md, decision 5). What a tool reads is sent to the model's machine, and its first line says so.
-  `./model.sh` with `tests/model.py`, a model that is a script, is the judge; its 20 checks are counted in CI.
+  `./model.sh` with `tests/model.py`, a model that is a script, is the judge; its 21 checks are counted in CI.
 - Quiet on a connection is the other end's only while the kernel listened (#103, docs/network.md section 9): `inet.tcp_listened`
   takes a gap of more than a second out of `tcp_quiet`, and `network.heard_gap` calls it for every connection at the top of
   `net_pump` and of `net_poll`, BEFORE `sshd.step` judges five minutes of quiet. Anything new that judges how long a peer has
