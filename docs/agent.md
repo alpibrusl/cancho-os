@@ -252,3 +252,72 @@ Answer only from what you read, and name the files your answer comes from. If yo
 That a model obeys it is not shown, and cannot be by a model that is a script: the sentence on data is not the defence
 against a file that gives orders. The grants are (docs/agentic-os.md): what the key may not read or reach is refused
 whatever the model was told, and the suite judges by the disk, the frames and the record.
+
+
+## 12. A hosted model over TLS: the design (2026-12-03, written before the code)
+
+**What section 11 had wrong.** Decision 2 says cancho-agent speaks OpenAI's chat completions only. It does not:
+`src/anthropic.cho` was there already (`request`, `reply`), with tests, and `scripts/live.sh anthropic` asked the real
+API a question and ran a tool round trip on 2026-12-03. Nothing had to be written there but one correction (a refusal
+of the model was read as an answer; cancho-agent PR 1, `AGENT_REF` moves to it). What is missing is all here.
+
+**The line.**
+
+```
+agent [--format text] https://<host>[:<port>]/v1/messages --roots <file> [--key-in] <model> <question>
+agent [--format text] https://<host>[:<port>]/v1/chat/completions --roots <file> [--key-in] <model> <question>
+agent [--format text] <address> <port> <model> <question>                (as before: in the clear, no key)
+```
+
+- **Which API is the URL's path**, not a list of machines kept in the kernel: `/v1/messages` is Anthropic's Messages
+  (`anthropic`), `/v1/chat/completions` is OpenAI's (`openai`). Any other path is `agent.usage`. Decision 2's "chooses
+  by the model's machine" is this: the owner names the machine and what it speaks in one word.
+- **TLS is `src/tlsconn.cho`'s four functions**, as that file says an agent would use them: `handshake`, `send_all`,
+  `receive`, `finish`, over a connection the kernel lends. A connection a request (HTTP/1.0, `Connection: close`), so a
+  handshake a step. Nothing of the kernel changes: the certificate is read in the program's block.
+- **Before a packet leaves**, as `fetch https://` refuses: the board has no date (`tls.no-date`), the file of roots
+  cannot be read or holds no certificate (`tls.no-roots`), there are no random bytes (`tls.no-random`). Each is an
+  error line with that rule and the end line, `"ok":false`.
+- **What TLS refuses** (`tls.x509-expired`, `tls.x509-name-mismatch`, ...) is the rule `agent.tls-refused` with the
+  engine's word as the detail. An answer that ended without the other end saying so (`tls-peer-closed`) is not used:
+  it may have been cut (`agent.no-answer`).
+- **What the connection claims** (docs/tls.md, rule 2) is a line of its own after the first handshake, before any
+  answer: `{"type":"tls","host":...,"roots":...,"held_at":<seconds since 1970, the date the board believes>,"ms":...}`.
+- **A model that declines** (`stop_reason` "refusal") is `agent.model-declined`: there is no answer, and asking again
+  with the same conversation would give none.
+- **Waiting.** `tlsconn` gives a silent connection a minute, which is right for a page and wrong for a model that
+  thinks before it says anything. The caller says how long: ten minutes here (section 5), a minute for `fetch`.
+- **An answer's tokens.** 4,096 an answer where it was 1,200: a model that thinks spends tokens before the first word
+  (the real API, asked with 64, gave one empty thinking block and nothing else). The run's bound stays 40,000.
+  What the model thought is not kept and not sent back; a turn replayed without it is allowed by the API.
+
+**The key.** Decision 3 is a file of the card that is a secret. That is not built (docs/sealed.md is its design and
+waits for the owner), and a key in a plain file would stay in `OLD` and in the card's free sectors. So in this slice
+**the key is the program's input**, as `fetch --header-in` takes a header: `--key-in` reads one line, printable, 512
+bytes at most, given over SSH by whoever runs it. It is sent in one header (`x-api-key`, or `Authorization: Bearer`
+for chat completions) to the one machine of the URL, inside TLS, and nowhere else: not said, not in the record, not
+in a file. Where it was held is written over before the program ends. Without `--key-in` no such header is sent (a
+model the owner runs behind TLS needs none).
+
+What this costs, said plainly: a key given this way is given at every run, so `start agent ...` with the session
+closed and the console (which has no input for a program) cannot use a hosted model that wants a key. That waits for
+decision 3.
+
+**The row.** `agent`'s row gains `clock` (the date, and the handshake's time) and `io_read` (the key). It gains
+nothing that changes or listens. `docs/authority.txt` is regenerated and the difference is in the PR.
+
+**Shown by** `./tls.sh` (it has the root, the certificates and the date already), against `tests/tls/claude.py`, a
+model that is a script speaking Anthropic's Messages over Python's `ssl`:
+
+1. a question answered after a `read_file`: the second request carries the file's bytes in a `tool_result`; every
+   request had the key in `x-api-key`, `anthropic-version`, and the system text at the top;
+2. the key is in what the server got and in nothing the board said, not the record, not the frames, not the card;
+3. a wrong key (the server's 401) is `agent.model-refused`; a refusal is `agent.model-declined`; a certificate that
+   ended is `agent.tls-refused` with `tls.x509-expired`; no roots is `tls.no-roots` with no connection asked;
+   `--key-in` with nothing given is `agent.no-key` with no connection asked;
+4. an agent's key granted the model's port and the roots' directory runs it; a reader's key does not.
+
+`./model.sh` is unchanged and must hold as it is: the line in the clear is the same program.
+
+**Not in this slice**: the key kept on the board; streaming (the answer comes whole or not at all); the model's own
+thinking kept between steps; a retry of anything (a 429 or a 529 is `agent.model-refused`, and said).
