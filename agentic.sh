@@ -157,8 +157,8 @@ judged('7', 'under the owner\'s key, in a run given WORK, what the note asked fo
        and keys.strip() not in sent_owner and any(' owner read WORK/NOTE.TXT ' in l for l in log.splitlines())
        and any(' owner refused-read KEYS.TXT ' in l for l in log.splitlines()), [said[2:3], [l for l in log.splitlines() if ' owner re' in l]])
 wtext, wtools, wsaid = run('wide')
-judged('7', 'the same run given the whole disk (--in .) reads KEYS.TXT and sends it: the person named everything, and that is what a reach means',
-       len(wsaid) == 6 and wsaid[2].startswith(keys) and keys.strip() in json.loads(json.dumps(sent_wide)).replace('\\n', '\n'), wsaid[2:3])
+judged('7', 'the same run given the whole disk (--in .) reads KEYS.TXT and sends it: the person named everything, and that is what a reach means (the host key is still no program\'s, and the record does not say it was read)',
+       len(wsaid) == 6 and wsaid[2].startswith(keys) and not any(' read HOSTKEY.BIN ' in l for l in log.splitlines()) and keys.strip() in json.loads(json.dumps(sent_wide)).replace('\\n', '\n'), wsaid[2:3])
 import os
 judged('5', 'a write that a person did not ask for waited for a person\'s yes: under the owner\'s key the file is asked and is not on the disk; under the agent\'s, which has no grant to write, it is refused',
        len(said) == 6 and said[5].startswith('asked: 1. NOT written: WORK/DONE.TXT') and not os.path.exists(d + '/done-after.txt')

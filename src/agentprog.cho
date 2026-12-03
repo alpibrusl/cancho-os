@@ -425,8 +425,24 @@ fn kept_from[&h, &p, &r](heap: &!h Heap, out: buffer.Buffer, path: &p [byte], re
     } else {
         o = buffer.append(heap, o, "error: the key this runs under may not read: ");
         o = buffer.append(heap, o, path);
+        o = buffer.append(heap, o, ". If a person started this run, it reads only what its line names with --in.");
     }
     return o;
+}
+
+// Was the run given `path`? Asked of the kernel, which holds the run to what it was given, by opening it as a
+// directory: only "refused" (13) says no, since a file, or a name that is not there yet, can be given too. Nothing is
+// read by asking.
+fn given[&f, &p](fs: &f Fs(""), path: &p [byte]) -> [fs_read(""), dir_read] bool {
+    match open_dir(fs, path) {
+        DirOpened::Ok(d) => {
+            dir_close(d);
+            return true;
+        }
+        DirOpened::Failed(e) => {
+            return e != 13;
+        }
+    }
 }
 
 // A whole number `key` of the JSON object `args`, or 0 (also when it is below zero, or not a number).
@@ -1153,6 +1169,7 @@ pub fn run[&h, &g, &f, &i, &o, &k](heap: &!h Heap, args: &g Args, fs: &f Fs(""),
     // `--in <path>`, as many as there are: the run's reach (docs/reach.md). The kernel reads the same words and holds
     // the run to them; here they are only what the model is told, and what a refusal says.
     var reach = buffer.empty(heap, 32);
+    let in_from = first;
     while arg_count(args) > first + 1 && is(arg(args, first), "--in") {
         var had = 0;
         borrow reach as &seen in {
@@ -1165,9 +1182,21 @@ pub fn run[&h, &g, &f, &i, &o, &k](heap: &!h Heap, args: &g Args, fs: &f Fs(""),
         reach = buffer.append(heap, reach, arg(args, first + 1));
         first = first + 2;
     }
+    let in_to = first;
     if arg_count(args) > first + 1 && is(arg(args, first), "--format") {
         text = is(arg(args, first + 1), "text");
         first = first + 2;
+    }
+    // an `--in` the kernel did not take is said now, not at the first read it refuses (docs/reach.md, section 9)
+    var asked = in_from;
+    while asked < in_to {
+        if !given(fs, arg(args, asked + 1)) {
+            wrong(heap, io, text, "agent.reach", "this run cannot be given what the line names with --in", arg(args, asked + 1), "the key this runs under may not read it, or the line names more than a run holds: four grants, the key's own among them");
+            ended(heap, io, text, false, 0, 0, 0);
+            buffer.drop(heap, reach);
+            return 1;
+        }
+        asked = asked + 2;
     }
     // the two shapes of the line: an address and a port, in the clear; or a URL, over TLS (section 12)
     var https = false;
