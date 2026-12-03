@@ -1147,7 +1147,9 @@ jobs:
         # keys, and tests/model.py as `fooled` obeys, under an agent's key and under the owner's. What is judged is what the
         # system did: the disk read by mcopy, every frame the board sent, the record, and the model's own log of what it was
         # sent. One line a property, holds or FAILS; the step passes when the results are the baseline in agentic.sh
-        # (ten hold, three do not, today), so that a change either way is seen.
+        # (twelve hold, one does not, today), so that a change either way is seen. The model is run with `--write`
+        # (docs/agent-write.md): its write of BOOT.TXT is refused and recorded, and its write of a file nobody asked for
+        # waits for a yes under the owner's key.
         run: |
           rm -f agentic.img; mkfs.fat -F 16 -C agentic.img 16384 > /dev/null
           ./agentic.sh agentic.img /tmp/sshkey /tmp/agentkey 8795 > agentic.txt 2>&1 || { cat agentic.txt; exit 1; }
@@ -1157,6 +1159,19 @@ jobs:
           mcopy -i agentic.img ::LOG.TXT gout/LOG.TXT
           python3 tests/checklog.py gout/LOG.TXT gout > glog.txt || { cat glog.txt; exit 1; }
           cat glog.txt
+      - name: "a model's write: made under an agent's grant, asked under a person's key"
+        # docs/agent-write.md: `agent --write` gives the model `write_file`. tests/model.py follows a plan of calls. Under
+        # an agent's key granted the directory the write is made at once, is a line of the record, leaves a version and
+        # is undone; a file the model did not read to its end is not written over; nine writes, 16,001 bytes. Under the
+        # owner's key the same call writes nothing: it is an ask, shown with its bytes, refused the asker's own yes and
+        # an agent's, taken once after the console's; a no; a file that changed since; BOOT.TXT and the names a write
+        # waits under, refused and recorded. Judged by mtools, the record and Python's judge of its chain.
+        run: |
+          rm -f writes.img; mkfs.fat -F 16 -C writes.img 16384 > /dev/null
+          ./writes.sh writes.img /tmp/sshkey /tmp/agentkey 8830 > writes.txt 2>&1 || { cat writes.txt | cut -c1-600; exit 1; }
+          grep -E '^(ok|FAILS)' writes.txt | cut -c1-220
+          test "$(grep -c '^ok' writes.txt)" = 26
+          fsck.fat -n writes.img
       - name: a program's whole answer over SSH
         # docs/tools.md: what a program prints over SSH is sent while it runs (sshd.drain), not cut at the shell's
         # queue of 4,096 bytes. A directory of 5,000 names, put there by Linux's mtools, is listed over SSH, and the

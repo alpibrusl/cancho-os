@@ -161,7 +161,7 @@ pub fn reading[&r](line: &r [byte], n: int) -> [] bool {
     if same(line, n, "net") || same(line, n, "disk") || same(line, n, "ls") || n > 3 && same(line, 3, "ls ") || same(line, n, "versions") || same(line, n, "record") || same(line, n, "exit") || same(line, n, "arm zero") || n == 0 {
         return true;
     }
-    return n > 4 && (same(line, 4, "cat ") || same(line, 4, "sum ")) || n > 5 && same(line, 5, "echo ") || program(line, n) >= 0 && !changes(program(line, n));
+    return n > 4 && (same(line, 4, "cat ") || same(line, 4, "sum ")) || n > 5 && same(line, 5, "echo ") || program(line, n) >= 0 && !changes(program(line, n)) && !(n > 14 && same(line, 14, "agent --write "));
 }
 
 // The one place the kernel lends itself as a system: for the length of the block, what a hosted program asks of
@@ -634,6 +634,10 @@ fn enter[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu, &
     k[4270] = k[input + 2];
     k[4271] = k[input + 3];
     k[4278] = writes(k[e + 2]);
+    if k[e + 2] == 9 && k[e + 15] > 14 && len(line) > 14 && same(line, 14, "agent --write ") {
+        // a model's loop asked to write (docs/agent-write.md): 2, so that `ksys.rename` knows whose writes these are
+        k[4278] = 2;
+    }
     let hs = table.handles_of(e);
     i = 0;
     while i < len(h) {

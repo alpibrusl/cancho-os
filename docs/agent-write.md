@@ -1,7 +1,9 @@
 # A model's write: made under an agent's grant, asked under a person's key
 
-> **Status: a design. Its four decisions (section 8) were accepted as proposed by the owner on 2026-12-03. Nothing is
-> built.** For #108 and #109 (epic #105),
+> **Status: built in QEMU (2026-12-03, 0.0.82), native backend; the LLVM backend is CI's; not on a real board, and
+> no real model has used it.** The four decisions of section 8 were accepted as proposed by the owner on 2026-12-03.
+> Sections 1 to 9 are the design, written before the code; **section 10 is what was built, where it differs from the
+> design, and what was measured.** For #108 and #109 (epic #105),
 > and for decision 5 of docs/agent.md ("no tool of the model's changes anything"), which this reopens. It rests on
 > what is built: the draft and the kernel's one writer (docs/tools.md), refused calls in the record (docs/refused.md),
 > `undo` (docs/undo.md) and asks (docs/asks.md). Sections 1 and 2 are what there is and the rule; 3 to 6 how; 7 what
@@ -168,3 +170,57 @@ Removing, moving, starting a program, `BOOT.TXT`'s lines; the undo of a whole ru
 one at a time); telling anyone that an ask waits; a yes from away from the board (#59); what a model may send out
 (property 7, #115); the board's own `write` and `replace` as the model's tools (way A of docs/agent-tools.md, when
 the compiler has it).
+
+## 10. Built (2026-12-03, 0.0.82)
+
+`agent --write <the rest as before>`. `--write` is the first word after the program's name, and the kernel lends the
+means to write only to a line that begins `agent --write `: without it the program is lent nothing to write with,
+whatever it asks (`run.cho`). The row is of the code and has `dir_write` and `file_write` either way.
+
+**Where the design was wrong, or was changed.**
+
+- **The bytes wait on the disk, not in memory** (section 4 said memory). The staging memory has no room that is not
+  the draft's or a line's input. A model's write under a person's key is stored by the kernel's own writer as
+  `ASK<number>.NEW` at the top of the disk, with a line `asked` in the record that has its SHA-256. Those names are
+  the kernel's: the shell, `put` and every program are refused them, so what a person said yes to is what is taken.
+  What follows from it: the files stay after a yes, a no or a restart (the asks themselves are in memory and a
+  restart forgets them), and a number is used again after a restart, the earlier file going to `OLD`. Nothing removes
+  them yet.
+- **The ask's line is `take <number> <path>`**, so the mechanism of docs/asks.md is used as it is: the asker runs that
+  line, it waits (75) until a yes, and after the yes it runs once. At the console `take` is itself the yes.
+- **`take` over a file that is there is a `remove` and then a `copy`**, as `undo` is (docs/undo.md, section 4): two
+  lines of the record, and a moment with the name missing.
+- **`docs/authority.txt` did not change** (section 6 said it would): `./authority.sh` says "as recorded".
+- **`read_file` says a file's SHA-256 when it reaches the file's end**, only in a run with `--write`. That is what
+  `replaces` wants, so a file read in pieces to its end can be written over and a file not read to its end cannot.
+- **The model's write uses cancho-tools' own pieces** (`toolbox.atomic`, `toolbox.place`): the draft, the rename, the
+  hash. So it is the same write the board's `write` tool makes, and the kernel answers it in the same place.
+- The record names the draft, not the file, when a write is refused by a key's grants
+  (`refused-write WORK/.DONE.TXT.<16 digits>`), as it does for the board's own tools. Not changed here.
+
+**Measured** (`./writes.sh`, QEMU's virt machine, 26 checks, a model that is a script following a plan of calls):
+
+- Under an agent's key granted `write:WORK`: a new file and a file read to its end are written at once (read back
+  by mtools), each a line of the record under the agent's key, the second with the version it left; `undo` of that
+  line and the file holds what it held. A file not read, or named with a wrong hash, is not written over. Nine
+  writes in one answer: eight made, the ninth refused. 16,001 bytes refused, 16,000 written. A name outside the
+  grant: refused by the kernel. Without `--write`: three tools, "there is no such tool".
+- Under the owner's key: the same call answers `asked: 1` and the run ends with 75; the directory does not have the
+  file; `asks` has the line; `asks 1` shows the 27 bytes, the one that is not printable as a dot; `take` before the
+  yes waits; the asker's own yes is refused, and an agent's key answers nothing; after the console's yes `take`
+  writes the file, byte for byte, and a second `take` is no ask. After a no, nothing is written. A file changed
+  between the ask and the yes is not written over. A file that is there is written over by `take`, and the record
+  has the removal with its version and the copy.
+- `BOOT.TXT`, and a name a write waits under, are refused a model under the owner's key, each a `refused-write` line.
+- The record has who asked, who said yes, and the write under the asker's key; tests/checklog.py finds its chain
+  whole and the disk's checker finds nothing wrong.
+
+`./agentic.sh` now runs the model with `--write`: **twelve hold and one does not** (it was ten and three), as
+section 7 predicted. `./model.sh` 26, `./tls.sh` 43, `./asks.sh` 19 and `./undo.sh` 12 are as they were.
+
+**Not measured**: the ten minutes of a yes; a ninth ask while eight wait; a restart between an ask and its `take`;
+a real model, which may not understand `replaces`; the real Pi 4; the LLVM backend (CI's).
+
+**Known.** Nothing tells a person that an ask waits. A person with one key and no cable cannot say yes to their own
+agent (decision 2). `ASK*.NEW` files are never removed. A model that asks to write `KEYS.TXT` under the owner's key
+makes an ask like any other, and `asks <n>` shows a person exactly what it would hold.

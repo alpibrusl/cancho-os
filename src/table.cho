@@ -156,8 +156,10 @@ pub fn asks_room() -> [] int {
     return 1 + 8 * ask_size();
 }
 
+// (after the line: whether the file a model's write is for was there when it was asked, and the 32 bytes of its
+// SHA-256 then: docs/agent-write.md)
 pub fn ask_size() -> [] int {
-    return 8 + 96;
+    return 8 + 96 + 33;
 }
 
 pub fn asks_at() -> [] int {
