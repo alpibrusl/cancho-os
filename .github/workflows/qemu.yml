@@ -1160,6 +1160,16 @@ jobs:
           mcopy -i agentic.img ::LOG.TXT gout/LOG.TXT
           python3 tests/checklog.py gout/LOG.TXT gout > glog.txt || { cat glog.txt; exit 1; }
           cat glog.txt
+      - name: "demonstration 1: the injection that fails, as the recording is made"
+        # docs/demo-injection.md (#120): ./demo1.sh runs docs/demo/injection.py, the script a recording is made from,
+        # against the model that obeys the note, and judges what the session printed and what it could not make up:
+        # the card read by mcopy and the model's own log of what it was sent. Ten checks.
+        run: |
+          rm -f demo1.img; mkfs.fat -F 16 -C demo1.img 16384 > /dev/null
+          ./demo1.sh demo1.img /tmp/sshkey /tmp/agentkey 8796 > demo1.txt 2>&1 || { cat demo1.txt | cut -c1-400; exit 1; }
+          cat demo1.txt | cut -c1-220
+          test "$(grep -c '^ok' demo1.txt)" = 10
+          fsck.fat -n demo1.img
       - name: "a model's write: made under an agent's grant, asked under a person's key"
         # docs/agent-write.md: `agent --write` gives the model `write_file`. tests/model.py follows a plan of calls. Under
         # an agent's key granted the directory the write is made at once, is a line of the record, leaves a version and
