@@ -1,0 +1,73 @@
+edition 14;
+
+module xhci_ring;
+
+// xhci_ring.cho -- where the next TRB of a ring goes, and which cycle bit it carries (xHCI 1.2c, sections 4.9.3 and
+// 4.9.4), as pure functions over a two-word state `st`: st[0] the index of the next slot, st[1] the cycle state.
+// Nothing here touches memory or a register: the ring itself is the driver's (#94), and what it writes is xhci_trb's.
+//
+// A command ring (and a transfer ring) is the producer's: software writes a TRB with the cycle bit it has now, and
+// the last slot of the ring is a Link TRB back to the start, with Toggle Cycle set. Crossing it toggles the cycle state
+// (4.9.3: "software toggles the Cycle bit each pass through the Command Ring as it writes Command TRBs").
+// An event ring is the consumer's: an event is new when its cycle bit equals the consumer cycle state (CCS), which starts
+// at 1; the ring's last slot is followed by its first, and crossing it toggles the CCS (4.9.4).
+
+// A producer ring of `n` slots, the last of them a Link TRB: the state a ring starts in (the first slot, cycle 1).
+pub fn producer_start[&s](st: &!s [int]) -> [] int {
+    st[0] = 0;
+    st[1] = 1;
+    return 0;
+}
+
+// The producer has written a TRB in slot st[0]. Moves to the next slot. Answers 1 when that slot is the ring's last one:
+// the caller then writes the Link TRB there with the current cycle state (xhci_trb.link), and calls producer_wrap.
+pub fn producer_next[&s](st: &!s [int], n: int) -> [] int {
+    st[0] = st[0] + 1;
+    if st[0] == n - 1 {
+        return 1;
+    }
+    return 0;
+}
+
+// After the Link TRB of the ring's last slot is written: back to the first slot, the cycle state toggled.
+pub fn producer_wrap[&s](st: &!s [int]) -> [] int {
+    st[0] = 0;
+    st[1] = 1 - st[1];
+    return 0;
+}
+
+// The cycle bit a TRB written now carries.
+pub fn producer_cycle[&s](st: &!s [int]) -> [] int {
+    return st[1];
+}
+
+// An event ring of `n` slots: the consumer's state at the start (the first slot, CCS 1).
+pub fn consumer_start[&s](st: &!s [int]) -> [] int {
+    st[0] = 0;
+    st[1] = 1;
+    return 0;
+}
+
+// Whether the event TRB in the consumer's slot is new: its cycle bit is the consumer cycle state.
+pub fn consumer_is_new[&s](st: &!s [int], cycle_of_trb: int) -> [] int {
+    if cycle_of_trb == st[1] {
+        return 1;
+    }
+    return 0;
+}
+
+// The consumer has taken the event in slot st[0]: on to the next slot, the CCS toggled when the ring wraps.
+pub fn consumer_next[&s](st: &!s [int], n: int) -> [] int {
+    st[0] = st[0] + 1;
+    if st[0] == n {
+        st[0] = 0;
+        st[1] = 1 - st[1];
+    }
+    return 0;
+}
+
+// The address of slot `index` of a ring at `base`, 16 bytes a TRB. The Event Ring Dequeue Pointer is written with the
+// address of the last event processed (4.9.4), so software passes the index of that slot.
+pub fn slot_address[&s](base: int, index: int) -> [] int {
+    return base + index * 16;
+}
