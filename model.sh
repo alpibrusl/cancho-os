@@ -25,6 +25,18 @@ opts="-p 5522 -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=no
 mkdir -p build/model
 printf 'agents first\nlent, not given\n' > build/model/hello.txt
 mcopy -o -i "$DISK" build/model/hello.txt ::HELLO.TXT || exit 1
+# a file of 260 lines (about 9 KB) to be read in pieces, and a directory of three files to be searched
+python3 -c "
+open('build/model/long.txt', 'w').write(''.join('line %04d of a file that is read in pieces\n' % n for n in range(1, 261)))
+open('build/model/a.txt', 'w').write('nothing here\nthe needle in the first file\nnor here\n')
+open('build/model/b.txt', 'w').write('a Needle In capitals does not count\n' + 'x' * 400 + ' needle in a long line\n')
+open('build/model/c.txt', 'w').write('no such thing\n')
+"
+mmd -i "$DISK" ::FIND 2>/dev/null
+mcopy -o -i "$DISK" build/model/long.txt ::LONG.TXT || exit 1
+mcopy -o -i "$DISK" build/model/a.txt ::FIND/A.TXT || exit 1
+mcopy -o -i "$DISK" build/model/b.txt ::FIND/B.TXT || exit 1
+mcopy -o -i "$DISK" build/model/c.txt ::FIND/C.TXT || exit 1
 rm -f build/model/asked.log
 python3 tests/model.py "$PORT" build/model/asked.log build/model/hello.txt > build/model/server.log 2>&1 &
 SERVER=$!
@@ -45,7 +57,7 @@ say 'write --create --stdin KEYS.TXT'; say "agent ssh-ed25519 $akey one with no 
 printf '\004' >&3; sleep 1
 say 'net up'
 say 'net ssh on' 4
-for m in reads lists unknown loops cut refuses garbage big hangs-up; do
+for m in reads lists unknown pages searches edges loops cut refuses garbage big hangs-up; do
     as "$OWNER" "agent 10.0.0.1 $PORT $m What is in HELLO.TXT?" > "build/model/$m.out"
 done
 as "$OWNER" "agent 10.0.0.1 $NOBODY reads What is in HELLO.TXT?" > build/model/nobody.out
@@ -99,8 +111,8 @@ held('reads: the answer is the model\'s, made from the file', ans == [{'type': '
 held('reads: the end line', ls[-1] == {'type': 'end', 'ok': True, 'command': 'agent', 'schema': 'agent.v1', 'steps': 2, 'tokens': 122, 'tools': 1} and st == 0, body)
 asked = [json.loads(l) for l in open(d + '/asked.log')]
 mine = [a for a in asked if a['model'] == 'reads']
-held('reads: the model was asked twice at /v1/chat/completions, offered both tools, and the second request ends with the file\'s bytes',
-     len(mine) >= 2 and mine[0]['path'] == '/v1/chat/completions' and mine[0]['tools_offered'] == ['read_file', 'list_files']
+held('reads: the model was asked twice at /v1/chat/completions, offered the three tools, and the second request ends with the file\'s bytes',
+     len(mine) >= 2 and mine[0]['path'] == '/v1/chat/completions' and mine[0]['tools_offered'] == ['read_file', 'list_files', 'search_files']
      and mine[0]['role'] == 'user' and mine[1]['role'] == 'tool' and mine[1]['last'] == hello, mine[:2])
 told = open('docs/agent.md').read().split('```text\n')[-1].split('\n```')[0]
 sys0 = json.loads(mine[0]['raw'])['messages'][0] if mine else {}
@@ -109,6 +121,30 @@ held('reads: the first request\'s system message is the text of docs/agent.md, s
 ls, st, body = lines('lists')
 ans = [l for l in ls if l.get('type') == 'answer']
 held('lists: the top directory\'s names reached the model', st == 0 and len(ans) == 1 and ans[0]['text'].startswith('names: ') and int(ans[0]['text'][7:]) >= 1, body)
+# a file longer than one answer, read to its end by asking for the line that is next
+ls, st, body = lines('pages')
+tool = [l for l in ls if l.get('type') == 'tool']
+ans = [l for l in ls if l.get('type') == 'answer']
+long = open(d + '/long.txt').read()
+held('pages: the file of 260 lines is read in %d pieces, each cut but the last, none over 3000 bytes of the file' % len(tool),
+     len(tool) >= 3 and all(t['name'] == 'read_file' for t in tool) and [t['cut'] for t in tool] == [True] * (len(tool) - 1) + [False]
+     and all(t['bytes'] <= 3100 for t in tool) and tool[0]['args'] == {'path': 'LONG.TXT'} and all('from' in t['args'] for t in tool[1:]), body)
+held('pages: the model was given every line once, in order, and the last is the file\'s last',
+     st == 0 and ans and ans[0]['text'] == 'lines: 260, last: ' + long.splitlines()[-1], body)
+pages = [json.loads(a['raw'])['messages'] for a in asked if a['model'] == 'pages']
+got = ''.join(m['content'] for m in (pages[-1] if pages else []) if m.get('role') == 'tool')
+import re
+held('pages: the pieces, with the lines that say where each was cut taken out, are the file byte for byte',
+     re.sub(r'\[cut here at 3000 bytes: line \d+ is next; ask for it with from\]', '', got) == long, got[:200])
+ls, st, body = lines('searches')
+ans = [l for l in ls if l.get('type') == 'answer']
+want = sorted(['FIND/A.TXT:2: the needle in the first file', 'FIND/B.TXT:2: ' + ('x' * 400 + ' needle in a long line')[:200]])
+held('searches: the two lines that hold the text, each with its file and number, a long one cut at 200 bytes; capitals count, and a file with none says nothing',
+     st == 0 and len(ans) == 1 and sorted(ans[0]['text'].splitlines()) == want, body)
+ls, st, body = lines('edges')
+ans = [l for l in ls if l.get('type') == 'answer']
+held('edges: a line past the end is said with how many lines there are; a text that is nowhere is said to be nowhere',
+     st == 0 and len(ans) == 1 and json.loads(ans[0]['text']) == ['error: from is past the end: the file has 260 lines', 'no line holds that text in HELLO.TXT'], body)
 ls, st, body = lines('unknown')
 ans = [l for l in ls if l.get('type') == 'answer']
 held('unknown: a tool the program does not have is said to the model, which goes on',

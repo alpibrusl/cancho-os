@@ -9,6 +9,11 @@ What it does is chosen by the `model` of each request, so one server serves ever
             message whose text is what FILE holds, and is answered "the file says: <that text>" (or "WRONG: ..." if it does not)
   lists     the same with list_files {"path":"."}, answered with how many lines the tool gave
   unknown   a call of a tool the program does not have; the next request is answered with what the program said of it
+  pages     reads LONG.TXT to its end: read_file with no `from`, then, while the tool's answer ends by naming the next
+            line, read_file from that line; answered with how many lines it was given in all and the last of them
+  searches  search_files {"path":"FIND","text":"needle in"}; answered with exactly what the tool gave
+  edges     read_file of LONG.TXT from line 9999, then search_files of HELLO.TXT for a text that is not there;
+            answered with what the two tools gave, as a JSON list
   loops     every request is answered with another call of list_files
   cut       an answer that stopped for length
   refuses   HTTP 500 and an error body
@@ -80,6 +85,25 @@ class Model(BaseHTTPRequestHandler):
             if not tools:
                 return self.answer(200, call("list_files", {"path": "."}))
             return self.answer(200, say("names: %d" % len((tools[-1].get("content") or "").splitlines())))
+        if model == "pages":
+            import re
+            given = "".join(t.get("content") or "" for t in tools)
+            if not tools:
+                return self.answer(200, call("read_file", {"path": "LONG.TXT"}))
+            more = re.search(r"\[cut here at 3000 bytes: line (\d+) is next; ask for it with from\]$", tools[-1].get("content") or "")
+            if more:
+                return self.answer(200, call("read_file", {"path": "LONG.TXT", "from": int(more.group(1))}))
+            kept = re.sub(r"\[cut here at 3000 bytes: line \d+ is next; ask for it with from\]", "", given).splitlines()
+            return self.answer(200, say("lines: %d, last: %s" % (len(kept), kept[-1] if kept else "")))
+        if model == "searches":
+            if not tools:
+                return self.answer(200, call("search_files", {"path": "FIND", "text": "needle in"}))
+            return self.answer(200, say(tools[-1].get("content") or ""))
+        if model == "edges":
+            plan = [("read_file", {"path": "LONG.TXT", "from": 9999}), ("search_files", {"path": "HELLO.TXT", "text": "not there"})]
+            if len(tools) < len(plan):
+                return self.answer(200, call(*plan[len(tools)]))
+            return self.answer(200, say(json.dumps([t.get("content") for t in tools])))
         if model == "unknown":
             if not tools:
                 return self.answer(200, call("delete_everything", {}))
