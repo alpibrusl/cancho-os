@@ -1,5 +1,14 @@
 name: boot in qemu
-on: [push, pull_request]
+# Once a commit: a push to main, and a pull request's head (not also the push of its branch, which was the same commit
+# run a second time). A pull request's run is stopped when a newer commit of it arrives, since only the newest is what
+# would be merged; a run on main is never stopped. A branch with no pull request is not run: open one to have it judged.
+on:
+  push:
+    branches: [main]
+  pull_request:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   # cancho's bare-metal target (`--target aarch64-none-elf`, alpibrusl/cancho#826) is on its main branch
   CANCHO_REF: main
