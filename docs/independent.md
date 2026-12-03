@@ -1,6 +1,7 @@
 # Agents that work on their own: a person lends, and is not asked
 
-> **Status: a design, with decisions for the owner (2026-12-03). Nothing of it is built.** The owner said on
+> **Status: a design. Its six decisions (section 7) were accepted as proposed by the owner on 2026-12-03. Nothing of
+> it is built.** The owner said on
 > 2026-12-03: an agentic OS is one where agents work mostly on their own or report to other agents; a person's
 > approval is what is left over, not the way work proceeds. Section 1 is where a person stands in the way today;
 > 2 the principle; 3 what is proposed; 4 what stays a person's; 5 what changes in what is built and said; 6 the
