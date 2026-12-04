@@ -1,6 +1,6 @@
 # A screen: text on the Pi 4's HDMI
 
-**Status (2026-12-04, 0.0.95): `screen on` draws what the console says on a Pi 4's monitor; seen on one board, by its owner's photograph, and in QEMU by a screenshot (section 11). The first lines of a start are not shown, scrolling was not timed, and the font file's reader is not built.** What follows was written in order, and the first sections are the brief as it was before anything existed. This is ROADMAP
+**Status (2026-12-04; built as 0.0.95, merged with Wi-Fi and USB as 0.0.98, which was run in QEMU only): `screen on` draws what the console says on a Pi 4's monitor; seen on one board, by its owner's photograph, and in QEMU by a screenshot (section 11). The first lines of a start are not shown, scrolling was not timed, and the font file's reader is not built.** What follows was written in order, and the first sections are the brief as it was before anything existed. This is ROADMAP
 item 5 ("framebuffer via firmware mailbox + bitmap font"). It is also the second feature taken through the
 pipeline of cancho-forge's `docs/feature-pipeline.md`; the first was Wi-Fi ([`wifi.md`](wifi.md)). What was
 read is marked *read*; nothing here is marked *seen* yet.
