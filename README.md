@@ -15,7 +15,7 @@ and one to write, so the system refuses five of its six requests, the record say
 [`docs/demo-injection.md`](docs/demo-injection.md); the typing is [`docs/demo/injection.py`](docs/demo/injection.py).
 An earlier recording shows three programs failing alone: [`docs/demo/pi4-programs.mp4`](docs/demo/pi4-programs.mp4).*
 
-## Where it stands (0.0.88, 2026-12-04)
+## Where it stands (0.0.89, 2026-12-04)
 
 **On a real Raspberry Pi 4** (one board, one card):
 
@@ -29,9 +29,13 @@ An earlier recording shows three programs failing alone: [`docs/demo/pi4-program
 
 **In QEMU, on every change**, all of that, and:
 
-- **keys for agents**: a line of `KEYS.TXT` says what a key may read, write, connect to and put back, by directory;
+- **keys for agents**: a line of `KEYS.TXT` says what a key may read, write, connect to, put back and answer, by
+  directory;
 - **a run in the record**: every line a program causes names its run; `runs` reports what each run did and
   `undo run <n>` puts a whole run back, by the agent itself or by a supervisor's key, with nobody asked;
+- **an answer that is lent**: what still has to be asked (a version given up for good, another key's line put
+  back) is answered by a key or by a program a person approved, and then runs at once. In the suite, five asks of
+  twelve needed no person;
 - **program files** (`NAME.ELF`) kept apart by the processor and lent only what a row a person approved says;
 - **programs that stay** beside the shell, and programs that serve connections;
 - **TLS from a program**, with cancho's own client; a real model has been asked through it;
@@ -42,7 +46,8 @@ An earlier recording shows three programs failing alone: [`docs/demo/pi4-program
 properties that can be failed. The injection suite holds fourteen checks of fourteen in QEMU; the comparison with
 another system has not been made.
 
-**Not yet:** moving a servo, USB, Wi-Fi, more than one core, a fallback from a kernel that arrives whole and does not
+**Not yet:** moving a servo, budgets for what a key spends, one key lending to another, USB, Wi-Fi, more than one
+core, a fallback from a kernel that arrives whole and does not
 boot, and the Pi 5, whose code is written and has never run ([`docs/pi5.md`](docs/pi5.md)). The models in the tests
 are scripts. cancho-ssh has been read by nobody but its author: for a network you trust.
 
@@ -95,7 +100,7 @@ board/put.sh cancho@<address> build/kernel8.img KERNEL8.IMG && ssh cancho@<addre
 |---|---|
 | What an agentic OS is, and this kernel's results | [agentic-os.md](docs/agentic-os.md) |
 | A person lends and is not asked; what comes next | [independent.md](docs/independent.md) |
-| What a run did, and a run put back | [runs.md](docs/runs.md), [undo.md](docs/undo.md), [refused.md](docs/refused.md) |
+| What a run did, a run put back, an answer that is lent | [runs.md](docs/runs.md), [undo.md](docs/undo.md), [refused.md](docs/refused.md), [answers.md](docs/answers.md) |
 | A model's loop, what it reads and where it writes | [agent.md](docs/agent.md), [reach.md](docs/reach.md), [agent-write.md](docs/agent-write.md) |
 | Keys, grants, versions, the record | [permissions.md](docs/permissions.md), [asks.md](docs/asks.md) |
 | Programs: blocks, ones that stay, files of the card, their rows | [programs.md](docs/programs.md), [loaded-programs.md](docs/loaded-programs.md), [manifest.md](docs/manifest.md) |

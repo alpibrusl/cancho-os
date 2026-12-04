@@ -1,7 +1,8 @@
 # Agents that work on their own: a person lends, and is not asked
 
 > **Status: a design. Its six decisions (section 7) were accepted as proposed by the owner on 2026-12-03. Of it,
-> A is built (0.0.85, section 9), in QEMU with a scripted model; B to F are not.** The owner said on
+> A (0.0.85, section 9), D (0.0.88, docs/runs.md) and B and C (0.0.89, docs/answers.md) are built, in QEMU; E and F
+> are not.** The owner said on
 > 2026-12-03: an agentic OS is one where agents work mostly on their own or report to other agents; a person's
 > approval is what is left over, not the way work proceeds. Section 1 is where a person stands in the way today;
 > 2 the principle; 3 what is proposed; 4 what stays a person's; 5 what changes in what is built and said; 6 the
@@ -110,7 +111,7 @@ it, and a design that raises it should have to say why.
 1. A, and the documents and the demonstration with it: the smallest change, and it removes the ask most often met.
 2. D: `runs` and `undo run`, with `undo:` as a grant. Reporting needs it, and so does every later step. Built in
    0.0.88: docs/runs.md.
-3. B and C: `answer:` and the supervisor program.
+3. B and C: `answer:` and the supervisor program. Built in 0.0.89: docs/answers.md.
 4. F (#110), then E (#111).
 
 Each in QEMU with the scripted model first, judged by the disk, the record and the model's own log, as before.
@@ -160,9 +161,8 @@ its program says so before it starts (0.0.84 said it only when the name left out
 
 **Not done, and said so:**
 
-- The code that held a write for a yes (`asks.held`, `take`, `asks <n>` showing its bytes) is still in the kernel
-  and nothing reaches it. It is what B needs (an ask answered by a key that was lent the answer), and is not
-  tested since this change. If B takes another shape it is to be removed.
+- The code that held a write for a yes (`asks.held`, `take`) was left in the kernel with nothing reaching it. B
+  took another shape (docs/answers.md) and it was removed in 0.0.89.
 - The first demonstration still ends on a write that waits (docs/demo-injection.md, not merged): it is to be run
   under an agent's key and end on nobody having been needed.
 - A run under a person's key that is given a directory to write can be made to write there by a note it reads.

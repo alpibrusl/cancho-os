@@ -204,7 +204,15 @@ fn step[&s, &t, &l, &y](st: &!s [int], tx: &!t [byte], ln: &l [byte], n: int, mo
             let line = num(ln, f[0], f[1]);
             let run = run_in(ln, f[20], f[21]);
             let change = is_change(ln, f[8], f[9]);
-            if mode == 1 {
+            if mode == 4 || mode == 5 {
+                // what an ask is about (docs/answers.md): the file line `arg` changed, or the one version `arg` was of
+                if change != 0 && (mode == 4 && line == arg || mode == 5 && num(ln, f[14], f[15]) == arg) {
+                    st[0] = 0;
+                    if f[11] - f[10] <= 120 {
+                        st[0] = kept_from(tx, 0, 120, ln, f[10], f[11]);
+                    }
+                }
+            } else if mode == 1 {
                 if eq(ln, f[8], f[9], "undo-run") && f[13] - f[12] > 4 {
                     let named = num(ln, f[12] + 4, f[13]);
                     var u = 0;
@@ -750,6 +758,29 @@ fn undo_run[&mc, &mv, &md, &s, &r](con: &!mc Mmio("0x9000000..0x9000048,0x3f2010
         }
     }
     return changed;
+}
+
+// What an ask is about (docs/answers.md, section 2): for `undo <number>` (`ask` 2) the file that line of the record
+// changed; for `purge <number>` (`ask` 1) the file that version was a version of. Its path into `out`, and how long it
+// is: 0 if the record has no such change, or the path does not fit.
+pub fn about[&mc, &mv, &md, &s, &o](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], ask: int, number: int, out: &!o [byte]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+    var n = 0;
+    region r {
+        let st = alloc_slice[r](8, 0);
+        let tx = alloc_slice[r](128, byte_of(0));
+        let key = alloc_slice[r](1, byte_of(0));
+        var mode = 4;
+        if ask == 1 {
+            mode = 5;
+        }
+        if number > 0 && pass(con, vio, dma, k, st, tx, mode, number, key, 0, 0) == 0 && st[0] > 0 && st[0] <= len(out) {
+            while n < st[0] {
+                out[n] = tx[n];
+                n = n + 1;
+            }
+        }
+    }
+    return n;
 }
 
 // The shell's `undo ...` and `runs ...`. 1 if the disk was changed (the keys may be among what was).
