@@ -525,6 +525,9 @@ fn ping[&f, &mc, &mx, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3
     region r {
         let cfg = alloc_slice[r](1024, byte_of(0));
         let n = configuration(cpu, xh, k, slot, cfg, 1024);
+        if n == 0 - 3 {
+            return base.puts(con, k, "its configuration is longer than 1024 bytes: not a serial adapter, no ping is sent to it\r\n");
+        }
         if n < 0 {
             return refusal(con, k, n);
         }

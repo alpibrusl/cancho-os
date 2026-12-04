@@ -3,7 +3,9 @@
 > **Status: design accepted (2026-12-02, the owner chose the proposals); #93 built** (see "#93, as built" at the end);
 > **#97's first half built and run on one Pi 4** (0.0.96; see "#97, as built"), which also found why
 > #94's controller stopped in QEMU. **What is plugged in is named, through hubs, in QEMU and on that Pi 4**
-> (0.0.97; see "A device named, as built" at the end). No device is used for anything yet: no serial line (#95).
+> (0.0.97; see "A device named, as built"). **A device is used: endpoints opened, and on that Pi 4 a ping answered
+> by every servo of both arms through their own adapters** (0.0.99; see "Endpoints, as built" at the end). The
+> keyboard's reports were read in QEMU only. No key is decoded (PR 170) and `servo scan` does not go over USB yet (#95).
 > Every fact here says where it came
 > from: **measured** (a run of QEMU 8.2.2 in this session), **read** (a file of QEMU 8.2.2's source, or a
 > file of this repository), or **from memory** (not yet checked against a document). The owner's decisions
@@ -786,3 +788,74 @@ happens; two endpoints coming in on one device; streams.
    move a servo; nothing else can be sent from the console.
 2. **Twelve devices**, and pages for about eight endpoints, is what the region holds. More needs the region to
    grow again.
+
+## Endpoints, as built (2026-12-04, 0.0.99; QEMU on every change, and one Pi 4, the kernel run from memory, the card untouched)
+
+What the design above says is built as it says, with the changes listed under "What building it changed".
+
+**For a class driver** (`src/usb_dev.cho`; every one takes the controller's piece and the kernel's state, and
+answers 0 or more, or a refusal: -1 nothing is kept, -2 no such device or endpoint, -3 no room, -10 no answer in
+time, -14 an error on the wire, -16 a stall):
+
+| | |
+|---|---|
+| `slot_at(root, depth, route)`, `what(slot, which)` | the device at a place; its speed, class, vendor and product |
+| `configuration(slot, out, room)` | its configuration, whole, copied out (S1) |
+| `open(slot, value, address, attributes, packet, said, out_address, out_packet)` | configured, one endpoint in and, when asked, one bulk endpoint out (S2) |
+| `request(slot, kind, what, value, index, data, n)` | a control request, with bytes going out when `n` is not 0 (S3) |
+| `receive(slot, out, room, us)` | what came on the endpoint in; `us` 0 never waits (S4) |
+| `send(slot, data, n, us)` | bytes out |
+
+The keyboard design's two questions: a data stage going out exists (`request`); and `usb_desc.cho` repeats nothing
+of `usb.cho`, which walks no configuration (`usb_cfg.cho` finds one endpoint of a kind and no more).
+
+**Two commands**, which are the proof and not the drivers: `usb read <place> [seconds]` opens a device's first
+interrupt endpoint and prints each report as bytes; `usb ping <place> <id>` sets a serial adapter's line, sends one
+ping (the packet `servo scan` sends: it reads, it moves nothing) and prints what comes back in 100 ms. Nothing
+else can be sent from the console.
+
+### In QEMU (CI, both backends)
+
+- A keyboard, keys pressed through QEMU's monitor: `a`, `b` and shift with `c` come as eight reports of 8 bytes,
+  the press and the release of each.
+- A serial device with a script on its far end that answers a ping as a servo does: the ping goes out and the
+  answer comes back, behind the two status bytes QEMU's device puts first. That device refuses the request that
+  sets the line (a stall); the endpoint is put right and the next request is answered.
+- `usb read` before `usb`: "no device is kept at that place". The Pi 3 and QEMU's Pi 4: as before.
+
+### On the Pi 4
+
+`usb` names the same nine devices as 0.0.97 did, twice in a row, and the controller is left running between
+commands.
+
+```
+> usb ping 1.1.2 1
+the line: 1000000 bits a second, 8 bits, no parity
+sent: ff ff 01 02 01 fb
+came: ff ff 01 02 00 fc
+```
+
+- **Every servo answered, first try**: ids 1 to 7 on the adapter at 1.1.2 and ids 1 to 6 on the one at 1.1.4,
+  each with its own id, no error bit and a right checksum. Id 7 on the second: "nothing in 100 ms", which is what
+  an id nobody holds should give. Thirteen pings, thirteen answers.
+- **The adapter does not give back what was sent**: only the servo's six bytes came. `servo scan` over USB (#95)
+  has no echo to drop on these adapters.
+- **The keyboard** (1.4): its endpoint was found and opened (`endpoint 81, 8 bytes a packet`) and read for
+  3 s and for 1 s: 0 reports, with nobody pressing a key. **A report from a real keyboard has not been seen.**
+- A camera asked for a ping is refused before anything is sent: its configuration is longer than 1,024 bytes.
+  (0.0.99 on the board said "no room" for that; the sentence was made plain after the run.)
+
+### What building it changed
+
+- **A device takes one endpoint in and one out**, opened once: a second `open` of the same device gives the
+  endpoints already there. A device with two interfaces to read (a keyboard with a second report) is not served.
+- **The trace is not kept between commands**: it is `usb trace`'s own run.
+- **The line is set with the CDC class's requests** only. An adapter of another maker's own protocol (FTDI,
+  CP210x, CH340 without CDC) would open and stay at its own speed; the arms' adapters are CDC.
+
+### Not done, and said so
+
+- A key pressed on the real keyboard; anything unplugged while the controller runs (it is seen at the next `usb`).
+- `servo scan`, `servo pos` and `arm` still go through the mini UART or the second board: #95 puts them on these
+  two functions. Timing of an answer was not measured: the 100 ms is a wait, not a result.
+- One board, one hub, two adapters of one kind. The card still holds 0.0.92.
