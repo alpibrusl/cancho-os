@@ -980,14 +980,22 @@ fn joined[&f, &mc, &mw, &s, &ln, &y](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x
                 a = asked(cpu, wl, "cur_etheraddr", id, buf, m);
                 id = id + 1;
                 if a == 0 && m[1] >= 6 && len(why) >= 6 {
-                    why[3] = id - 1;
-                    why[4] = m[5];
                     why[5] = 0;
                     i = 0;
                     while i < 6 {
                         why[5] = why[5] << 8 | int_of(buf[m[0] + i]);
                         i = i + 1;
                     }
+                    // the chip is told not to sleep between the network's beacons (command 86, the number 0:
+                    // section 8's third fault); what it answers is not looked at
+                    buf[28] = byte_of(0);
+                    buf[29] = byte_of(0);
+                    buf[30] = byte_of(0);
+                    buf[31] = byte_of(0);
+                    said(cpu, wl, 86, true, 4, id, buf, m);
+                    id = id + 1;
+                    why[3] = id - 1;
+                    why[4] = m[5];
                 } else {
                     out = 69;
                 }

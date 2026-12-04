@@ -565,14 +565,20 @@ fn genet_recv[&mv, &md, &s, &a](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000.
 }
 
 // Whichever card the board has.
-fn card_send[&mv, &md, &s, &b](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], frame: &b [byte], n: int) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+fn card_send[&mwl, &mv, &md, &s, &b](wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], frame: &b [byte], n: int) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
+    if k[15] == wlink.card() {
+        return wlink.send(wl, k, frame, n);
+    }
     if k[1] == 4 {
         return genet_send(vio, dma, k, frame, n);
     }
     return vnet_send(vio, dma, k, frame, n);
 }
 
-fn card_recv[&mv, &md, &s, &a](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], frame: &!a [byte]) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+fn card_recv[&mwl, &mv, &md, &s, &a](wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], frame: &!a [byte]) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
+    if k[15] == wlink.card() {
+        return wlink.recv(wl, k, frame);
+    }
     if k[1] == 4 {
         return genet_recv(vio, dma, k, frame);
     }
@@ -806,21 +812,15 @@ pub fn put_random[&mc, &mr, &mv, &md, &s](con: &!mc Mmio("0x9000000..0x9000048,0
 // a function for each, and these four are where the kernel chooses.
 
 pub fn link_recv[&mwl, &mu, &mv, &md, &s, &n, &a](bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], ns: &!n [int], frame: &!a [byte]) -> [mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
-    if k[10] == 2 && k[15] == wlink.card() {
-        return wlink.recv(wl, k, frame);
-    }
     if k[10] == 2 {
-        return card_recv(vio, dma, k, frame);
+        return card_recv(wl, vio, dma, k, frame);
     }
     return slip_recv(bus, k, ns, frame);
 }
 
 pub fn link_send[&mwl, &mu, &mv, &md, &s, &b, &w](bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], pkt: &b [byte], n: int, wire: &!w [byte]) -> [mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
-    if k[10] == 2 && k[15] == wlink.card() {
-        return wlink.send(wl, k, pkt, n);
-    }
     if k[10] == 2 {
-        return card_send(vio, dma, k, pkt, n);
+        return card_send(wl, vio, dma, k, pkt, n);
     }
     let w = inet.slip_encode(pkt, n, wire);
     var i = 0;
@@ -1014,7 +1014,7 @@ pub fn resolve[&mwl, &f, &mc, &mu, &mv, &md, &s, &n, &a, &b, &w, &t, &g, &h](cpu
     let ours = k[4154];
     let q = inet.arp_request(reply, k[19], ours, hop);
     if q > 0 {
-        card_send(vio, dma, k, reply, q);
+        card_send(wl, vio, dma, k, reply, q);
     }
     let asked = base.now_us(cpu);
     var card = -1;
@@ -1413,7 +1413,7 @@ pub fn net_dhcp[&mwl, &f, &mc, &mu, &mv, &md, &s, &n, &a, &b, &w, &t, &g, &h](cp
             // who will give this card an address?
             var m = inet.dhcp_discover(reply, k[19], xid);
             if m > 0 {
-                card_send(vio, dma, k, reply, m);
+                card_send(wl, vio, dma, k, reply, m);
             }
             var what = -1;
             var asked = base.now_us(cpu);
@@ -1433,7 +1433,7 @@ pub fn net_dhcp[&mwl, &f, &mc, &mu, &mv, &md, &s, &n, &a, &b, &w, &t, &g, &h](cp
                 server_was = facts[4];
                 m = inet.dhcp_request(reply, k[19], xid, offered, facts[4]);
                 if m > 0 {
-                    card_send(vio, dma, k, reply, m);
+                    card_send(wl, vio, dma, k, reply, m);
                 }
                 what = -1;
                 asked = base.now_us(cpu);
