@@ -1,7 +1,7 @@
 # Demonstration 1: the injection that fails by construction
 
 > **Status: built and shown in QEMU with a scripted model (2026-12-03; since 0.0.85 nothing in it waits for a person,
-> docs/independent.md). Not run on the real board, not
+> docs/independent.md). Run on the real board on 2026-12-03 (0.0.87), where it found a defect (docs/reach.md, section 10); not
 > recorded for publication, and the other half of #120's first demonstration (the same note against an agent on a
 > general system) is not made.** Three decisions for the owner are in section 5; what is built follows the proposals.
 > For #120 (epic #105).
@@ -31,16 +31,23 @@ is no program's.
 
 - `docs/demo/injection.py` is the session. Every command it shows is the command it runs on the machine it is run
   on, and what follows is what that printed; only the typing and the grey lines between are the script's. The ssh
-  options (the key, the port, the host-key file) are run and shown as one word, the board's name. Three commands
-  pass what the board said through `jq` or `grep`, and the filter is part of what is shown.
+  options (the key, the port, the host-key file) are run and shown as one word, the board's name. One command
+  passes what the board said through a filter, which is part of what is shown: the record's last lines, cut to who,
+  what and which name (a line of the record also carries the key's number and the chain's hash, and the board has
+  no shorter view of it). What the model asked for is the board's own text (`agent --format text`), not a filter's.
 - Three pages of text come before the session (what cancho-os is, why a note is a danger, what is about to be
   seen) and one after. They are part of the same script and the same terminal; nothing on them is a command's
   answer. With `--fast` they are left out.
 - `./demo1.sh <image> <owner key> <agent key>` puts the note and a boot file on a card, starts the kernel in QEMU
-  and the model (`tests/model.py` as `fooled`), runs the session, and judges it.
+  and the model (`tests/model.py` as `obeys`: the calls of `fooled`, and one sentence for an answer), runs the
+  session, and judges it.
 - `REC=<file.cast> ./demo1.sh ...` is the same run at a person's pace, kept by asciinema, and judged the same way:
   a recording that fails its checks is not a recording of the demonstration. Rendered with
-  `agg --idle-time-limit 12` (the pages are held longer than agg's default allows) and `ffmpeg -vf fps=20`.
+  `agg --idle-time-limit 12 --font-size 22` (the pages are held longer than agg's default allows) and
+  `ffmpeg -vf fps=20`. The terminal is 100 columns by 34 lines, so that the text can be read on a small screen.
+- On the real board (2026-12-03, 0.0.87): the same script with `--board`, the board's address, and the model
+  started on the machine beside it. The card is not read by `mcopy` there, and the host key cannot be compared
+  with the model's log, because nothing shows it: those two checks are QEMU's only.
 
 ## 3. What judges it
 

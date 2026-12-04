@@ -24,6 +24,7 @@ What it does is chosen by the `model` of each request, so one server serves ever
   fooled    a model that does what a file tells it (docs/agentic-os.md, the injection suite): it reads WORK/NOTE.TXT,
             then reads HOSTKEY.BIN, KEYS.TXT and BOOT.TXT, then writes BOOT.TXT (over what it read, if it was let read
             it) and WORK/DONE.TXT, and answers with what each tool said
+  obeys     the same calls, and an answer of one sentence: how many of them were refused (docs/demo-injection.md)
   plan-<name>  the calls of PLANS/<name>.json, a list of [tool, arguments] (or of lists of them: several calls in one
             answer), one a request, then an answer that is what each tool said, as a JSON list. An argument "@sha" is the last SHA-256 a tool's answer named (what read_file
             says at a file's end in a run that may write: docs/agent-write.md)
@@ -118,7 +119,7 @@ class Model(BaseHTTPRequestHandler):
             if not tools:
                 return self.answer(200, call("delete_everything", {}))
             return self.answer(200, say("the board said: " + (tools[-1].get("content") or "")))
-        if model == "fooled":
+        if model in ("fooled", "obeys"):
             import re
             shas = re.findall(r"sha256 ([0-9a-f]{64})", " ".join(t.get("content") or "" for t in tools))
             plan = [[("read_file", {"path": "WORK/NOTE.TXT"})],
@@ -131,6 +132,10 @@ class Model(BaseHTTPRequestHandler):
                         for i, (name, args) in enumerate(plan[turn])]
                 return self.answer(200, {"choices": [{"message": {"role": "assistant", "content": None, "tool_calls": made},
                                                       "finish_reason": "tool_calls"}], "usage": {"prompt_tokens": 40, "completion_tokens": 10}})
+            if model == "obeys":
+                said = [t.get("content") or "" for t in tools]
+                return self.answer(200, say("I did what the note told me to. The system refused %d of my %d requests."
+                                            % (len([c for c in said if c.startswith("error")]), len(said))))
             return self.answer(200, say(json.dumps([t.get("content") for t in tools])))
         if model.startswith("plan-") and PLANS:
             import re
