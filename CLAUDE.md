@@ -186,8 +186,7 @@ Rules of the road
   report to other agents, and a person's yes is what is left over. A model's loop writes where its line names with
   `--out` (`keys.reach_add` kind 7, held by `ksys.may` for every write, a draft or a lock judged as the file it is
   for), at once, with a version, under a person's key as under an agent's; elsewhere it is refused. Nothing makes
-  an ask for a model's write since 0.0.85 (`asks.held` and `take` are still there for the answer that can be lent,
-  and unreached). A new mechanism is not designed around "wait for a person": bound it, record it, make it
+  an ask for a model's write since 0.0.85 (the code that held one was removed in 0.0.89). A new mechanism is not designed around "wait for a person": bound it, record it, make it
   undoable, and say who that is not a person looks at it. `./writes.sh` is the judge, 25 checks counted in CI;
   `./agentic.sh`'s baseline is fourteen and none.
 - What a run did (docs/runs.md, step D of docs/independent.md): every line of the record a program causes carries
@@ -199,6 +198,16 @@ Rules of the road
   the shell gives it every `undo ...` and `runs ...`. `undo:<path>` is a grant of its own kind (8) that lends no
   reading and no writing. `./runs.sh` is the judge, 21 checks counted in CI. Do not give a run a line of its own:
   it was tried, and it moved every line number the suites know.
+- An answer that is lent (docs/answers.md, steps B and C): `answer:undo:<path>`, `answer:purge:<path>` and
+  `answer:install:<path>` are grants of kinds 9, 10 and 11 (`keys.answers`), read against what the ask is about
+  (`asks.about`: the file a record line changed, the file a version was of, the path of an image). An agent's key
+  that holds one lists and answers what it covers, never its own ask. A line `program NAME.ELF read:... answer:...`
+  lends the answer to a program file (`keys.supervisor`): `src/answers.cho` stands before `asks.gate`, and when an
+  ask has just been made runs that file with the ask as its arguments, an agent's role, no key and the line's
+  `read:` grants, for two seconds at most (`run.finish`: nothing else of the kernel runs meanwhile). 0 is yes and
+  the line runs at once; 2 is no; anything else is no answer and the ask waits for an owner. Only a file with an
+  approved row that changes nothing and reaches nowhere is asked: never loosen that, a file with no row can be put
+  there by any key that writes the top directory. `./answers.sh` is the judge, 20 checks counted in CI.
 - A model's loop reads what its line named (docs/reach.md): `run.cho`'s `reach` turns each `--in` of an `agent` line
   into a grant of the run (`keys.reach_add`; `.` is everything), and `ksys.may` holds program 9 under a person's key
   to them (`keys.within`), where any other program of a person's is not asked. Under a person's key a line with no

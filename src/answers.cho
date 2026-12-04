@@ -1,0 +1,181 @@
+edition 14;
+
+module answers;
+
+import approved;
+import asks;
+import base;
+import files;
+import keys;
+import run;
+
+// answers.cho -- an answer that a program was lent (docs/answers.md, section 3). The shell gives every line that came
+// over SSH under a key to `gate`, which is `asks.gate` and one thing more: when that has just made an ask, the program
+// file a line of KEYS.TXT lent the answer to is run once, as a line's program is, with the role of an agent, no key,
+// and the `read:` grants of its line. It has two seconds. It ends with 0 for yes and 2 for no; anything else is no answer (1 is what a
+// program that failed ends with), and the ask waits for an owner as it did before there was this file.
+
+fn put[&l](line: &!l [byte], at: int, word: &static [byte]) -> [] int {
+    var i = 0;
+    while i < len(word) && at + i < len(line) {
+        line[at + i] = word[i];
+        i = i + 1;
+    }
+    return at + i;
+}
+
+// How long a program has to answer, in milliseconds: the board does nothing else meanwhile.
+fn patience() -> [] int {
+    return 2000;
+}
+
+// The same, for `asks.gate`: 0 not an ask's line, 1 dealt with.
+pub fn gate[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu, &nn, &nf, &nr, &nw, &nt, &ng, &nh, &ni, &nb, &no, &ps](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), stage: &!mg Mmio("0x820000..0x1020000,0x40820000..0x41020000"), pm: &!mk Mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028"), cpu: &!cq Cpu, k: &!s [int], line: &!l [byte], h: &!hd [int], io: &!i Io, args: &g Args, fs: &f Fs(""), heap: &!hp Heap, n: int, clk: &ck Clock, bus: &!nu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), ns: &!nn [int], frame: &!nf [byte], reply: &!nr [byte], wire: &!nw [byte], tcp: &!nt [int], bufs: &!ng [byte], inbox: &!nh [byte], si: &!ni [int], sb: &!nb [byte], up: &no Out(""), progs: &!ps Mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000")) -> [cpu("cntv_cval_el0"), cpu("el0"), cpu("tlbi_vmalle1"), mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), heap, mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028"), cpu("cntfrq_el0"), cpu("cntvct_el0")] int {
+    let made = asks.gate(cpu, con, vio, dma, stage, k, line, n);
+    if made != 2 {
+        return made;
+    }
+    let e = asks.latest(k);
+    if e < 0 || len(k) < 4280 + keys.grant_room() {
+        return 1;
+    }
+    // -1 nobody has answered, 0 a program said yes, 2 it said no
+    var said = 0 - 1;
+    region r {
+        let file = alloc_slice[r](2048, byte_of(0));
+        let path = alloc_slice[r](128, byte_of(0));
+        let kind = alloc_slice[r](1, 0);
+        let name = alloc_slice[r](12, byte_of(0));
+        let gr = alloc_slice[r](keys.grant_room(), 0);
+        let row = alloc_slice[r](keys.grant_room(), 0);
+        let facts = alloc_slice[r](5, 0);
+        let kept = alloc_slice[r](96, byte_of(0));
+        let own = alloc_slice[r](keys.grant_room() + 4, 0);
+        let pn = asks.about(con, vio, dma, k, e, path, kind);
+        let fl = files.get(vio, dma, k, "KEYS.TXT", file);
+        var nn = 0;
+        if pn > 0 && fl > 0 {
+            nn = keys.supervisor(file, fl, kind[0], path[0..pn], name, gr, k[4276]);
+        }
+        if nn > 0 && (approved.judge(vio, dma, k, name[0..nn], row, facts) != 1 || facts[1] + facts[2] + facts[3] != 0) {
+            // a file nobody approved, or one whose row changes files or reaches the network, is not asked
+            base.puts(con, k, "(");
+            base.puts(con, k, name[0..nn]);
+            base.puts(con, k, " was lent this answer and was not asked: it is not a file with a row a person approved, or its row changes files or reaches the network)\r\n");
+        } else if nn > 0 && n <= 96 && nn + pn + 48 <= len(line) {
+            var i = 0;
+            while i < n {
+                kept[i] = line[i];
+                i = i + 1;
+            }
+            // NAME.ELF <kind> <path> <the asker's key> <its role> <the ask's number>
+            var m = 0;
+            while m < nn {
+                line[m] = name[m];
+                m = m + 1;
+            }
+            if kind[0] == 1 {
+                m = put(line, m, " purge ");
+            } else if kind[0] == 2 {
+                m = put(line, m, " undo ");
+            } else {
+                m = put(line, m, " install ");
+            }
+            i = 0;
+            while i < pn {
+                line[m] = path[i];
+                m = m + 1;
+                i = i + 1;
+            }
+            line[m] = byte_of(' ');
+            m = m + 1;
+            i = 0;
+            while i < 16 {
+                var v = k[4185] >> 28 - (i - 8) * 4 & 15;
+                if i < 8 {
+                    v = k[4184] >> 28 - i * 4 & 15;
+                }
+                if v < 10 {
+                    line[m] = byte_of('0' + v);
+                } else {
+                    line[m] = byte_of('a' + v - 10);
+                }
+                m = m + 1;
+                i = i + 1;
+            }
+            if k[4179] == 3 {
+                m = put(line, m, " agent ");
+            } else {
+                m = put(line, m, " owner ");
+            }
+            var digits = 1;
+            while k[e + 1] / digits >= 10 {
+                digits = digits * 10;
+            }
+            while digits > 0 {
+                line[m] = byte_of('0' + k[e + 1] / digits % 10);
+                digits = digits / 10;
+                m = m + 1;
+            }
+            // who runs it: nobody's key, an agent's role, and what its line lends it to read
+            own[0] = k[4179];
+            own[1] = k[4184];
+            own[2] = k[4185];
+            own[3] = k[4268];
+            i = 0;
+            while i < keys.grant_room() {
+                own[4 + i] = k[4280 + i];
+                k[4280 + i] = gr[i];
+                i = i + 1;
+            }
+            k[4179] = 3;
+            k[4184] = 0;
+            k[4185] = 0;
+            k[4268] = 0;
+            k[4266] = m;
+            var st = run.hosted(con, vio, dma, stage, pm, cpu, k, line, h, io, args, fs, heap, run.of_the_card(), clk, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, up, progs);
+            if st < 0 {
+                // away after its first turn, as a program file is once it has been read: it is given its turns now
+                st = run.finish(con, vio, dma, stage, pm, cpu, k, line, h, io, args, fs, heap, patience(), clk, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, up, progs);
+            }
+            k[4179] = own[0];
+            k[4184] = own[1];
+            k[4185] = own[2];
+            k[4268] = own[3];
+            i = 0;
+            while i < keys.grant_room() {
+                k[4280 + i] = own[4 + i];
+                i = i + 1;
+            }
+            k[4266] = n;
+            i = 0;
+            while i < n {
+                line[i] = kept[i];
+                i = i + 1;
+            }
+            if st == 0 || st == 2 {
+                said = st;
+                asks.judged(cpu, con, vio, dma, k, e, st == 0, name[0..nn]);
+            } else {
+                base.puts(con, k, "(");
+                base.puts(con, k, name[0..nn]);
+                base.puts(con, k, " was lent this answer and gave none: it ended with ");
+                if st < 0 {
+                    base.puts(con, k, "nothing in the two seconds it has");
+                } else {
+                    base.put_dec(con, k, st);
+                }
+                base.puts(con, k, ")\r\n");
+            }
+        }
+    }
+    if said < 0 {
+        k[4279] = 75;
+        asks.waits(con, k, e);
+        return 1;
+    }
+    // a yes: the line runs now, under the key that asked. A no: the asker is told. Either is `asks.gate`'s to do
+    k[4279] = 0;
+    asks.gate(cpu, con, vio, dma, stage, k, line, n);
+    return 1;
+}
