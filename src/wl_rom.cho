@@ -1,0 +1,61 @@
+edition 12;
+
+module wl_rom;
+
+// wl_rom.cho -- the chip's own table of what is inside it (docs/wifi.md, section 11), read a word at a time.
+//
+// A chip of this family is several cores on an inner bus, and a table in it says which and where. A word's low four
+// bits say what it is: 1 the first or second word about a core (the first holds the core's number in bits 8 to 19,
+// and counts only when the word after it is of kind 1 too), 5 an address (the high twenty bits; bits 6 and 7 are 0
+// for the core's own registers and not 0 for its wrapper, the registers that reset it), 15 the end. Holds nothing,
+// and no word traps.
+//
+// The state, eight numbers the caller keeps and begins at 0:
+//   m[0] the core the addresses now read belong to    m[1] where the chip's common core is
+//   m[2] which processor it has (0x83e, 0x82a or 0x825)  m[3] the processor's registers   m[4] its wrapper
+//   m[5] the registers of the core that talks SDIO     m[6] 1 after a first word about a core   m[7] that word
+
+fn processor(id: int) -> [] bool {
+    return id == 0x83e || id == 0x82a || id == 0x825;
+}
+
+// The next word of the table. 0 to go on, 1 at the end, -1 when `m` is too short (and then nothing is changed).
+pub fn word[&m](w: int, m: &!m [int]) -> [] int {
+    if len(m) < 8 {
+        return 0 - 1;
+    }
+    let u = (w % 4294967296 + 4294967296) % 4294967296;
+    let kind = u % 16;
+    if m[6] == 1 {
+        m[6] = 0;
+        if kind == 1 {
+            m[0] = m[7] / 256 % 4096;
+            return 0;
+        }
+    }
+    if kind == 15 {
+        return 1;
+    }
+    if kind == 1 {
+        m[6] = 1;
+        m[7] = u;
+        return 0;
+    }
+    if kind == 5 {
+        let addr = u / 4096 * 4096;
+        let wrapper = u / 64 % 4 != 0;
+        if m[0] == 0x800 && !wrapper && m[1] == 0 {
+            m[1] = addr;
+        } else if processor(m[0]) {
+            m[2] = m[0];
+            if wrapper && m[4] == 0 {
+                m[4] = addr;
+            } else if !wrapper && m[3] == 0 {
+                m[3] = addr;
+            }
+        } else if m[0] == 0x829 && !wrapper && m[5] == 0 {
+            m[5] = addr;
+        }
+    }
+    return 0;
+}

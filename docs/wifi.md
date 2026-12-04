@@ -280,3 +280,35 @@ ends at "nobody answered" and looks the same. With the reset, all 13 runs with p
 **What a step on the board cost.** A kernel is sent over the serial line and runs from memory (eight minutes),
 so the card keeps the kernel it had and a kernel that does not start costs a restart, not a visit. Two kernels
 were sent.
+
+## 11. Step 16 on the board *(the same Pi 4, 2026-12-04, 0.0.88 run from memory)*
+
+```
+> wifi
+wifi: pins 34 to 39 were 0003ffff pulls 00000554 (the controller's are 0003ffff, 00000554)
+wifi: the controller's clock is 250000000 Hz
+wifi: the chip answered, ocr b0ffff00
+wifi: chip 4345 revision 6
+wifi: cores: common 18000000, processor 83e at 18002000 (reset at 18102000), sdio 18004000
+wifi: memory 800 KB, 4096 bytes written and read back
+```
+
+12 of 12 runs ended with that last line, on the first kernel sent for this step.
+
+| was not known | what was seen |
+|---|---|
+| whether this controller moves data without DMA | it does: four data lines, 25 MHz, 64 bytes a command, each word through the data register. 8 KB a run, both ways, every byte compared |
+| the chip's memory size (800 KB by one source, computed by the others) | 800 KB, computed from the processor's own bank registers |
+| where the chip's cores are | read from the chip's own table (`src/wl_rom.cho`), not written into the kernel. Only the memory's first address, `0x198000`, is a number from the references |
+| pauses at the fast clock | none are made after the clock is raised, and nothing failed in 12 runs |
+
+**What step 16 added that the plan of section 6 did not have.** The table of cores: the plan's step 4 gave the
+writes that stop a core and never said where the core is. `wl_rom.cho` reads the table a word at a time and holds
+nothing; its test is a table written by hand from the published layout, by the same session that wrote the
+module, so it is the board's answer above (the addresses every reference names for this chip) that stands for a
+second implementation, and not the test.
+
+**Not tried by anything but the board**: `sdhost.data`, and in `wifi.cho` everything after the chip's first
+answer. QEMU's Pi 4 has no chip, so there this code is compiled and never run.
+
+Step 17 is next: the firmware file read from the card and written into this memory, which needs Decision 1.

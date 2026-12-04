@@ -17,9 +17,11 @@ import base;
 // Two things the card's driver does not do, both because this controller is known to want them on the real board
 // and QEMU's model cannot say: a pause after every write (`us` microseconds, which the caller chooses: the reference
 // drivers wait two turns of the chip's clock), and its pins, which are the chip's and no one else's.
+// The board said the pause is needed at the slow clock (docs/wifi.md, section 10).
 //
 // Authority: `wl` is this controller's registers, the function word of GPIO 30 to 39 and the pull word of GPIO 32 to
-// 47, and nothing else. No data moves here yet: one command, its answer. Every wait is a bounded count.
+// 47, and nothing else. One command and its answer, or one command with up to 512 bytes of data one way, four
+// bytes at a time and no DMA. Every wait is a bounded count.
 
 // Where the controller is.
 fn at() -> [] int {
@@ -67,15 +69,10 @@ fn clear[&mw](wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe3
     return 0;
 }
 
-// The controller reset, the chip's side powered at 3.3 V on one data line, and the clock at `hz` or the nearest
-// below it that a power of two divides `from` to (`from` is the controller's own clock; when the firmware did not
-// say, 0, the largest divider is used, which is slow enough whatever it is). 0; else the step that failed.
-pub fn start[&f, &mw](cpu: &!f Cpu, wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), from: int, hz: int, us: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
-    put(cpu, wl, 0x2c, 1 << 24, us);
-    if clear(wl, 0x2c, 1 << 24, 1000000) != 0 {
-        return 1;
-    }
-    put(cpu, wl, 0x28, 0x0f00, us);
+// The clock to the chip at `hz` or the nearest below it that a power of two divides `from` to (`from` is the
+// controller's own clock; when the firmware did not say, 0, the largest divider is used, which is slow enough
+// whatever it is). 0, or 1 when the clock never became steady.
+pub fn clock[&f, &mw](cpu: &!f Cpu, wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), from: int, hz: int, us: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
     var n = 512;
     if from >= 800000 && hz > 0 {
         n = 1;
@@ -89,10 +86,30 @@ pub fn start[&f, &mw](cpu: &!f Cpu, wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe20
     while mmio_read32(wl, at() + 0x2c) & 2 == 0 {
         spins = spins + 1;
         if spins > 1000000 {
-            return 2;
+            return 1;
         }
     }
     put(cpu, wl, 0x2c, v | 4, us);
+    return 0;
+}
+
+// Four data lines on this side (bit 1 of +0x28): the chip is told first, by its own register.
+pub fn wide[&f, &mw](cpu: &!f Cpu, wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), us: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
+    return put(cpu, wl, 0x28, mmio_read32(wl, at() + 0x28) | 2, us);
+}
+
+// The controller reset, the chip's side powered at 3.3 V on one data line, and the clock at `hz` or the nearest
+// below it that a power of two divides `from` to (`from` is the controller's own clock; when the firmware did not
+// say, 0, the largest divider is used, which is slow enough whatever it is). 0; else the step that failed.
+pub fn start[&f, &mw](cpu: &!f Cpu, wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), from: int, hz: int, us: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
+    put(cpu, wl, 0x2c, 1 << 24, us);
+    if clear(wl, 0x2c, 1 << 24, 1000000) != 0 {
+        return 1;
+    }
+    put(cpu, wl, 0x28, 0x0f00, us);
+    if clock(cpu, wl, from, hz, us) != 0 {
+        return 2;
+    }
     put(cpu, wl, 0x34, 0xffffffff, us);
     put(cpu, wl, 0x38, 0, us);
     put(cpu, wl, 0x30, 0xffffffff, us);
@@ -144,4 +161,77 @@ pub fn command[&f, &mw](cpu: &!f Cpu, wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe
 // The answer to the last command: its 32 bits.
 pub fn answer[&mw](wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")) -> [mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
     return mmio_read32(wl, at() + 0x10);
+}
+
+// What has happened, waited for: one of `mask`, or an error. What was read, or 0 if nothing came.
+fn happened[&mw](wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), mask: int, turns: int) -> [mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
+    var spins = 0;
+    while spins <= turns {
+        let got = mmio_read32(wl, at() + 0x30);
+        if got & (mask | 0x8000) != 0 {
+            return got;
+        }
+        spins = spins + 1;
+    }
+    return 0;
+}
+
+// After data went wrong: the data's part of the controller reset, and what has happened forgotten.
+fn again[&f, &mw](cpu: &!f Cpu, wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), us: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
+    put(cpu, wl, 0x2c, mmio_read32(wl, at() + 0x2c) | 1 << 26, us);
+    clear(wl, 0x2c, 1 << 26, 1000000);
+    return put(cpu, wl, 0x30, 0xffffffff, us);
+}
+
+// One command that moves `n` bytes (a multiple of 4, at most 512) as one block: from the chip into `buf` at `from`,
+// or, when `write`, from there to the chip. `code` is register +0x0c for it without the direction, which is added
+// here. 0; 1 to 4 as `command` says; 5 when the data never came or went; 6 when it came or went wrong; 7 when what
+// was asked does not fit `buf`.
+pub fn data[&f, &mw, &b](cpu: &!f Cpu, wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), write: bool, code: int, arg: int, buf: &!b [byte], from: int, n: int, us: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
+    if n < 4 || n > 512 || n % 4 != 0 || from < 0 || from + n > len(buf) {
+        return 7;
+    }
+    put(cpu, wl, 0x04, 1 << 16 | n, us);
+    var c = code | 1 << 21;
+    var want = 0x10;
+    if !write {
+        c = c | 0x10;
+        want = 0x20;
+    }
+    let r = command(cpu, wl, c, arg, us);
+    if r != 0 {
+        return r;
+    }
+    var got = happened(wl, want, 50000000);
+    if got == 0 || got & 0x8000 != 0 {
+        again(cpu, wl, us);
+        if got == 0 {
+            return 5;
+        }
+        return 6;
+    }
+    put(cpu, wl, 0x30, want, us);
+    var i = 0;
+    while i < n {
+        if write {
+            mmio_write32(wl, at() + 0x20, int_of(buf[from + i]) | int_of(buf[from + i + 1]) << 8 | int_of(buf[from + i + 2]) << 16 | int_of(buf[from + i + 3]) << 24);
+        } else {
+            let w = mmio_read32(wl, at() + 0x20);
+            buf[from + i] = byte_of(w & 255);
+            buf[from + i + 1] = byte_of(w >> 8 & 255);
+            buf[from + i + 2] = byte_of(w >> 16 & 255);
+            buf[from + i + 3] = byte_of(w >> 24 & 255);
+        }
+        i = i + 4;
+    }
+    got = happened(wl, 2, 50000000);
+    if got == 0 || got & 0x8000 != 0 {
+        again(cpu, wl, us);
+        if got == 0 {
+            return 5;
+        }
+        return 6;
+    }
+    put(cpu, wl, 0x30, 2, us);
+    return 0;
 }

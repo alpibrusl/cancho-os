@@ -1,0 +1,58 @@
+import std.test;
+import wl_rom;
+
+// A table written by hand from the published layout of these tables (a first word about a core is maker, core and
+// class; an address is the high twenty bits with its kind in bits 6 and 7). The real chip's own table is the second
+// test below, as the board gave it.
+fn test_a_table_written_by_hand() -> [] int {
+    region r {
+        let m = alloc_slice[r](8, 0);
+        // the common core 0x800 at 0x18000000, wrapper 0x18100000
+        test.assert_eq(wl_rom.word(0x4bf80001, m), 0);
+        test.assert_eq(wl_rom.word(0x2a004201, m), 0);
+        test.assert_eq(wl_rom.word(0x18000005, m), 0);
+        test.assert_eq(wl_rom.word(0x18100085, m), 0);
+        // the processor 0x83e at 0x18002000, wrapper 0x18102000; a second address of its own is not taken
+        test.assert_eq(wl_rom.word(0x4bf83e01, m), 0);
+        test.assert_eq(wl_rom.word(0x07004211, m), 0);
+        test.assert_eq(wl_rom.word(0x18002005, m), 0);
+        test.assert_eq(wl_rom.word(0x18003005, m), 0);
+        test.assert_eq(wl_rom.word(0x18102085, m), 0);
+        // the SDIO core 0x829 at 0x18005000
+        test.assert_eq(wl_rom.word(0x4bf82901, m), 0);
+        test.assert_eq(wl_rom.word(0x15004211, m), 0);
+        test.assert_eq(wl_rom.word(0x18005005, m), 0);
+        test.assert_eq(wl_rom.word(0x18105085, m), 0);
+        test.assert_eq(wl_rom.word(0x0000000f, m), 1);
+        test.assert_eq(m[1], 0x18000000);
+        test.assert_eq(m[2], 0x83e);
+        test.assert_eq(m[3], 0x18002000);
+        test.assert_eq(m[4], 0x18102000);
+        test.assert_eq(m[5], 0x18005000);
+    }
+    return 0;
+}
+
+fn test_a_first_word_alone_names_no_core() -> [] int {
+    region r {
+        let m = alloc_slice[r](8, 0);
+        // a word of kind 1 followed by an address: the address belongs to no core
+        test.assert_eq(wl_rom.word(0x4bf80001, m), 0);
+        test.assert_eq(wl_rom.word(0x18000005, m), 0);
+        test.assert_eq(m[1], 0);
+        // the end, straight after a first word, is still the end
+        test.assert_eq(wl_rom.word(0x4bf80001, m), 0);
+        test.assert_eq(wl_rom.word(15, m), 1);
+        // a state too short changes nothing
+        let s = alloc_slice[r](7, 0);
+        test.assert_eq(wl_rom.word(15, s), 0 - 1);
+        // every low byte, and a negative word: nothing traps
+        var w = 0;
+        while w < 256 {
+            wl_rom.word(w, m);
+            wl_rom.word(0 - w * 16777216 - 1, m);
+            w = w + 1;
+        }
+    }
+    return 0;
+}

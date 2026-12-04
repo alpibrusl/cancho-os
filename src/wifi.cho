@@ -7,8 +7,9 @@ import network;
 import sdhost;
 import sdio;
 import wl_plane;
+import wl_rom;
 
-// wifi.cho -- the Pi 4's Wi-Fi chip, as far as it has been brought up (docs/wifi.md, steps 14 and 15): the order of
+// wifi.cho -- the Pi 4's Wi-Fi chip, as far as it has been brought up (docs/wifi.md, steps 14 to 16): the order of
 // things, and what is said at the console. The controller is `sdhost`'s; the numbers are `sdio`'s and `wl_plane`'s,
 // which hold nothing and were tested on another machine.
 //
@@ -16,7 +17,9 @@ import wl_plane;
 // slow clock, the chip asked whether it is there (CMD5) and at which voltages, given an address and chosen (CMD3,
 // CMD7), its first function turned on, its own clock asked for, and its identity read one byte at a time through the
 // window: no data line is used. `wifi fast` is the same with no pause after a register write, to learn whether this
-// controller needs one. Nothing is loaded into the chip and nothing is sent: it changes the pins and the controller.
+// controller needs one. Then (step 16) four data lines and the fast clock, the chip's table of cores, its processor
+// stopped, its memory sized, and 4 KB written at the memory's start and read back. No firmware is loaded and nothing
+// is sent: it changes the pins, the controller, and the first 4 KB of a memory whose processor it has stopped.
 
 fn hex8[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], v: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
     var i = 7;
@@ -92,6 +95,265 @@ fn identity[&f, &mw](cpu: &!f Cpu, wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe200
         i = i + 1;
     }
     return id;
+}
+
+// The window put over the 32 KB that hold `addr`. 0, or 1.
+fn window[&f, &mw](cpu: &!f Cpu, wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), addr: int, us: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
+    var i = 0;
+    while i < 3 {
+        if byte(cpu, wl, true, 1, 0x1000a + i, wl_plane.window_byte(addr, i), us) < 0 {
+            return 1;
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
+// `n` bytes (a multiple of 4, at most 64) at `addr` of the chip's inner bus, which the window is over: read into
+// `buf` at `from`, or written from there. 0, or what `sdhost.data` says.
+fn span[&f, &mw, &b](cpu: &!f Cpu, wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), write: bool, addr: int, buf: &!b [byte], from: int, n: int, us: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
+    if n > 64 {
+        return 7;
+    }
+    let arg = sdio.cmd53(write, 1, false, true, wl_plane.offset(addr, true), n);
+    if arg < 0 {
+        return 7;
+    }
+    return sdhost.data(cpu, wl, write, 0x351a0000, arg, buf, from, n, us);
+}
+
+// One word of the inner bus read (the window is over it). The word, or -1.
+fn get[&f, &mw, &b](cpu: &!f Cpu, wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), addr: int, t: &!b [byte], us: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
+    if span(cpu, wl, false, addr, t, 0, 4, us) != 0 {
+        return 0 - 1;
+    }
+    return int_of(t[0]) | int_of(t[1]) << 8 | int_of(t[2]) << 16 | int_of(t[3]) << 24;
+}
+
+// One word written. 0, or 1.
+fn set[&f, &mw, &b](cpu: &!f Cpu, wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), addr: int, v: int, t: &!b [byte], us: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
+    t[0] = byte_of(v & 255);
+    t[1] = byte_of(v >> 8 & 255);
+    t[2] = byte_of(v >> 16 & 255);
+    t[3] = byte_of(v >> 24 & 255);
+    if span(cpu, wl, true, addr, t, 0, 4, us) != 0 {
+        return 1;
+    }
+    return 0;
+}
+
+// Data: the chip told to use four lines (register 7 of function 0), this side too, the clock at 25 MHz, and a block
+// of function 1 said to be 64 bytes (registers 0x110 and 0x111). 0, or the step that failed.
+fn faster[&f, &mw](cpu: &!f Cpu, wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), from: int, us: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
+    if byte(cpu, wl, true, 0, 7, 2, us) < 0 {
+        return 1;
+    }
+    sdhost.wide(cpu, wl, us);
+    if sdhost.clock(cpu, wl, from, 25000000, us) != 0 {
+        return 2;
+    }
+    if byte(cpu, wl, true, 0, 0x110, 64, 0) < 0 || byte(cpu, wl, true, 0, 0x111, 0, 0) < 0 {
+        return 3;
+    }
+    return 0;
+}
+
+// The chip's table of cores read (its address is the word at 0xfc of the common core), into `m` as `wl_rom` keeps
+// it. 0, or the step that failed.
+fn cores[&f, &mw, &b, &m](cpu: &!f Cpu, wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), t: &!b [byte], m: &!m [int]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
+    if window(cpu, wl, 0x18000000, 0) != 0 {
+        return 1;
+    }
+    let rom = get(cpu, wl, 0x180000fc, t, 0);
+    if rom < 0 || rom % 4 != 0 || window(cpu, wl, rom, 0) != 0 {
+        return 2;
+    }
+    var i = 0;
+    while i < 576 && wl_plane.same_window(rom, rom + i * 4) {
+        let w = get(cpu, wl, rom + i * 4, t, 0);
+        if w < 0 {
+            return 3;
+        }
+        if wl_rom.word(w, m) != 0 {
+            return 0;
+        }
+        i = i + 1;
+    }
+    return 4;
+}
+
+// The processor stopped and held (docs/wifi.md step 4's five writes, with 0x20, "do not run", before and after).
+// 0, or 1 plus the write that failed.
+fn halt[&f, &mw, &b, &m](cpu: &!f Cpu, wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), wrapper: int, t: &!b [byte], st: &!m [int]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
+    if window(cpu, wl, wrapper, 0) != 0 {
+        return 1;
+    }
+    var i = 0;
+    while wl_plane.core_step(i, 0x20, 0x20, st) == 1 {
+        let reg = wrapper + st[0];
+        var tries = 0;
+        var ok = false;
+        while !ok && tries < 1000 {
+            if st[2] != 1 || tries == 0 {
+                if set(cpu, wl, reg, st[1], t, 0) != 0 {
+                    return 2 + i;
+                }
+            }
+            let now = get(cpu, wl, reg, t, 0);
+            if now < 0 {
+                return 2 + i;
+            }
+            ok = st[2] == 0 || st[2] == 1 && now & 1 == 1 || st[2] == 2 && now & 1 == 0;
+            tries = tries + 1;
+        }
+        if !ok {
+            return 2 + i;
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
+// The processor's memory: its size from its banks (0, or the bytes), as the processor's own registers say.
+fn memory[&f, &mw, &b](cpu: &!f Cpu, wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), regs: int, t: &!b [byte]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
+    if window(cpu, wl, regs, 0) != 0 {
+        return 0;
+    }
+    let cap = get(cpu, wl, regs + 4, t, 0);
+    if cap < 0 {
+        return 0;
+    }
+    let banks = wl_plane.bank_count(cap);
+    var size = 0;
+    var i = 0;
+    while i < banks {
+        if set(cpu, wl, regs + 0x40, i, t, 0) != 0 {
+            return 0;
+        }
+        let info = get(cpu, wl, regs + 0x44, t, 0);
+        if info < 0 {
+            return 0;
+        }
+        size = size + wl_plane.bank_bytes(info);
+        i = i + 1;
+    }
+    return size;
+}
+
+// 4,096 bytes written at `addr` and read back, 64 at a time. 0 when every byte came back as written; 1 when a
+// write failed, 2 a read, 3 when a byte differed.
+fn tried[&f, &mw, &b](cpu: &!f Cpu, wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), addr: int, buf: &!b [byte]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
+    if len(buf) < 8192 || window(cpu, wl, addr, 0) != 0 {
+        return 1;
+    }
+    var i = 0;
+    while i < 4096 {
+        buf[i] = byte_of((i * 7 + i / 256 + 3) % 256);
+        i = i + 1;
+    }
+    i = 0;
+    while i < 4096 {
+        if span(cpu, wl, true, addr + i, buf, i, 64, 0) != 0 {
+            return 1;
+        }
+        i = i + 64;
+    }
+    i = 0;
+    while i < 4096 {
+        if span(cpu, wl, false, addr + i, buf, 4096 + i, 64, 0) != 0 {
+            return 2;
+        }
+        i = i + 64;
+    }
+    i = 0;
+    while i < 4096 {
+        if int_of(buf[i]) != int_of(buf[4096 + i]) {
+            return 3;
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
+// Step 16: data lines, the table of cores, the processor stopped, its memory sized and tried. 0, or what stopped it,
+// which is said.
+fn inside[&f, &mc, &mw, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), k: &!s [int], from: int, us: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
+    var said = 0;
+    var step = 0;
+    var size = 0;
+    region r {
+        let buf = alloc_slice[r](8192, byte_of(0));
+        let t = alloc_slice[r](4, byte_of(0));
+        let m = alloc_slice[r](8, 0);
+        let st = alloc_slice[r](3, 0);
+        step = faster(cpu, wl, from, us);
+        if step != 0 {
+            said = 1;
+        }
+        if said == 0 {
+            step = cores(cpu, wl, t, m);
+            if step != 0 || m[3] == 0 || m[4] == 0 {
+                said = 2;
+            }
+        }
+        if said == 0 {
+            base.puts(con, k, "wifi: cores: common ");
+            hex8(con, k, m[1]);
+            base.puts(con, k, ", processor ");
+            base.put_hex(con, k, m[2]);
+            base.puts(con, k, " at ");
+            hex8(con, k, m[3]);
+            base.puts(con, k, " (reset at ");
+            hex8(con, k, m[4]);
+            base.puts(con, k, "), sdio ");
+            hex8(con, k, m[5]);
+            base.puts(con, k, "\r\n");
+            if m[2] != 0x83e {
+                said = 3;
+            }
+        }
+        if said == 0 {
+            step = halt(cpu, wl, m[4], t, st);
+            if step != 0 {
+                said = 4;
+            }
+        }
+        if said == 0 {
+            size = memory(cpu, wl, m[3], t);
+            if size < 8192 {
+                said = 5;
+            }
+        }
+        if said == 0 {
+            step = tried(cpu, wl, 0x198000, buf);
+            if step != 0 {
+                said = 6;
+            }
+        }
+    }
+    if said == 0 {
+        base.puts(con, k, "wifi: memory ");
+        base.put_dec(con, k, size / 1024);
+        base.puts(con, k, " KB, 4096 bytes written and read back\r\n");
+        return 0;
+    }
+    if said == 1 {
+        base.puts(con, k, "wifi: four data lines and the fast clock were not set, step ");
+    } else if said == 2 {
+        base.puts(con, k, "wifi: the chip's table of cores was not read, step ");
+    } else if said == 3 {
+        base.puts(con, k, "wifi: a processor this kernel does not know how to stop, step ");
+    } else if said == 4 {
+        base.puts(con, k, "wifi: the processor was not stopped, step ");
+    } else if said == 5 {
+        base.puts(con, k, "wifi: the processor's memory was not sized, bytes ");
+        step = size;
+    } else {
+        base.puts(con, k, "wifi: memory written and read back did not agree (1 write, 2 read, 3 a byte): ");
+    }
+    base.put_dec(con, k, step);
+    base.puts(con, k, "\r\n");
+    return 6 + said;
 }
 
 fn why[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], r: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
@@ -193,5 +455,5 @@ pub fn report[&f, &mc, &mw, &mf, &md, &s, &r](cpu: &!f Cpu, con: &!mc Mmio("0x90
     base.puts(con, k, " revision ");
     base.put_dec(con, k, id >> 16 & 15);
     base.puts(con, k, "\r\n");
-    return 0;
+    return inside(cpu, con, wl, k, from, us);
 }
