@@ -65,11 +65,11 @@ modules, and its command is a function of its own module, called from `network.n
 | module | holds | what it does | tested |
 |---|---|---|---|
 | `sdio.cho` | nothing (pure) | the arguments of CMD52 and CMD53, what an R5 answer means, the registers of function 0 | on the host |
-| `wl_plane.cho` | nothing (pure) | the chip's inner bus: which window an address is in, the clock register's bits, the steps that halt and start a core, the size of the chip's memory from its bank registers, the NVRAM text packed and its length word | on the host |
-| `wl_frame.cho` | nothing (pure) | the frames to and from the firmware: the 12-byte SDPCM header and its credit rule, the 16-byte command header, a named variable, the 4-byte data header, an event taken apart, the regulatory table cut into pieces, the scan request and one scan result | on the host |
-| `wl_join.cho` | nothing (pure) | the list of commands that joins a WPA2 network, and what a sequence of events means: joined, wrong passphrase, no such network, lost | on the host |
+| `cyw43_plane.cho` | nothing (pure) | the chip's inner bus: which window an address is in, the clock register's bits, the steps that halt and start a core, the size of the chip's memory from its bank registers, the NVRAM text packed and its length word | on the host |
+| `cyw43_frame.cho` | nothing (pure) | the frames to and from the firmware: the 12-byte SDPCM header and its credit rule, the 16-byte command header, a named variable, the 4-byte data header, an event taken apart, the regulatory table cut into pieces, the scan request and one scan result | on the host |
+| `cyw43_join.cho` | nothing (pure) | the list of commands that joins a WPA2 network, and what a sequence of events means: joined, wrong passphrase, no such network, lost | on the host |
 | `sdhost.cho` | the new capability `wl` | the Arasan controller: reset, clock, one command, bytes in and out without DMA; every wait a bounded count | on the board only |
-| `wifi.cho` | `wl`, `pins`, `fw`, the heap | the order of everything: power, SDIO start, chip start, firmware in, commands, frames; `net wifi ...` | on the board only |
+| `cyw43.cho` | `wl`, `pins`, `fw`, the heap | the order of everything: power, SDIO start, chip start, firmware in, commands, frames; `net wifi ...` | on the board only |
 
 The split is the one `xhci_trb.cho` / `xhci_ring.cho` / `xhci.cho` already use: what can be wrong
 without a board is in modules that hold nothing, with tests whose vectors come from another
@@ -96,7 +96,7 @@ it; the kernel's authority, which is the record, has not changed by a line.)*
 ### 4.3 The firmware files
 
 Three files in the card's top directory, read with `files.get` into a heap buffer when Wi-Fi is first
-asked for, never built into the kernel image and never committed here. A script (`board/wifi-files.sh`)
+asked for, never built into the kernel image and never committed here. A script (`board/firmware.sh`)
 fetches them from RPi-Distro's `firmware-nonfree` at a pinned commit, checks each against a SHA-256
 written in the script, and puts the licence text beside them. The kernel checks nothing about their
 contents except their sizes: the chip either starts or does not.
@@ -118,14 +118,14 @@ reason. Circle makes the same choice of build.
 
 Wi-Fi is a third kind of link (`k[10] == 3`), not a variant of "the card": `link_send` and `link_recv`
 get a third arm, and what is under them stays as it is. Frames from the firmware that are events (its own
-ethertype `0x886c`) are taken out in `wifi.cho` before the network sees anything. One link at a time, as
+ethertype `0x886c`) are taken out in `cyw43.cho` before the network sees anything. One link at a time, as
 today: `net wifi join` while the Ethernet link is up is refused, and the other way round.
 
 *(Changed when it was built, 0.0.91, section 16. Wi-Fi is not a third kind of link: it is a second card under the
 link there was (`k[10] == 2`), told apart by where the card's registers are (`k[15]`, which for the chip is its
 controller's place). The network module asks "is the link a card?" in about twenty places, for the 14 bytes in front of
 a frame, for ARP, for DHCP; a third kind would have changed all of them, and a second card changes the two functions
-under them, `card_send` and `card_recv`. The events are taken out in `wlink.cho`, not `wifi.cho`, which the
+under them, `card_send` and `card_recv`. The events are taken out in `cyw43_link.cho`, not `cyw43.cho`, which the
 network module cannot import (it imports the network module). The command is `wifi join`, not `net wifi join`. And
 a join is not refused while the Ethernet link is up: it takes the link over, and `net eth` takes it back.)*
 
@@ -166,23 +166,23 @@ Three kinds. **H**: a pure module and its test; built and judged on the host, no
 the board; done means a named line on the console, seen and kept. **D**: a decision above.
 
 Every H step's vectors come from a second implementation: a Python script written from the published
-format (not from this repository's code), kept in `tests/wifi/`, in the way `tests/checklog.py` judges
+format (not from this repository's code), kept in `tests/cyw43/`, in the way `tests/checklog.py` judges
 the record.
 
 | # | kind | what | done when | needs |
 |---|---|---|---|---|
 | 1 | H | `sdio.cho`: CMD52 and CMD53 arguments (write, function, block mode, incrementing, address, count), R5 errors | the test's vectors match the Python packing for 20 cases, among them address `0x1ffff`, count 511, function 2 | — |
-| 2 | H | `wl_plane.cho`: window bytes for an address, the offset and 4-byte flag inside a window, the clock register's bits | vectors for addresses in three windows; `0x18000000` gives window bytes `00 00 18` | — |
-| 3 | H | `wl_plane.cho`: NVRAM text packed (comments, blank lines and CRs out; `key=value\0`; a final `\0`; padded to 4) and its length word `(~words << 16) \| words` | a made-up 12-line file packs to the bytes the Python gives; the length word of 100 words is `0xff9b0064` | 2 |
-| 4 | H | `wl_plane.cho`: the writes that halt a core and that start it, as a list of (address, value, wait-for) the driver will carry out; memory size from bank registers | the list for "halt the ARM core" equals the reference's order; three banks whose size field is `0x3f` give 1,572,864 bytes | 2 |
-| 5 | H | `wl_frame.cho`: SDPCM header written and read; the length check; the credit rule (send only while the sequence is not the window) | a header round-trips; a bad check is refused; sequence 255 then 0 | — |
-| 6 | H | `wl_frame.cho`: the command header, a get and a set, a named variable, an answer matched by its id, an error answer | bytes equal the Python's for `ver`, `cur_etheraddr`, `WLC_UP`; an answer with another id is "not mine" | 5 |
-| 7 | H | `wl_frame.cho`: a data frame wrapped and unwrapped, with a data offset that is not zero | an Ethernet frame comes back whole with offsets 0 and 2 | 5 |
-| 8 | H | `wl_frame.cho`: an event taken apart (ethertype `0x886c`, big-endian fields: type, status, reason, flags, address) | three events built by the Python give their fields; a frame of another ethertype is "not an event" | 7 |
-| 9 | H | `wl_frame.cho`: the regulatory table cut into pieces of 1,400 with the first and last marked | 2,676 bytes give two pieces with flags `0x1002` and `0x1004` | 6 |
-| 10 | H | `wl_join.cho`: the commands that join a WPA2 network, in order, each as (number or name, bytes) | the list for a name of 5 letters and a passphrase of 12 equals the Python's, written from the two references' order | 6 |
-| 11 | H | `wl_join.cho`: what events mean. Joined is the supplicant's event with status 6 and nothing less; "accepted, then thrown out" is a wrong passphrase | seven event sequences give joined, wrong passphrase, no such network, lost, still waiting | 8 |
-| 12 | H | `wl_frame.cho`: the scan request, and one scan result's name, channel and strength | a result built by the Python gives its three fields | 8 |
+| 2 | H | `cyw43_plane.cho`: window bytes for an address, the offset and 4-byte flag inside a window, the clock register's bits | vectors for addresses in three windows; `0x18000000` gives window bytes `00 00 18` | — |
+| 3 | H | `cyw43_plane.cho`: NVRAM text packed (comments, blank lines and CRs out; `key=value\0`; a final `\0`; padded to 4) and its length word `(~words << 16) \| words` | a made-up 12-line file packs to the bytes the Python gives; the length word of 100 words is `0xff9b0064` | 2 |
+| 4 | H | `cyw43_plane.cho`: the writes that halt a core and that start it, as a list of (address, value, wait-for) the driver will carry out; memory size from bank registers | the list for "halt the ARM core" equals the reference's order; three banks whose size field is `0x3f` give 1,572,864 bytes | 2 |
+| 5 | H | `cyw43_frame.cho`: SDPCM header written and read; the length check; the credit rule (send only while the sequence is not the window) | a header round-trips; a bad check is refused; sequence 255 then 0 | — |
+| 6 | H | `cyw43_frame.cho`: the command header, a get and a set, a named variable, an answer matched by its id, an error answer | bytes equal the Python's for `ver`, `cur_etheraddr`, `WLC_UP`; an answer with another id is "not mine" | 5 |
+| 7 | H | `cyw43_frame.cho`: a data frame wrapped and unwrapped, with a data offset that is not zero | an Ethernet frame comes back whole with offsets 0 and 2 | 5 |
+| 8 | H | `cyw43_frame.cho`: an event taken apart (ethertype `0x886c`, big-endian fields: type, status, reason, flags, address) | three events built by the Python give their fields; a frame of another ethertype is "not an event" | 7 |
+| 9 | H | `cyw43_frame.cho`: the regulatory table cut into pieces of 1,400 with the first and last marked | 2,676 bytes give two pieces with flags `0x1002` and `0x1004` | 6 |
+| 10 | H | `cyw43_join.cho`: the commands that join a WPA2 network, in order, each as (number or name, bytes) | the list for a name of 5 letters and a passphrase of 12 equals the Python's, written from the two references' order | 6 |
+| 11 | H | `cyw43_join.cho`: what events mean. Joined is the supplicant's event with status 6 and nothing less; "accepted, then thrown out" is a wrong passphrase | seven event sequences give joined, wrong passphrase, no such network, lost, still waiting | 8 |
+| 12 | H | `cyw43_frame.cho`: the scan request, and one scan result's name, channel and strength | a result built by the Python gives its three fields | 8 |
 | 13 | D | Decisions 1 and 2 | answered | — |
 | 14 | B | `wl`, the pins, `sdhost.cho`: reset, 400 kHz, CMD0, CMD5 | the console says `wifi: the chip answered, ocr <8 hex>`; if not, the state of line 129 is read and said | 1, 13 |
 | 15 | B | CMD3, CMD7, 25 MHz, four data lines, block sizes, function 1 on; the chip's identity read through the window | `wifi: chip 4345 revision 6` | 2, 14 |
@@ -236,7 +236,7 @@ section 2): the permissively licensed ones are followed, the GPL one is read for
 
 Not opened: 9front's copy of the driver (its server refuses automated reading), the Pi 4's schematic,
 the chip's data sheet. `drivers.md` names OpenBSD's `bwfm` as the reference; it was not read for this
-file and should be before `wifi.cho` is written, since it is the one named there.
+file and should be before `cyw43.cho` is written, since it is the one named there.
 
 ## 8. Faults other people met (read)
 
@@ -264,9 +264,9 @@ file and should be before `wifi.cho` is written, since it is the one named there
 
 ## 10. What the board said *(one Pi 4, 2026-12-04, 0.0.88 run from memory, the card untouched)*
 
-Steps 1 to 4 are in `src/sdio.cho` and `src/wl_plane.cho`, built by Forge's builder from requests and judged by
-tests it never saw (`tests/*_held*_test.cho`; `tests/wifi/oracle.py` makes both kinds). Steps 14 and 15 are
-`src/sdhost.cho` and `src/wifi.cho`, and `wifi` at the console:
+Steps 1 to 4 are in `src/sdio.cho` and `src/cyw43_plane.cho`, built by Forge's builder from requests and judged by
+tests it never saw (`tests/*_held*_test.cho`; `tests/cyw43/oracle.py` makes both kinds). Steps 14 and 15 are
+`src/sdhost.cho` and `src/cyw43.cho`, and `wifi` at the console:
 
 ```
 > wifi
@@ -311,25 +311,25 @@ wifi: memory 800 KB, 4096 bytes written and read back
 |---|---|
 | whether this controller moves data without DMA | it does: four data lines, 25 MHz, 64 bytes a command, each word through the data register. 8 KB a run, both ways, every byte compared |
 | the chip's memory size (800 KB by one source, computed by the others) | 800 KB, computed from the processor's own bank registers |
-| where the chip's cores are | read from the chip's own table (`src/wl_rom.cho`), not written into the kernel. Only the memory's first address, `0x198000`, is a number from the references |
+| where the chip's cores are | read from the chip's own table (`src/cyw43_rom.cho`), not written into the kernel. Only the memory's first address, `0x198000`, is a number from the references |
 | pauses at the fast clock | none are made after the clock is raised, and nothing failed in 12 runs |
 
 **What step 16 added that the plan of section 6 did not have.** The table of cores: the plan's step 4 gave the
-writes that stop a core and never said where the core is. `wl_rom.cho` reads the table a word at a time and holds
+writes that stop a core and never said where the core is. `cyw43_rom.cho` reads the table a word at a time and holds
 nothing; its test is a table written by hand from the published layout, by the same session that wrote the
 module, so it is the board's answer above (the addresses every reference names for this chip) that stands for a
 second implementation, and not the test.
 
-**Not tried by anything but the board**: `sdhost.data`, and in `wifi.cho` everything after the chip's first
+**Not tried by anything but the board**: `sdhost.data`, and in `cyw43.cho` everything after the chip's first
 answer. QEMU's Pi 4 has no chip, so there this code is compiled and never run.
 
 ## 12. Step 17 on the board *(the same Pi 4, 2026-12-04, 0.0.88 run from memory)*
 
 Decision 1 was answered by the owner on 2026-12-04: the minimal build, fetched by a script, not committed.
-`board/wifi-files.sh` fetches the firmware (7.45.241, 548,728 bytes), the settings and the regulatory table from
+`board/firmware.sh` fetches the firmware (7.45.241, 548,728 bytes), the settings and the regulatory table from
 RPi-Distro's `firmware-nonfree` at one commit and the licence from linux-firmware at one tag, and refuses a file
-whose SHA-256 is not the one it names. They went to the card over SSH with `board/put.sh` as `WIFI.BIN`,
-`WIFI.TXT`, `WIFI.CLM` and `WIFI.LIC`; the board's own `hash WIFI.BIN` gave the script's number.
+whose SHA-256 is not the one it names. They went to the card over SSH with `board/put.sh` as `CYW43455.BIN`,
+`CYW43455.TXT`, `CYW43455.CLM` and `CYW43455.LIC`; the board's own `hash CYW43455.BIN` gave the script's number.
 
 ```
 > wifi
@@ -344,7 +344,7 @@ and of the packed settings is read back from the chip and compared before the pr
 
 | was not known | what was seen |
 |---|---|
-| whether the minimal build starts with the Pi's settings file | it does, with the file as fetched and `wl_plane.nvram_pack`'s packing: 2,074 bytes of text become 1,744 |
+| whether the minimal build starts with the Pi's settings file | it does, with the file as fetched and `cyw43_plane.nvram_pack`'s packing: 2,074 bytes of text become 1,744 |
 | how long the firmware takes | under a tenth of a second from the processor's start to the second function ready |
 | the faults of section 8 (the second function too early, the length word) | not met, with the order of step 17 as written there |
 
@@ -367,7 +367,7 @@ wifi: address dc:a6:32:xx:xx:xx
 (The last three bytes are left out here, as this repository's rule about a board's addresses asks; the console
 says all six.) 12 of 12 runs gave both answers, on the first kernel sent for this step.
 
-`src/wl_frame.cho` is the module of steps 5 to 8, built by Forge's builder and judged by tests it never saw; this
+`src/cyw43_frame.cho` is the module of steps 5 to 8, built by Forge's builder and judged by tests it never saw; this
 is the first time its bytes met the firmware. A question is one frame through the second function (12 bytes of
 header, 16 of command, the name and room for the answer), and the answer is read as the references read a frame:
 its first 12 bytes, then the rest.
@@ -406,7 +406,7 @@ several channels, or twice, is said each time; nothing is put together yet).
 
 What is in the kernel for it: `frame` (one frame read, if one waits), `said` (any command, with contents of any
 length up to the buffer's, sent in pieces of 256 bytes), `asked` and `told` (a named setting read or set) and
-`radio` (this step) in `src/wifi.cho`. `src/wl_frame.cho` gained the builder's steps 9 and 12 (the table's pieces
+`radio` (this step) in `src/cyw43.cho`. `src/cyw43_frame.cho` gained the builder's steps 9 and 12 (the table's pieces
 and their 12 bytes; the scan's 72 bytes and when it is over), with the builder's tests and the held-out ones, and
 one function written by hand, `escan_name`, with its own test.
 
@@ -448,10 +448,10 @@ wifi: no such network
 (`wifi: a WPA2 passphrase has 8 to 63 characters`), once of once. The console's record of the four runs holds
 neither passphrase.
 
-What is in the kernel for it: `src/wl_join.cho` (the builder's steps 10 and 11, with its tests and the held-out
-ones), and in `src/wifi.cho` `typed` (the passphrase read from the serial line's own register: no echo, and it is
+What is in the kernel for it: `src/cyw43_join.cho` (the builder's steps 10 and 11, with its tests and the held-out
+ones), and in `src/cyw43.cho` `typed` (the passphrase read from the serial line's own register: no echo, and it is
 no line, so it is not recorded) and `joined` (the firmware asked whether it does the exchange, the passphrase asked
-for, the ten commands, the events read through `wl_join.join_next`). The passphrase is in three places for as long
+for, the ten commands, the events read through `cyw43_join.join_next`). The passphrase is in three places for as long
 as its command takes: where it is typed into, the command, and the frame; all three are written over when the
 command is answered, and where it is typed into again when the ten are done. `wifi join` does not scan.
 
@@ -535,13 +535,13 @@ not sized`, once; the next run got past it; not looked into. A passphrase of mor
 passphrase came` (the text given was not a passphrase); the kernel now says it was too long. And the chip is told
 not to sleep between beacons after a join (command 86), which the firmware's answer to is not looked at.
 
-What is in the kernel for it: `src/wlink.cho` (one frame read; one Ethernet frame sent behind 16 bytes of
+What is in the kernel for it: `src/cyw43_link.cho` (one frame read; one Ethernet frame sent behind 16 bytes of
 headers, or taken from behind them; an event that says the network is gone takes the link down), `sdhost.block`
 (the data transfer with no clock, since the network's path is lent none), and `wl` beside `bus` in about sixty
 signatures of `network.cho`, `ksys.cho`, `run.cho`, `loaded.cho` and `kernel.cho`.
 
 **What this does not show.** More than one join's worth: no hour of traffic (step 24), no restart and join again
-(step 23). What happens when the firmware will take no more frames (`wl_frame.may_send` says no and the frame is
+(step 23). What happens when the firmware will take no more frames (`cyw43_frame.may_send` says no and the frame is
 dropped; the number it will take is only learnt from frames that arrive, and no run reached it that this session
 saw). A frame longer than 2,048 bytes from the firmware is not read to its end. The network gone: the events that
 take the link down have met no firmware. The lease asked for again at half time. And still nothing but the board
@@ -621,3 +621,31 @@ still not known; it came on an idle link, and this hour was not idle. An idle ho
 
 At 16:43 the session tried `net` over a second SSH connection while put 6 was running; it got no answer (the
 board serves one connection) and put 6 was kept with an equal hash all the same.
+
+## 19. Names, and a board that is not a Pi 4 *(2026-12-04, 0.0.94; a renaming, nothing new measured)*
+
+Only one board has Wi-Fi here, and until this section everything about it was called "wifi" or "wl". That would
+have been wrong on the day a second board came, so the names now say what each thing is for.
+
+| what | named for | name |
+|---|---|---|
+| what a person types and reads | Wi-Fi, on any board | `wifi`, `wifi join <name>`, `wifi: ...` |
+| the driver and its pure parts | the chip family (CYW43xxx, a FullMAC chip spoken to in SDPCM and BCDC frames) | `src/cyw43.cho`, `cyw43_frame`, `cyw43_join`, `cyw43_plane`, `cyw43_rom`, `cyw43_link`; tests `tests/cyw43_*`, `tests/cyw43/oracle.py` |
+| the files on the card | the one chip they are for | `CYW43455.BIN`, `.TXT`, `.CLM`, `.LIC` (were `WIFI.*`) |
+| the script that fetches them | the board, which says which chips it has | `board/firmware.sh <board> <directory>` (was `wifi-files.sh`); `board/card.sh <board> <volume>` calls it for a new card |
+| the SD controller the chip is on, the SDIO commands | themselves | `sdhost.cho`, `sdio.cho`, as before |
+
+The sections above were written before the renaming; the names in them were changed with the files, so a line that
+says the board read `CYW43455.BIN` on a day before this one read a file then called `WIFI.BIN`. The requests and the
+runs of the builder kept in cancho-forge (`spike/feature/wifi/`) keep the old names: they are evidence of what was
+asked.
+
+**What is still the Pi 4's alone, and not named so.** `cyw43.cho` holds the pins (34 to 39), the power line reached
+through the mailbox and the controller's address, which are the board's and not the chip's; and `network.cho` says
+`the Pi 4's Wi-Fi`. A second board with the same family of chip (a Pi 3 B+, a Pi 5, a Zero 2 W) needs those cut out
+of `cyw43.cho` into a part of its own, its own case in `board/firmware.sh`, and its files beside these on the card. A
+board with another chip needs another driver under the same three commands. None of that is built, and no second
+board has been tried.
+
+**A card made before this** has `WIFI.*` and not `CYW43455.*`: 0.0.94 will say the card has no file it can use until
+they are put there again under the new names.
