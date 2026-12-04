@@ -670,6 +670,10 @@ jobs:
           done
           test "$(grep -c "^port [1-8]: empty" usb-devices.txt)" = 10
           test "$(grep -c "^ *port [0-9.]*: " usb-devices.txt)" = 28
+          # `usb trace` lists what was said to the controller: every command (line kind 3) answered with success
+          XHCI=1 USBDEV='-device usb-kbd' MACHINE=virt ./test.sh pci 'usb trace' > usb-trace.txt; cat usb-trace.txt
+          test "$(grep -c " ms: 3 1 " usb-trace.txt)" = 2
+          test "$(grep -c " ms: 3 " usb-trace.txt)" = 2
           # a Pi 3 has no such controller
           ./test.sh usb > usb-pi3.txt; cat usb-pi3.txt
           grep -q "^no xHCI on this board" usb-pi3.txt

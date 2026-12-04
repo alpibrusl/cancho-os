@@ -15,7 +15,7 @@ and one to write, so the system refuses five of its six requests, the record say
 [`docs/demo-injection.md`](docs/demo-injection.md); the typing is [`docs/demo/injection.py`](docs/demo/injection.py).
 An earlier recording shows three programs failing alone: [`docs/demo/pi4-programs.mp4`](docs/demo/pi4-programs.mp4).*
 
-## Where it stands (0.0.96, 2026-12-04)
+## Where it stands (0.0.97, 2026-12-04)
 
 **On a real Raspberry Pi 4** (one board, one card):
 
@@ -28,8 +28,8 @@ An earlier recording shows three programs failing alone: [`docs/demo/pi4-program
 - takes a new kernel over SSH and restarts into it, and has built its own kernel once;
 - runs each program in a block of memory of its own: one that traps or runs out of memory ends alone;
 - runs a model's loop that reads and writes only what its line was lent (the recording above);
-- finds its own USB controller behind the PCIe bridge and lists its ports. It speaks to no USB device yet
-  ([`docs/usb.md`](docs/usb.md));
+- names what is plugged into its USB sockets, through hubs: the arms' two serial adapters, two cameras and a
+  keyboard, in a second and a half. It does nothing with them yet ([`docs/usb.md`](docs/usb.md));
 - reads two real SO-101 arms through a second board. It cannot move them.
 
 **In QEMU, on every change**, all of that, and:
@@ -51,7 +51,7 @@ An earlier recording shows three programs failing alone: [`docs/demo/pi4-program
 properties that can be failed. The injection suite holds fourteen checks of fourteen in QEMU; the comparison with
 another system has not been made.
 
-**Not yet:** moving a servo, budgets for what a key spends, one key lending to another, a USB device spoken to, a Wi-Fi board that joins again by itself, more than one
+**Not yet:** moving a servo, budgets for what a key spends, one key lending to another, a serial line over USB, a Wi-Fi board that joins again by itself, more than one
 core, a fallback from a kernel that arrives whole and does not
 boot, and the Pi 5, whose code is written and has never run ([`docs/pi5.md`](docs/pi5.md)). The models in the tests
 are scripts. cancho-ssh has been read by nobody but its author: for a network you trust.
