@@ -108,7 +108,8 @@ it, and a design that raises it should have to say why.
 ## 6. Order
 
 1. A, and the documents and the demonstration with it: the smallest change, and it removes the ask most often met.
-2. D: `runs` and `undo run`, with `undo:` as a grant. Reporting needs it, and so does every later step.
+2. D: `runs` and `undo run`, with `undo:` as a grant. Reporting needs it, and so does every later step. Built in
+   0.0.88: docs/runs.md.
 3. B and C: `answer:` and the supervisor program.
 4. F (#110), then E (#111).
 
