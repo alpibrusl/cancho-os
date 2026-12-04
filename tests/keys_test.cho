@@ -1,4 +1,5 @@
 import std.test;
+import clock;
 import keys;
 
 // `keys` with no disk under it. The three keys are made by `ssh-keygen -t ed25519` for these tests and are
@@ -478,6 +479,30 @@ fn test_a_listen_grant_names_one_port_and_nothing_else() -> [] int {
 // An `own:` word names a directory whose files a program changes in place (docs/own-files.md). On an agent's line it is that
 // agent's, and gives reading and writing under it as well; every line's `own:` words, an owner's too, are what `own_lines`
 // gathers for an owner and the console. It never names the top, `OLD`, or a file the kernel keeps.
+fn test_an_undo_word_lends_putting_back_and_no_reading_or_writing() -> [] int {
+    region a {
+        let gr = alloc_slice[a](keys.grant_room(), 0);
+        let line = "undo:WORK read:DOCS undo:";
+        test.assert(keys.grant(line, 0, 9, gr));
+        test.assert(keys.grant(line, 10, 19, gr));
+        // `undo:` with nothing after it grants nothing
+        test.assert(!keys.grant(line, 20, 25, gr));
+        test.assert_eq(gr[0], 2);
+        test.assert(keys.undoes(gr, "WORK/A.TXT"));
+        test.assert(keys.undoes(gr, "/work/sub/A.TXT"));
+        test.assert(keys.undoes(gr, "WORK"));
+        test.assert(!keys.undoes(gr, "WORKS/A.TXT"));
+        test.assert(!keys.undoes(gr, "DOCS/A.TXT"));
+        test.assert(!keys.undoes(gr, "TOP.TXT"));
+        // it is not a way to read or to write
+        test.assert(!keys.covers(gr, 1, "WORK/A.TXT"));
+        test.assert(!keys.covers(gr, 2, "WORK/A.TXT"));
+        test.assert(!keys.reaches(gr, "WORK"));
+        test.assert(keys.covers(gr, 1, "DOCS/A.TXT"));
+    }
+    return 0;
+}
+
 fn test_an_own_word_names_a_directory_changed_in_place_and_nothing_kept() -> [] int {
     region a {
         let key = alloc_slice[a](32, byte_of(0));
@@ -543,6 +568,73 @@ fn test_an_own_word_names_a_directory_changed_in_place_and_nothing_kept() -> [] 
             test.assert_eq(keys.own_lines(line, n, gr), 0);
             i = i + 1;
         }
+    }
+    return 0;
+}
+
+fn test_an_answer_word_lends_one_kind_of_answer_under_one_path() -> [] int {
+    region a {
+        let gr = alloc_slice[a](keys.grant_room(), 0);
+        let line = "answer:undo:WORK answer:purge:WORK/OLD answer:install: answer:all:WORK answer:undo";
+        test.assert(keys.grant(line, 0, 16, gr));
+        test.assert(keys.grant(line, 17, 38, gr));
+        // no path, a kind there is not, no kind
+        test.assert(!keys.grant(line, 39, 54, gr));
+        test.assert(!keys.grant(line, 55, 70, gr));
+        test.assert(!keys.grant(line, 71, 82, gr));
+        test.assert_eq(gr[0], 2);
+        test.assert(keys.answers_any(gr));
+        // 1 `purge`, 2 `undo`, 3 `install`, as the asks number them
+        test.assert(keys.answers(gr, 2, "WORK/A.TXT"));
+        test.assert(keys.answers(gr, 2, "/work/SUB/A.TXT"));
+        test.assert(!keys.answers(gr, 2, "WORKS/A.TXT"));
+        test.assert(!keys.answers(gr, 2, "TOP.TXT"));
+        test.assert(!keys.answers(gr, 1, "WORK/A.TXT"));
+        test.assert(keys.answers(gr, 1, "WORK/OLD/A.TXT"));
+        test.assert(!keys.answers(gr, 3, "WORK/A.TXT"));
+        test.assert(!keys.answers(gr, 0, "WORK/A.TXT"));
+        test.assert(!keys.answers(gr, 4, "WORK/A.TXT"));
+        // it is not a way to read, to write, or to put a run back
+        test.assert(!keys.covers(gr, 1, "WORK/A.TXT"));
+        test.assert(!keys.covers(gr, 2, "WORK/A.TXT"));
+        test.assert(!keys.undoes(gr, "WORK/A.TXT"));
+        test.assert(!keys.reaches(gr, "WORK"));
+    }
+    return 0;
+}
+
+fn test_a_program_is_lent_an_answer_by_a_line_that_names_it() -> [] int {
+    region a {
+        let gr = alloc_slice[a](keys.grant_room(), 0);
+        let name = alloc_slice[a](12, byte_of(0));
+        let key = alloc_slice[a](32, byte_of(0));
+        let file = "# who answers\nprogram WIDE.ELF read:WORK write:WORK answer:undo:WORK\nprogram DIR/G.ELF answer:undo:WORK\nprogram NOTES.TXT answer:undo:WORK\nprogram GUARD.ELF read:WORK read:DOCS answer:undo:WORK the first that covers\r\nprogram LATER.ELF answer:undo:WORK answer:purge:WORK\nprogram DAY.ELF answer:install:BUILD until:2026-12-31\n";
+        // a line that lends writing lends nothing; a name with a directory, or that is no program file, is none
+        test.assert_eq(keys.supervisor(file, len(file), 2, "WORK/A.TXT", name, gr, 0), 9);
+        test.assert_eq(int_of(name[0]), 'G');
+        test.assert_eq(int_of(name[8]), 'F');
+        // what it may read to decide: its `read:` words, and no answer of its own to hold
+        test.assert_eq(gr[0], 2);
+        test.assert(keys.covers(gr, 1, "WORK/A.TXT"));
+        test.assert(keys.covers(gr, 1, "DOCS/A.TXT"));
+        test.assert(!keys.covers(gr, 2, "WORK/A.TXT"));
+        test.assert(!keys.covers(gr, 1, "TOP.TXT"));
+        test.assert(!keys.answers_any(gr));
+        // another kind: the next line that covers it; a path no line covers: none
+        test.assert_eq(keys.supervisor(file, len(file), 1, "WORK/A.TXT", name, gr, 0), 9);
+        test.assert_eq(int_of(name[0]), 'L');
+        test.assert_eq(gr[0], 0);
+        test.assert_eq(keys.supervisor(file, len(file), 2, "TOP.TXT", name, gr, 0), 0);
+        // a line that ends on a day: not when the board has no date, not after it, and before it yes
+        test.assert_eq(keys.supervisor(file, len(file), 3, "BUILD/K.IMG", name, gr, 0), 0);
+        test.assert_eq(keys.supervisor(file, len(file), 3, "BUILD/K.IMG", name, gr, clock.day_start(2027, 1, 1)), 0);
+        test.assert_eq(keys.supervisor(file, len(file), 3, "BUILD/K.IMG", name, gr, clock.day_start(2026, 12, 4)), 7);
+        // a `program` line is not a key, and is not a line that could not be read
+        test.assert_eq(keys.line(file, 14, 68, key), 0);
+        // room too small for a name or for grants: nothing, and no trap
+        test.assert_eq(keys.supervisor(file, len(file), 2, "WORK/A.TXT", name[0..4], gr, 0), 0);
+        test.assert_eq(keys.supervisor(file, len(file), 2, "WORK/A.TXT", name, gr[0..8], 0), 0);
+        test.assert_eq(keys.supervisor(file, len(file) + 1, 2, "WORK/A.TXT", name, gr, 0), 0);
     }
     return 0;
 }

@@ -141,14 +141,15 @@ and (until [`update.md`](update.md) removed it) the port-23 shell asked nobody a
   nothing takes effect that the record does not have:
 
   ```
-  <number> <ticks> <who> <role> <action> <target> <from> <version> <bytes> <contents> <chain>
+  <number> <ticks> <who> <role> <action> <target> <from> <version> <bytes> <contents> [<run>] <chain>
   3 809 key:da8e761b716a82a8 owner write O.TXT - - 20 8b318dc7f66b... 5942da9fc95a...
   ```
 
   `who` is `console`, `kernel` (the host key, written by the kernel itself), or `key:` and the
   first 16 hex digits of the SHA-256 fingerprint `ssh-keygen -l` shows for the key that logged in.
   `contents` is the SHA-256 of what was written; `chain` is the SHA-256 of the line before's chain and
-  this line. `ticks` is how long the machine had been running: there is still no time of day.
+  this line. `run`, since 0.0.88, is the program that caused the line and its run (`agent:57`, docs/runs.md),
+  or `-`; lines from before have no such field. `ticks` is how long the machine had been running: there is still no time of day.
 - **The kernel checks it and so can anything else.** `record` walks the file and says how many lines it
   has and the first that does not follow from the one before. `tests/checklog.py` does the same with
   Python's `hashlib` and nothing of ours. While a line does not follow, changes are taken at the console
@@ -202,6 +203,9 @@ agent ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI... read:DOCS write:WORK/OUT the buil
   `/` is the whole disk. `write` is `read` too. The first word that is not one of those ends them, and the rest of
   the line is for people. Four grants a key, a path of 62 bytes at most. A key with no `agent` line is granted
   nothing, and one that is also an owner's is an owner's.
+- **Two words lend something that is neither reading nor writing**: `undo:<path>` (docs/runs.md) and
+  `answer:<kind>:<path>` (docs/answers.md). A line that begins `program NAME.ELF` in place of a role and a key lends
+  an answer to a program file.
 - **An agent runs the tools and nothing else**: `hash`, `peek`, `seek`, `list`, `write`, `replace`, `move`, and
   `help` and `about`. Every command of the shell's own is refused it, the ones that only read too (`ls`, `cat`):
   they do not ask about grants, and the tools do.

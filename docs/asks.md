@@ -4,6 +4,9 @@
 > written before the code; section 6 is what was measured. The first
 > slice of #109 (epic #105). Not the signed token of #59: who may say yes is, here, an owner's key the board knows or
 > the console. The design keeps that one question apart so that a token can answer it later.
+>
+> **Since 0.0.89 an answer can be lent** to an agent's key or to a program (`answer:<kind>:<path>`,
+> docs/answers.md): where this document says "an owner", read "an owner, or whoever was lent that answer".
 
 ## 1. What there is today
 
@@ -36,7 +39,8 @@ could have said yes.
 | `undo <line>` (docs/undo.md) | an agent's key | an owner's key or the console (they still need no ask) |
 | `install <path> <sha256>` (docs/build.md, section 9; since 0.0.76) | an agent's key | an owner's key or the console (they still need no ask) |
 
-| `take <number> <path>` (docs/agent-write.md; since 0.0.82) | made by the kernel for a model's write under a person's key, never typed first; run by the key that asked | — |
+
+(`take`, a model's write held for a yes, was asked from 0.0.82 to 0.0.84; its code was removed in 0.0.89.)
 
 They run, once the yes is there, as the line would at the console, and the record's lines for what they change carry the
 asker's key and role. Nothing else is askable yet: a line of any other kind typed by an agent's key is refused as

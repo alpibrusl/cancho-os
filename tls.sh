@@ -116,7 +116,7 @@ say 'net up'
 say 'net ssh on' 4
 as "$OWNER" nodate fetch "$(url $((PORT + 4)) hello.txt)" --roots ROOTS/CA.PEM
 M="https://10.0.0.1:$((PORT + 8))/v1/messages"; N="https://10.0.0.1:$((PORT + 9))/v1/messages"; Q="What is in HELLO.TXT?"
-as_in "$OWNER" m-nodate "$W/apikey" agent "$N" --roots ROOTS/CA.PEM --key-in reads "$Q"
+as_in "$OWNER" m-nodate "$W/apikey" agent --in . "$N" --roots ROOTS/CA.PEM --key-in reads "$Q"
 say "net time 10.0.0.1 $SNTP" 2
 as "$OWNER" noroots fetch "$(url $((PORT + 5)) hello.txt)" --roots ROOTS/NONE.PEM
 as "$OWNER" hello fetch "$(url "$PORT" hello.txt)" --roots ROOTS/CA.PEM
@@ -132,14 +132,14 @@ as "$OWNER" post-plain fetch "$(url $((PORT + 6)) plain)" --roots ROOTS/CA.PEM -
 as_in "$OWNER" post-badheader "$W/badheaders.in" fetch "$(url $((PORT + 7)) x)" --roots ROOTS/CA.PEM --post BODY.TXT --header-in
 as "$OWNER" post-nobody fetch "$(url $((PORT + 7)) x)" --roots ROOTS/CA.PEM --post NONE.TXT
 as "$OWNER" post-big fetch "$(url $((PORT + 7)) x)" --roots ROOTS/CA.PEM --post BIG.BIN
-as_in "$OWNER" m-reads "$W/apikey" agent "$M" --roots ROOTS/CA.PEM --key-in reads "$Q"
-as_in "$OWNER" m-text "$W/apikey" agent --format text "$M" --roots ROOTS/CA.PEM --key-in reads "$Q"
-as_in "$OWNER" m-wrongkey "$W/apikey2" agent "$M" --roots ROOTS/CA.PEM --key-in reads "$Q"
-as_in "$OWNER" m-declines "$W/apikey" agent "$M" --roots ROOTS/CA.PEM --key-in declines "$Q"
-as_in "$OWNER" m-ended "$W/apikey" agent "https://10.0.0.1:$((PORT + 1))/v1/messages" --roots ROOTS/CA.PEM --key-in reads "$Q"
-as_in "$OWNER" m-noroots "$W/apikey" agent "$N" --roots ROOTS/NONE.PEM --key-in reads "$Q"
-as "$OWNER" m-nokey agent "$N" --roots ROOTS/CA.PEM --key-in reads "$Q"
-as_in "$OWNER" m-usage "$W/apikey" agent "https://10.0.0.1:$((PORT + 9))/v2/other" --roots ROOTS/CA.PEM --key-in reads "$Q"
+as_in "$OWNER" m-reads "$W/apikey" agent --in . "$M" --roots ROOTS/CA.PEM --key-in reads "$Q"
+as_in "$OWNER" m-text "$W/apikey" agent --in . --format text "$M" --roots ROOTS/CA.PEM --key-in reads "$Q"
+as_in "$OWNER" m-wrongkey "$W/apikey2" agent --in . "$M" --roots ROOTS/CA.PEM --key-in reads "$Q"
+as_in "$OWNER" m-declines "$W/apikey" agent --in . "$M" --roots ROOTS/CA.PEM --key-in declines "$Q"
+as_in "$OWNER" m-ended "$W/apikey" agent --in . "https://10.0.0.1:$((PORT + 1))/v1/messages" --roots ROOTS/CA.PEM --key-in reads "$Q"
+as_in "$OWNER" m-noroots "$W/apikey" agent --in . "$N" --roots ROOTS/NONE.PEM --key-in reads "$Q"
+as "$OWNER" m-nokey agent --in . "$N" --roots ROOTS/CA.PEM --key-in reads "$Q"
+as_in "$OWNER" m-usage "$W/apikey" agent --in . "https://10.0.0.1:$((PORT + 9))/v2/other" --roots ROOTS/CA.PEM --key-in reads "$Q"
 as_in "$AGENT" m-agent "$W/apikey" agent "$M" --roots ROOTS/CA.PEM --key-in reads "$Q"
 as "$OWNER" log cat LOG.TXT
 exec 3>&-
@@ -285,8 +285,8 @@ try:
 except ValueError:
     a1, a2 = {}, {}
 told = open('docs/agent.md').read().split('```text\n')[1].split('\n```')[0]
-held('m-reads: its body is a Messages request: the system text of docs/agent.md at the top, one user message, the three tools with input_schema, 4096 tokens',
-     a1.get('system') == told and a1.get('max_tokens') == 4096 and a1.get('model') == 'reads' and a1.get('messages') == [{'role': 'user', 'content': 'What is in HELLO.TXT?'}]
+held('m-reads: its body is a Messages request: the system text of docs/agent.md at the top with what the run was given, one user message, the three tools with input_schema, 4096 tokens',
+     a1.get('system') == told + '\n\nThis run was given: --in .. A file outside that is refused, whoever asks and however often.' and a1.get('max_tokens') == 4096 and a1.get('model') == 'reads' and a1.get('messages') == [{'role': 'user', 'content': 'What is in HELLO.TXT?'}]
      and [t.get('name') for t in a1.get('tools', [])] == ['read_file', 'list_files', 'search_files'] and all('input_schema' in t for t in a1.get('tools', [])), b1[:300])
 m2 = a2.get('messages', [])
 held('m-reads: the second carries the model\'s tool_use back (and nothing of its thinking), then the file\'s bytes in a tool_result for that id',

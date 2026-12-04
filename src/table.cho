@@ -80,12 +80,17 @@ pub fn handles_of(e: int) -> [] int {
 }
 
 pub fn entry_size() -> [] int {
-    return 16 + line_room() + 1 + kept() + keys.grant_room() + handle_room() + 15;
+    return 16 + line_room() + 1 + kept() + keys.grant_room() + handle_room() + 16;
 }
 
 // Where the entry's block is (an address) and, the next word, its size in bytes (docs/blocks.md, section 4).
 pub fn block_of(e: int) -> [] int {
     return key_of(e) + 4;
+}
+
+// The run this entry is in the record (docs/runs.md): the number of the line that began it, 0 while it has left none.
+pub fn run_of(e: int) -> [] int {
+    return block_of(e) + 2;
 }
 
 // How long a program's line may be in its entry: as long as a line over SSH (`rline`, 1,024 bytes), so that a line's
@@ -415,6 +420,8 @@ pub fn refusals_logged() -> [] int {
 // as `pathed` takes them; `want` 2 for a change, anything else for a reading. The same name refused again is counted
 // in its line, not written twice; past `refusals_logged()` different names, the rest are counted in one last line.
 // Kinds: 5 a reading refused, 6 a change refused, 8 the others; [1] is how many times.
+// `want` 9 is not a refusal: a name a model's loop read (docs/reach.md), kind 9, eight names of them and then one
+// line for the others (10), counted apart from the refusals.
 pub fn refuse[&hd, &r](h: &!hd [int], dir: int, name: &r [byte], want: int) -> [] int {
     let at = log_at();
     if at + 1 + connections_logged() * 68 > len(h) || h[at] < 0 || h[at] > connections_logged() {
@@ -427,12 +434,19 @@ pub fn refuse[&hd, &r](h: &!hd [int], dir: int, name: &r [byte], want: int) -> [
     if want == 2 {
         kind = 6;
     }
+    var rest = 8;
+    var most = refusals_logged();
+    if want == 9 {
+        kind = 9;
+        rest = 10;
+        most = 9;
+    }
     region r {
         let full = alloc_slice[r](1400, byte_of(0));
         var n = pathed(h, dir, name, full);
         // a tool asks for the lock of a file, or for its draft, before the file: the record names the file
-        let lock = ".lexsys-lock";
-        let draft = ".lexsys-tmp";
+        let lock = ".cancho-lock";
+        let draft = ".cancho-tmp";
         var cut = n > len(lock);
         var j = 0;
         while cut && j < len(lock) {
@@ -450,6 +464,27 @@ pub fn refuse[&hd, &r](h: &!hd [int], dir: int, name: &r [byte], want: int) -> [
         }
         if cut {
             n = n - len(draft);
+            // a draft is `.NAME.<hash>` under the file's directory: the record has NAME, the name that was asked
+            var ls = 0;
+            j = 0;
+            while j < n {
+                if int_of(full[j]) == 47 {
+                    ls = j + 1;
+                }
+                j = j + 1;
+            }
+            var m = n;
+            while m > ls && int_of(full[m - 1]) != 46 {
+                m = m - 1;
+            }
+            if m > ls + 2 && int_of(full[ls]) == 46 {
+                n = m - 2;
+                j = ls;
+                while j < n {
+                    full[j] = full[j + 1];
+                    j = j + 1;
+                }
+            }
         }
         if n > 60 {
             n = 60;
@@ -464,10 +499,10 @@ pub fn refuse[&hd, &r](h: &!hd [int], dir: int, name: &r [byte], want: int) -> [
         var i = 0;
         while i < h[at] && !found && n > from {
             let e = at + 1 + i * 68;
-            if h[e] == 8 {
+            if h[e] == rest {
                 others = e;
             }
-            if h[e] == 5 || h[e] == 6 || h[e] == 8 {
+            if rest == 8 && (h[e] == 5 || h[e] == 6 || h[e] == 8) || rest == 10 && (h[e] == 9 || h[e] == 10) {
                 held = held + 1;
             }
             if h[e] == kind && h[e + 3] == n - from {
@@ -493,8 +528,8 @@ pub fn refuse[&hd, &r](h: &!hd [int], dir: int, name: &r [byte], want: int) -> [
                 h[e + 1] = 1;
                 h[e + 2] = 0;
                 h[e + 67] = 0;
-                if held + 1 >= refusals_logged() {
-                    h[e] = 8;
+                if held + 1 >= most {
+                    h[e] = rest;
                     let word = "others";
                     h[e + 3] = len(word);
                     var j = 0;

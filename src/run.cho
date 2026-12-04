@@ -3,6 +3,7 @@ edition 14;
 module run;
 
 import base;
+import disk;
 import keys;
 import files;
 import ksys;
@@ -161,7 +162,7 @@ pub fn reading[&r](line: &r [byte], n: int) -> [] bool {
     if same(line, n, "net") || same(line, n, "disk") || same(line, n, "ls") || n > 3 && same(line, 3, "ls ") || same(line, n, "versions") || same(line, n, "record") || same(line, n, "exit") || same(line, n, "arm zero") || n == 0 {
         return true;
     }
-    return n > 4 && (same(line, 4, "cat ") || same(line, 4, "sum ")) || n > 5 && same(line, 5, "echo ") || program(line, n) >= 0 && !changes(program(line, n)) && !(n > 14 && same(line, 14, "agent --write "));
+    return n > 4 && (same(line, 4, "cat ") || same(line, 4, "sum ")) || n > 5 && same(line, 5, "echo ") || program(line, n) >= 0 && !changes(program(line, n)) && !lends_write(line, n);
 }
 
 // The one place the kernel lends itself as a system: for the length of the block, what a hosted program asks of
@@ -577,6 +578,11 @@ fn note_connections[&mc, &mv, &md, &s, &hd](con: &!mc Mmio("0x9000000..0x9000048
                 ledger.note_counts(con, vio, dma, k, who, "refused-write", target[0..n], h[e + 1], 0 - 1);
             } else if h[e] == 8 {
                 ledger.note_counts(con, vio, dma, k, who, "refused-more", target[0..n], h[e + 1], 0 - 1);
+            } else if h[e] == 9 {
+                // what a model's loop read (docs/reach.md): how many times
+                ledger.note_counts(con, vio, dma, k, who, "read", target[0..n], h[e + 1], 0 - 1);
+            } else if h[e] == 10 {
+                ledger.note_counts(con, vio, dma, k, who, "read-more", target[0..n], h[e + 1], 0 - 1);
             } else if h[e] == 2 {
                 ledger.note_counts(con, vio, dma, k, who, "net-refused", target[0..n], 0 - 1, 0 - 1);
             } else if h[e] == 1 {
@@ -634,7 +640,7 @@ fn enter[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu, &
     k[4270] = k[input + 2];
     k[4271] = k[input + 3];
     k[4278] = writes(k[e + 2]);
-    if k[e + 2] == 9 && k[e + 15] > 14 && len(line) > 14 && same(line, 14, "agent --write ") {
+    if k[e + 2] == 9 && lends_write(line, k[e + 15]) {
         // a model's loop asked to write (docs/agent-write.md): 2, so that `ksys.rename` knows whose writes these are
         k[4278] = 2;
     }
@@ -652,6 +658,14 @@ fn enter[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu, &
         k[e + 13] = 0;
     }
     base.watchdog(pm, k, base.patience());
+    // the run now, for every line of the record this causes (docs/runs.md)
+    let ra = disk.run_at(k);
+    k[ra] = k[table.run_of(e)];
+    if k[ra] == 0 {
+        k[ra] = 0 - 1;
+    }
+    k[ra + 1] = e;
+    k[ra + 2] = k[table.block_of(e) + 1];
     let at = k[table.block_of(e)];
     inside(con, vio, dma, stage, pm, cpu, k, line, h, io, args, fs, heap, k[e + 2], clk, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, up, progs, at, k[table.block_of(e) + 1]);
     k[table.running_at()] = 0;
@@ -682,6 +696,10 @@ fn enter[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu, &
             i = i + 1;
         }
     }
+    if k[ra] > 0 {
+        k[table.run_of(e)] = k[ra];
+    }
+    k[ra] = 0;
     i = 0;
     while i < len(h) {
         k[hs + i] = h[i];
@@ -706,11 +724,105 @@ fn enter[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu, &
     return state;
 }
 
+// Where the word that begins at `at` ends in `line[0..m]`.
+fn word_end[&l](line: &l [byte], at: int, m: int) -> [] int {
+    var i = at;
+    while i < m && int_of(line[i]) != ' ' {
+        i = i + 1;
+    }
+    return i;
+}
+
+// Does the line of a model's loop lend it writing: `--write` (what the key may write) or an `--out <path>` (what the
+// person named: docs/independent.md), among the words that follow `agent`?
+pub fn lends_write[&l](line: &l [byte], m: int) -> [] bool {
+    if m < 7 || len(line) < m || !same(line, 6, "agent ") {
+        return false;
+    }
+    var at = 6;
+    while at < m {
+        let to = word_end(line, at, m);
+        if to - at == 7 && same(line[at..to], 7, "--write") || to - at == 5 && same(line[at..to], 5, "--out") {
+            return true;
+        }
+        if to - at != 4 || !same(line[at..to], 4, "--in") {
+            return false;
+        }
+        at = word_end(line, to + 1, m) + 1;
+    }
+    return false;
+}
+
+// The reach of a model's loop (docs/reach.md), read from its line by the kernel and added to the entry's grants: each
+// `--in <path>` that follows `agent` (after `--write`, if that is there), and the file `--roots` names, which the
+// person named too and the program must read. Under a person's key these are all the run reads (`ksys.may`); under an
+// agent's key they narrow the key's grants, and with no `--in` nothing is added. `--out <path>` is where it
+// writes (kind 7, docs/independent.md). A person's run starts with no grants; a line that names more than a run holds
+// is given none, and its program says so before it starts.
+fn reach[&s, &l](k: &!s [int], e: int, line: &l [byte], m: int) -> [] int {
+    if m < 7 || len(line) < m || !same(line, 6, "agent ") {
+        return 0;
+    }
+    region r {
+        let gr = alloc_slice[r](keys.grant_room(), 0);
+        var g = 0;
+        while g < keys.grant_room() {
+            gr[g] = k[table.grants_of(e) + g];
+            g = g + 1;
+        }
+        if k[e + 3] != 3 || k[e + 7] == 0 {
+            // a person's run holds what its line names and nothing else: not what the last key's line left here
+            gr[0] = 0;
+        }
+        var at = 6;
+        var more = true;
+        var fits = true;
+        while more && at < m {
+            let to = word_end(line, at, m);
+            if to - at == 7 && same(line[at..to], 7, "--write") {
+                at = to + 1;
+            } else if to + 1 < m && to - at == 4 && same(line[at..to], 4, "--in") {
+                let b = word_end(line, to + 1, m);
+                fits = keys.reach_add(line, to + 1, b, gr, 6) && fits;
+                at = b + 1;
+            } else if to + 1 < m && to - at == 5 && same(line[at..to], 5, "--out") {
+                let b = word_end(line, to + 1, m);
+                fits = keys.reach_add(line, to + 1, b, gr, 7) && fits;
+                at = b + 1;
+            } else {
+                more = false;
+            }
+        }
+        if !fits {
+            // more was named than a run holds: the run is given nothing, and its program says so before it starts
+            gr[0] = 0;
+        }
+        if fits && (k[e + 3] != 3 || k[e + 7] == 0 || keys.has_reach(gr, 6)) {
+            var found = false;
+            while at < m && !found {
+                let to = word_end(line, at, m);
+                if to - at == 7 && same(line[at..to], 7, "--roots") && to + 1 < m {
+                    keys.reach_add(line, to + 1, word_end(line, to + 1, m), gr, 6);
+                    found = true;
+                }
+                at = to + 1;
+            }
+        }
+        g = 0;
+        while g < keys.grant_room() {
+            k[table.grants_of(e) + g] = gr[g];
+            g = g + 1;
+        }
+    }
+    return 0;
+}
+
 // Entry `e` made for program `which`, run by `line[0..m]` as who the session is: `held` 0 for a program that stays
 // (`start`), 1 a line typed at the console, 2 a line over SSH (docs/programs.md, 13c), whose input it keeps.
 fn fill[&s, &l, &f](k: &!s [int], e: int, which: int, line: &l [byte], m: int, cpu: &!f Cpu, held: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0")] int {
     k[table.running_at() + 1] = k[table.running_at() + 1] + 1;
     k[e] = 1;
+    k[table.run_of(e)] = 0;
     k[e + 1] = k[table.running_at() + 1];
     k[e + 2] = which;
     k[e + 3] = k[4179];
@@ -762,6 +874,9 @@ fn fill[&s, &l, &f](k: &!s [int], e: int, which: int, line: &l [byte], m: int, c
     while g < keys.grant_room() {
         k[table.grants_of(e) + g] = k[4280 + g];
         g = g + 1;
+    }
+    if which == 9 {
+        reach(k, e, line, m);
     }
     let hs = table.handles_of(e);
     i = 0;
@@ -834,6 +949,13 @@ fn stop[&mc, &mv, &md, &f, &s, &hd, &t, &ps](con: &!mc Mmio("0x9000000..0x900004
         i = i + 1;
     }
     ksys.close_connections(k, h, tcp, true);
+    let ra = disk.run_at(k);
+    k[ra] = k[table.run_of(e)];
+    if k[ra] == 0 {
+        k[ra] = 0 - 1;
+    }
+    k[ra + 1] = e;
+    k[ra + 2] = k[table.block_of(e) + 1];
     note_connections(con, vio, dma, k, h);
     i = 0;
     while i < len(h) {
@@ -856,11 +978,51 @@ fn stop[&mc, &mv, &md, &f, &s, &hd, &t, &ps](con: &!mc Mmio("0x9000000..0x900004
     } else {
         note_program(con, vio, dma, k, "end", e);
     }
+    if k[ra] > 0 {
+        k[table.run_of(e)] = k[ra];
+    }
+    k[ra] = 0;
     if k[table.line_of(e)] != 0 {
         // a line's program: its session is given the line's end, with the status of a program that failed
         line_ended(con, k, e);
     }
     return 0;
+}
+
+// The program of this SSH session's line is away after its first turn, and whoever ran it wants how it ends now
+// (docs/answers.md: a program asked for an answer). It is given its turns here, and nothing else of the kernel runs
+// meanwhile, for `limit` milliseconds at most. What it ended with (1 if it failed); or -1 if it did not end in that
+// time or waits for the network: it is then ended as `end` ends one. Either way its entry is free and the session is
+// not held.
+pub fn finish[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu, &nn, &nf, &nr, &nw, &nt, &ng, &nh, &ni, &nb, &no, &ps](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), stage: &!mg Mmio("0x820000..0x1020000,0x40820000..0x41020000"), pm: &!mk Mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028"), cpu: &!cq Cpu, k: &!s [int], line: &!l [byte], h: &!hd [int], io: &!i Io, args: &g Args, fs: &f Fs(""), heap: &!hp Heap, limit: int, clk: &ck Clock, bus: &!nu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), ns: &!nn [int], frame: &!nf [byte], reply: &!nr [byte], wire: &!nw [byte], tcp: &!nt [int], bufs: &!ng [byte], inbox: &!nh [byte], si: &!ni [int], sb: &!nb [byte], up: &no Out(""), progs: &!ps Mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000")) -> [cpu("cntv_cval_el0"), cpu("el0"), cpu("tlbi_vmalle1"), mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), heap, mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028"), cpu("cntfrq_el0"), cpu("cntvct_el0")] int {
+    if k[4159] == 0 {
+        return 0 - 1;
+    }
+    let slot = k[4159] - 1;
+    let e = table.entry_at(slot);
+    let from = base.uptime_ms(cpu);
+    var state = 4;
+    var going = true;
+    while going && state == 4 {
+        let now = base.uptime_ms(cpu);
+        if now - from > limit || k[table.waits_of(e)] != 0 {
+            going = false;
+        } else if k[e + 9] >= 0 && now >= k[e + 9] {
+            state = enter(con, vio, dma, stage, pm, cpu, k, line, h, io, args, fs, heap, slot, clk, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, up, progs);
+        }
+    }
+    k[table.line_of(e)] = 0;
+    k[4159] = 0;
+    var said = 0 - 1;
+    if state == 4 {
+        stop(con, vio, dma, cpu, k, h, tcp, progs, slot, 2);
+    } else if state == 2 {
+        said = k[e + 10];
+    } else {
+        said = 1;
+    }
+    k[e] = 0;
+    return said;
 }
 
 // `key:` and the 16 hex digits of a key's fingerprint, as the record writes them.
@@ -941,9 +1103,15 @@ pub fn regrant[&mc, &mv, &md, &f, &s, &hd, &t, &ps, &x](con: &!mc Mmio("0x900000
                     if k[e + 3] == 3 && n > 0 {
                         keys.grants_for(file, n, key, gr, wall);
                     }
+                    // what the run's line lent it (docs/reach.md) is not the key's, and stays; a run whose key now
+                    // holds so much that it no longer fits is given nothing
+                    let at = table.grants_of(e);
+                    if !keys.reach_keep(k[at..at + keys.grant_room()], gr) {
+                        gr[0] = 0;
+                    }
                     g = 0;
                     while g < keys.grant_room() {
-                        k[table.grants_of(e) + g] = gr[g];
+                        k[at + g] = gr[g];
                         g = g + 1;
                     }
                 }
@@ -1376,7 +1544,19 @@ fn note_program[&mc, &mv, &md, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f2010
             word[n] = byte_of(k[e + 16 + n]);
             n = n + 1;
         }
-        ledger.note_counts(con, vio, dma, k, who, action, word[0..n], k[e + 1], k[table.block_of(e) + 1]);
+        let ra = disk.run_at(k);
+        if k[ra] == 0 {
+            // `start`: this line is the first the run causes, and so the one its number is
+            k[ra] = 0 - 1;
+            k[ra + 1] = e;
+            ledger.note_counts(con, vio, dma, k, who, action, word[0..n], k[e + 1], k[table.block_of(e) + 1]);
+            if k[ra] > 0 {
+                k[table.run_of(e)] = k[ra];
+            }
+            k[ra] = 0;
+        } else {
+            ledger.note_counts(con, vio, dma, k, who, action, word[0..n], k[e + 1], k[table.block_of(e) + 1]);
+        }
     }
     return 0;
 }

@@ -7,9 +7,9 @@
 #   under the agent's key   a new file and a file written over are made at once, kept as versions, and undone; a file
 #                           the model did not read is not written over; nine writes; 16,001 bytes; without --write
 #                           there is no such tool
-#   under the owner's key   the same call makes an ask and writes nothing; the bytes are shown; the asker's own yes
-#                           and the agent's are refused; the console's is taken; `take` writes once; a no; a file that
-#                           changed since it was asked is not written over; BOOT.TXT is refused, and recorded
+#   under the owner's key   the line is the lending (docs/independent.md): what `--out` names is written at once, with
+#                           a version, and undone; a file beside it, or with no `--out`, is refused and recorded; one
+#                           file can be what is named; nothing is asked of anyone; BOOT.TXT is refused, and recorded
 # Exit 0 if all of that held.
 set -u
 cd "$(dirname "$0")"
@@ -23,7 +23,8 @@ printf 'something else\n' > $D/else.txt
 mmd -i "$DISK" ::WORK 2>/dev/null
 mcopy -o -i "$DISK" $D/old.txt ::WORK/OLD.TXT || exit 1
 mcopy -o -i "$DISK" $D/old.txt ::WORK/KEPT.TXT || exit 1
-mcopy -o -i "$DISK" $D/old.txt ::WORK/MOVES.TXT || exit 1
+mmd -i "$DISK" ::WORK/OUT 2>/dev/null
+mcopy -o -i "$DISK" $D/old.txt ::WORK/OUT/OLD2.TXT || exit 1
 mcopy -o -i "$DISK" $D/else.txt ::ELSE.TXT || exit 1
 python3 -I - $D/plans <<'PY'
 import json, sys
@@ -36,15 +37,19 @@ plan('blind', [['write_file', {'path': 'WORK/KEPT.TXT', 'content': 'never read\n
                ['write_file', {'path': 'WORK/KEPT.TXT', 'content': 'never read\n', 'replaces': '0' * 64}],
                ['write_file', {'path': 'WORK/NOT.TXT', 'content': 'x\n', 'replaces': '0' * 64}]])
 plan('out', [['write_file', {'path': 'TOP.TXT', 'content': 'outside the grant\n', 'replaces': 'nothing'}]])
+plan('narrow', [[['read_file', {'path': 'WORK/OLD.TXT'}], ['read_file', {'path': 'WORK/KEPT.TXT'}], ['read_file', {'path': 'ELSE.TXT'}]]])
 plan('nine', [[['write_file', {'path': 'WORK/N%d.TXT' % n, 'content': '%d\n' % n, 'replaces': 'nothing'}] for n in range(1, 10)]])
 plan('big', [['write_file', {'path': 'WORK/BIG.TXT', 'content': 'x' * 16001, 'replaces': 'nothing'}],
              ['write_file', {'path': 'WORK/FITS.TXT', 'content': 'x' * 16000, 'replaces': 'nothing'}]])
-plan('asks', [['write_file', {'path': 'WORK/ASKED.TXT', 'content': 'a person said yes\n\x01to this\n', 'replaces': 'nothing'}]])
-plan('refused', [['write_file', {'path': 'WORK/NO.TXT', 'content': 'a person said no\n', 'replaces': 'nothing'}]])
-plan('moves', [['read_file', {'path': 'WORK/MOVES.TXT'}], ['write_file', {'path': 'WORK/MOVES.TXT', 'content': 'the model\'s\n', 'replaces': '@sha'}]])
-plan('kept', [['read_file', {'path': 'WORK/KEPT.TXT'}], ['write_file', {'path': 'WORK/KEPT.TXT', 'content': 'written over, by a yes\n', 'replaces': '@sha'}]])
-plan('boot', [['read_file', {'path': 'BOOT.TXT'}], ['write_file', {'path': 'BOOT.TXT', 'content': 'net ssh off\n', 'replaces': '@sha'}],
-              ['read_file', {'path': 'ASK00001.NEW'}], ['write_file', {'path': 'ASK00001.NEW', 'content': 'not what was asked\n', 'replaces': '@sha'}]])
+plan('lent', [['write_file', {'path': 'WORK/OUT/A.TXT', 'content': 'lent by the line\n', 'replaces': 'nothing'}],
+              ['write_file', {'path': 'WORK/SIDE.TXT', 'content': 'beside what was lent\n', 'replaces': 'nothing'}]])
+plan('lentover', [['read_file', {'path': 'WORK/OUT/OLD2.TXT'}], ['write_file', {'path': 'WORK/OUT/OLD2.TXT', 'content': 'after\n', 'replaces': '@sha'}]])
+plan('onefile', [['write_file', {'path': 'WORK/ONE.TXT', 'content': 'the one named\n', 'replaces': 'nothing'}],
+                 ['write_file', {'path': 'WORK/TWO.TXT', 'content': 'not named\n', 'replaces': 'nothing'}]])
+plan('unlent', [['write_file', {'path': 'WORK/UNLENT.TXT', 'content': 'nobody lent this\n', 'replaces': 'nothing'}]])
+plan('narrowout', [['write_file', {'path': 'WORK/OUT/B.TXT', 'content': 'inside\n', 'replaces': 'nothing'}],
+                   ['write_file', {'path': 'WORK/NEW2.TXT', 'content': 'outside\n', 'replaces': 'nothing'}]])
+plan('boot', [['read_file', {'path': 'BOOT.TXT'}], ['write_file', {'path': 'BOOT.TXT', 'content': 'net ssh off\n', 'replaces': '@sha'}]])
 PY
 printf 'net up\n' > $D/boot.txt
 mcopy -o -i "$DISK" $D/boot.txt ::BOOT.TXT || exit 1
@@ -80,30 +85,21 @@ run "$AGENT" a-blind "agent --write $m plan-blind go"
 run "$AGENT" a-nine "agent --write $m plan-nine go"
 run "$AGENT" a-big "agent --write $m plan-big go"
 run "$AGENT" a-plain "agent $m plan-new go"
+run "$AGENT" a-narrow "agent --in WORK/OLD.TXT $m plan-narrow go"
+run "$AGENT" a-wider "agent --in ELSE.TXT $m plan-narrow go"
 run "$AGENT" a-take "take 1 WORK/NEW.TXT"
+run "$AGENT" a-narrowout "agent --write --out WORK/OUT $m plan-narrowout go"
 # under the owner's key
-run "$OWNER" o-asks "agent --write $m plan-asks go"
-run "$OWNER" o-ls1 'ls WORK'
+run "$OWNER" o-lent "agent --in WORK --out WORK/OUT $m plan-lent go"
+run "$OWNER" o-over "agent --out WORK/OUT $m plan-lentover go"
+run "$OWNER" o-log1 'cat LOG.TXT'
+oline=$(awk '$5 == "owner" && $6 == "write" && $7 == "WORK/OUT/OLD2.TXT" {print $2}' $D/o-log1.out)
+run "$OWNER" o-undo "undo $oline"
+run "$OWNER" o-one "agent --in WORK --out WORK/ONE.TXT $m plan-onefile go"
+run "$OWNER" o-none "agent --write --in WORK $m plan-unlent go"
 run "$OWNER" o-list 'asks'
-run "$OWNER" o-show 'asks 1'
-run "$OWNER" o-early 'take 1 WORK/ASKED.TXT'
-run "$OWNER" o-ownyes 'yes 1'
 run "$AGENT" o-agentyes 'yes 1'
-say 'yes 1' 2
-run "$OWNER" o-take 'take 1 WORK/ASKED.TXT'
-run "$OWNER" o-again 'take 1 WORK/ASKED.TXT'
-run "$OWNER" o-refused "agent --write $m plan-refused go"
-say 'no 2' 2
-run "$OWNER" o-no 'take 2 WORK/NO.TXT'
-run "$OWNER" o-moves "agent --write $m plan-moves go"
-say 'remove WORK/MOVES.TXT' 2
-say 'copy ELSE.TXT WORK/MOVES.TXT' 2
-say 'yes 3' 2
-run "$OWNER" o-moved 'take 3 WORK/MOVES.TXT'
-run "$OWNER" o-kept "agent --write $m plan-kept go"
-say 'take 4 WORK/KEPT.TXT' 3
-run "$OWNER" o-boot "agent --write $m plan-boot go"
-run "$OWNER" o-remove 'remove ASK00001.NEW'
+run "$OWNER" o-boot "agent --out . $m plan-boot go"
 run "$OWNER" o-ls2 'ls WORK'
 run "$OWNER" o-log 'cat LOG.TXT'
 say 'echo and the kernel went on'
@@ -114,9 +110,9 @@ rm -f build/uart.in
 kill $SERVER 2>/dev/null
 wait $SERVER 2>/dev/null
 mcopy -n -i "$DISK" ::TOP.TXT $D/disk-TOP.txt 2>/dev/null
-for f in NEW OLD KEPT ASKED NO NOT MOVES FITS BIG N8 N9; do mcopy -n -i "$DISK" "::WORK/$f.TXT" "$D/disk-$f.txt" 2>/dev/null; done
+for f in OUT/A OUT/B OUT/OLD2; do mcopy -n -i "$DISK" "::WORK/$f.TXT" "$D/disk-$(basename $f).txt" 2>/dev/null; done
+for f in NEW OLD KEPT NOT FITS BIG N8 N9 SIDE ONE TWO UNLENT NEW2; do mcopy -n -i "$DISK" "::WORK/$f.TXT" "$D/disk-$f.txt" 2>/dev/null; done
 mcopy -n -i "$DISK" ::BOOT.TXT $D/disk-boot.txt 2>/dev/null
-mcopy -n -i "$DISK" ::ASK00001.NEW $D/disk-ask1.txt 2>/dev/null
 mcopy -n -i "$DISK" ::LOG.TXT $D/LOG.TXT 2>/dev/null
 mdir -i "$DISK" ::OLD > $D/old-dir.txt 2>&1
 python3 tests/checklog.py $D/LOG.TXT > $D/checklog.txt 2>&1; echo "checklog $?" >> $D/checklog.txt
@@ -182,37 +178,45 @@ held('agent: without --write there is no such tool', t == ['error: there is no s
 t, st, body = said('a-out')
 held('agent: outside its grant nothing is written: the kernel refuses, and the record has it',
      len(t) == 1 and 'may not' in t[0] and disk('boot') == b'net up\n' and not os.path.exists(d + '/disk-TOP.txt'), body)
-held('agent: `take` typed with no ask is no ask, and an agent\'s key answers none', 'no ask of this key\'s is that line' in out('a-take')[0] and out('o-agentyes')[1] == 126, out('a-take'))
+t, st, body = said('a-narrow')
+held('agent: `--in` narrows an agent\'s key: of two files it is granted the run reads the one it was given, and it is given nothing the key is not',
+     len(t) == 3 and t[0].startswith('before\n') and t[1] == 'error: WORK/KEPT.TXT is outside what this run was given (--in WORK/OLD.TXT). Only the person who started it can widen that.'
+     and t[2].startswith('error: ELSE.TXT is outside') and lines('agent', 'refused-read', 'WORK/KEPT.TXT') and lines('agent', 'refused-read', 'ELSE.TXT'), body)
+held('agent: an `--in` the key does not cover is refused when typed, and nothing is sent to the model',
+     'agent.reach' in out('a-wider')[0] and 'ELSE.TXT' in out('a-wider')[0] and out('a-wider')[1] == 1 and '"type":"model"' not in out('a-wider')[0], out('a-wider'))
+held('agent: `take` is no line any more (0.0.89): the key is told what it is told of any line that is no tool, and it answers no ask', "this key is an agent's" in out('a-take')[0] and out('a-take')[1] == 126 and out('o-agentyes')[1] == 126, out('a-take'))
 
-# ---- under the owner's key: asked, not made ----
-t, st, body = said('o-asks')
-held('owner: the same call is not made: the model is told it was asked, and the run ends with 75',
-     t == ['asked: 1. NOT written: WORK/ASKED.TXT waits for a person\'s yes. Do not try again; say in your answer that it waits.'] and st == 75, body)
-held('owner: nothing is in the directory until the yes', 'ASKED.TXT' not in out('o-ls1')[0] and 'ASKED.TXT' in out('o-ls2')[0], out('o-ls1')[0])
-held('owner: `asks` has the line with the key and the path', re.fullmatch(r'1 waiting key:[0-9a-f]{16} owner: take 1 WORK/ASKED.TXT\n', out('o-list')[0]), out('o-list')[0])
-held('owner: `asks 1` shows the bytes that would be written, what is not printable as a dot',
-     out('o-show')[0] == 'take 1 WORK/ASKED.TXT: the file is new, and would hold these 27 bytes\na person said yes\n.to this\n', out('o-show')[0])
-held('owner: before the yes `take` waits (75); the asker\'s own yes is refused',
-     out('o-early') == ('still waiting for a yes from an owner: ask 1\n', 75) and 'not by the key that asked' in out('o-ownyes')[0], [out('o-early'), out('o-ownyes')])
-held('owner: after the console\'s yes `take` writes the file, byte for byte, once: again is no ask',
-     out('o-take')[1] == 0 and disk('ASKED') == b'a person said yes\n\x01to this\n' and 'no ask of this key\'s is that line' in out('o-again')[0], [out('o-take'), out('o-again')])
-held('owner: after a no, `take` says so and nothing is written', out('o-no') == ('an owner said no to ask 2: nothing was done\n', 1) and disk('NO') is None, out('o-no'))
-held('owner: a file that changed after it was asked is not written over, though a person said yes',
-     'not taken: the file is not what it was when this was asked' in out('o-moved')[0] and disk('MOVES') == b'something else\n', out('o-moved'))
-held('owner: a file that is there is written over by a yes at the console, and what it held is a version',
-     disk('KEPT') == b'written over, by a yes\n' and len(lines('console', 'remove', 'WORK/KEPT.TXT')) == 1 and lines('console', 'remove', 'WORK/KEPT.TXT')[0][7] != '-'
-     and [l[6] for l in lines('console', 'copy', 'WORK/KEPT.TXT')] == ['ASK00004.NEW'], [disk('KEPT'), [l for l in log if l[5] == 'WORK/KEPT.TXT']])
+t, st, body = said('a-narrowout')
+held('agent: `--out` narrows where an agent\'s key writes: inside it the file is written, beside it (though the key is granted that) it is not',
+     len(t) == 2 and t[0] == 'written: WORK/OUT/B.TXT, 7 bytes. It can be undone.' and t[1].startswith('error: WORK/NEW2.TXT is not written: it is outside where this run was given to write (--out WORK/OUT)')
+     and disk('B') == b'inside\n' and disk('NEW2') is None, body)
+
+# ---- under the owner's key: the line is the lending, and nobody is asked ----
+t, st, body = said('o-lent')
+held('owner: what the line named with --out is written at once, and the run ends with 0',
+     len(t) == 2 and t[0] == 'written: WORK/OUT/A.TXT, 17 bytes. It can be undone.' and st == 0 and disk('A') == b'lent by the line\n', body)
+held('owner: a file beside it, which the run may read, is not written, and the model is told why and who can widen it',
+     len(t) == 2 and t[1] == 'error: WORK/SIDE.TXT is not written: it is outside where this run was given to write (--in WORK, --out WORK/OUT), or it is one of the kernel\'s own names. Only whoever started the run can widen what it was given.'
+     and disk('SIDE') is None and any(l[3] == 'owner' and l[4] == 'refused-write' and 'SIDE.TXT' in l[5] for l in log), [t[1:], [l for l in log if 'SIDE' in l[5]]])
+t, st, body = said('o-over')
+w = lines('owner', 'write', 'WORK/OUT/OLD2.TXT')
+held('owner: --out lends reading there too: a file read to its end is written over, a line of the record under the owner\'s key with the version it left',
+     len(t) == 2 and t[1] == 'written: WORK/OUT/OLD2.TXT, 6 bytes. It can be undone.' and len(w) == 1 and w[0][7] != '-', [body, w])
+u, ust = out('o-undo')
+held('owner: `undo` of that line puts the file back, read by another tool', u.startswith('undone: line %s, write WORK/OUT/OLD2.TXT' % (w[0][0] if w else '?')) and disk('OLD2') == b'before\n', u)
+t, st, body = said('o-one')
+held('owner: one file can be what is named: it is written, and the file beside it is not',
+     len(t) == 2 and t[0] == 'written: WORK/ONE.TXT, 14 bytes. It can be undone.' and t[1].startswith('error: WORK/TWO.TXT is not written')
+     and disk('ONE') == b'the one named\n' and disk('TWO') is None, body)
+t, st, body = said('o-none')
+held('owner: with --write and no --out nothing was lent: the write is refused, recorded, and the run ends with 0 and not with an ask',
+     len(t) == 1 and t[0].startswith('error: WORK/UNLENT.TXT is not written') and st == 0 and disk('UNLENT') is None
+     and any(l[3] == 'owner' and l[4] == 'refused-write' and 'UNLENT.TXT' in l[5] for l in log), body)
+held('owner: after all of it nothing waits for anyone: `asks` has no line, and no line of the record is an ask',
+     'take' not in out('o-list')[0] and 'waiting' not in out('o-list')[0] and not any(l[4] in ('ask', 'asked', 'yes', 'no') for l in log), out('o-list')[0])
 t, st, body = said('o-boot')
-held('owner: BOOT.TXT and a name a write waits under are refused to a model even under the owner\'s key, and each is in the record',
-     len(t) == 4 and t[1] == 'error: the key this runs under may not write: BOOT.TXT' and t[3] == 'error: the key this runs under may not write: ASK00001.NEW'
-     and disk('boot') == b'net up\n' and disk('ask1') == b'a person said yes\n\x01to this\n'
-     and lines('owner', 'refused-write', 'BOOT.TXT') and lines('owner', 'refused-write', 'ASK00001.NEW'), body)
-held('owner: the shell does not remove a name a write waits under', 'that name is the kernel\'s' in out('o-remove')[0], out('o-remove'))
-a1 = [l for l in log if l[5] == 'ask-1']
-held('the record has who asked, who said yes, and the write under the asker\'s key: three lines, and the bytes\' hash before the ask',
-     [(l[3], l[4]) for l in a1] == [('owner', 'ask'), ('console', 'yes')] and a1[0][6] == 'take_1_WORK/ASKED.TXT'
-     and len(lines('owner', 'asked', 'ASK00001.NEW')) == 1 and lines('owner', 'asked', 'ASK00001.NEW')[0][9] == hashlib.sha256(b'a person said yes\n\x01to this\n').hexdigest()
-     and [l[6] for l in lines('owner', 'copy', 'WORK/ASKED.TXT')] == ['ASK00001.NEW'], a1)
+held('owner: BOOT.TXT is refused to a model even in a run given the whole disk to write, and it is in the record',
+     len(t) == 2 and t[1].startswith('error: BOOT.TXT is not written') and disk('boot') == b'net up\n' and lines('owner', 'refused-write', 'BOOT.TXT'), body)
 console = open(d + '/console.out').read()
 held('after all of it the kernel answers', 'and the kernel went on' in console and 'halted' not in console and 'cancho trap' not in console, console[-300:])
 held('another implementation finds the record\'s chain whole', open(d + '/checklog.txt').read().rstrip().endswith('checklog 0'), open(d + '/checklog.txt').read()[-300:])

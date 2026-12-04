@@ -82,7 +82,9 @@ Rules of the road
 - The firmware's mailbox (`fw`, docs/genet.md) can set things as well as answer: the kernel asks four tags
   (three about the board, one clock's rate for the SD card) and sets nothing. A new tag is a decision, not a convenience. Never write a real board's serial number or
   full card address into a doc, a test or a commit.
-- A real Pi 4 has booted it (README, "On a real Pi 4"): one board, one session. Say exactly that, and
+- The README and the site (`docs/index.html`) are short and say what is true now: when something lands, rewrite
+  the lines it makes stale, do not add a section. Detail lives in `docs/`.
+- A real Pi 4 has booted it (docs/pi4.md): one board, one session. Say exactly that, and
   keep "measured in QEMU" on everything that was not seen on the board.
 - The Pi 5 (docs/pi5.md) is the one board whose code no test runs: QEMU has none. Do not describe it as
   working, and do not add a Pi 5 driver (RP1, the RNG200, USB) before the console has been seen on a real board.
@@ -180,12 +182,37 @@ Rules of the road
   Its tools are `read_file` (lines `from` to `to`, 3,000 bytes a call, whole lines, the next line said when cut), `list_files`
   and `search_files` (a literal text, 40 lines): written in the program over `Fs`, until a program can call cancho-tools' own
   (docs/agent-tools.md).
-- A model never writes with a person's authority (docs/agent-write.md): `agent --write` lends the program the means to
-  write as a model's loop (`k[4278]` is 2), and `ksys.rename` then makes the write only under an agent's key; under an
-  owner's key or the console it gives the draft to `asks.held`, which stores it as `ASK<number>.NEW` (a name that is
-  the kernel's: `files.asked_name`) and makes the ask `take <number> <path>`. Anything new that lets a model change
-  something goes through an ask the same way. `./writes.sh` is the judge, 26 checks counted in CI, and `./agentic.sh`
-  runs with `--write`: its baseline is twelve and one.
+- A person lends and is not asked (docs/independent.md; the owner's word, 2026-12-03): agents work on their own or
+  report to other agents, and a person's yes is what is left over. A model's loop writes where its line names with
+  `--out` (`keys.reach_add` kind 7, held by `ksys.may` for every write, a draft or a lock judged as the file it is
+  for), at once, with a version, under a person's key as under an agent's; elsewhere it is refused. Nothing makes
+  an ask for a model's write since 0.0.85 (the code that held one was removed in 0.0.89). A new mechanism is not designed around "wait for a person": bound it, record it, make it
+  undoable, and say who that is not a person looks at it. `./writes.sh` is the judge, 25 checks counted in CI;
+  `./agentic.sh`'s baseline is fourteen and none.
+- What a run did (docs/runs.md, step D of docs/independent.md): every line of the record a program causes carries
+  `<program>:<run>` in a twelfth field, the run's number being the number of the first line it caused; `-` when the
+  shell acts, and old lines have eleven fields: a reader of the record takes both. `ledger.record_add` writes it from
+  `disk.run_at` (the run now), which `run.cho` sets where a program's block is entered and where a line is written
+  for a program: a NEW place that writes the record for a program must set it and clear it, or its lines belong to
+  no run. `src/runs.cho` is `runs` and `undo run <n>` (one pass over the record each; `undo.back` does or only asks);
+  the shell gives it every `undo ...` and `runs ...`. `undo:<path>` is a grant of its own kind (8) that lends no
+  reading and no writing. `./runs.sh` is the judge, 21 checks counted in CI. Do not give a run a line of its own:
+  it was tried, and it moved every line number the suites know.
+- An answer that is lent (docs/answers.md, steps B and C): `answer:undo:<path>`, `answer:purge:<path>` and
+  `answer:install:<path>` are grants of kinds 9, 10 and 11 (`keys.answers`), read against what the ask is about
+  (`asks.about`: the file a record line changed, the file a version was of, the path of an image). An agent's key
+  that holds one lists and answers what it covers, never its own ask. A line `program NAME.ELF read:... answer:...`
+  lends the answer to a program file (`keys.supervisor`): `src/answers.cho` stands before `asks.gate`, and when an
+  ask has just been made runs that file with the ask as its arguments, an agent's role, no key and the line's
+  `read:` grants, for two seconds at most (`run.finish`: nothing else of the kernel runs meanwhile). 0 is yes and
+  the line runs at once; 2 is no; anything else is no answer and the ask waits for an owner. Only a file with an
+  approved row that changes nothing and reaches nowhere is asked: never loosen that, a file with no row can be put
+  there by any key that writes the top directory. `./answers.sh` is the judge, 20 checks counted in CI.
+- A model's loop reads what its line named (docs/reach.md): `run.cho`'s `reach` turns each `--in` of an `agent` line
+  into a grant of the run (`keys.reach_add`; `.` is everything), and `ksys.may` holds program 9 under a person's key
+  to them (`keys.within`), where any other program of a person's is not asked. Under a person's key a line with no
+  `--in` reads nothing, so every `agent` line of a test names one. What such a run read is in the record as `read`
+  lines. A new tool of the model's that reads goes through `may` the same way; never give program 9 a way around it.
 - Quiet on a connection is the other end's only while the kernel listened (#103, docs/network.md section 9): `inet.tcp_listened`
   takes a gap of more than a second out of `tcp_quiet`, and `network.heard_gap` calls it for every connection at the top of
   `net_pump` and of `net_poll`, BEFORE `sshd.step` judges five minutes of quiet. Anything new that judges how long a peer has
