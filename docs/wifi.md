@@ -547,3 +547,32 @@ saw). A frame longer than 2,048 bytes from the firmware is not read to its end. 
 take the link down have met no firmware. The lease asked for again at half time. And still nothing but the board
 runs this.
 
+## 17. Step 23 on the board: a restart, and joined again *(the same Pi 4, 2026-12-04, 0.0.92 on the card)*
+
+Two things were added for it. A join that works now asks the network for an address at once (the shell does it,
+when `wifi.report` answers 0 for a join): "one line at the console" is `wifi join <name>` and nothing after it.
+And `net` on a Pi 4 whose chip has joined nothing says so:
+
+```
+link up: the Pi 4's Ethernet, card dc:a6:32:xx:xx:xx, address 10.42.0.168
+Wi-Fi: not joined (`wifi join <name>` at the console, and the passphrase typed)
+```
+
+The kernel that had just joined from memory was put on the card over Wi-Fi (`board/put.sh`, 5,452,736 bytes, kept
+with its SHA-256; what was there, 0.0.87, is `OLD/00000016.V`), and the board was restarted with `restart` over SSH.
+
+| what | seen, 2 of 2 restarts |
+|---|---|
+| after the restart, nobody there | the board is on its Ethernet, as BOOT.TXT brings it; `net` says Wi-Fi is not joined |
+| `wifi join <name>` and the passphrase | `wifi: joined`, then an address of the house's network without another line |
+| SSH from the Mac to that address, the host key checked | `about` answers 0.0.92 |
+
+The passphrase was not typed by a person each time: the owner typed it once into a script on the Pi 5 that keeps
+it in its own memory and gives it to the board's question when asked to (`hold.sh`, which exists only there). To
+the board it is the same serial line and the same bytes; what a person at the console sees was shown at step 21.
+
+**What this does not show.** Decision 4 (whether the board should come back by itself) is not answered, and nothing
+here does it: with nobody and no script, the board stays on Ethernet. The join after a restart is the join after a
+cold start of the chip, which stopped once before (section 16, `the processor's memory was not sized`); it did not
+on these two. Step 24, an hour of traffic, has not been run.
+
