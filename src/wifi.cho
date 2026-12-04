@@ -139,6 +139,10 @@ pub fn report[&f, &mc, &mw, &mf, &md, &s, &r](cpu: &!f Cpu, con: &!mc Mmio("0x90
         base.puts(con, k, "\r\n");
         return 2;
     }
+    // a chip that was set up before takes no CMD0 and answers no CMD5 (seen on the board: the second `wifi` after a
+    // first that worked got no answer): it is reset through its own register first (bit 3 of register 6 of function
+    // 0), which a chip that was never set up does not answer, and that is not looked at
+    byte(cpu, wl, true, 0, 6, 8, us);
     // CMD0 has no answer; CMD5 asks an SDIO chip what it is, and a memory card does not answer it
     sdhost.command(cpu, wl, 0, 0, us);
     var c = sdhost.command(cpu, wl, 0x05020000, 0, us);

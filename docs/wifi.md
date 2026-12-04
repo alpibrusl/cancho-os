@@ -24,7 +24,7 @@ Bluetooth, no power saving. The Pi 5 carries the same chip on another controller
 | chip | CYW43455, a "FullMAC" chip: the 802.11 work is done by firmware inside it. It says `0x4345`, revision 6, when asked |
 | how it is reached | SDIO, on the older of the Pi 4's two SD controllers (the Arasan one), registers at `0xfe300000`. The SD card is on the other one (`0xfe340000`, [`sdcard.md`](sdcard.md)) |
 | pins | GPIO 34 to 39 on function ALT3; pull-ups on 35 to 39, none on 34 |
-| power | the line `WL_ON` is not a GPIO of the processor: it is line 1 of the firmware's expander, reached through the mailbox as "GPIO 129" (tags `0x00030041` to read, `0x00038041` to set). **Inferred**: the firmware leaves it on when it starts the kernel, since neither Plan 9 nor Circle touches it on this board |
+| power | the line `WL_ON` is not a GPIO of the processor: it is line 1 of the firmware's expander, reached through the mailbox as "GPIO 129" (tags `0x00030041` to read, `0x00038041` to set). **Seen on the board** (section 10): the firmware leaves it on when it starts the kernel; the chip answered with the line untouched |
 | interrupt | in-band, on the same interrupt line as the SD card's controller. Not used: this kernel polls |
 | what the chip needs loaded | a firmware image (about 550 to 620 KB), a text file of radio settings ("NVRAM", 2 KB) and a regulatory table ("CLM", 2.7 KB) |
 
@@ -83,8 +83,10 @@ neither and has only met this controller's model in QEMU.
 
 ### 4.2 Authority
 
-One new capability, `wl` = `Mmio("0xfe300000..0xfe300100")`, cut in `main`. `pins` grows by GPFSEL3 and
-the pull registers for GPIO 34 to 39. `fw` does not grow, but what is asked through it does (Decision 2).
+One new capability, `wl`, cut in `main`: the controller's registers (`0xfe300000..0xfe300100`), the function
+word of GPIO 30 to 39 and the pull word of GPIO 32 to 47. *(Changed when it was built, 0.0.88: this said `pins`
+would grow. `pins` is the console's and is lent to `uart_init` alone; the chip's pins are lent with the chip's
+controller, to the one module that uses both, and the console's start is lent nothing new.)* `fw` does not grow, but what is asked through it does (Decision 2).
 `docs/authority.txt` changes with them, and `./authority.sh` is the check.
 
 ### 4.3 The firmware files
@@ -247,3 +249,34 @@ file and should be before `wifi.cho` is written, since it is the one named there
 * **WPA3**: the Pi's firmware leaves the SAE exchange to the host; that is elliptic-curve work of its
   own size.
 * **A second link at the same time**, an access point, Bluetooth.
+
+## 10. What the board said *(one Pi 4, 2026-12-04, 0.0.88 run from memory, the card untouched)*
+
+Steps 1 to 4 are in `src/sdio.cho` and `src/wl_plane.cho`, built by Forge's builder from requests and judged by
+tests it never saw (`tests/*_held*_test.cho`; `tests/wifi/oracle.py` makes both kinds). Steps 14 and 15 are
+`src/sdhost.cho` and `src/wifi.cho`, and `wifi` at the console:
+
+```
+> wifi
+wifi: pins 34 to 39 were 00000000 pulls 00000555 (the controller's are 0003ffff, 00000554)
+wifi: the controller's clock is 250000000 Hz
+wifi: the chip answered, ocr b0ffff00
+wifi: chip 4345 revision 6
+```
+
+| was not known | what was seen |
+|---|---|
+| whether the firmware leaves the chip powered | it does: the chip answered with line 129 never read or set. Decision 2 has not been needed |
+| the pins | the firmware leaves all six as inputs, pulled up, 34 included: the kernel must take them, and does |
+| the controller's clock | 250 MHz, by the question the card's controller is already asked about, for clock 1. The slow clock is 244 kHz |
+| whether this controller works without a pause after a register write | **it does not, reliably.** With a pause of 20 microseconds after every write, 10 of 10 runs read the chip's identity; with none (`wifi fast`), 5 of 10, and the five that failed all failed at the first question (CMD5: nobody answered). The pause stays |
+| whether it works without DMA | not asked yet: no data line has been used. The identity is read a byte at a time (CMD52) at the slow clock, which step 15 did not plan and which is enough for it. The fast clock, four data lines and block sizes move to step 16, where data first moves |
+
+**One fault the board found and no test could.** The second `wifi` after a first that worked got no answer, with
+or without pauses. A chip that has been set up takes no CMD0 and answers no CMD5: it has to be reset through its
+own register (bit 3 of register 6 of function 0) first. QEMU has the controller and no chip, so every run there
+ends at "nobody answered" and looks the same. With the reset, 13 runs with pauses in a row read the identity.
+
+**What a step on the board cost.** A kernel is sent over the serial line and runs from memory (eight minutes),
+so the card keeps the kernel it had and a kernel that does not start costs a restart, not a visit. Two kernels
+were sent.
