@@ -6,6 +6,7 @@ import base;
 import clock;
 import inet;
 import ledger;
+import screen;
 import sshd;
 
 // network.cho -- the kernel's side of the network: the two links (SLIP on the second serial
@@ -1576,6 +1577,11 @@ pub fn net_command[&f, &mc, &mu, &mv, &md, &s, &n, &a, &b, &w, &t, &g, &h, &l, &
     }
     if n == 5 && begins(text, n, "board") {
         put_board(con, fw, dma, k);
+        return 1;
+    }
+    if n == 6 && begins(text, n, "screen") || n == 9 && begins(text, n, "screen on") {
+        // what the firmware says of the screen; `screen on` asks it for a block of pixels (screen.cho, docs/screen.md)
+        screen.report(con, fw, dma, k, n - 6);
         return 1;
     }
     if n > 12 && begins(text, n, "net address ") {

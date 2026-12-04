@@ -59,3 +59,39 @@ In the Wi-Fi run the builder (Forge) wrote 12 host steps, about 790 of 2,590 lin
 given was written by hand in a session. Here the requests for the steps of section 3, items 3 and 4, are to be
 written by Forge's own Specify role, and the measure is how many of them the builder then completes with no
 hand edit. The rule for that run is written, and committed, before it.
+
+## 7. The design of the part that needs no hardware *(designed 2026-12-04; nothing of it built)*
+
+The hardware part (section 9) holds the pixels and is written by hand. Everything it has to *decide* is in three
+modules that hold nothing, import nothing and touch no address, so each is judged on the build machine against
+examples another implementation made. They are written at edition 12, the builder's compiler.
+
+**What the text is.** A grid of `cols` by `rows` cells, each one byte, and a place where the next byte goes. The
+kernel's output is bytes: printable ASCII, `\r`, `\n`, a backspace when a typed character is taken back, a tab.
+It sends no escape sequences. Bytes above 126 can come from a file that is shown.
+
+| step | module | what | decided here |
+|---|---|---|---|
+| 1 | `outq` | a queue of bytes in an `[int]` array: put one, take one, how many wait, how many were lost | when it is full the **oldest** byte is lost and counted: the latest lines are the ones a person wants |
+| 2 | `term` | the grid's state begun for a size, and one byte applied to it: where the place moves, which cell changed, whether the grid must go up a line | `\r` to column 0; `\n` down a line, the column kept; backspace one left, never past column 0, the cell not changed; tab to the next column that is a multiple of 8, never past the last; 32 to 126 written and the place moved right; any other byte written as byte 127 (a block). A byte written in the last column leaves the place *past* it, and the next written byte goes to column 0 of the line below first |
+| 3 | `term` | the grid moved up one line: every line takes the one below, the last is spaces | |
+| 4 | `paint` | how many cells fit a display of `w` by `h` pixels with cells of `cw` by `ch`, and the margin left and above so that the grid is centred | at most 255 columns and 255 rows |
+| 5 | `paint` | a colour as the word a pixel holds, for a depth of 32 or 16 bits and either order of red and blue | 32 bits: alpha 255 |
+| 6 | `paint` | the byte offset in the buffer of a cell's top left pixel, from the margins, the cell's size, the line's length in bytes and the depth | |
+| 7 | `paint` | one row of one character's shape read from a font table, and that row as `cw` pixel words of two colours | the table: characters 32 to 127 in order, `ch` rows each, each row `(cw + 7) / 8` bytes, the leftmost pixel the highest bit of the first byte |
+| 8 | `paint` | the plan for moving the picture up one line of text: which bytes are copied where, and which are filled with the background | |
+| 9 | `bdf` | a font file in the BDF format read: the size of its cells, and the table of step 7 written from it | a character the file does not have is left blank; a file that is not BDF, or whose characters are not all one size, is refused with a number that says why |
+
+Each step is one request to the builder, in this order; steps 2 and 3 share a file, and 4 to 8 another.
+
+## 8. Who writes what, this time
+
+* **The requests** (the functions' names and signatures, the rule for every input, the wrong ones included) are
+  written from section 7 by an agent that is handed this document, the builder's bounds and one request of the
+  Wi-Fi run as the pattern, and nothing else.
+* **The judge** is a second implementation in Python, written by another agent from the requests alone. It makes
+  each step's examples; about a third go into the request and the rest are a test the builder is never shown.
+* The session that wrote this design changes neither. It runs the harness, and where a file does not compile it
+  hands the compiler's words back to the agent that wrote it. Every such hand-back is counted.
+
+The rule for the run is written before it, in cancho-forge's `docs/feature-pipeline.md`.
