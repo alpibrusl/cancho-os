@@ -1,0 +1,459 @@
+# A keyboard: a USB keyboard types at the console
+
+**Status (2026-12-04): a design. Nothing of it is built, nothing was run, nothing was measured.** Every fact
+below is *read*: from this repository (file:line), or from the research of this run (`research.md`, cited as
+R and its section, with the source it names). This is the third feature taken through the pipeline of
+cancho-forge's `docs/feature-pipeline.md`, after Wi-Fi ([`wifi.md`](wifi.md)) and the screen.
+
+## 1. The brief
+
+**The sentence.** A USB keyboard plugged into the machine types at cancho-os's console.
+
+**In.** From the bytes a USB device gives (its configuration descriptor, its 8-byte reports) to the bytes the
+console's readers take as they take a serial key: judging whether a device is a keyboard this driver takes,
+keys pressed and released, the byte or bytes of a key under its modifiers and a layout, repeat, the lamps, and
+the place where typed bytes join what the console reads.
+
+**Out.** The USB controller: xHCI start-up, ports, slots, transfers (#94, #97) are other people's work in
+progress and are not designed here. Hubs. A screen: an unmerged branch draws console text on a monitor; `main`
+has none and nothing here imports or needs it. Mice, media keys, the report protocol and its descriptor, a
+keyboard on the Pi 5 (CLAUDE.md:89-90), more than one keyboard at a time.
+
+**Done, in this round.** The pure modules of section 5 exist, each passes tests made from bytes another
+implementation or a specification produced, on any machine, and one of those tests feeds recorded reports in
+and reads the console's bytes out. Nothing goes to a board. Nothing is joined to xHCI.
+
+**Done, later.** (a) In QEMU `virt`, in CI, both backends: a key sent to QEMU's `usb-kbd` by a script is a
+line the shell runs. (b) On a Pi 4: a person types `about` on a USB keyboard and the console answers. (b)
+needs #97 and a hub (section 3, fact 9) and is claimed only when seen, one board, one session.
+
+**Lines to rewrite when (a) lands** (they are not rewritten by this design):
+`docs/ROADMAP.md:6` ("Terminal = UART. USB keyboard ... deferred indefinitely"); `docs/usb.md:9-16` ("One
+purpose", "Not for: a keyboard"); `docs/usb.md:96-98` (D3, if the owner takes decision D8 below);
+`docs/screen.md` section 1 ("Not part of this: a keyboard"), on its branch; the README and `docs/index.html`
+where they say the console is the serial line only; CLAUDE.md's lines on kernel.cho's length and on USB.
+
+## 2. What exists and what is missing
+
+From `map.md` of this run (read at HEAD `5547dd7`).
+
+* **No input layer.** Five places read the PL011 themselves through `con`: `getc`, the shell's keys
+  (src/kernel.cho:169-220); BOOT.TXT's stop key (kernel.cho:1506-1509); `load` (kernel.cho:1356-1401, a file's
+  bytes, not typing); `ksys.key`, a program's input (src/ksys.cho:78-114); `wifi.typed`, a passphrase
+  (src/wifi.cho:823-840). A key is an `int` holding one byte; `getc` also answers -2 to -8, which are not keys.
+* **What the shell does with a byte** (kernel.cho:1721-1806): 13 or 10 runs the line, 127 or 8 erases, 32 to
+  126 is kept and echoed, anything else is dropped. No history, no cursor keys.
+* **USB today**: `src/pci.cho`, `src/xhci.cho` (command `usb`, QEMU `virt` only), `src/xhci_trb.cho` and
+  `src/xhci_ring.cho` (pure). Nothing is read from a device: no descriptor, no report (map part 2). CI says
+  Enable Slot is "not yet asserted" (.github/workflows/qemu.yml:646-647).
+* **Room.** `src/kernel.cho` is 1,994 lines and `src/ksys.cho` 1,983, of the rule's 2,000. `getc` has 20
+  parameters and is not lent `xh`; the `system ksys(...)` block lends 19 values of the compiler's 20
+  (CLAUDE.md:238).
+* **Missing**: the seam (no signature or buffer exists for "bytes handed up"); any reader of a descriptor; any
+  reader of a report; a layout; repeat; a place where a byte that is not the UART's joins readers; a poll of
+  the controller in `getc`; a way for a test to press a key (test.sh:53-54 starts QEMU with `-monitor none`).
+
+## 3. The facts the design stands on
+
+1. **A boot keyboard is known from three bytes of its interface descriptor**: class 3, subclass 1, protocol 1
+   (offsets 5, 6, 7). Its report descriptor need not be read. *R2; HID 1.11 sections 4.2, 4.3, Appendix B, F.5.*
+2. **A configuration is walked by length**: each descriptor begins with its length and its type, the next is
+   at `offset + length`; a longer one than expected is legal and skipped by its own length, a shorter one is
+   invalid. A length under 2 does not advance (an inference, not a quoted rule). A composite device has several
+   interfaces: every one is looked at, not the first. *R4, R16; USB 2.0 section 9.5.*
+3. **A device starts in the report protocol, not the boot protocol.** The host sets the boot protocol after
+   configuring, every time. *R3; HID 7.2.6, F.3, F.4.* This changes the design: the driver sends Set_Protocol
+   before it believes a report, and the layer below must offer a control request (section 4, the seam).
+4. **The boot report is 8 bytes of state, not events**: byte 0 the eight modifiers, byte 1 to be disregarded,
+   bytes 2 to 7 up to six keys in no order, each the usage number of page 7; 0 is an empty place, 1 to 3 are
+   not keys. Presses and releases come from comparing two reports. *R1, R10; HID Appendix B.1, C.*
+5. **Rollover**: with too many keys down all six places hold 1. Four readers (OpenBSD, FreeBSD, NetBSD,
+   Linux's generic HID) ignore such a report and keep the keys they had; Linux's small `usbkbd.c` does not, and
+   releases and presses every held key. *R10.* The design ignores the whole report.
+6. **Repeat is the host's.** The keyboard only says what is down. Set_Idle(0) makes it speak only on a change;
+   without it a boot keyboard sends the same report at every poll. *R9; HID Appendix C, F.3, 7.2.4.* So
+   repeat needs a clock, and the design must be right whether or not Set_Idle was obeyed.
+7. **The lamps are the host's too.** Caps Lock is a key like any other; the host keeps the state and may light
+   the lamp with a one-byte Set_Report (bit 0 Num, 1 Caps, 2 Scroll). Set_Report is optional for the device.
+   *R11; HID Appendix B.1, C, G; HUT footnote 6.* So a lamp that does not light is not an error.
+8. **Get_Report is not to be relied on**: Linux marks every boot keyboard as not to be polled that way. *R16;
+   Linux `usbhid/hid-core.c:997-1003`.* The design never asks it, so the seam needs no control transfer *in*.
+9. **On a Pi 4 every USB 2 socket is behind a hub.** The VL805's USB 2 root hub has one port, and on it a
+   four-port VIA hub. *R17; raspberrypi/linux issue 3962.* `docs/usb.md` D3 says hubs are out. Until that is
+   reopened no keyboard types on a Pi 4, whatever is built here. This does not change the host work.
+10. **A usage names a position, not a character.** The Spanish keyboard sends the same numbers as the US one
+    for different legends; nine ASCII characters are reached there only with AltGr and two only through a dead
+    key. *R6, R7; HUT chapter 10; OpenBSD `ukbdmap.c`.* So the layout is data, apart from the code.
+11. **What a serial terminal sends**: Enter 13, Backspace 127, Tab 9, Escape 27, Ctrl with a letter the
+    letter's low five bits, an arrow three bytes (`ESC [ A` to `D`). *R8; Linux `keyboard.c`, `defkeymap.map`;
+    the Ctrl rule from memory.* The shell today would keep `[A` of an arrow (map part 1).
+12. **QEMU's `usb-kbd`**: one configuration of 34 bytes, interface 0, endpoint `0x81`, 8 bytes, high speed on
+    `qemu-xhci`; one key event a report; a key can be sent with no display through a monitor (`sendkey`).
+    *R14, R15; QEMU 8.2.2 `hw/usb/dev-hid.c`, `hw/input/hid.c`.* The bytes were computed from the source, not
+    captured, and the monitor path was read, **not run**.
+13. **An interrupt transfer's event carries no data**: the report is in the buffer, its length is what was
+    asked less the residual, a short packet is data, and no report yet is no event at all. *R13; xHCI 1.2
+    section 6.4.2.1 (1.2c was not fetched).*
+
+**Not found, and the design does not need it:** the largest configuration a real keyboard gives; a list of
+keyboards whose boot protocol is broken; a capture of a real keyboard's bytes (R, "Not found").
+
+## 4. The parts
+
+Names are by what a thing is. A HID keyboard is not a Pi's or a VL805's: none of these files is named for a
+chip or a board, and none may read `k[1]` (the board).
+
+| part | file | what it is | holds | row |
+|---|---|---|---|---|
+| descriptor walker | `src/usb_desc.cho` | USB's own descriptors as bytes; shared with any class (#95's serial line too) | nothing | `[]` |
+| keyboard reader | `src/hid_kbd.cho` | is this a boot keyboard and where do its reports come from; reports to presses and releases; locks; the class requests' bytes | words of a slice it is handed | `[]` |
+| layout | `src/keymap.cho` | a key and the modifiers to bytes; the tables | nothing | `[]` |
+| typing | `src/typed.cho` | repeat, the queue of typed bytes, and the one function that joins the four | words of a slice it is handed | `[]` |
+| console input | `src/console.cho` *(later)* | the five readers' one way to ask "does a key wait" and "take it": the UART, then the queue | `con`, `k` | `mmio` of the UART |
+| the driver | `src/usb_kbd.cho` *(later)* | asks the layer below, calls the four pure modules, puts nothing on the console itself | `xh`, `k`, a buffer | what the layer below's functions need, and never `con` |
+
+**State is the caller's, at a place the caller names.** The screen run built a queue that wanted an array of
+its own, and the kernel could not use it: its state is one array and no part of it can be lent
+(`docs/screen.md` section 11, on its branch). So every function here that keeps anything takes a slice **and
+the place in it where its words begin**, and judges that the words it needs are inside the slice before it
+touches one. The kernel will give it a run of `k` (kernel.cho:1814 sets the length); a test gives it a small
+slice. The words are not a session's: nothing goes in `sshd.word`'s list.
+
+**Never, on any bytes or numbers** (all four pure modules): no trap. A length is judged before an index is
+made from it; a slice too short is a refusal, not a read past its end; every number from outside (a length in
+a descriptor, a count, a clock) is judged before arithmetic is done on it (CLAUDE.md:152-153). No capability,
+no import of the kernel, no heap. Refusals are numbers that say why, never a word printed.
+
+**The clock is an argument** (milliseconds since the start), as TCP's is (CLAUDE.md:34). A test moves time by
+passing another number.
+
+### The seam below: what the controller hands up and is asked for
+
+Proposed to the people of #94 and #97, to agree or object. A device is a small number the layer below gives
+(its slot). Every answer is a number; nothing waits longer than a stated count (usb.md D4); bytes are
+**copied into a slice the caller owns**, never lent in place, because the rings' memory is device memory the
+controller writes on its own (usb.md D6) and the pure modules take slices.
+
+| # | asked of the layer below | answers |
+|---|---|---|
+| S1 | **the configuration** of a device, by index, copied whole into a slice with room for 1,024 bytes (the layer asks 9 bytes, reads the total, asks again: R4) | the count of bytes; or refused: longer than the room, the device stalled, no answer in time, gone |
+| S2 | **configure**: this configuration value, and open this endpoint (address, packet size, the descriptor's interval, as `hid_kbd` read them). Set_Configuration and Configure Endpoint belong together (R5; xHCI 4.3.5), so they are one request and the layer's | done; or refused as above |
+| S3 | **a control request with no data, or with up to 8 bytes out**: 8 setup bytes the class made. No request with data *in* is needed (fact 8) | done; stalled (a normal answer: fact 7); no answer in time; gone |
+| S4 | **a report, if one came**: copied into a slice of 8, for this device and endpoint. Never waits. The layer keeps one transfer asked and asks again when it has handed one up | a count above 0 (asked less the residual; a short packet is data); 0, nothing yet; or stalled, error, gone |
+| S5 | **gone** is said by any of the above after the port said so (usb.md D5) | |
+
+Also handed up when a device appears: its speed, as xHCI numbers it (1 full, 2 low, 3 high, 4 super). The
+layer below needs to know nothing of HID. The interval field of the endpoint's context is arithmetic on two
+numbers and is offered as a host step (H3) so both sides compute it one way; if #94 already has it, H3 is dropped.
+
+Which class takes a device: each class has one pure question ("is this configuration mine, and what do I
+need opened"). `hid_kbd`'s is H2. The asking of each class in turn is the layer below's, or a few lines above
+it; it is not designed here.
+
+### The seam above: where typed bytes join the console
+
+One queue of bytes in the kernel's state (H10). The driver puts bytes in; a reader takes a serial byte if one
+waits, else a byte of the queue. The keyboard never echoes and never calls `putc`: echo is the reader's, as it
+is for a serial key, so what is typed shows wherever the console's output goes (the serial line on `main`; a
+screen too where one exists, with no line of this feature knowing). A typed byte has no session: it is the
+console's (`k[26] == 0`), which is decision D4. Which of the five readers take from the queue is decision D1;
+the queue does not know its readers.
+
+## 5. The work
+
+Every item is **host**, **machine** or **decision**. The host items are in an order that builds; Cut sizes them.
+
+### Host: pure, proven on any machine from bytes
+
+Vectors never come from these modules' own output (CLAUDE.md:32). They come from: the HID specification's own
+tables (Appendix C's twelve reports with their events; F.5's example report); QEMU 8.2.2's descriptors and
+report sequences (R14, R15: computed from its source, to be replaced by a capture when one exists); a second
+implementation in Python written from this section alone (as `tests/wifi/oracle.py`), which also makes
+configurations that are cut, composite and wrong; the US table of Adafruit's and TinyUSB's files (MIT, written
+independently, agreeing on all 95 characters: R7, R19); OpenBSD's `ukbd_keydesc_es` (BSD); Linux's formula
+for H3 (as an oracle only: GPL, docs/drivers.md). A file written from a BSD or MIT source carries its notice.
+
+**H1. `usb_desc`: one step of the walk.** Given bytes, how many of them count (`n`), and an offset: answers
+the descriptor there as its length, its type and the offset of the next. Refuses, each with its own number:
+the offset is below 0 or above `n`; fewer than 2 bytes are left (the end, when exactly 0 are left: a different
+number, since it is not a fault); the length byte is under 2; the length runs past `n`. `n` above the slice's
+length is refused before anything is read.
+
+**H2. `usb_desc`: a configuration's header.** Given bytes and their count: refuses unless at least 9 bytes
+count, byte 0 is at least 9 and byte 1 is 2. Reads the total length (bytes 2..3, low byte first), the
+configuration value (byte 5) and the number of interfaces (byte 4). Refuses a total length under 9. Answers
+the count the walk must use: the smaller of the total length and the bytes given; and says separately whether
+the bytes given were fewer than the total (cut), which is not a refusal here.
+
+**H3. `usb_desc`: an interrupt endpoint's interval for the controller.** Given a speed (1 to 4) and the
+descriptor's interval byte (0 to 255): for speeds 1 and 2, an interval of 0 is taken as 1, and the answer is
+the position of the highest set bit of `interval * 8` (so 10 gives 6), held to 3..10; for speeds 3 and 4 the
+interval is held to 1..16 and the answer is one less. Refuses a speed outside 1..4 and an interval outside
+0..255. *R12; xHCI 1.2 Table 6-12.*
+
+**H4. `hid_kbd`: is this a keyboard this driver takes, and where do its reports come from.** Given a
+configuration's bytes and count. Walks it with H1, beginning at the offset the header's own length byte says (byte 0, which H2 allows to be
+more than 9), over the count H2 answered. An **interface** is a descriptor of type 4; a candidate is one
+whose alternate setting (byte 3) is 0, class 3, subclass 1, protocol 1. An interface of class 3, subclass 1,
+protocol 1 whose alternate setting is not 0 is not a candidate and counts only as "class 3 seen". A type-4
+descriptor shorter than 9, or a type-5 shorter than 7, is a broken descriptor wherever the walk meets it. For the first candidate in the order of the bytes, the descriptors after it and
+before the next type-4 descriptor are looked at for the first **endpoint** (type 5, length at least 7) whose
+attributes' low two bits are 3 and whose address has bit 7 set; its packet size is bits 10..0 of bytes 4..5.
+A candidate with no such endpoint, or whose first such endpoint's packet size is 0 (no further endpoint of
+it is looked at), is passed over and the next candidate tried. **The walk stops at the first candidate that
+has its endpoint: nothing after it is read**, so nothing after it, cut or broken, changes the answer. Answers the configuration value, the interface number, the endpoint's address, its packet size and its
+interval byte. Refuses, each with its own number: H2 refused; a broken descriptor met before an answer (a
+length byte under 2; a short type 4 or 5; a length that runs past the count when the configuration was
+**not** cut): what was seen before it is not believed; no interface of class 3 at all ("not a HID device"); class 3 but none
+with subclass 1 and protocol 1 ("a HID device that is not a boot keyboard": a mouse, or a keyboard with no
+boot interface); candidates but none with a usable endpoint. Other endpoints (an interrupt OUT, HID 4.4) and
+the HID descriptor itself are skipped: neither is used. A configuration that was cut (H2) is judged on what
+is there: a descriptor whose length runs past the count is then the end of the bytes, not a broken
+descriptor, and the answer is the one of the three "none" refusals that fits what was seen. Exactly one
+byte left before the count follows the same rule (H1 is unchanged: it answers "fewer than 2 left", not "the
+end", which is for 0 left): in a cut configuration it is the end of the bytes; in one that was not cut it is
+a broken descriptor.
+
+**H5. `hid_kbd`: the class requests' bytes.** Given an interface number (0 to 255, else refused) and a slice
+with room for 8 (else refused), writes the setup bytes of: Set_Protocol(boot) `21 0B 00 00 ii 00 00 00`;
+Set_Idle(0) `21 0A 00 00 ii 00 00 00`; Set_Report for the lamps `21 09 00 02 ii 00 01 00`, whose one data
+byte is H7's lamp byte. *R3, R5, R11; HID 7.2.* One function each, or one with a number that picks: Cut's choice.
+
+**H6. `hid_kbd`: two reports to presses and releases.** State: the last believed report's modifier byte and
+six key places (7 words), and two counts: reports ignored as short, and as rollover, one a report. Given a
+report's bytes and count, and a slice for events with room for 20 (else refused, nothing changed; a good
+report cannot make more than 20, so no event is ever lost and nothing counts that). A report
+of fewer than 8 bytes is ignored and counted; of more, the first 8 are used. Byte 1 is not read. A **key** is
+a value of bytes 2..7 from 4 to 255 that is not `0xE0..0xE7`; 0, 2, 3 and `0xE0..0xE7` in those places are
+not keys and are skipped. If any of bytes 2..7 is 1, the whole report is ignored, its modifiers too, and
+counted (fact 5: the next good report says the state again, so nothing is lost). Otherwise the events, in this
+order: each key of the old six, in the order of its places, that is not among the new six: released; each
+modifier bit 0 to 7 that was set and is clear: usage `0xE0 + bit` released; each bit that was clear and is
+set: pressed; each key of the new six, in the order of its places, that is not among the old six and was not
+already given in this report (the same value twice is one press): pressed. Then the new report is the state.
+An event is a usage and whether it is a press. A count is a word of the state: the module says its place
+by a function that answers a number (as `xhci_trb` gives its constants), and whoever shows it (the `keyboard`
+command of D6) reads the word. A count that has reached 1,000,000,000 is not raised. A second function forgets everything (the device went, or the
+protocol was set again): the state is all zero and no event is given. *R10; HID Appendix C.*
+
+**H7. `hid_kbd`: the locks.** State: one word, bit 0 Num, 1 Caps, 2 Scroll. Given a press of usage `0x53`,
+`0x39` or `0x47` the bit is flipped; a release, or any other usage, changes nothing. It begins 0. The lamp
+byte is that word as it is (bits 3 to 7 are 0), which is H5's data byte. Answers whether it changed, so the
+driver knows to send it. *R11.*
+
+**H8. `keymap`: the table's form, and the US table.** A layout is what one reader answers, for usages
+`0x04..0x64` and three columns: plain, with Shift, with AltGr. It is **rules and short rows inside the
+module**, not an array held or handed in: no literal is longer than 12 bytes. "Data apart from the code"
+(fact 10) means this: the reader is the only function that knows a character of a layout, and H9 asks it. A
+layout read from a file is not built. A place holds 0 (types nothing), 32 to 126 (that
+character), or 128 to 255 (reserved for a dead key: types nothing today). A reader given a layout's number, a
+usage and a column answers the place, and 0 for a layout, usage or column that does not exist. Layout 1 is
+US: letters `0x04 + n` give `a + n` plain and `A + n` with Shift; the 21 rows of R7's US table; `0x2C` a
+space in both; every AltGr place 0; `0x32` and `0x64` as `0x31` (`\` and `|`). The digit keys' plain places follow a rule
+(`0x1E..0x26` are `1` to `9`, `0x27` is `0`); their Shift places are one run of 10 characters, and the
+eleven keys `0x2D..0x31`, `0x33..0x38` two runs of 11 (plain, Shift). *R7; Adafruit, TinyUSB, OpenBSD.*
+
+**H9. `keymap`: a pressed key to bytes.** Given a usage, the modifier byte as it is now, the locks, a
+layout's number, a mode (0 plain, 1 sequences) and a slice with room for 4 (else refused, its one refusal): answers how many
+bytes it wrote, 0 to 4. A mode that is not 1 is taken as 0. In this order. (a) Fixed keys, whatever the layout: `0x28` and `0x58` give 13; `0x29`
+27; `0x2A` 127; `0x2B` 9. (b) Keys that are sequences, written only in mode 1 and answering 0 bytes in mode
+0: `0x52`, `0x51`, `0x4F`, `0x50` (up, down, right, left) give `1B 5B` then `41`, `42`, `43`, `44`; `0x4A`,
+`0x49`, `0x4C`, `0x4D`, `0x4B`, `0x4E` (Home, Insert, Delete, End, PageUp, PageDown) give `1B 5B`, then `31`,
+`32`, `33`, `34`, `35`, `36`, then `7E`. (c) The keypad: `0x54..0x57` give `/ * - +`; `0x59..0x61`, `0x62`,
+`0x63` give `1`..`9`, `0`, `.` when Num is on, and when it is off are the keys End, Down, PageDown, Left,
+nothing, Right, Home, Up, PageUp, Insert, Delete of (b). (d) A row of the table: the column is AltGr if bit 6
+is set, else Shift if bit 1 or 5 is set, else plain; when Caps is on and the row's plain place is `a..z`, plain
+and Shift are exchanged. A place that is 0 or above 127 gives 0 bytes. (e) Ctrl (bit 0 or 4) on a character
+from (d): `0x40..0x5F` and `0x61..0x7A` give the character's low five bits; a space gives one byte whose value is 0 (the answer is 1); any other gives no
+byte (the answer is 0). Ctrl changes nothing in (a) to (c). (f) Left Alt and both GUI bits change nothing. Every other usage
+(F1 to F12, Print Screen, Pause, the locks, `0x65` and above) gives 0 bytes. *R6, R7, R8.*
+
+**H10. `typed`: the queue.** State: a count of bytes waiting, a count lost, and room for 64 bytes, one a
+word, in order. Put: given 1 to 4 bytes, either all are added or none is, and none is when they do not fit:
+the **newest** are the ones lost, and the count of lost is raised by the number of bytes not taken (a put of
+3 refused adds 3; it stops at 1,000,000,000 and is read as H6's counts are) (the reverse of the screen's queue: of typing, what was typed
+first is what is meant; and half a sequence is never left). Take: the oldest byte, or "none". How many wait.
+Empty it. A byte outside 0..255 is refused.
+
+**H11. `typed`: repeat.** State: the usage that repeats (0 for none) and when it is next due. Arguments each
+call: the clock, the delay before the first repeat and the period after it (each 1 to 60,000 ms, else
+refused; a clock below 0 or above 2^62 is refused, so no sum overflows). **Pressed** (called only for a press
+that gave at least one byte): that usage repeats, due at the clock plus the delay; it replaces any other.
+**Released**: if it is the usage that repeats, none does. **Due?**: if one repeats and the clock has reached
+its time, answers that usage and sets the time to the old time plus the period, or to the clock plus the
+period if that is still not after the clock: one repeat a call at most, and none made up for time the kernel
+was away. **Forget**: none repeats. A key that types nothing never repeats; modifiers changing do not stop a
+repeat. *R9.*
+
+**H12. `typed`: the join, from a report to the console's bytes.** One state block at one place, 102 words:
+H6's 9, H7's 1, H11's 2, H10's 66, four settings (a layout's number, a mode, the delay, the period) and the
+20 places H6 writes its events in, which are the block's and not a slice of the function's own (a pure
+module has no memory but what it is handed). **Begun**: given the slice, the place and the four settings,
+refuses a block not inside the slice, a mode that is not 0 or 1, a layout below 1, a delay or a period
+outside 1..60,000; else writes the settings and makes every other word 0. **Set**: the same four with the
+same refusals, changing those four words only (D3, D9 and D10 are answered through it). A layout's number
+H8 does not know is not refused: its rows type nothing. Fed and ticked take the block and the clock, and
+give H11 the block's delay and period. **Fed** a report and the clock: H6; for each event in order:
+a release goes to H11; a press goes to H7, then H9 with the *new* report's modifier byte (which H6 has already made the state's) and the locks as
+they now are; bytes given go to H10 and, when at least one was given, the press to H11. Answers whether the
+lamps changed. **Ticked** with the clock: asks H11; a usage due is given to H9 with the modifiers and locks
+*as they are now* and its bytes to H10. **Gone**: H6 and H11 forget; the queue and the locks are kept. This
+is the test of the sentence that needs no machine: R15's reports for `sendkey shift-a` (`02 00 00..`, `02 00
+04 00..`, `02 00 00..`, `00 00 00..`) leave exactly byte `0x41` in the queue; `a` pressed at 0 and ticked every 10 ms to 590, with a
+delay of 500 and a period of 50, leaves three (at 0, 500 and 550); Appendix C's twelve reports leave what the oracle says.
+
+**H13. `keymap`: the Spanish table** (layout 2), from OpenBSD's `ukbd_keydesc_es` only (the second source's
+extra AltGr places are left out: R7 found the two disagree and neither is the keycaps). Places that are not
+ASCII are 0; the four dead keys are 128 grave, 129 circumflex, 130 acute, 131 diaeresis and type nothing, so
+`` ` `` and `^` cannot be typed on it until dead keys are built. Ordered last: decision D3 may drop or
+replace it and no other step changes. Layout 2 is layout 1 except these rows (usage: plain, Shift, AltGr),
+and every other AltGr place is 0. They are R7's table less its es.map-only places; R7 is a reading of the
+source, so the judge checks each against OpenBSD's file before the step is believed.
+
+| usage | places | | usage | places | | usage | places |
+|---|---|---|---|---|---|---|---|
+| `0x1E` | `31 21 7C` | | `0x26` | `39 29 0` | | `0x33` | `0 0 0` |
+| `0x1F` | `32 22 40` | | `0x27` | `30 3D 0` | | `0x34` | `130 131 7B` |
+| `0x20` | `33 0 23` | | `0x2D` | `27 3F 0` | | `0x35` | `0 0 5C` |
+| `0x21` | `34 24 7E` | | `0x2E` | `0 0 0` | | `0x36` | `2C 3B 0` |
+| `0x23` | `36 26 0` | | `0x2F` | `128 129 5B` | | `0x37` | `2E 3A 0` |
+| `0x24` | `37 2F 0` | | `0x30` | `2B 2A 5D` | | `0x38` | `2D 5F 0` |
+| `0x25` | `38 28 0` | | `0x31`, `0x32` | `0 0 7D` | | `0x64` | `3C 3E 0` |
+
+(Characters in hex, the dead keys' numbers in decimal. `0x22` stays `5 %`.)
+
+### Machine: needs QEMU with the controller working, or the board
+
+**M1. Console input in one module** (`src/console.cho`: "does a key wait", "take it", for the readers D1
+names). *QEMU, any board; needs no controller.* It is what makes room in kernel.cho and ksys.cho. Shown by:
+every suite of CI passing unchanged on both backends, and `./authority.sh`'s diff showing no reader lent more
+than it was. Needs D5.
+
+**M2. The seam's functions in the layer below** (S1 to S5). *QEMU `virt`.* #94's people's work; shown by
+`usb` printing QEMU's 34 configuration bytes as R14 computed them (which also checks R14).
+
+**M3. `src/usb_kbd.cho`, the driver**: S1, H4, S2, Set_Protocol and Set_Idle through S3 (a stall of Set_Idle
+is not a failure: fact 6), then S4 at every poll into H12. *QEMU `virt` with `-device usb-kbd`.* Shown by the
+CI check of (a): test.sh gets a monitor socket in place of `-monitor none`, a script sends `sendkey` for
+`about` and Enter, and the serial output holds `about`'s answer. R15's monitor path was not run: this is
+where it is found right or wrong.
+
+**M4. The poll in `getc`** (after M1): the driver's poll and H12's tick beside `net_poll`, before `wfi`. The
+tick is 10 ms and QEMU's interval 8 ms (R14). *QEMU `virt`.* Shown by a held key (`sendkey a 1500`) typing
+more than one `a`, and by the count of lost bytes staying 0 in the M3 check. On a board: not measured.
+
+**M5. The lamps**: Set_Report through S3 when H12 says they changed. *QEMU `virt`*: the device's `pcap=FILE`
+holds the request and its byte (R19; the tool's behaviour is from memory). *The board*: a person sees the lamp.
+
+**M6. A program's input and the passphrase take typed bytes** (after M1, if D1 says so). *QEMU `virt`.* Shown
+by `write F` fed by `sendkey` and ended with Ctrl-D, then `sum F`. One limit is known before it is built:
+`ksys.key` waits in a loop of its own when no program is in the table (ksys.cho:102-105) and is not lent
+`xh`, so nothing would poll the controller there; whether that loop is ever reached with a keyboard on was
+not checked.
+
+**M7. A keyboard unplugged** (`device_del` in QEMU, usb.md D5): H12's "gone", so no key repeats for ever.
+*QEMU `virt`.* Shown by a key held, the device removed, and no further byte.
+
+**M8. A keyboard on the Pi 4.** *The board only.* Needs #97, and a hub (fact 9, D8). Low-speed keyboards go
+through that hub's translator; nothing here has a view on it. Shown by a person typing `about`.
+
+**M9. A capture of a real keyboard's configuration and reports**, from any machine that has one (`lsusb -v`,
+`usbmon`: R19), added to H4's and H12's tests as they are. *A machine with a keyboard; no kernel.* It is
+what turns "computed from QEMU's source" into "recorded".
+
+### Decision: the owner's
+
+Each has a recommendation; no host step waits for any of them.
+
+**D1. Which readers a typed byte reaches** (map 6.3). Recommended: the shell's line, a program's input, the
+passphrase; not BOOT.TXT's stop key (the controller is not up in the first second) and not `load` (a file).
+The queue does not know its readers, so the answer changes M1 and M6 only.
+
+**D2. Echo with no screen** (map 6.4). Recommended: yes; what is typed is echoed where the console's output
+goes, which on `main` is the serial line only. The keyboard is then of use with a serial line attached, or on
+a branch with a screen. No step depends on it.
+
+**D3. The layout** (map 6.5). Recommended: US built first (three sources agree); Spanish as H13; chosen by a
+number in the state, set by a command (D6); characters that are not ASCII dropped, as the shell drops them
+today; dead keys not built until someone wants `` ` `` or `^` on a Spanish keyboard. The table's form (H8)
+already holds them.
+
+**D4. Does physical USB carry the console's authority** (map 6.6). Recommended: yes, as the serial header
+does, **but only after the keyboard was turned on** at the serial console or by a line of BOOT.TXT (D6): a
+board that never asked for a keyboard takes none. A thing that says it is a keyboard can be a machine that
+types; the queue is bounded (H10), and the driver answers which device it took so the shell can say so on the
+console. Whether that is also a line of the record is part of this decision.
+
+**D5. Moving console input out of kernel.cho and ksys.cho** (map 6.7). Recommended: yes, M1, as its own
+change before any keyboard line, since neither file can take five lines more.
+
+**D6. A command, and BOOT.TXT** (map 6.8). Recommended: `keyboard` (what is plugged, the layout, the counts
+of H6 and H10) for a reader's key too, since it changes nothing; `keyboard on` and `keyboard layout <name>`
+console and owner only; `keyboard on` allowed in BOOT.TXT, as it changes no disk and restarts nothing.
+Generic words: the command names no chip.
+
+**D7. What "done" is** (map 6.9). Recommended: as section 1 says, three separate claims (host; QEMU in CI;
+one board), each said only when it is true.
+
+**D8. Hubs** (fact 9; reopens usb.md D3). Recommended: one task in the USB epic, the VL805's own hub and one
+level only; not this feature's. Without it M8 cannot happen.
+
+**D9. Keys that are sequences** (arrows, Home, Delete: fact 11). Recommended: mode 0 (they type nothing)
+while the shell cannot read a sequence, mode 1 when a reader can. H9 builds both.
+
+**D10. Repeat's times, and Num Lock at the start.** Recommended: 500 ms, then every 50 ms; Num off, every
+lamp dark. They are arguments and a starting word, not code.
+
+## 6. What this design does not do, and what would show it wrong
+
+**It does not:**
+
+* read a report descriptor or use the report protocol. A keyboard with no boot interface is refused by H4
+  with its own number. How many real keyboards that is: not found (R16).
+* show more than six keys at once, or media keys (they are not in boot reports: R16).
+* handle two keyboards, a keyboard that is also a mouse on one interface, or an interrupt OUT endpoint.
+* build dead keys, non-ASCII characters, Alt as a prefix, history or cursor movement in the shell.
+* debounce: OpenBSD waits 20 ms for keyboards that send a release and a press of one key 10 ms apart (R10).
+  Not built; such a keyboard would type a letter twice, and that is how it would be known.
+* say anything about the Pi 5, or about low-speed devices behind a translator.
+* design the controller. S1 to S5 are a proposal; H3 is an offer.
+
+**Left out on purpose:** Get_Report (fact 8); Set_Idle with a time, to make the device do the repeating
+(U-Boot does: R9), because repeat would then depend on a request a device may refuse; applying the modifier
+byte of a rollover report (the specification says it is valid, two drivers drop it, and dropping it is one
+rule less: the next report says it again).
+
+**What would show it wrong:**
+
+* A real keyboard's capture (M9) that H4 refuses or reads wrongly, or whose reports H6 turns into keys nobody
+  pressed. No real keyboard's bytes have been seen by anyone in this run.
+* QEMU's `usb-kbd` sending something other than R14 and R15 computed: then M2 and M3 fail first, and the
+  vectors made from those sections are wrong, not only the code.
+* A keyboard that stays in the report protocol after Set_Protocol, or stalls it: H6 would then read bytes
+  that are not a boot report. QEMU cannot show this (its report is the same in both protocols: R14).
+* The people of #94 finding S1 to S4 cannot be answered as stated: a controller that cannot copy a report out
+  at a poll without waiting, or that must own the choice of configuration. Then the seam changes and the pure
+  modules do not, since they take bytes.
+* The order of events in H6 mattering to something: HID says the order inside a report means nothing, and H12
+  uses the new report's modifiers for every press in it. A keyboard that puts Shift and a letter in one report
+  types the capital; one that puts the release of Shift and a new letter in one report types it plain.
+* The tick: if `getc` does not come round within a keyboard's interval on a board, reports queue in the
+  controller, not here. Not measured anywhere.
+* 64 bytes being too few while a program is away and the console's keys are left (`k[4178]`, kernel.cho:171):
+  the count of lost bytes (H10) is how it would be seen.
+
+## 7. Changed after the cut's questions *(2026-12-04; `cut.md` part 4)*
+
+| # | question | answered in |
+|---|---|---|
+| 1 | H4: a cut configuration against "a walk that refuses" | H4: the walk stops at the first candidate with its endpoint; in a cut configuration a length past the count is the end, not a broken descriptor |
+| 2 | H4: an alternate setting that is not 0; a short type 4; a short type 5 | H4: not a candidate, "class 3 seen"; both short ones are broken descriptors |
+| 3 | where H4's walk begins | H4: at the header's own length byte |
+| 4 | H6's third count; how counts are read | H6: the count is gone; a count is a word at a place the module says, read by whoever shows it |
+| 5 | a layout: rules inside the module, or an array | H8: rules and short rows inside the module, no literal over 12 bytes |
+| 6 | H13's rows and the dead keys' numbers | H13: the table of 22 rows; 128 to 131 named |
+| 7 | H12: the delay and period, the layout and mode, the 20 events | H12: four settings in the block, written by "begun" and "set"; the events are 20 words of the block (102 in all) |
+| 8 | H9: Ctrl and space; a mode that is neither 0 nor 1 | H9: one byte of value 0; taken as 0 (H12's "begun" refuses it) |
+| 9 | H10: the count of lost | H10: raised by the bytes not taken |
+| 10 | H4 and H1: exactly one byte left before the count | H4: the end when the configuration was cut, a broken descriptor when it was not; H1 does not change |
+
