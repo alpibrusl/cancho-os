@@ -1,0 +1,125 @@
+edition 7;
+
+import std.test;
+import wl_plane;
+
+// `wl_plane` with numbers only: the window registers of an address on the chip's inner bus, the low 15 bits
+// reached through the window, and the two clock bits.
+
+fn nib(c: int) -> [] int {
+    if c >= 97 {
+        return c - 87;
+    }
+    return c - 48;
+}
+
+// the n bytes of buf from `at` are the bytes `want` spells in lower-case hex
+fn same[&b, &w](buf: &b [byte], at: int, n: int, want: &w [byte]) -> [] bool {
+    if len(want) != n * 2 {
+        return false;
+    }
+    var i = 0;
+    while i < n {
+        if int_of(buf[at + i]) != nib(int_of(want[2 * i])) * 16 + nib(int_of(want[2 * i + 1])) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// buf's first bytes become the bytes `hex` spells; answers how many
+fn unhex[&b, &w](buf: &!b [byte], hex: &w [byte]) -> [] int {
+    var i = 0;
+    while i * 2 < len(hex) {
+        buf[i] = byte_of(nib(int_of(hex[2 * i])) * 16 + nib(int_of(hex[2 * i + 1])));
+        i = i + 1;
+    }
+    return i;
+}
+
+fn test_examples_from_the_request() -> [] int {
+    region r {
+        let b = alloc_slice[r](2048, byte_of(0));
+        let o = alloc_slice[r](2048, byte_of(0));
+        let m = alloc_slice[r](8, 0);
+        test.assert(wl_plane.window_byte(0x198000, 0) == 128);
+        test.assert(wl_plane.window_byte(0x198000, 1) == 25);
+        test.assert(wl_plane.window_byte(0x198000, 2) == 0);
+        test.assert(wl_plane.offset(0x198000, true) == 0x8000);
+        test.assert(wl_plane.window_byte(0x1a0000, 0) == 0);
+        test.assert(wl_plane.window_byte(0x1a0000, 1) == 26);
+        test.assert(wl_plane.window_byte(0x1a0000, 2) == 0);
+        test.assert(wl_plane.offset(0x1a0000, false) == 0);
+        test.assert(wl_plane.window_byte(0x180000fc, 0) == 0);
+        test.assert(wl_plane.window_byte(0x180000fc, 1) == 0);
+        test.assert(wl_plane.window_byte(0x180000fc, 2) == 24);
+        test.assert(wl_plane.offset(0x180000fc, true) == 0x80fc);
+        test.assert(wl_plane.window_byte(0xffffffff, 0) == 128);
+        test.assert(wl_plane.window_byte(0xffffffff, 1) == 255);
+        test.assert(wl_plane.window_byte(0xffffffff, 2) == 255);
+        test.assert(wl_plane.offset(0xffffffff, true) == 0xffff);
+        test.assert(wl_plane.window_byte(0x18008000, 0) == 128);
+        test.assert(wl_plane.window_byte(0x18008000, 1) == 0);
+        test.assert(wl_plane.window_byte(0x18008000, 2) == 24);
+        test.assert(wl_plane.offset(0x18008000, false) == 0);
+        test.assert(!wl_plane.same_window(0x18007fff, 0x18008000));
+        test.assert(!wl_plane.alp_ready(128));
+        test.assert(wl_plane.ht_ready(128));
+        test.assert(wl_plane.alp_ready(192));
+        test.assert(wl_plane.ht_ready(192));
+        test.assert(!wl_plane.alp_ready(40));
+        test.assert(!wl_plane.ht_ready(40));
+        test.assert(wl_plane.alp_ready(255));
+        test.assert(wl_plane.ht_ready(255));
+    }
+    return 0;
+}
+
+fn test_window_registers_and_offset_beyond_the_examples() -> [] int {
+    // an index that is not one of the three registers
+    test.assert_eq(wl_plane.window_byte(0x198000, 3), 0 - 1);
+    test.assert_eq(wl_plane.window_byte(0x198000, 0 - 1), 0 - 1);
+    // bit 7 of bits 15 to 8 is the only bit of that byte kept
+    test.assert_eq(wl_plane.window_byte(0x100, 0), 0);
+    test.assert_eq(wl_plane.window_byte(0x7f00, 0), 0);
+    test.assert_eq(wl_plane.window_byte(0x8000, 0), 128);
+    // the low 15 bits of the offset, with and without the four-byte bit
+    test.assert_eq(wl_plane.offset(0x7fff, false), 0x7fff);
+    test.assert_eq(wl_plane.offset(0x7fff, true), 0xffff);
+    test.assert_eq(wl_plane.offset(0, true), 0x8000);
+    return 0;
+}
+
+fn test_same_window_compares_everything_but_the_low_15_bits() -> [] int {
+    test.assert(wl_plane.same_window(0x18008000, 0x1800ffff));
+    test.assert(wl_plane.same_window(0x18008000, 0x18008000));
+    test.assert(!wl_plane.same_window(0x18008000, 0x18010000));
+    test.assert(!wl_plane.same_window(0x18008000, 0x28008000));
+    return 0;
+}
+
+fn test_clock_bits_are_only_bits_6_and_7() -> [] int {
+    test.assert(!wl_plane.alp_ready(0));
+    test.assert(!wl_plane.ht_ready(0));
+    test.assert(wl_plane.alp_ready(64));
+    test.assert(!wl_plane.ht_ready(64));
+    test.assert(!wl_plane.alp_ready(128));
+    test.assert(wl_plane.ht_ready(128));
+    return 0;
+}
+
+fn test_window_bytes_as_hex() -> [] int {
+    region r {
+        let buf = alloc_slice[r](4, byte_of(0));
+        buf[0] = byte_of(wl_plane.window_byte(0x198000, 0));
+        buf[1] = byte_of(wl_plane.window_byte(0x198000, 1));
+        buf[2] = byte_of(wl_plane.window_byte(0x198000, 2));
+        test.assert(same(buf, 0, 3, "801900"));
+        test.assert(!same(buf, 0, 3, "801901"));
+        let h = alloc_slice[r](4, byte_of(0));
+        test.assert_eq(unhex(h, "ffff00"), 3);
+        test.assert(same(h, 0, 3, "ffff00"));
+    }
+    return 0;
+}

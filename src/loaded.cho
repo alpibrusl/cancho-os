@@ -300,7 +300,7 @@ fn begun[&mc, &mv, &md, &ps, &s, &l](con: &!mc Mmio("0x9000000..0x9000048,0x3f20
 
 // One turn of the program in the block at `at` (see the top of this file). Answers the block's state, as it has just
 // written it.
-pub fn turn[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu, &nn, &nf, &nr, &nw, &nt, &ng, &nh, &ni, &nb, &no, &ps](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), stage: &!mg Mmio("0x820000..0x1020000,0x40820000..0x41020000"), pm: &!mk Mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028"), cpu: &!cq Cpu, k: &!s [int], line: &!l [byte], h: &!hd [int], io: &!i Io, args: &g Args, fs: &f Fs(""), heap: &!hp Heap, which: int, clk: &ck Clock, bus: &!nu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), ns: &!nn [int], frame: &!nf [byte], reply: &!nr [byte], wire: &!nw [byte], tcp: &!nt [int], bufs: &!ng [byte], inbox: &!nh [byte], si: &!ni [int], sb: &!nb [byte], up: &no Out(""), progs: &!ps Mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), at: int, size: int) -> [cpu("cntv_cval_el0"), cpu("el0"), cpu("tlbi_vmalle1"), mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), heap, mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028"), cpu("cntfrq_el0"), cpu("cntvct_el0")] int {
+pub fn turn[&mwl, &cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu, &nn, &nf, &nr, &nw, &nt, &ng, &nh, &ni, &nb, &no, &ps](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), stage: &!mg Mmio("0x820000..0x1020000,0x40820000..0x41020000"), pm: &!mk Mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028"), cpu: &!cq Cpu, k: &!s [int], line: &!l [byte], h: &!hd [int], io: &!i Io, args: &g Args, fs: &f Fs(""), heap: &!hp Heap, which: int, clk: &ck Clock, bus: &!nu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), ns: &!nn [int], frame: &!nf [byte], reply: &!nr [byte], wire: &!nw [byte], tcp: &!nt [int], bufs: &!ng [byte], inbox: &!nh [byte], si: &!ni [int], sb: &!nb [byte], up: &no Out(""), progs: &!ps Mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), at: int, size: int) -> [cpu("cntv_cval_el0"), cpu("el0"), cpu("tlbi_vmalle1"), mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), heap, mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028"), cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
     if size < 0x300000 + user.room() + 0x100000 {
         refused(con, k, "INVALID_ARGS", "loaded.memory", "a program file needs a block of 64 MB or more");
         mmio_write64(progs, at + 8, 1);
@@ -412,40 +412,40 @@ pub fn turn[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu
                     // a port answered on: one its row names (docs/manifest.md), and then one its session may have
                     answer = 0 - 13;
                     if keys.listen_allows(row, regs[0]) {
-                        answer = ksys.listener(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], regs[1], regs[2]);
+                        answer = ksys.listener(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], regs[1], regs[2]);
                     }
                 } else if op == 1001 {
-                    answer = ksys.arguments(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb);
+                    answer = ksys.arguments(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb);
                 } else if op == 3 {
-                    answer = ksys.key(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb);
+                    answer = ksys.key(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb);
                 } else if op == 4 {
-                    answer = ksys.flush(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb);
+                    answer = ksys.flush(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb);
                 } else if op == 11 {
-                    answer = ksys.size(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0]);
+                    answer = ksys.size(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0]);
                 } else if op == 12 || op == 15 {
-                    answer = ksys.close(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0]);
+                    answer = ksys.close(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0]);
                 } else if op == 13 && !row_may(h, row, regs[0], "", 1) {
                     answer = 0 - 13;
                 } else if op == 13 {
-                    answer = ksys.list(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0]);
+                    answer = ksys.list(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0]);
                 } else if op == 18 || op == 22 {
-                    answer = ksys.sync(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0]);
+                    answer = ksys.sync(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0]);
                 } else if op == 19 {
-                    answer = ksys.lock(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0]);
+                    answer = ksys.lock(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0]);
                 } else if op == 23 {
-                    answer = ksys.clock(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0]);
+                    answer = ksys.clock(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0]);
                 } else if op == 27 {
-                    answer = ksys.poller(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb);
+                    answer = ksys.poller(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb);
                 } else if op == 28 {
-                    answer = ksys.watch(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], regs[1], regs[2], regs[3], regs[4]);
+                    answer = ksys.watch(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], regs[1], regs[2], regs[3], regs[4]);
                 } else if op == 29 {
-                    answer = ksys.unwatch(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], regs[1]);
+                    answer = ksys.unwatch(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], regs[1]);
                 } else if op == 32 {
-                    answer = ksys.take(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0]);
+                    answer = ksys.take(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0]);
                 } else if op == 34 {
-                    answer = ksys.cut(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], regs[1]);
+                    answer = ksys.cut(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], regs[1]);
                 } else if op == 30 {
-                    answer = ksys.wait(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], pairs[0..n], regs[3]);
+                    answer = ksys.wait(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], pairs[0..n], regs[3]);
                     var j = 0;
                     while answer != later() && j < answer * 2 && j < n {
                         mmio_write64(progs, memory(at) + from + j * 8, pairs[j]);
@@ -454,15 +454,15 @@ pub fn turn[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu
                 } else if op == 5 || op == 9 || op == 10 || op == 14 || op == 25 {
                     // bytes for the program
                     if op == 5 {
-                        answer = ksys.argument(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], buf[0..n]);
+                        answer = ksys.argument(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], buf[0..n]);
                     } else if op == 9 {
-                        answer = ksys.read(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], buf[0..n]);
+                        answer = ksys.read(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], buf[0..n]);
                     } else if op == 10 {
-                        answer = ksys.read_at(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], regs[1], buf[0..n]);
+                        answer = ksys.read_at(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], regs[1], buf[0..n]);
                     } else if op == 14 {
-                        answer = ksys.next(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], buf[0..n]);
+                        answer = ksys.next(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], buf[0..n]);
                     } else {
-                        answer = ksys.receive(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], buf[0..n]);
+                        answer = ksys.receive(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], buf[0..n]);
                     }
                     var got = answer;
                     if op == 14 {
@@ -508,28 +508,28 @@ pub fn turn[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu
                     } else if op == 24 {
                         answer = 0 - 13;
                         if keys.net_allows(row, buf[0..n], regs[2]) {
-                            answer = ksys.dial(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, buf[0..n], regs[2]);
+                            answer = ksys.dial(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, buf[0..n], regs[2]);
                         }
                     } else if op == 1 {
-                        answer = ksys.out(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, buf[0..n]);
+                        answer = ksys.out(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, buf[0..n]);
                     } else if op == 2 {
-                        answer = ksys.err(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, buf[0..n]);
+                        answer = ksys.err(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, buf[0..n]);
                     } else if op == 6 {
-                        answer = ksys.folder(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, buf[0..n]);
+                        answer = ksys.folder(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, buf[0..n]);
                     } else if op == 8 {
-                        answer = ksys.open(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, buf[0..n], regs[2]);
+                        answer = ksys.open(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, buf[0..n], regs[2]);
                     } else if op == 7 {
-                        answer = ksys.step(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], buf[0..n], regs[3]);
+                        answer = ksys.step(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], buf[0..n], regs[3]);
                     } else if op == 16 {
-                        answer = ksys.stat(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], buf[0..n], regs[3]);
+                        answer = ksys.stat(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], buf[0..n], regs[3]);
                     } else if op == 21 {
-                        answer = ksys.remove(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], buf[0..n]);
+                        answer = ksys.remove(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], buf[0..n]);
                     } else if op == 17 {
-                        answer = ksys.write(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], buf[0..n]);
+                        answer = ksys.write(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], buf[0..n]);
                     } else if op == 26 {
-                        answer = ksys.send(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], buf[0..n]);
+                        answer = ksys.send(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], buf[0..n]);
                     } else if op == 33 {
-                        answer = ksys.write_at(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], regs[1], buf[0..n]);
+                        answer = ksys.write_at(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], regs[1], buf[0..n]);
                     } else if op == 20 {
                         // the name it is to have, after the name it has
                         let m = regs[4];
@@ -548,7 +548,7 @@ pub fn turn[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu
                             if !row_may(h, row, regs[0], second[0..m], 2) {
                                 answer = 0 - 13;
                             } else {
-                                answer = ksys.rename(con, vio, dma, stage, pm, cpu, k, line, h, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], buf[0..n], second[0..m], regs[5]);
+                                answer = ksys.rename(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], buf[0..n], second[0..m], regs[5]);
                             }
                         }
                     }

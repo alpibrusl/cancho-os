@@ -1,0 +1,103 @@
+import std.test;
+import wl_plane;
+
+fn nib(c: int) -> [] int {
+    if c >= 97 {
+        return c - 87;
+    }
+    return c - 48;
+}
+
+// the n bytes of buf from `at` are the bytes `want` spells in lower-case hex
+fn same[&b, &w](buf: &b [byte], at: int, n: int, want: &w [byte]) -> [] bool {
+    if len(want) != n * 2 {
+        return false;
+    }
+    var i = 0;
+    while i < n {
+        if int_of(buf[at + i]) != nib(int_of(want[2 * i])) * 16 + nib(int_of(want[2 * i + 1])) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// buf's first bytes become the bytes `hex` spells; answers how many
+fn unhex[&b, &w](buf: &!b [byte], hex: &w [byte]) -> [] int {
+    var i = 0;
+    while i * 2 < len(hex) {
+        buf[i] = byte_of(nib(int_of(hex[2 * i])) * 16 + nib(int_of(hex[2 * i + 1])));
+        i = i + 1;
+    }
+    return i;
+}
+
+fn test_held_out_0() -> [] int {
+    region r {
+        let b = alloc_slice[r](2048, byte_of(0));
+        let o = alloc_slice[r](2048, byte_of(0));
+        let m = alloc_slice[r](8, 0);
+        test.assert(unhex(b, "613d310a623d320a") == 8);
+        test.assert(wl_plane.nvram_pack(b, 8, o) == 12);
+        test.assert(same(o, 0, 12, "613d3100623d320000000000"));
+        test.assert(unhex(b, "2320636f6d6d656e740a626f617264747970653d30783665340d0a0d0a7874616c667265713d33373430300d0a") == 45);
+        test.assert(wl_plane.nvram_pack(b, 45, o) == 32);
+        test.assert(same(o, 0, 32, "626f617264747970653d3078366534007874616c667265713d33373430300000"));
+        // an empty file
+        test.assert(wl_plane.nvram_pack(b, 0, o) == 4);
+        test.assert(same(o, 0, 4, "00000000"));
+        test.assert(unhex(b, "783d31") == 3);
+        test.assert(wl_plane.nvram_pack(b, 3, o) == 8);
+        test.assert(same(o, 0, 8, "783d310000000000"));
+        test.assert(unhex(b, "6b3d760d") == 4);
+        test.assert(wl_plane.nvram_pack(b, 4, o) == 8);
+        test.assert(same(o, 0, 8, "6b3d760000000000"));
+        test.assert(unhex(b, "6162633d310a0a0a2320630a64653d32320a") == 18);
+        test.assert(wl_plane.nvram_pack(b, 18, o) == 16);
+        test.assert(same(o, 0, 16, "6162633d310064653d32320000000000"));
+    }
+    return 0;
+}
+
+fn test_held_out_1() -> [] int {
+    region r {
+        let b = alloc_slice[r](2048, byte_of(0));
+        let o = alloc_slice[r](2048, byte_of(0));
+        let m = alloc_slice[r](8, 0);
+        test.assert(unhex(b, "613d23310a") == 5);
+        test.assert(wl_plane.nvram_pack(b, 5, o) == 8);
+        test.assert(same(o, 0, 8, "613d233100000000"));
+        test.assert(unhex(b, "20236e6f74206120636f6d6d656e740a") == 16);
+        test.assert(wl_plane.nvram_pack(b, 16, o) == 20);
+        test.assert(same(o, 0, 20, "20236e6f74206120636f6d6d656e740000000000"));
+        test.assert(unhex(b, "61613d310a6262623d320a636363633d330a") == 18);
+        test.assert(wl_plane.nvram_pack(b, 18, o) == 20);
+        test.assert(same(o, 0, 20, "61613d31006262623d3200636363633d33000000"));
+        test.assert(unhex(b, "610d0d0a") == 4);
+        test.assert(wl_plane.nvram_pack(b, 4, o) == 4);
+        test.assert(same(o, 0, 4, "610d0000"));
+        test.assert(unhex(b, "6e3d310a230a23780a6d3d32") == 12);
+        test.assert(wl_plane.nvram_pack(b, 12, o) == 12);
+        test.assert(same(o, 0, 12, "6e3d31006d3d320000000000"));
+        test.assert(unhex(b, "6162633d310a") == 6);
+        let small = alloc_slice[r](7, byte_of(0));
+        test.assert(wl_plane.nvram_pack(b, 6, small) == 0 - 1);
+    }
+    return 0;
+}
+
+fn test_held_out_2() -> [] int {
+    region r {
+        let b = alloc_slice[r](2048, byte_of(0));
+        let o = alloc_slice[r](2048, byte_of(0));
+        let m = alloc_slice[r](8, 0);
+        test.assert(wl_plane.nvram_token(0x190) == 0xff9b0064);
+        test.assert(wl_plane.nvram_token(4) == 0xfffe0001);
+        test.assert(wl_plane.nvram_token(3) == 0 - 1);
+        test.assert(wl_plane.nvram_token(0 - 4) == 0 - 1);
+        test.assert(wl_plane.nvram_token(0x3fffc) == 0xffff);
+        test.assert(wl_plane.nvram_token(0x400) == 0xfeff0100);
+    }
+    return 0;
+}

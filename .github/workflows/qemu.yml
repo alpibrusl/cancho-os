@@ -70,6 +70,13 @@ jobs:
           /tmp/cancho-out/cancho test tests/user_test.cho src/user.cho --std
           /tmp/cancho-out/cancho test tests/xhci_trb_test.cho src/xhci_trb.cho --std
           /tmp/cancho-out/cancho test tests/xhci_ring_test.cho src/xhci_ring.cho --std
+          # Wi-Fi's numbers (docs/wifi.md, steps 1 to 4): each module against the test its builder wrote and against vectors
+          # it never saw, both made by tests/wifi/oracle.py, a second implementation
+          for t in sdio_test sdio_held_test; do /tmp/cancho-out/cancho test tests/$t.cho src/sdio.cho --std; done
+          for t in step2 step3 step4 held2 held3 held4; do /tmp/cancho-out/cancho test tests/wl_plane_${t}_test.cho src/wl_plane.cho --std; done
+          /tmp/cancho-out/cancho test tests/wl_rom_test.cho src/wl_rom.cho --std
+          for t in step5 step6 step7 step8 step9 step12 held5 held6 held7 held8 held9 held12 scan; do /tmp/cancho-out/cancho test tests/wl_frame_${t}_test.cho src/wl_frame.cho --std; done
+          for t in step10 step11 held10 held11; do /tmp/cancho-out/cancho test tests/wl_join_${t}_test.cho src/wl_join.cho --std; done
           /tmp/cancho-out/cancho test tests/manifest_test.cho src/manifest.cho src/keys.cho src/clock.cho --std
           # who may log in: lines of a keys file, with keys ssh-keygen made
           /tmp/cancho-out/cancho test tests/keys_test.cho src/keys.cho src/clock.cho --std
@@ -638,6 +645,13 @@ jobs:
           grep -q "^  port 1: " usb-virt.txt
           # not yet asserted: Enable Slot. The controller halts with HCE before it answers (docs/usb.md, #94); the driver
           # prints its registers when no answer comes, and this check comes back when a slot is enabled on the virt board.
+          # the Wi-Fi chip (wifi.cho, docs/wifi.md): a board without one says so and touches nothing. The order itself runs
+          # only where there is a Pi 4: QEMU 9 and later have one with the controller and no chip (`MACHINE=raspi4b
+          # ./test.sh wifi` ends at "nobody answered"), and this runner's QEMU is older; the real board is the judge
+          ./test.sh wifi > wifi-pi3.txt; cat wifi-pi3.txt
+          grep -q "^no Wi-Fi chip this kernel knows on this board" wifi-pi3.txt
+          MACHINE=virt ./test.sh wifi > wifi-virt.txt; cat wifi-virt.txt
+          grep -q "^no Wi-Fi chip this kernel knows on this board" wifi-virt.txt
       - name: the compiler, on the board and on this machine
         # docs/compile.md. cancho's `check` and `authority` (its compiler/clifront.cho and what that imports) are built into
         # the image as a program, as the tools are. The same commands are run by the compiler on this machine, in a copy
@@ -695,9 +709,9 @@ jobs:
         # 256 MB the board's `authority` is the same bytes as this machine's. Typed over SSH: the line is longer than the console's.
         run: |
           rm -rf big && mkdir big
-          cp src/base.cho src/clock.cho src/disk.cho src/fat.cho src/files.cho src/inet.cho src/keys.cho src/ksys.cho src/ledger.cho src/network.cho src/own.cho src/record.cho src/sdcard.cho src/sshd.cho src/table.cho src/timer.cho /tmp/cancho-ssh/src/*.cho big/
+          cp src/base.cho src/clock.cho src/disk.cho src/fat.cho src/files.cho src/inet.cho src/keys.cho src/ksys.cho src/ledger.cho src/network.cho src/own.cho src/record.cho src/sdcard.cho src/sshd.cho src/table.cho src/timer.cho src/wlink.cho src/sdhost.cho src/sdio.cho src/wl_frame.cho /tmp/cancho-ssh/src/*.cho big/
           printf 'edition 14;\n\nimport ksys;\n\nfn main(world: World) -> [] int {\n    release(world);\n    return 0;\n}\n' > big/main.cho
-          F="main.cho base.cho clock.cho disk.cho fat.cho files.cho inet.cho keys.cho ksys.cho ledger.cho network.cho own.cho record.cho sdcard.cho sshd.cho table.cho timer.cho auth.cho channel.cho cipher.cho kex.cho server.cho sha256.cho slot.cho wire.cho"
+          F="main.cho base.cho clock.cho disk.cho fat.cho files.cho inet.cho keys.cho ksys.cho ledger.cho network.cho own.cho record.cho sdcard.cho sshd.cho table.cho timer.cho wlink.cho sdhost.cho sdio.cho wl_frame.cho auth.cho channel.cho cipher.cho kex.cho server.cho sha256.cho slot.cho wire.cho"
           (cd big && /tmp/cancho-out/cancho authority --std $F) > big-want.txt 2>&1
           mkfs.fat -F 32 -s 1 -C big.img 65536 > /dev/null
           mcopy -i big.img big/* ::
