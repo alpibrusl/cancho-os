@@ -1,0 +1,249 @@
+# Wi-Fi on the Pi 4: the design, and the work cut into steps
+
+> **Status: design only (2026-12-03). Nothing is built and nothing here was run on the board.** Every fact
+> says where it came from: **read** (a source file or a file of this repository, opened in the session
+> that wrote this), **inferred** (reasoned from what was read, not stated by a source), or **unverified**.
+> The owner's decisions are listed in "Decisions" and are not made by this file. The research and the map
+> of this repository behind it were made by two model sessions and then read by a third; no person has
+> checked them.
+
+## 1. What it is for
+
+The Pi 4 reaches the network today through its Ethernet card ([`genet.md`](genet.md)), on a cable to the
+Pi 5. Wi-Fi lets the board, and the arm on it, stand where there is no cable. Done means: after
+`net wifi join <name>`, `net dhcp` gets an address from the home network and SSH works over it.
+
+Only the station side, only WPA2 with a passphrase, only the Pi 4. No access point, no WPA3, no
+Bluetooth, no power saving. The Pi 5 carries the same chip on another controller and other pins
+(section 9); it is not part of this.
+
+## 2. The hardware (read, unless marked)
+
+| | |
+|---|---|
+| chip | CYW43455, a "FullMAC" chip: the 802.11 work is done by firmware inside it. It says `0x4345`, revision 6, when asked |
+| how it is reached | SDIO, on the older of the Pi 4's two SD controllers (the Arasan one), registers at `0xfe300000`. The SD card is on the other one (`0xfe340000`, [`sdcard.md`](sdcard.md)) |
+| pins | GPIO 34 to 39 on function ALT3; pull-ups on 35 to 39, none on 34 |
+| power | the line `WL_ON` is not a GPIO of the processor: it is line 1 of the firmware's expander, reached through the mailbox as "GPIO 129" (tags `0x00030041` to read, `0x00038041` to set). **Inferred**: the firmware leaves it on when it starts the kernel, since neither Plan 9 nor Circle touches it on this board |
+| interrupt | in-band, on the same interrupt line as the SD card's controller. Not used: this kernel polls |
+| what the chip needs loaded | a firmware image (about 550 to 620 KB), a text file of radio settings ("NVRAM", 2 KB) and a regulatory table ("CLM", 2.7 KB) |
+
+The firmware image is closed. Its licence (`LICENCE.cypress` in linux-firmware) allows distributing it
+unchanged in object form for use with the chip, and forbids changing it. Linux distributions ship it as
+a separate, unmodified file (Debian's `non-free-firmware`, Fedora's `brcmfmac-firmware`); Circle, a
+bare-metal project, does not commit it and fetches it at a pinned commit.
+
+## 3. What this repository already has, and what is missing (read)
+
+**Used as it is.** The network above the card: `inet.cho` takes and gives Ethernet frames, which is what
+the chip's firmware gives and takes. The polling loop (`net_pump`, `net_poll`), DHCP, DNS, SSH and TLS.
+Reading a whole file from the card's top directory (`files.get`, long names). The heap for a 600 KB
+buffer. `fw_clock` for the controller's base clock (clock id 1). `base.now_us` for timed waits.
+
+**Must be extended.**
+
+* `pins` is GPFSEL1 only. Wi-Fi needs GPFSEL3 (`0xfe20000c`) and the pull registers.
+* `fw_ask` carries one argument word and asks four tags, none of which sets anything. `WL_ON` needs a
+  two-word value and, to switch the chip, a tag that sets. CLAUDE.md: "a new tag is a decision".
+* The network assumes one card, chosen by board (`k[1] == 4` means the Ethernet card). Wi-Fi is a second
+  card on the same board: `card_send`, `card_recv`, the link kind `k[10]`, the address `k[19]`.
+* The RNG is started inside `net eth`. A board that only joins Wi-Fi must start it too (SSH refuses
+  without it).
+* `boot.cho`'s list of lines allowed in BOOT.TXT has no Wi-Fi line.
+
+**Missing entirely.** Everything about SDIO (`sdcard.cho` has none of its commands and its state is the
+disk's). The chip's bring-up. The framing between the host and the firmware. A place for a passphrase:
+`docs/sealed.md` is referred to by three files and does not exist.
+
+**No room.** `src/kernel.cho` is 1,997 lines, `ksys.cho` 1,984, `network.cho` 1,843. Wi-Fi is new
+modules, and its command is a function of its own module, called from `network.net_command`.
+
+## 4. The design
+
+### 4.1 The parts
+
+| module | holds | what it does | tested |
+|---|---|---|---|
+| `sdio.cho` | nothing (pure) | the arguments of CMD52 and CMD53, what an R5 answer means, the registers of function 0 | on the host |
+| `wl_plane.cho` | nothing (pure) | the chip's inner bus: which window an address is in, the clock register's bits, the steps that halt and start a core, the size of the chip's memory from its bank registers, the NVRAM text packed and its length word | on the host |
+| `wl_frame.cho` | nothing (pure) | the frames to and from the firmware: the 12-byte SDPCM header and its credit rule, the 16-byte command header, a named variable, the 4-byte data header, an event taken apart, the regulatory table cut into pieces, the scan request and one scan result | on the host |
+| `wl_join.cho` | nothing (pure) | the list of commands that joins a WPA2 network, and what a sequence of events means: joined, wrong passphrase, no such network, lost | on the host |
+| `sdhost.cho` | the new capability `wl` | the Arasan controller: reset, clock, one command, bytes in and out without DMA; every wait a bounded count | on the board only |
+| `wifi.cho` | `wl`, `pins`, `fw`, the heap | the order of everything: power, SDIO start, chip start, firmware in, commands, frames; `net wifi ...` | on the board only |
+
+The split is the one `xhci_trb.cho` / `xhci_ring.cho` / `xhci.cho` already use: what can be wrong
+without a board is in modules that hold nothing, with tests whose vectors come from another
+implementation. The modules that hold a capability are kept to the order of calls.
+
+`sdcard.cho` is **not** changed. It works on the real board and the disk depends on it; the two
+controllers share about a hundred lines of pattern, and a shared core can be cut out later when both are
+known to work. **Inferred**, and the main unknown of the hardware half: the reference drivers use DMA
+on this controller and put a short pause after every register write. This kernel's SD driver uses
+neither and has only met this controller's model in QEMU.
+
+### 4.2 Authority
+
+One new capability, `wl` = `Mmio("0xfe300000..0xfe300100")`, cut in `main`. `pins` grows by GPFSEL3 and
+the pull registers for GPIO 34 to 39. `fw` does not grow, but what is asked through it does (Decision 2).
+`docs/authority.txt` changes with them, and `./authority.sh` is the check.
+
+### 4.3 The firmware files
+
+Three files in the card's top directory, read with `files.get` into a heap buffer when Wi-Fi is first
+asked for, never built into the kernel image and never committed here. A script (`board/wifi-files.sh`)
+fetches them from RPi-Distro's `firmware-nonfree` at a pinned commit, checks each against a SHA-256
+written in the script, and puts the licence text beside them. The kernel checks nothing about their
+contents except their sizes: the chip either starts or does not.
+
+Which firmware image is Decision 1, because it decides how much the kernel must do:
+
+* The **"minimal"** build (7.45.241) names `idsup` among its features: the firmware does the WPA2
+  key exchange itself. The kernel hands it the passphrase and waits for an event. No cryptography here.
+* The **"standard"** build (7.45.265 and later, the default on Raspberry Pi OS) does not name it.
+  **Unverified** whether it still does the exchange; if not, the kernel needs PBKDF2, HMAC-SHA1, the
+  WPA2 key derivation and AES key unwrap, none of which cancho's std has (it has no SHA-1 outside the
+  compiler and no AES decryption). About 600 to 900 lines more, and a second place for a secret to leak.
+
+The design takes the minimal build and asks the firmware at start whether it will do the exchange
+(reading the variable `sup_wpa`); if it says no, joining a protected network is refused with that
+reason. Circle makes the same choice of build.
+
+### 4.4 The link to the network
+
+Wi-Fi is a third kind of link (`k[10] == 3`), not a variant of "the card": `link_send` and `link_recv`
+get a third arm, and what is under them stays as it is. Frames from the firmware that are events (its own
+ethertype `0x886c`) are taken out in `wifi.cho` before the network sees anything. One link at a time, as
+today: `net wifi join` while the Ethernet link is up is refused, and the other way round.
+
+### 4.5 Waiting
+
+No interrupts. `net_poll` already runs whenever the kernel waits for a key; it asks the chip for one
+frame header, and a length of zero means nothing is waiting. Every loop in the bring-up is a count with
+a failure that names the step (`wifi: the chip did not answer CMD5`, `wifi: no HT clock after 1 s`):
+on a board with no debugger the message is the only instrument.
+
+### 4.6 The passphrase
+
+Decision 3. This repository's rule (CLAUDE.md, [`tls.md`](tls.md)): a secret reaches the kernel as
+input, never as a word of a line (lines are recorded) and never as a file, "until docs/sealed.md is
+decided" (a version of every file is kept in `OLD`). The proposal follows it: the passphrase is typed at
+the console after `net wifi join <name>`, with no echo, each byte written over once handed to the chip,
+never shown and never kept. The cost: Wi-Fi does not come back by itself after a restart; somebody types
+the passphrase again. Keeping it (a file treated as `HOSTKEY.BIN` is, or the 32-byte key the chip derives
+from it) is what the sealed-file design is for, and is not decided here.
+
+## 5. Decisions (the owner's)
+
+1. **The firmware build and how it reaches the card**: the minimal build, fetched by a script at a pinned
+   commit, not committed (section 4.3). The other choice is the standard build and a key exchange
+   written here.
+2. **The mailbox**: allow tag `0x00030041` (read the state of an expander line) and, only if the board
+   shows it is needed, `0x00038041` (set it), each for line 129 alone.
+3. **The passphrase**: typed at the console, not kept (section 4.6). Keeping it waits for the sealed-file
+   design, which three documents refer to and nobody has written.
+4. **BOOT.TXT**: no Wi-Fi line while the passphrase is not kept; one line, `net wifi join <name>`, once
+   it is.
+5. **Who runs the board steps**: each board step below needs the Pi 4, the Pi 5 as its console, and a
+   Wi-Fi network whose name and passphrase may be typed into it.
+
+## 6. The steps
+
+Three kinds. **H**: a pure module and its test; built and judged on the host, no board. **B**: runs on
+the board; done means a named line on the console, seen and kept. **D**: a decision above.
+
+Every H step's vectors come from a second implementation: a Python script written from the published
+format (not from this repository's code), kept in `tests/wifi/`, in the way `tests/checklog.py` judges
+the record.
+
+| # | kind | what | done when | needs |
+|---|---|---|---|---|
+| 1 | H | `sdio.cho`: CMD52 and CMD53 arguments (write, function, block mode, incrementing, address, count), R5 errors | the test's vectors match the Python packing for 20 cases, among them address `0x1ffff`, count 511, function 2 | — |
+| 2 | H | `wl_plane.cho`: window bytes for an address, the offset and 4-byte flag inside a window, the clock register's bits | vectors for addresses in three windows; `0x18000000` gives window bytes `00 00 18` | — |
+| 3 | H | `wl_plane.cho`: NVRAM text packed (comments, blank lines and CRs out; `key=value\0`; a final `\0`; padded to 4) and its length word `(~words << 16) \| words` | a made-up 12-line file packs to the bytes the Python gives; the length word of 100 words is `0xff9b0064` | 2 |
+| 4 | H | `wl_plane.cho`: the writes that halt a core and that start it, as a list of (address, value, wait-for) the driver will carry out; memory size from bank registers | the list for "halt the ARM core" equals the reference's order; three banks whose size field is `0x3f` give 1,572,864 bytes | 2 |
+| 5 | H | `wl_frame.cho`: SDPCM header written and read; the length check; the credit rule (send only while the sequence is not the window) | a header round-trips; a bad check is refused; sequence 255 then 0 | — |
+| 6 | H | `wl_frame.cho`: the command header, a get and a set, a named variable, an answer matched by its id, an error answer | bytes equal the Python's for `ver`, `cur_etheraddr`, `WLC_UP`; an answer with another id is "not mine" | 5 |
+| 7 | H | `wl_frame.cho`: a data frame wrapped and unwrapped, with a data offset that is not zero | an Ethernet frame comes back whole with offsets 0 and 2 | 5 |
+| 8 | H | `wl_frame.cho`: an event taken apart (ethertype `0x886c`, big-endian fields: type, status, reason, flags, address) | three events built by the Python give their fields; a frame of another ethertype is "not an event" | 7 |
+| 9 | H | `wl_frame.cho`: the regulatory table cut into pieces of 1,400 with the first and last marked | 2,676 bytes give two pieces with flags `0x1002` and `0x1004` | 6 |
+| 10 | H | `wl_join.cho`: the commands that join a WPA2 network, in order, each as (number or name, bytes) | the list for a name of 5 letters and a passphrase of 12 equals the Python's, written from the two references' order | 6 |
+| 11 | H | `wl_join.cho`: what events mean. Joined is the supplicant's event with status 6 and nothing less; "accepted, then thrown out" is a wrong passphrase | seven event sequences give joined, wrong passphrase, no such network, lost, still waiting | 8 |
+| 12 | H | `wl_frame.cho`: the scan request, and one scan result's name, channel and strength | a result built by the Python gives its three fields | 8 |
+| 13 | D | Decisions 1 and 2 | answered | — |
+| 14 | B | `wl`, the pins, `sdhost.cho`: reset, 400 kHz, CMD0, CMD5 | the console says `wifi: the chip answered, ocr <8 hex>`; if not, the state of line 129 is read and said | 1, 13 |
+| 15 | B | CMD3, CMD7, 25 MHz, four data lines, block sizes, function 1 on; the chip's identity read through the window | `wifi: chip 4345 revision 6` | 2, 14 |
+| 16 | B | CMD53 in both directions; the ARM core halted; memory sized; 4 KB written at the memory's start and read back | `wifi: memory <n> KB, 4096 bytes written and read back` | 4, 15 |
+| 17 | B | the firmware file read from the card, written and read back; the NVRAM and its length word; the core started; the fast clock; function 2 ready | `wifi: firmware running` within 3 s; if not, the step that failed and the chip's own console text | 3, 16 |
+| 18 | B | frames: one command and its answer | `wifi: firmware <version text>` and the board's Wi-Fi address | 5, 6, 17 |
+| 19 | B | the regulatory table, the country, events on, up; a scan | `net wifi scan` lists the home network by name | 9, 12, 18 |
+| 20 | D | Decision 3, and 5 for the network's name and passphrase | answered | — |
+| 21 | B | the firmware asked whether it does the key exchange; join | `wifi: joined <name>`; a wrong passphrase says `wifi: the passphrase was refused` | 10, 11, 19, 20 |
+| 22 | B | the link: data frames to and from the network, the third link kind, the RNG started | `net dhcp` gets an address; `ping` of the router answers; SSH from the Mac logs in over Wi-Fi | 7, 21 |
+| 23 | B | a restart, then the passphrase typed again | the board is back on SSH over Wi-Fi after one line at the console; with nobody there it stays off Wi-Fi and says so (Decision 4 changes this) | 22 |
+| 24 | B | an hour of traffic: `put` of the kernel image ten times, the hashes compared | ten equal hashes, no frame refused for its check, credit never stuck | 22 |
+
+Twelve steps can be built and judged with no board; nine need it; the rest are answers. Steps 1 to 12
+do not depend on any board step, so they can all be done first. The order of the board steps is the
+reference drivers' own.
+
+### What each board step tells us that nothing else can
+
+The rows marked **inferred** or **unverified** in this file are each settled by one board step, and by
+nothing before it:
+
+| not known | settled by |
+|---|---|
+| whether the firmware leaves the chip powered | 14 |
+| whether this controller works without DMA and without pauses after register writes | 14 to 16 |
+| the chip's memory size (800 KB by one source, computed by the others) | 16 |
+| whether the minimal build starts with the Pi's NVRAM | 17 |
+| where the chip's Wi-Fi address comes from | 18 |
+| whether the firmware does the key exchange | 21 |
+
+If step 21 says the firmware will not do the exchange, the design changes (section 4.3's other branch)
+and Decision 1 is asked again.
+
+## 7. Sources
+
+Read for this file. Whose text a driver follows decides the kernel's licence ([`drivers.md`](drivers.md)
+section 2): the permissively licensed ones are followed, the GPL one is read for facts only.
+
+* Plan 9's `ether4330.c` and `emmc.c`, and Circle's port of them (`addon/wlan/`): the order of the
+  bring-up, the SDIO command formats, the NVRAM packing, the frame headers.
+* Embassy's `cyw43` crate (support for this chip on SDIO added 2026-10-27): the fixed addresses of this
+  chip's cores, and two faults specific to it (section 8).
+* georgerobotics' `cyw43-driver`: the join with the firmware's own key exchange, the timings.
+* Linux `brcmfmac` (`sdio.c`, `chip.c`, `bcdc.c`, `fweh.h`, `firmware.c`, `feature.c`): register names,
+  field layouts, the memory base `0x198000`, how the driver learns what the firmware can do.
+* The Raspberry Pi kernel's device trees (`bcm2711-rpi-4-b.dts`, `bcm2711-rpi-ds.dtsi`,
+  `bcm270x.dtsi`): the controller, the pins, the expander line.
+* RPi-Distro `firmware-nonfree` and linux-firmware's `WHENCE` and `LICENCE.cypress`: the files, their
+  sizes, the feature names in each build, the licence.
+
+Not opened: 9front's copy of the driver (its server refuses automated reading), the Pi 4's schematic,
+the chip's data sheet. `drivers.md` names OpenBSD's `bwfm` as the reference; it was not read for this
+file and should be before `wifi.cho` is written, since it is the one named there.
+
+## 8. Faults other people met (read)
+
+* **Function 2 enabled too early.** On this chip, enabling it before the firmware runs, or leaving the
+  chip's interrupt status uncleared when the core is started, makes the firmware reset itself and
+  function 2 never comes ready. The order in step 17 is the one that avoids it.
+* **The NVRAM's length word.** If it is wrong or the write was lost, the firmware does not find its
+  settings and never comes ready. It is read back before the core is started.
+* **Accepted is not joined.** With a wrong passphrase the network still reports the join as done, and
+  throws the station out a moment later. Step 11 exists for this.
+* **Frames glued together.** The firmware may glue several frames into one unless told not to
+  (`bus:txglom` = 0), first thing.
+* **The data offset.** A received data frame may carry extra words before the Ethernet frame.
+* **Sleep.** The standard build can put the chip's bus to sleep; power saving is switched off at start.
+
+## 9. Not in this design
+
+* **The Pi 5**: the same chip, on the processor's own controller at another address, other pins, the
+  power line a plain GPIO. `wl_*` and `sdio.cho` would be shared; `sdhost.cho` and the power step are
+  the Pi 5's own. No Pi 5 driver before its console has been seen on a board (CLAUDE.md).
+* **The LG Gram**: an Intel card on PCIe, another driver altogether ([`drivers.md`](drivers.md)).
+* **WPA3**: the Pi's firmware leaves the SAE exchange to the host; that is elliptic-curve work of its
+  own size.
+* **A second link at the same time**, an access point, Bluetooth.
