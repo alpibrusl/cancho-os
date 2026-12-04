@@ -866,3 +866,52 @@ came: ff ff 01 02 00 fc
 - `servo scan`, `servo pos` and `arm` still go through the mini UART or the second board: #95 puts them on these
   two functions. Timing of an answer was not measured: the 100 ms is a wait, not a result.
 - One board, one hub, two adapters of one kind. The card still holds 0.0.92.
+
+## #95, the arms' bus over USB: the design before the code (2026-12-05)
+
+> Nothing here is built. It joins what cancho-robot gave this kernel (the codec, calibration, kinematics and the
+> safety core's judgement, vendored unchanged) to the adapters the Pi 4 now reaches. It reads; it sends nothing
+> that moves a servo, and `feetech_write.cho` is still not in this repository.
+
+### What there is
+
+`servo scan`, `servo pos`, `arm pose` and `arm check` end in one function, `transact`: a packet out, the servo's
+status packet in, decoded by `feetech.decode`. It has two ways to the bus: the mini UART (which on a Pi 4 is the
+console's pins, so no arm is there) and another machine over the network (`net bus`, docs/netbus.md). The arms on
+the owner's bench are read through that second machine. Since 0.0.99 a ping goes down each arm's own USB adapter.
+
+### What is built here
+
+1. **A third way to the bus, chosen by a person**: `usb bus <place>` checks that the device there is a serial
+   adapter, sets its line (1,000,000 bits a second, 8 bits, no parity), opens its two endpoints and keeps its
+   slot as the servo bus. `usb bus off` forgets it. `usb` (which resets the controller) forgets it too, and
+   says nothing: the place may hold another device afterwards.
+2. **`transact` asks the USB driver first.** When a bus is kept, the packet goes out on the adapter's endpoint
+   and what comes back is given to `feetech.decode` as it comes, until it answers or the time is up. Nothing
+   else of the four commands changes: the same packets, the same calibration, the same judgement.
+3. **One bus at a time.** The two arms are two adapters; the commands read the one chosen. Which arm an adapter
+   holds is told by the servos' own registers and not by the place (cancho-robot's rule); the kernel's table of
+   spans is still the left arm's.
+
+### Where it is kept
+
+The slot is one word of the state the USB driver already keeps in the controller's region: no word of the
+kernel's own state. `kernel.cho` gains the controller's piece in the signatures of the five functions and of the
+function that runs a command, and three lines in `transact`; two blank lines go, so it stays under 2,000.
+
+### What a packet is, still
+
+Only what `feetech.cho` builds: PING, READ, SYNC READ. `usb_dev.exchange` takes bytes, so the guarantee is the
+one the UART path has: the kernel links no function that builds a packet that writes.
+
+### Shown in QEMU before the board
+
+QEMU's serial device with the script that answers as servos do, extended to answer READ of the position
+register: `usb bus 5`, then `servo scan`, `servo pos`, `arm pose`. The two status bytes QEMU's device puts first
+are dropped by `feetech.decode`'s search for the header, or the test says they are not.
+
+Then the board: `usb bus 1.1.2`, `servo scan`, `servo pos`, `arm pose`, `arm check`; the same for `1.1.4`.
+
+### Not in it
+
+Both arms at once; the arm told from its registers; a timing measurement worth the name; anything that writes.
