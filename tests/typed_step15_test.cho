@@ -1,0 +1,110 @@
+edition 12;
+
+import std.test;
+import typed;
+
+fn test_examples_from_the_request() -> [] int {
+    region a {
+        let r = alloc_slice[a](4, 0);
+        test.assert(typed.pressed(r, 1, 4, 0, 500, 50) == 0 && r[0] == 0 && r[1] == 4 && r[2] == 500 && r[3] == 0);
+        test.assert(typed.due(r, 1, 490, 500, 50) == 0 && r[0] == 0 && r[1] == 4 && r[2] == 500 && r[3] == 0);
+        test.assert(typed.due(r, 1, 500, 500, 50) == 4 && r[0] == 0 && r[1] == 4 && r[2] == 550 && r[3] == 0);
+        test.assert(typed.due(r, 1, 510, 500, 50) == 0 && r[0] == 0 && r[1] == 4 && r[2] == 550 && r[3] == 0);
+        test.assert(typed.due(r, 1, 550, 500, 50) == 4 && r[0] == 0 && r[1] == 4 && r[2] == 600 && r[3] == 0);
+        test.assert(typed.due(r, 1, 1000, 500, 50) == 4 && r[0] == 0 && r[1] == 4 && r[2] == 1050 && r[3] == 0);
+        test.assert(typed.due(r, 1, 1049, 500, 50) == 0 && r[0] == 0 && r[1] == 4 && r[2] == 1050 && r[3] == 0);
+        test.assert(typed.due(r, 1, 1050, 500, 50) == 4 && r[0] == 0 && r[1] == 4 && r[2] == 1100 && r[3] == 0);
+        test.assert(typed.released(r, 1, 5, 1060) == 0 && r[0] == 0 && r[1] == 4 && r[2] == 1100 && r[3] == 0);
+        test.assert(typed.released(r, 1, 4, 1060) == 1 && r[0] == 0 && r[1] == 0 && r[2] == 0 && r[3] == 0);
+        test.assert(typed.due(r, 1, 2000, 500, 50) == 0 && r[0] == 0 && r[1] == 0 && r[2] == 0 && r[3] == 0);
+        test.assert(typed.released(r, 1, 0, 2000) == 0 && r[0] == 0 && r[1] == 0 && r[2] == 0 && r[3] == 0);
+        test.assert(typed.pressed(r, 1, 255, 4611686018427387904, 60000, 1) == 0 && r[0] == 0 && r[1] == 255 && r[2] == 4611686018427447904 && r[3] == 0);
+        test.assert(typed.pressed(r, 1, 9, 7, 1, 60000) == 0 && r[0] == 0 && r[1] == 9 && r[2] == 8 && r[3] == 0);
+        test.assert(typed.forget(r, 1) == 0 && r[0] == 0 && r[1] == 0 && r[2] == 0 && r[3] == 0);
+        test.assert(typed.pressed(r, 3, 4, 0, 500, 50) == 0 - 1 && r[0] == 0 && r[1] == 0 && r[2] == 0 && r[3] == 0);
+        test.assert(typed.pressed(r, 1, 4, 0 - 1, 500, 50) == 0 - 2 && r[0] == 0 && r[1] == 0 && r[2] == 0 && r[3] == 0);
+        test.assert(typed.pressed(r, 1, 4, 0, 0, 50) == 0 - 3 && r[0] == 0 && r[1] == 0 && r[2] == 0 && r[3] == 0);
+        test.assert(typed.pressed(r, 1, 4, 0, 500, 60001) == 0 - 4 && r[0] == 0 && r[1] == 0 && r[2] == 0 && r[3] == 0);
+        test.assert(typed.pressed(r, 1, 256, 0, 500, 50) == 0 - 5 && r[0] == 0 && r[1] == 0 && r[2] == 0 && r[3] == 0);
+        test.assert(typed.pressed(r, 1, 0, 0, 500, 50) == 0 - 5 && r[0] == 0 && r[1] == 0 && r[2] == 0 && r[3] == 0);
+        test.assert(typed.released(r, 3, 4, 0) == 0 - 1 && r[0] == 0 && r[1] == 0 && r[2] == 0 && r[3] == 0);
+        test.assert(typed.released(r, 1, 4, 4611686018427387905) == 0 - 2 && r[0] == 0 && r[1] == 0 && r[2] == 0 && r[3] == 0);
+        test.assert(typed.due(r, 0 - 1, 0, 500, 50) == 0 - 1 && r[0] == 0 && r[1] == 0 && r[2] == 0 && r[3] == 0);
+        test.assert(typed.due(r, 1, 0 - 1, 500, 50) == 0 - 2 && r[0] == 0 && r[1] == 0 && r[2] == 0 && r[3] == 0);
+        test.assert(typed.due(r, 1, 0, 60001, 50) == 0 - 3 && r[0] == 0 && r[1] == 0 && r[2] == 0 && r[3] == 0);
+        test.assert(typed.due(r, 1, 0, 500, 0) == 0 - 4 && r[0] == 0 && r[1] == 0 && r[2] == 0 && r[3] == 0);
+        test.assert(typed.forget(r, 3) == 0 - 1 && r[0] == 0 && r[1] == 0 && r[2] == 0 && r[3] == 0);
+    }
+    return 0;
+}
+
+fn test_a_second_press_replaces_the_first() -> [] int {
+    region a {
+        let r = alloc_slice[a](4, 0);
+        test.assert_eq(typed.pressed(r, 1, 4, 0, 500, 50), 0);
+        test.assert_eq(typed.pressed(r, 1, 9, 100, 300, 50), 0);
+        test.assert_eq(r[1], 9);
+        test.assert_eq(r[2], 400);
+        // releasing the key that does not repeat changes nothing
+        test.assert_eq(typed.released(r, 1, 4, 150), 0);
+        test.assert_eq(r[1], 9);
+        test.assert_eq(typed.released(r, 1, 9, 150), 1);
+        test.assert_eq(r[1], 0);
+        test.assert_eq(typed.due(r, 1, 999, 500, 50), 0);
+    }
+    return 0;
+}
+
+fn test_a_long_gap_gives_one_repeat_and_then_a_period_after_the_call() -> [] int {
+    region a {
+        let r = alloc_slice[a](4, 0);
+        test.assert_eq(typed.pressed(r, 1, 7, 0, 10, 5), 0);
+        test.assert_eq(r[2], 10);
+        // one repeat after a long gap, and the next a whole period after that call
+        test.assert_eq(typed.due(r, 1, 100, 10, 5), 7);
+        test.assert_eq(r[2], 105);
+        test.assert_eq(typed.due(r, 1, 104, 10, 5), 0);
+        test.assert_eq(typed.due(r, 1, 105, 10, 5), 7);
+        test.assert_eq(r[2], 110);
+    }
+    return 0;
+}
+
+fn test_no_input_makes_a_trap() -> [] int {
+    region a {
+        let r = alloc_slice[a](3, 0);
+        var at = 0 - 2;
+        while at < 5 {
+            var now = 0 - 1;
+            while now < 6 {
+                var delay = 0;
+                while delay < 3 {
+                    var period = 0;
+                    while period < 3 {
+                        var k = 0;
+                        while k < 4 {
+                            let usage = 0 - 1 + 86 * k;
+                            let w = typed.pressed(r, at, usage, now, delay, period);
+                            test.assert(w >= 0 - 5 && w <= 0);
+                            let d = typed.due(r, at, now, delay, period);
+                            test.assert(d >= 0 - 4 && d <= 255);
+                            let v = typed.released(r, at, usage, now);
+                            test.assert(v == 0 || v == 1 || v == 0 - 1 || v == 0 - 2);
+                            k = k + 1;
+                        }
+                        period = period + 1;
+                    }
+                    delay = delay + 1;
+                }
+                now = now + 1;
+            }
+            test.assert(typed.forget(r, at) == 0 || typed.forget(r, at) == 0 - 1);
+            at = at + 1;
+        }
+        // the largest clock, and a large delay, are refused or taken, never a trap
+        test.assert(typed.pressed(r, 0, 4, 4611686018427387904, 60000, 60000) == 0);
+        test.assert(typed.due(r, 0, 4611686018427387904, 60000, 60000) >= 0);
+        test.assert(typed.due(r, 0, 4611686018427387905, 60000, 60000) == 0 - 2);
+    }
+    return 0;
+}

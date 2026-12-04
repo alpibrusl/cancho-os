@@ -1,0 +1,368 @@
+edition 12;
+
+import std.test;
+import hid_kbd;
+
+// Held-out examples of keyboard step 07, made by tests/keyboard/oracle.py. The builder never sees this file.
+
+// the number a hex digit spells: '0' to '9', 'a' to 'f'
+fn nib(c: int) -> [] int {
+    if c >= 'a' {
+        return c - 'a' + 10;
+    }
+    return c - '0';
+}
+
+// writes the bytes a hex text spells ("0902" is 9 then 2) at out[at], out[at + 1], ...
+fn hex[&o, &w](out: &!o [byte], at: int, text: &w [byte]) -> [] int {
+    var i = 0;
+    while 2 * i + 1 < len(text) {
+        out[at + i] = byte_of(nib(int_of(text[2 * i])) * 16 + nib(int_of(text[2 * i + 1])));
+        i = i + 1;
+    }
+    return at + i;
+}
+
+fn test_is_key_every_value() -> [] int {
+    test.assert(hid_kbd.is_key(4));
+    test.assert(hid_kbd.is_key(5));
+    test.assert(hid_kbd.is_key(100));
+    test.assert(hid_kbd.is_key(222));
+    test.assert(hid_kbd.is_key(223));
+    test.assert(!hid_kbd.is_key(224));
+    test.assert(!hid_kbd.is_key(225));
+    test.assert(!hid_kbd.is_key(226));
+    test.assert(!hid_kbd.is_key(227));
+    test.assert(!hid_kbd.is_key(228));
+    test.assert(!hid_kbd.is_key(229));
+    test.assert(!hid_kbd.is_key(230));
+    test.assert(!hid_kbd.is_key(231));
+    test.assert(hid_kbd.is_key(232));
+    test.assert(hid_kbd.is_key(233));
+    test.assert(hid_kbd.is_key(254));
+    test.assert(hid_kbd.is_key(255));
+    test.assert(!hid_kbd.is_key(256));
+    test.assert(!hid_kbd.is_key(257));
+    test.assert(!hid_kbd.is_key(3));
+    test.assert(!hid_kbd.is_key(2));
+    test.assert(!hid_kbd.is_key(1));
+    test.assert(!hid_kbd.is_key(0));
+    test.assert(!hid_kbd.is_key(0 - 1));
+    test.assert(!hid_kbd.is_key(0 - 4));
+    test.assert(!hid_kbd.is_key(0 - 224));
+    test.assert(!hid_kbd.is_key(480));
+    test.assert(!hid_kbd.is_key(260));
+    test.assert(!hid_kbd.is_key(1000));
+    test.assert(!hid_kbd.is_key(9223372036854775807));
+    test.assert(!hid_kbd.is_key(0 - 9223372036854775807 - 1));
+    var k = 0;
+    var v = 0 - 300;
+    while v < 600 {
+        if hid_kbd.is_key(v) {
+            k = k + 1;
+        }
+        v = v + 1;
+    }
+    test.assert(k == 244);
+    return 0;
+}
+
+fn test_among_six() -> [] int {
+    region r {
+        let s = alloc_slice[r](9, 0);
+        let six = alloc_slice[r](6, 9);
+        let five = alloc_slice[r](5, 9);
+        let none = alloc_slice[r](0, 9);
+        s[0] = 11;
+        s[1] = 12;
+        s[2] = 13;
+        s[3] = 14;
+        s[4] = 15;
+        s[5] = 16;
+        s[6] = 17;
+        s[7] = 18;
+        s[8] = 19;
+        test.assert(!hid_kbd.among(s, 0, 10));
+        test.assert(hid_kbd.among(s, 0, 11));
+        test.assert(hid_kbd.among(s, 0, 12));
+        test.assert(hid_kbd.among(s, 0, 16));
+        test.assert(!hid_kbd.among(s, 0, 17));
+        test.assert(!hid_kbd.among(s, 0, 18));
+        test.assert(!hid_kbd.among(s, 0, 19));
+        test.assert(!hid_kbd.among(s, 0, 20));
+        test.assert(!hid_kbd.among(s, 0, 0));
+        test.assert(!hid_kbd.among(s, 1, 10));
+        test.assert(!hid_kbd.among(s, 1, 11));
+        test.assert(hid_kbd.among(s, 1, 12));
+        test.assert(hid_kbd.among(s, 1, 16));
+        test.assert(hid_kbd.among(s, 1, 17));
+        test.assert(!hid_kbd.among(s, 1, 18));
+        test.assert(!hid_kbd.among(s, 1, 19));
+        test.assert(!hid_kbd.among(s, 1, 20));
+        test.assert(!hid_kbd.among(s, 1, 0));
+        test.assert(!hid_kbd.among(s, 2, 10));
+        test.assert(!hid_kbd.among(s, 2, 11));
+        test.assert(!hid_kbd.among(s, 2, 12));
+        test.assert(hid_kbd.among(s, 2, 16));
+        test.assert(hid_kbd.among(s, 2, 17));
+        test.assert(hid_kbd.among(s, 2, 18));
+        test.assert(!hid_kbd.among(s, 2, 19));
+        test.assert(!hid_kbd.among(s, 2, 20));
+        test.assert(!hid_kbd.among(s, 2, 0));
+        test.assert(!hid_kbd.among(s, 3, 10));
+        test.assert(!hid_kbd.among(s, 3, 11));
+        test.assert(!hid_kbd.among(s, 3, 12));
+        test.assert(hid_kbd.among(s, 3, 16));
+        test.assert(hid_kbd.among(s, 3, 17));
+        test.assert(hid_kbd.among(s, 3, 18));
+        test.assert(hid_kbd.among(s, 3, 19));
+        test.assert(!hid_kbd.among(s, 3, 20));
+        test.assert(!hid_kbd.among(s, 3, 0));
+        test.assert(!hid_kbd.among(s, 4, 15));
+        test.assert(!hid_kbd.among(s, 4, 19));
+        test.assert(!hid_kbd.among(s, 4, 0));
+        test.assert(!hid_kbd.among(s, 5, 15));
+        test.assert(!hid_kbd.among(s, 5, 19));
+        test.assert(!hid_kbd.among(s, 5, 0));
+        test.assert(!hid_kbd.among(s, 8, 15));
+        test.assert(!hid_kbd.among(s, 8, 19));
+        test.assert(!hid_kbd.among(s, 8, 0));
+        test.assert(!hid_kbd.among(s, 9, 15));
+        test.assert(!hid_kbd.among(s, 9, 19));
+        test.assert(!hid_kbd.among(s, 9, 0));
+        test.assert(!hid_kbd.among(s, 0 - 1, 15));
+        test.assert(!hid_kbd.among(s, 0 - 1, 19));
+        test.assert(!hid_kbd.among(s, 0 - 1, 0));
+        test.assert(!hid_kbd.among(s, 0 - 6, 15));
+        test.assert(!hid_kbd.among(s, 0 - 6, 19));
+        test.assert(!hid_kbd.among(s, 0 - 6, 0));
+        test.assert(!hid_kbd.among(s, 9223372036854775807, 15));
+        test.assert(!hid_kbd.among(s, 9223372036854775807, 19));
+        test.assert(!hid_kbd.among(s, 9223372036854775807, 0));
+        test.assert(!hid_kbd.among(s, 0 - 9223372036854775807 - 1, 15));
+        test.assert(!hid_kbd.among(s, 0 - 9223372036854775807 - 1, 19));
+        test.assert(!hid_kbd.among(s, 0 - 9223372036854775807 - 1, 0));
+        s[3] = 0;
+        s[5] = 0 - 7;
+        s[6] = 9223372036854775807;
+        s[7] = 0 - 9223372036854775807 - 1;
+        s[8] = 300;
+        test.assert(hid_kbd.among(s, 3, 0));
+        test.assert(hid_kbd.among(s, 2, 0));
+        test.assert(hid_kbd.among(s, 3, 0 - 7));
+        test.assert(hid_kbd.among(s, 2, 0 - 7));
+        test.assert(hid_kbd.among(s, 3, 9223372036854775807));
+        test.assert(hid_kbd.among(s, 2, 9223372036854775807));
+        test.assert(hid_kbd.among(s, 3, 0 - 9223372036854775807 - 1));
+        test.assert(hid_kbd.among(s, 2, 0 - 9223372036854775807 - 1));
+        test.assert(hid_kbd.among(s, 3, 300));
+        test.assert(!hid_kbd.among(s, 2, 300));
+        test.assert(!hid_kbd.among(s, 3, 1));
+        test.assert(!hid_kbd.among(s, 2, 1));
+        test.assert(!hid_kbd.among(s, 3, 44));
+        test.assert(!hid_kbd.among(s, 2, 44));
+        test.assert(!hid_kbd.among(s, 3, 256));
+        test.assert(!hid_kbd.among(s, 2, 256));
+        test.assert(hid_kbd.among(six, 0, 9));
+        test.assert(!hid_kbd.among(six, 1, 9));
+        test.assert(!hid_kbd.among(five, 0, 9));
+        test.assert(!hid_kbd.among(none, 0, 9));
+        test.assert(!hid_kbd.among(five, 0 - 1, 9));
+        test.assert(!hid_kbd.among(six, 0, 0));
+        test.assert(!hid_kbd.among(six, 1, 0));
+        test.assert(!hid_kbd.among(five, 0, 0));
+        test.assert(!hid_kbd.among(none, 0, 0));
+        test.assert(!hid_kbd.among(five, 0 - 1, 0));
+        six[5] = 4;
+        test.assert(hid_kbd.among(six, 0, 4));
+        six[0] = 5;
+        test.assert(hid_kbd.among(six, 0, 5));
+        test.assert(hid_kbd.among(six, 0, 9));
+        test.assert(!hid_kbd.among(six, 0, 6));
+    }
+    return 0;
+}
+
+fn test_report_kind_judges() -> [] int {
+    region r {
+        let rep = alloc_slice[r](16, byte_of(0));
+        let eight = alloc_slice[r](8, byte_of(0));
+        let seven = alloc_slice[r](7, byte_of(1));
+        let none = alloc_slice[r](0, byte_of(0));
+        test.assert(hid_kbd.report_kind(rep, 8) == 0);
+        test.assert(hid_kbd.report_kind(rep, 9) == 0);
+        test.assert(hid_kbd.report_kind(rep, 16) == 0);
+        test.assert(hid_kbd.report_kind(rep, 17) == 0 - 1);
+        test.assert(hid_kbd.report_kind(rep, 7) == 1);
+        test.assert(hid_kbd.report_kind(rep, 1) == 1);
+        test.assert(hid_kbd.report_kind(rep, 0) == 1);
+        test.assert(hid_kbd.report_kind(rep, 0 - 1) == 0 - 1);
+        test.assert(hid_kbd.report_kind(rep, 9223372036854775807) == 0 - 1);
+        test.assert(hid_kbd.report_kind(rep, 0 - 9223372036854775807 - 1) == 0 - 1);
+        rep[0] = byte_of(1);
+        test.assert(hid_kbd.report_kind(rep, 16) == 0);
+        test.assert(hid_kbd.report_kind(rep, 8) == 0);
+        test.assert(hid_kbd.report_kind(rep, 7) == 1);
+        test.assert(hid_kbd.report_kind(rep, 9) == 0);
+        rep[0] = byte_of(0);
+        rep[1] = byte_of(1);
+        test.assert(hid_kbd.report_kind(rep, 16) == 0);
+        test.assert(hid_kbd.report_kind(rep, 8) == 0);
+        test.assert(hid_kbd.report_kind(rep, 7) == 1);
+        test.assert(hid_kbd.report_kind(rep, 9) == 0);
+        rep[1] = byte_of(0);
+        rep[2] = byte_of(1);
+        test.assert(hid_kbd.report_kind(rep, 16) == 2);
+        test.assert(hid_kbd.report_kind(rep, 8) == 2);
+        test.assert(hid_kbd.report_kind(rep, 7) == 1);
+        test.assert(hid_kbd.report_kind(rep, 9) == 2);
+        rep[2] = byte_of(0);
+        rep[3] = byte_of(1);
+        test.assert(hid_kbd.report_kind(rep, 16) == 2);
+        test.assert(hid_kbd.report_kind(rep, 8) == 2);
+        test.assert(hid_kbd.report_kind(rep, 7) == 1);
+        test.assert(hid_kbd.report_kind(rep, 9) == 2);
+        rep[3] = byte_of(0);
+        rep[4] = byte_of(1);
+        test.assert(hid_kbd.report_kind(rep, 16) == 2);
+        test.assert(hid_kbd.report_kind(rep, 8) == 2);
+        test.assert(hid_kbd.report_kind(rep, 7) == 1);
+        test.assert(hid_kbd.report_kind(rep, 9) == 2);
+        rep[4] = byte_of(0);
+        rep[5] = byte_of(1);
+        test.assert(hid_kbd.report_kind(rep, 16) == 2);
+        test.assert(hid_kbd.report_kind(rep, 8) == 2);
+        test.assert(hid_kbd.report_kind(rep, 7) == 1);
+        test.assert(hid_kbd.report_kind(rep, 9) == 2);
+        rep[5] = byte_of(0);
+        rep[6] = byte_of(1);
+        test.assert(hid_kbd.report_kind(rep, 16) == 2);
+        test.assert(hid_kbd.report_kind(rep, 8) == 2);
+        test.assert(hid_kbd.report_kind(rep, 7) == 1);
+        test.assert(hid_kbd.report_kind(rep, 9) == 2);
+        rep[6] = byte_of(0);
+        rep[7] = byte_of(1);
+        test.assert(hid_kbd.report_kind(rep, 16) == 2);
+        test.assert(hid_kbd.report_kind(rep, 8) == 2);
+        test.assert(hid_kbd.report_kind(rep, 7) == 1);
+        test.assert(hid_kbd.report_kind(rep, 9) == 2);
+        rep[7] = byte_of(0);
+        rep[8] = byte_of(1);
+        test.assert(hid_kbd.report_kind(rep, 16) == 0);
+        test.assert(hid_kbd.report_kind(rep, 8) == 0);
+        test.assert(hid_kbd.report_kind(rep, 7) == 1);
+        test.assert(hid_kbd.report_kind(rep, 9) == 0);
+        rep[8] = byte_of(0);
+        rep[9] = byte_of(1);
+        test.assert(hid_kbd.report_kind(rep, 16) == 0);
+        test.assert(hid_kbd.report_kind(rep, 8) == 0);
+        test.assert(hid_kbd.report_kind(rep, 7) == 1);
+        test.assert(hid_kbd.report_kind(rep, 9) == 0);
+        rep[9] = byte_of(0);
+        rep[10] = byte_of(1);
+        test.assert(hid_kbd.report_kind(rep, 16) == 0);
+        test.assert(hid_kbd.report_kind(rep, 8) == 0);
+        test.assert(hid_kbd.report_kind(rep, 7) == 1);
+        test.assert(hid_kbd.report_kind(rep, 9) == 0);
+        rep[10] = byte_of(0);
+        rep[11] = byte_of(1);
+        test.assert(hid_kbd.report_kind(rep, 16) == 0);
+        test.assert(hid_kbd.report_kind(rep, 8) == 0);
+        test.assert(hid_kbd.report_kind(rep, 7) == 1);
+        test.assert(hid_kbd.report_kind(rep, 9) == 0);
+        rep[11] = byte_of(0);
+        rep[12] = byte_of(1);
+        test.assert(hid_kbd.report_kind(rep, 16) == 0);
+        test.assert(hid_kbd.report_kind(rep, 8) == 0);
+        test.assert(hid_kbd.report_kind(rep, 7) == 1);
+        test.assert(hid_kbd.report_kind(rep, 9) == 0);
+        rep[12] = byte_of(0);
+        rep[13] = byte_of(1);
+        test.assert(hid_kbd.report_kind(rep, 16) == 0);
+        test.assert(hid_kbd.report_kind(rep, 8) == 0);
+        test.assert(hid_kbd.report_kind(rep, 7) == 1);
+        test.assert(hid_kbd.report_kind(rep, 9) == 0);
+        rep[13] = byte_of(0);
+        rep[14] = byte_of(1);
+        test.assert(hid_kbd.report_kind(rep, 16) == 0);
+        test.assert(hid_kbd.report_kind(rep, 8) == 0);
+        test.assert(hid_kbd.report_kind(rep, 7) == 1);
+        test.assert(hid_kbd.report_kind(rep, 9) == 0);
+        rep[14] = byte_of(0);
+        rep[15] = byte_of(1);
+        test.assert(hid_kbd.report_kind(rep, 16) == 0);
+        test.assert(hid_kbd.report_kind(rep, 8) == 0);
+        test.assert(hid_kbd.report_kind(rep, 7) == 1);
+        test.assert(hid_kbd.report_kind(rep, 9) == 0);
+        rep[15] = byte_of(0);
+        hex(rep, 0, "ffff02030405e0ff0101");
+        test.assert(hid_kbd.report_kind(rep, 8) == 0);
+        test.assert(hid_kbd.report_kind(rep, 10) == 0);
+        hex(rep, 0, "0101020304050601");
+        test.assert(hid_kbd.report_kind(rep, 8) == 2);
+        test.assert(hid_kbd.report_kind(rep, 7) == 1);
+        hex(rep, 0, "0000010101010101");
+        test.assert(hid_kbd.report_kind(rep, 16) == 2);
+        hex(rep, 0, "0101000000000000");
+        test.assert(hid_kbd.report_kind(rep, 16) == 0);
+        test.assert(hid_kbd.report_kind(eight, 8) == 0);
+        test.assert(hid_kbd.report_kind(eight, 9) == 0 - 1);
+        test.assert(hid_kbd.report_kind(eight, 7) == 1);
+        test.assert(hid_kbd.report_kind(eight, 0) == 1);
+        test.assert(hid_kbd.report_kind(eight, 0 - 1) == 0 - 1);
+        eight[7] = byte_of(1);
+        test.assert(hid_kbd.report_kind(eight, 8) == 2);
+        test.assert(hid_kbd.report_kind(seven, 7) == 1);
+        test.assert(hid_kbd.report_kind(seven, 8) == 0 - 1);
+        test.assert(hid_kbd.report_kind(seven, 6) == 1);
+        test.assert(hid_kbd.report_kind(seven, 0) == 1);
+        test.assert(hid_kbd.report_kind(seven, 0 - 1) == 0 - 1);
+        test.assert(hid_kbd.report_kind(none, 0) == 1);
+        test.assert(hid_kbd.report_kind(none, 1) == 0 - 1);
+        test.assert(hid_kbd.report_kind(none, 0 - 1) == 0 - 1);
+    }
+    return 0;
+}
+
+fn test_forget_nine_words() -> [] int {
+    region r {
+        let s = alloc_slice[r](13, 0);
+        let nine = alloc_slice[r](9, 0 - 9223372036854775807 - 1);
+        let eight = alloc_slice[r](8, 6);
+        let none = alloc_slice[r](0, 6);
+        s[0] = 0 - 5;
+        s[1] = 2000006;
+        s[2] = 3000009;
+        s[3] = 0 - 8;
+        s[4] = 5000015;
+        s[5] = 6000018;
+        s[6] = 0 - 11;
+        s[7] = 8000024;
+        s[8] = 9000027;
+        s[9] = 0 - 14;
+        s[10] = 11000033;
+        s[11] = 12000036;
+        s[12] = 0 - 17;
+        test.assert(hid_kbd.forget(s, 0 - 1) == 0 - 1 && s[0] == 0 - 5 && s[1] == 2000006 && s[2] == 3000009 && s[3] == 0 - 8 && s[4] == 5000015 && s[5] == 6000018 && s[6] == 0 - 11 && s[7] == 8000024 && s[8] == 9000027 && s[9] == 0 - 14 && s[10] == 11000033 && s[11] == 12000036 && s[12] == 0 - 17);
+        test.assert(hid_kbd.forget(s, 5) == 0 - 1 && s[0] == 0 - 5 && s[1] == 2000006 && s[2] == 3000009 && s[3] == 0 - 8 && s[4] == 5000015 && s[5] == 6000018 && s[6] == 0 - 11 && s[7] == 8000024 && s[8] == 9000027 && s[9] == 0 - 14 && s[10] == 11000033 && s[11] == 12000036 && s[12] == 0 - 17);
+        test.assert(hid_kbd.forget(s, 6) == 0 - 1 && s[0] == 0 - 5 && s[1] == 2000006 && s[2] == 3000009 && s[3] == 0 - 8 && s[4] == 5000015 && s[5] == 6000018 && s[6] == 0 - 11 && s[7] == 8000024 && s[8] == 9000027 && s[9] == 0 - 14 && s[10] == 11000033 && s[11] == 12000036 && s[12] == 0 - 17);
+        test.assert(hid_kbd.forget(s, 13) == 0 - 1 && s[0] == 0 - 5 && s[1] == 2000006 && s[2] == 3000009 && s[3] == 0 - 8 && s[4] == 5000015 && s[5] == 6000018 && s[6] == 0 - 11 && s[7] == 8000024 && s[8] == 9000027 && s[9] == 0 - 14 && s[10] == 11000033 && s[11] == 12000036 && s[12] == 0 - 17);
+        test.assert(hid_kbd.forget(s, 9223372036854775807) == 0 - 1 && s[0] == 0 - 5 && s[1] == 2000006 && s[2] == 3000009 && s[3] == 0 - 8 && s[4] == 5000015 && s[5] == 6000018 && s[6] == 0 - 11 && s[7] == 8000024 && s[8] == 9000027 && s[9] == 0 - 14 && s[10] == 11000033 && s[11] == 12000036 && s[12] == 0 - 17);
+        test.assert(hid_kbd.forget(s, 0 - 9223372036854775807 - 1) == 0 - 1 && s[0] == 0 - 5 && s[1] == 2000006 && s[2] == 3000009 && s[3] == 0 - 8 && s[4] == 5000015 && s[5] == 6000018 && s[6] == 0 - 11 && s[7] == 8000024 && s[8] == 9000027 && s[9] == 0 - 14 && s[10] == 11000033 && s[11] == 12000036 && s[12] == 0 - 17);
+        test.assert(hid_kbd.forget(s, 4) == 0 && s[0] == 0 - 5 && s[1] == 2000006 && s[2] == 3000009 && s[3] == 0 - 8 && s[4] == 0 && s[5] == 0 && s[6] == 0 && s[7] == 0 && s[8] == 0 && s[9] == 0 && s[10] == 0 && s[11] == 0 && s[12] == 0);
+        s[0] = 99;
+        s[12] = 99;
+        s[4] = 99;
+        s[11] = 99;
+        s[12] = 99;
+        test.assert(hid_kbd.forget(s, 0) == 0 && s[0] == 0 && s[1] == 0 && s[2] == 0 && s[3] == 0 && s[4] == 0 && s[5] == 0 && s[6] == 0 && s[7] == 0 && s[8] == 0 && s[9] == 0 && s[10] == 0 && s[11] == 99 && s[12] == 99);
+        test.assert(hid_kbd.forget(s, 3) == 0 && s[0] == 0 && s[1] == 0 && s[2] == 0 && s[3] == 0 && s[4] == 0 && s[5] == 0 && s[6] == 0 && s[7] == 0 && s[8] == 0 && s[9] == 0 && s[10] == 0 && s[11] == 0 && s[12] == 99);
+        test.assert(hid_kbd.forget(nine, 1) == 0 - 1 && nine[0] == 0 - 9223372036854775807 - 1 && nine[1] == 0 - 9223372036854775807 - 1 && nine[2] == 0 - 9223372036854775807 - 1 && nine[3] == 0 - 9223372036854775807 - 1 && nine[4] == 0 - 9223372036854775807 - 1 && nine[5] == 0 - 9223372036854775807 - 1 && nine[6] == 0 - 9223372036854775807 - 1 && nine[7] == 0 - 9223372036854775807 - 1 && nine[8] == 0 - 9223372036854775807 - 1);
+        test.assert(hid_kbd.forget(nine, 0) == 0 && nine[0] == 0 && nine[1] == 0 && nine[2] == 0 && nine[3] == 0 && nine[4] == 0 && nine[5] == 0 && nine[6] == 0 && nine[7] == 0 && nine[8] == 0);
+        test.assert(hid_kbd.forget(eight, 0) == 0 - 1 && eight[0] == 6 && eight[1] == 6 && eight[2] == 6 && eight[3] == 6 && eight[4] == 6 && eight[5] == 6 && eight[6] == 6 && eight[7] == 6);
+        test.assert(hid_kbd.forget(none, 0) == 0 - 1);
+        test.assert(hid_kbd.short_at() == 7 && s[0] == 0 && s[1] == 0 && s[2] == 0 && s[3] == 0 && s[4] == 0 && s[5] == 0 && s[6] == 0 && s[7] == 0 && s[8] == 0 && s[9] == 0 && s[10] == 0 && s[11] == 0 && s[12] == 99);
+        test.assert(hid_kbd.rollover_at() == 8 && s[0] == 0 && s[1] == 0 && s[2] == 0 && s[3] == 0 && s[4] == 0 && s[5] == 0 && s[6] == 0 && s[7] == 0 && s[8] == 0 && s[9] == 0 && s[10] == 0 && s[11] == 0 && s[12] == 99);
+    }
+    return 0;
+}

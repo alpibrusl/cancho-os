@@ -1,0 +1,95 @@
+edition 12;
+
+import std.test;
+import keymap;
+
+fn test_examples_from_the_request() -> [] int {
+    test.assert(keymap.place(1, 4, 0) == 97);
+    test.assert(keymap.place(1, 4, 1) == 65);
+    test.assert(keymap.place(1, 4, 2) == 0);
+    test.assert(keymap.place(1, 31, 1) == 64);
+    test.assert(keymap.place(1, 39, 0) == 48);
+    test.assert(keymap.place(1, 40, 0) == 0);
+    test.assert(keymap.place(1, 100, 1) == 124);
+    test.assert(keymap.place(1, 4, 3) == 0);
+    test.assert(keymap.place(1, 29, 0) == 122);
+    test.assert(keymap.place(1, 29, 1) == 90);
+    test.assert(keymap.place(1, 30, 0) == 49);
+    test.assert(keymap.place(1, 38, 0) == 57);
+    test.assert(keymap.place(1, 44, 0) == 32);
+    test.assert(keymap.place(1, 44, 1) == 32);
+    test.assert(keymap.place(1, 44, 2) == 0);
+    test.assert(keymap.place(1, 50, 0) == 92);
+    test.assert(keymap.place(1, 50, 1) == 124);
+    test.assert(keymap.place(1, 100, 0) == 92);
+    test.assert(keymap.place(1, 57, 0) == 0);
+    test.assert(keymap.place(1, 101, 0) == 0);
+    test.assert(keymap.place(1, 3, 0) == 0);
+    test.assert(keymap.place(1, 0 - 1, 0) == 0);
+    test.assert(keymap.place(1, 4, 0 - 1) == 0);
+    test.assert(keymap.place(0, 4, 0) == 0);
+    test.assert(keymap.place(3, 4, 0) == 0);
+    test.assert(keymap.place(1, 30, 0) == 49 && keymap.place(1, 30, 1) == 33);
+    test.assert(keymap.place(1, 31, 0) == 50 && keymap.place(1, 31, 1) == 64);
+    test.assert(keymap.place(1, 32, 0) == 51 && keymap.place(1, 32, 1) == 35);
+    test.assert(keymap.place(1, 33, 0) == 52 && keymap.place(1, 33, 1) == 36);
+    test.assert(keymap.place(1, 34, 0) == 53 && keymap.place(1, 34, 1) == 37);
+    test.assert(keymap.place(1, 35, 0) == 54 && keymap.place(1, 35, 1) == 94);
+    test.assert(keymap.place(1, 36, 0) == 55 && keymap.place(1, 36, 1) == 38);
+    test.assert(keymap.place(1, 37, 0) == 56 && keymap.place(1, 37, 1) == 42);
+    test.assert(keymap.place(1, 38, 0) == 57 && keymap.place(1, 38, 1) == 40);
+    test.assert(keymap.place(1, 39, 0) == 48 && keymap.place(1, 39, 1) == 41);
+    test.assert(keymap.place(1, 45, 0) == 45 && keymap.place(1, 45, 1) == 95);
+    test.assert(keymap.place(1, 46, 0) == 61 && keymap.place(1, 46, 1) == 43);
+    test.assert(keymap.place(1, 47, 0) == 91 && keymap.place(1, 47, 1) == 123);
+    test.assert(keymap.place(1, 48, 0) == 93 && keymap.place(1, 48, 1) == 125);
+    test.assert(keymap.place(1, 49, 0) == 92 && keymap.place(1, 49, 1) == 124);
+    test.assert(keymap.place(1, 51, 0) == 59 && keymap.place(1, 51, 1) == 58);
+    test.assert(keymap.place(1, 52, 0) == 39 && keymap.place(1, 52, 1) == 34);
+    test.assert(keymap.place(1, 53, 0) == 96 && keymap.place(1, 53, 1) == 126);
+    test.assert(keymap.place(1, 54, 0) == 44 && keymap.place(1, 54, 1) == 60);
+    test.assert(keymap.place(1, 55, 0) == 46 && keymap.place(1, 55, 1) == 62);
+    test.assert(keymap.place(1, 56, 0) == 47 && keymap.place(1, 56, 1) == 63);
+    return 0;
+}
+
+fn test_more_cases_of_my_own() -> [] int {
+    // the other layouts that do not exist, and the bounds of the columns
+    test.assert(keymap.place(0 - 1, 4, 0) == 0);
+    test.assert(keymap.place(3, 4, 0) == 0);
+    test.assert(keymap.place(1, 4, 0) == 97);
+    test.assert(keymap.place(1, 4, 2 + 1) == 0);
+    // the letters at both ends and the digits in plain
+    test.assert(keymap.place(1, 5, 0) == 98);
+    test.assert(keymap.place(1, 5, 1) == 66);
+    test.assert(keymap.place(1, 30, 2) == 0);
+    test.assert(keymap.place(1, 49, 2) == 0);
+    test.assert(keymap.place(1, 40, 1) == 0);
+    test.assert(keymap.place(1, 57, 1) == 0);
+    test.assert(keymap.place(1, 99, 0) == 0);
+    test.assert(keymap.place(1, 100, 2) == 0);
+    test.assert(keymap.place(1, 101, 1) == 0);
+    // the run keys in order, plain and Shift
+    test.assert(keymap.place(1, 45, 2) == 0);
+    test.assert(keymap.place(1, 56, 2) == 0);
+    test.assert(keymap.place(1, 50, 2) == 0);
+    return 0;
+}
+
+fn test_no_input_makes_a_trap() -> [] int {
+    var layout = 0 - 2;
+    while layout < 4 {
+        var usage = 0 - 3;
+        while usage < 105 {
+            var col = 0 - 2;
+            while col < 4 {
+                let v = keymap.place(layout, usage, col);
+                test.assert(v == 0 || v >= 32 && v <= 126 || layout == 2 && v >= 128 && v <= 131);
+                col = col + 1;
+            }
+            usage = usage + 1;
+        }
+        layout = layout + 1;
+    }
+    return 0;
+}
