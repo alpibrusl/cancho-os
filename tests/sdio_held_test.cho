@@ -1,0 +1,94 @@
+import std.test;
+import sdio;
+
+fn nib(c: int) -> [] int {
+    if c >= 97 {
+        return c - 87;
+    }
+    return c - 48;
+}
+
+// the n bytes of buf from `at` are the bytes `want` spells in lower-case hex
+fn same[&b, &w](buf: &b [byte], at: int, n: int, want: &w [byte]) -> [] bool {
+    if len(want) != n * 2 {
+        return false;
+    }
+    var i = 0;
+    while i < n {
+        if int_of(buf[at + i]) != nib(int_of(want[2 * i])) * 16 + nib(int_of(want[2 * i + 1])) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// buf's first bytes become the bytes `hex` spells; answers how many
+fn unhex[&b, &w](buf: &!b [byte], hex: &w [byte]) -> [] int {
+    var i = 0;
+    while i * 2 < len(hex) {
+        buf[i] = byte_of(nib(int_of(hex[2 * i])) * 16 + nib(int_of(hex[2 * i + 1])));
+        i = i + 1;
+    }
+    return i;
+}
+
+fn test_held_out_0() -> [] int {
+    region r {
+        let b = alloc_slice[r](2048, byte_of(0));
+        let o = alloc_slice[r](2048, byte_of(0));
+        let m = alloc_slice[r](8, 0);
+        test.assert(sdio.cmd52(true, 1, 0x1000a, 24) == 0x92001418);
+        test.assert(sdio.cmd52(false, 0, 19, 0) == 0x2600);
+        test.assert(sdio.cmd52(false, 1, 0x1ffff, 0) == 0x13fffe00);
+        test.assert(sdio.cmd52(true, 7, 0, 255) == 0xf00000ff);
+        test.assert(sdio.cmd52(true, 8, 0, 0) == 0 - 1);
+        test.assert(sdio.cmd52(false, 0, 0x20000, 0) == 0 - 1);
+    }
+    return 0;
+}
+
+fn test_held_out_1() -> [] int {
+    region r {
+        let b = alloc_slice[r](2048, byte_of(0));
+        let o = alloc_slice[r](2048, byte_of(0));
+        let m = alloc_slice[r](8, 0);
+        test.assert(sdio.cmd52(true, 0, 0x110, 64) == 0x80022040);
+        test.assert(sdio.cmd52(true, 0 - 1, 0, 0) == 0 - 1);
+        test.assert(sdio.cmd52(false, 0, 0 - 1, 0) == 0 - 1);
+        test.assert(sdio.cmd52(true, 1, 0x1000e, 40) == 0x92001c28);
+        test.assert(sdio.cmd52(false, 1, 0x1000e, 0) == 0x12001c00);
+        test.assert(sdio.cmd53(true, 2, true, false, 0, 3) == 0xa8000003);
+    }
+    return 0;
+}
+
+fn test_held_out_2() -> [] int {
+    region r {
+        let b = alloc_slice[r](2048, byte_of(0));
+        let o = alloc_slice[r](2048, byte_of(0));
+        let m = alloc_slice[r](8, 0);
+        test.assert(sdio.cmd53(true, 1, true, true, 0x1ffff, 0x1ff) == 0x9fffffff);
+        test.assert(sdio.cmd53(true, 1, false, true, 0, 0x200) == 0 - 1);
+        test.assert(sdio.cmd53(false, 0, false, false, 0, 0) == 0);
+        test.assert(sdio.cmd53(true, 2, false, false, 0, 0 - 1) == 0 - 1);
+        test.assert(sdio.cmd53(false, 3, true, true, 0x155, 1) == 0x3c02aa01);
+        test.assert(sdio.cmd53(true, 9, false, false, 0, 1) == 0 - 1);
+    }
+    return 0;
+}
+
+fn test_held_out_3() -> [] int {
+    region r {
+        let b = alloc_slice[r](2048, byte_of(0));
+        let o = alloc_slice[r](2048, byte_of(0));
+        let m = alloc_slice[r](8, 0);
+        test.assert(sdio.cmd53(false, 1, true, false, 0x8004, 32) == 0x19000820);
+        test.assert(sdio.r5_data(0x1042) == 66);
+        test.assert(sdio.r5_data(0x100) == 0 - 1);
+        test.assert(sdio.r5_data(0x2000) == 0);
+        test.assert(sdio.r5_data(0x3000) == 0);
+        test.assert(sdio.r5_data(0x400) == 0 - 1);
+    }
+    return 0;
+}

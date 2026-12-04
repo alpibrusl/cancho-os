@@ -1,0 +1,143 @@
+edition 14;
+
+module cyw43_link;
+
+import sdhost;
+import sdio;
+import cyw43_frame;
+
+// cyw43_link.cho -- the Wi-Fi chip as a card of the network (docs/wifi.md, step 22): one frame read from the firmware,
+// and one Ethernet frame sent to it or taken from it, once `cyw43.cho` has brought the chip up and joined a network.
+// It is lent the chip's controller and the kernel's state and no clock: every wait is a count.
+//
+// While the chip is the card: k[15] is 0xfe300000 (the controller's place, where another card's registers would be),
+// k[18] is the number the next frame sent will carry, k[17] the last number the firmware said it will take, k[19]
+// the chip's address on the air, and k[16] what is known of the network going: bit 0 it is gone now, bits 1 to 15
+// how many times it went, and of the last event that said so its kind (bits 16 to 23), reason (24 to 31) and
+// status (32 to 39).
+
+// The controller's place, which is also how the kernel's state says "the card is the Wi-Fi chip".
+pub fn card() -> [] int {
+    return 0xfe300000;
+}
+
+// One frame read from the second function, if one waits: its 12 bytes first, which say how long it is, then the
+// rest. `buf` holds it from 0 and `m` (6 numbers) what `cyw43_frame.sdpcm_read` says of it. 1 a frame; 0 none waits;
+// -2 nothing could be read; -3 its length and its check did not agree; -4 it is longer than `buf`.
+pub fn frame[&mw, &b, &m](wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), buf: &!b [byte], m: &!m [int]) -> [mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
+    if len(buf) < 1024 || len(m) < 6 {
+        return 0 - 4;
+    }
+    if sdhost.block(wl, false, 0x351a0000, sdio.cmd53(false, 2, false, true, 0x8000, 12), buf, 0, 12) != 0 {
+        return 0 - 2;
+    }
+    let h = cyw43_frame.sdpcm_read(buf, 0, 12, m);
+    if h < 0 {
+        return 0 - 3;
+    }
+    if h == 0 {
+        return 0;
+    }
+    let size = m[0];
+    if (size + 3) / 4 * 4 > len(buf) {
+        return 0 - 4;
+    }
+    var got = 12;
+    while got < size {
+        var piece = (size - got + 3) / 4 * 4;
+        if piece > 256 {
+            piece = 256;
+        }
+        if sdhost.block(wl, false, 0x351a0000, sdio.cmd53(false, 2, false, true, 0x8000, piece), buf, got, piece) != 0 {
+            return 0 - 2;
+        }
+        got = got + piece;
+    }
+    return 1;
+}
+
+// `total` bytes of `buf`, from 0, sent to the second function in pieces of 256 at most. `total` is a multiple of 4.
+pub fn give[&mw, &b](wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), buf: &!b [byte], total: int) -> [mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
+    var sent = 0;
+    while sent < total {
+        var piece = total - sent;
+        if piece > 256 {
+            piece = 256;
+        }
+        if sdhost.block(wl, true, 0x351a0000, sdio.cmd53(true, 2, false, true, 0x8000, piece), buf, sent, piece) != 0 {
+            return 1;
+        }
+        sent = sent + piece;
+    }
+    return 0;
+}
+
+// One Ethernet frame, pkt[0..n], sent: 12 bytes of header, the 4 a data frame has, the frame, and zero bytes up to
+// a multiple of 4. 0; 1 when the frame is no frame, the firmware will not take one now (`cyw43_frame.may_send`), or it
+// did not go.
+pub fn send[&mw, &s, &p](wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), k: &!s [int], pkt: &p [byte], n: int) -> [mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
+    if n < 14 || n > 1536 || n > len(pkt) || !cyw43_frame.may_send(k[18], k[17]) {
+        return 1;
+    }
+    var out = 1;
+    region r {
+        let buf = alloc_slice[r](1600, byte_of(0));
+        let total = (16 + n + 3) / 4 * 4;
+        cyw43_frame.sdpcm_write(buf, 0, total, k[18] & 255, 2, 12);
+        cyw43_frame.data_wrap(buf, 12);
+        var i = 0;
+        while i < n {
+            buf[16 + i] = pkt[i];
+            i = i + 1;
+        }
+        out = give(wl, buf, total);
+        k[18] = k[18] + 1 & 255;
+    }
+    return out;
+}
+
+// One frame from the firmware, if one waits. A data frame's Ethernet frame is copied to `out` and its length
+// answered. An event, which is a frame of the events' channel and of no other, is read: the network gone (events 5, 6 and 12, or the link's event 16 with its bit 0 clear) is
+// noted in k[16], and so is the network back (the link's event with that bit set, or the keys in place again). The
+// link is not taken down: a first build did that, the board lost its network within fifty minutes of doing nothing,
+// and nothing could say why or bring it back (docs/wifi.md section 18). 0 when nothing was given to `out`.
+pub fn recv[&mw, &s, &o](wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), k: &!s [int], out: &!o [byte]) -> [mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
+    var n = 0;
+    region r {
+        let buf = alloc_slice[r](2048, byte_of(0));
+        let m = alloc_slice[r](6, 0);
+        let e = alloc_slice[r](5, 0);
+        if frame(wl, buf, m) == 1 {
+            let size = m[0];
+            let doff = m[3];
+            k[17] = m[5];
+            var st = 0 - 1;
+            if (m[2] == 1 || m[2] == 2) && doff >= 12 && doff + 4 <= size {
+                st = cyw43_frame.data_start(buf, doff, size - doff);
+            }
+            // an event is the firmware's only on its own channel (1). A frame of the data channel (2) came over the
+            // air: one with the events' ethertype is anybody's, and goes to the network, which has no use for it
+            if st > 0 && m[2] == 1 && cyw43_frame.event_read(buf, st, size - st, e) == 1 {
+                if e[0] == 5 || e[0] == 6 || e[0] == 12 || e[0] == 16 && e[3] % 2 == 0 {
+                    // the network is gone: noted with which event said so, and counted once for each time
+                    var times = k[16] / 2 % 32768;
+                    if k[16] % 2 == 0 && times < 32767 {
+                        times = times + 1;
+                    }
+                    k[16] = 1 + times * 2 + e[0] % 256 * 65536 + e[2] % 256 * 16777216 + e[1] % 256 * 4294967296;
+                } else if e[0] == 46 && e[1] == 6 || e[0] == 16 && e[3] % 2 == 1 {
+                    // the firmware found it again by itself
+                    k[16] = k[16] / 2 * 2;
+                }
+            } else if st > 0 && m[2] == 2 && size - st >= 14 && size - st <= len(out) {
+                n = size - st;
+                var i = 0;
+                while i < n {
+                    out[i] = buf[st + i];
+                    i = i + 1;
+                }
+            }
+        }
+    }
+    return n;
+}

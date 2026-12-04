@@ -1,0 +1,100 @@
+import std.test;
+import cyw43_frame;
+
+fn nib(c: int) -> [] int {
+    if c >= 97 {
+        return c - 87;
+    }
+    return c - 48;
+}
+
+// the n bytes of buf from `at` are the bytes `want` spells in lower-case hex
+fn same[&b, &w](buf: &b [byte], at: int, n: int, want: &w [byte]) -> [] bool {
+    if len(want) != n * 2 {
+        return false;
+    }
+    var i = 0;
+    while i < n {
+        if int_of(buf[at + i]) != nib(int_of(want[2 * i])) * 16 + nib(int_of(want[2 * i + 1])) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// buf's first bytes become the bytes `hex` spells; answers how many
+fn unhex[&b, &w](buf: &!b [byte], hex: &w [byte]) -> [] int {
+    var i = 0;
+    while i * 2 < len(hex) {
+        buf[i] = byte_of(nib(int_of(hex[2 * i])) * 16 + nib(int_of(hex[2 * i + 1])));
+        i = i + 1;
+    }
+    return i;
+}
+
+fn test_held_out_0() -> [] int {
+    region r {
+        let b = alloc_slice[r](2048, byte_of(0));
+        let o = alloc_slice[r](2048, byte_of(0));
+        let m = alloc_slice[r](8, 0);
+        test.assert(cyw43_frame.cmd_write(o, 0, 0x106, 4, false, 1) == 16);
+        test.assert(same(o, 0, 16, "06010000040000000000010000000000"));
+        test.assert(cyw43_frame.cmd_write(o, 0, 0x107, 17, true, 2) == 16);
+        test.assert(same(o, 0, 16, "07010000110000000200020000000000"));
+        test.assert(cyw43_frame.cmd_write(o, 12, 2, 0, true, 3) == 16);
+        test.assert(same(o, 12, 16, "02000000000000000200030000000000"));
+        test.assert(cyw43_frame.cmd_write(o, 0, 134, 4, true, 0xffff) == 16);
+        test.assert(same(o, 0, 16, "86000000040000000200ffff00000000"));
+        test.assert(cyw43_frame.cmd_write(o, 4, 26, 36, true, 0x10007) == 16);
+        test.assert(same(o, 4, 16, "1a000000240000000200070000000000"));
+        test.assert(cyw43_frame.cmd_write(o, 0, 1, 0, false, 0) == 16);
+        test.assert(same(o, 0, 16, "01000000000000000000000000000000"));
+    }
+    return 0;
+}
+
+fn test_held_out_1() -> [] int {
+    region r {
+        let b = alloc_slice[r](2048, byte_of(0));
+        let o = alloc_slice[r](2048, byte_of(0));
+        let m = alloc_slice[r](8, 0);
+        test.assert(cyw43_frame.cmd_write(o, 28, 165, 4, true, 255) == 16);
+        test.assert(same(o, 28, 16, "a5000000040000000200ff0000000000"));
+        let name = "ver";
+        // no value
+        test.assert(cyw43_frame.var_write(o, 0, name, b, 0) == 4);
+        test.assert(same(o, 0, 4, "76657200"));
+        let name = "bus:txglom";
+        test.assert(unhex(b, "00000000") == 4);
+        test.assert(cyw43_frame.var_write(o, 0, name, b, 4) == 15);
+        test.assert(same(o, 0, 15, "6275733a7478676c6f6d0000000000"));
+        let name = "country";
+        test.assert(unhex(b, "45530000ffffffff45530000") == 12);
+        test.assert(cyw43_frame.var_write(o, 28, name, b, 12) == 20);
+        test.assert(same(o, 28, 20, "636f756e7472790045530000ffffffff45530000"));
+        let name = "mfp";
+        test.assert(unhex(b, "01000000") == 4);
+        test.assert(cyw43_frame.var_write(o, 0, name, b, 4) == 8);
+        test.assert(same(o, 0, 8, "6d66700001000000"));
+        test.assert(unhex(b, "06010000280000000000050000000000") == 16);
+        test.assert(cyw43_frame.cmd_answer(b, 0, 16, 5, m) == 1);
+        test.assert(m[0] == 40);
+    }
+    return 0;
+}
+
+fn test_held_out_2() -> [] int {
+    region r {
+        let b = alloc_slice[r](2048, byte_of(0));
+        let o = alloc_slice[r](2048, byte_of(0));
+        let m = alloc_slice[r](8, 0);
+        test.assert(unhex(b, "06010000280000000000050000000000") == 16);
+        test.assert(cyw43_frame.cmd_answer(b, 0, 16, 6, m) == 0 - 2);
+        test.assert(unhex(b, "020000000000000002000100000000") == 15);
+        test.assert(cyw43_frame.cmd_answer(b, 0, 15, 1, m) == 0 - 1);
+        test.assert(unhex(b, "1a000000000000000100020001000000") == 16);
+        test.assert(cyw43_frame.cmd_answer(b, 0, 16, 3, m) == 0 - 2);
+    }
+    return 0;
+}

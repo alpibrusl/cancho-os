@@ -153,6 +153,18 @@ pub fn cut_at[&s](k: &!s [int]) -> [] int {
     return cache_at(k) - cut_room();
 }
 
+// `disk cut <n>` as typed: the number after the ninth byte of the line, set as the cut. The number.
+pub fn cut_typed[&s, &r](k: &!s [int], line: &r [byte], n: int) -> [] int {
+    var cut = 0;
+    var i = 9;
+    while i < n && int_of(line[i]) >= '0' && int_of(line[i]) <= '9' && cut < 100000000 {
+        cut = cut * 10 + int_of(line[i]) - '0';
+        i = i + 1;
+    }
+    cut_set(k, cut);
+    return cut;
+}
+
 pub fn cut_set[&s](k: &!s [int], n: int) -> [] int {
     let c = cut_at(k);
     k[c] = 1;
