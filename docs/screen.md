@@ -1,6 +1,6 @@
 # A screen: text on the Pi 4's HDMI
 
-**Status: a brief and a map. Nothing is designed, nothing is built, nothing was measured.** This is ROADMAP
+**Status (2026-12-04, 0.0.95): `screen on` draws what the console says on a Pi 4's monitor; seen on one board, by its owner's photograph, and in QEMU by a screenshot (section 11). The first lines of a start are not shown, scrolling was not timed, and the font file's reader is not built.** What follows was written in order, and the first sections are the brief as it was before anything existed. This is ROADMAP
 item 5 ("framebuffer via firmware mailbox + bitmap font"). It is also the second feature taken through the
 pipeline of cancho-forge's `docs/feature-pipeline.md`; the first was Wi-Fi ([`wifi.md`](wifi.md)). What was
 read is marked *read*; nothing here is marked *seen* yet.
@@ -141,3 +141,47 @@ builder's reply. The requests, the judge, the run and its reading are in cancho-
 `docs/feature-pipeline.md` sections 11 and 12, and `spike/feature/screen/`. Two faults of section 7 came back
 from the agent that wrote the requests: byte 127 is "a block" in step 2 and blank in step 9; and the grid is
 bytes, not numbers, because 255 by 255 numbers do not fit one array.
+
+## 11. Text on the panel *(2026-12-04, 0.0.95; one board, one session, the kernel run from memory)*
+
+**What was built.** `src/pi_screen.cho` (named for the board: a Pi's firmware gives the pixels; another board's
+screen is another module under the same command) asks for the buffer and writes pixels, and nothing else in it
+decides anything: `term` says where each byte goes and when the grid goes up, `paint` gives every offset, colour and
+row of a character. `base.putc` puts each byte the console says in a queue at the end of the kernel's state, and
+the shell's loop (`tick`) draws what waits there before every key. `screen on` asks for the buffer; `screen` alone
+still only asks what the firmware says.
+
+**Authority.** One new piece, `px`, `0x3c000000..0x3eff0000`, cut out of the piece that was virt's PCI windows (which
+now ends at `0x3c000000`); `docs/authority.txt` carries it. A Pi maps `0x3c000000..0x3f000000` as device memory. A
+buffer the firmware puts anywhere else is refused before a pixel is written.
+
+**Seen.**
+
+| where | what |
+|---|---|
+| QEMU 11 `raspi4b`, a screenshot taken by QEMU's monitor | `screen on: 640 by 480, 80 by 30 characters, colours in order 1`; `mem` and `help` after it: the lines wrap at column 80 and the picture had gone up, the prompt on the last line |
+| QEMU 11 `raspi3b` | the same line; no picture taken |
+| QEMU `virt` | `screen: this board has no firmware to ask, or it did not answer` |
+| the board, the 1024 by 600 panel | `screen on: 1024 by 600, 128 by 37 characters, colours in order 0`, then `about`, `help` and `uptime` answered at the console as before. **The owner's photograph of the panel** shows light text on dark blue: what the console had said before the screen was on (the queue's latest bytes, from `net dhcp` on), then `screen on`, `about`, `help` wrapped at the panel's right edge, `uptime` and a prompt |
+
+The blue is the colour asked for, with the order of colours the firmware answered (0 on the board, 1 in QEMU), so
+the order is read the right way round in both.
+
+**Not seen, not done.**
+
+* **The picture going up on the board.** 37 lines had not been filled when the photograph was taken. After a line
+  goes up every cell is drawn again from the grid (606,000 pixel writes on this panel); how long that takes on the
+  board is not measured.
+* **The first lines of a start.** The queue begins when the shell's loop first runs, so what the kernel says before
+  its first prompt is not kept. `screen on` is typed, or is a line of `BOOT.TXT`; it is not done by itself.
+* **What is printed while a command runs** appears when the prompt comes back, not as it is printed.
+* **`outq` and `paint.scroll_plan` are built and tested and not used.** The queue needs an array of its own and the
+  kernel's state is one array with no way to lend a part of it, so the queue in `base.putc` is nine lines written by
+  hand with the same rule (full, the oldest byte is lost). That is a fault of section 7, which gave the step a
+  shape the kernel could not take. The plan for a scroll waits for the measurement above.
+* **The font** is Spleen 8x16 2.3.0 (BSD 2-Clause; `board/SPLEEN.LICENSE`), as a table in `pi_screen.cho` made once
+  from `spleen-8x16.bdf` by the Python judge's reading of the format (`tests/screen/oracle.py`), since step 9 was
+  not built. The real file was accepted by that reader as it is. Character 127, which the font does not have, is
+  drawn as a block by hand.
+* **No test in CI turns a screen on**: CI's QEMU has no `raspi4b`. CI runs the pure modules' tests and compiles the
+  rest.
