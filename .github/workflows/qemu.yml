@@ -75,6 +75,7 @@ jobs:
           for t in sdio_test sdio_held_test; do /tmp/cancho-out/cancho test tests/$t.cho src/sdio.cho --std; done
           for t in step2 step3 step4 held2 held3 held4; do /tmp/cancho-out/cancho test tests/wl_plane_${t}_test.cho src/wl_plane.cho --std; done
           /tmp/cancho-out/cancho test tests/wl_rom_test.cho src/wl_rom.cho --std
+          for t in step5 step6 step7 step8 held5 held6 held7 held8; do /tmp/cancho-out/cancho test tests/wl_frame_${t}_test.cho src/wl_frame.cho --std; done
           /tmp/cancho-out/cancho test tests/manifest_test.cho src/manifest.cho src/keys.cho src/clock.cho --std
           # who may log in: lines of a keys file, with keys ssh-keygen made
           /tmp/cancho-out/cancho test tests/keys_test.cho src/keys.cho src/clock.cho --std

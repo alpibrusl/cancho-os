@@ -1,0 +1,110 @@
+edition 7;
+
+import std.test;
+import wl_frame;
+
+// `wl_frame` with numbers and bytes only: the four bytes that wrap a network frame for the firmware, and the
+// place where the network frame begins in what the firmware sends.
+
+fn nib(c: int) -> [] int {
+    if c >= 97 {
+        return c - 87;
+    }
+    return c - 48;
+}
+
+// the n bytes of buf from `at` are the bytes `want` spells in lower-case hex
+fn same[&b, &w](buf: &b [byte], at: int, n: int, want: &w [byte]) -> [] bool {
+    if len(want) != n * 2 {
+        return false;
+    }
+    var i = 0;
+    while i < n {
+        if int_of(buf[at + i]) != nib(int_of(want[2 * i])) * 16 + nib(int_of(want[2 * i + 1])) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// buf's first bytes become the bytes `hex` spells; answers how many
+fn unhex[&b, &w](buf: &!b [byte], hex: &w [byte]) -> [] int {
+    var i = 0;
+    while i * 2 < len(hex) {
+        buf[i] = byte_of(nib(int_of(hex[2 * i])) * 16 + nib(int_of(hex[2 * i + 1])));
+        i = i + 1;
+    }
+    return i;
+}
+
+fn test_examples_from_the_request() -> [] int {
+    region r {
+        let b = alloc_slice[r](2048, byte_of(0));
+        let o = alloc_slice[r](2048, byte_of(0));
+        let m = alloc_slice[r](8, 0);
+        test.assert(unhex(b, "20000002000000000000000000000000000000000000000000000000000000000000") == 34);
+        test.assert(wl_frame.data_start(b, 0, 34) == 12);
+        test.assert(unhex(b, "0000000000200300010000000000000000000000000000000000000000") == 29);
+        test.assert(wl_frame.data_start(b, 5, 24) == 13);
+        test.assert(unhex(b, "200000") == 3);
+        test.assert(wl_frame.data_start(b, 0, 3) == 0 - 1);
+        test.assert(unhex(b, "2000000800000000000000000000") == 14);
+        test.assert(wl_frame.data_start(b, 0, 14) == 0 - 1);
+    }
+    return 0;
+}
+
+fn test_data_wrap_writes_the_four_bytes() -> [] int {
+    region r {
+        let o = alloc_slice[r](8, byte_of(0));
+        test.assert_eq(wl_frame.data_wrap(o, 3), 4);
+        test.assert(same(o, 3, 4, "20000000"));
+        // the bytes before and after are left alone
+        test.assert_eq(int_of(o[2]), 0);
+        test.assert_eq(int_of(o[7]), 0);
+        // a wrap that does not fit is refused, and a negative place too
+        test.assert_eq(wl_frame.data_wrap(o, 5), 0 - 1);
+        test.assert_eq(wl_frame.data_wrap(o, 0 - 1), 0 - 1);
+    }
+    return 0;
+}
+
+fn test_a_wrapped_frame_is_found_again() -> [] int {
+    region r {
+        let o = alloc_slice[r](16, byte_of(0));
+        test.assert_eq(wl_frame.data_wrap(o, 0), 4);
+        // the fourth byte is zero, so the network frame begins right after the four bytes
+        test.assert_eq(wl_frame.data_start(o, 0, 4), 4);
+        test.assert_eq(wl_frame.data_start(o, 0, 3), 0 - 1);
+    }
+    return 0;
+}
+
+fn test_only_the_fourth_byte_counts() -> [] int {
+    region r {
+        let b = alloc_slice[r](8, byte_of(0));
+        test.assert_eq(unhex(b, "ff7f8000"), 4);
+        test.assert_eq(wl_frame.data_start(b, 0, 4), 4);
+        test.assert_eq(unhex(b, "ffffff00"), 4);
+        test.assert_eq(wl_frame.data_start(b, 0, 4), 4);
+        // one word of extra information: the frame begins 4 bytes later
+        test.assert_eq(unhex(b, "20000001"), 4);
+        test.assert_eq(wl_frame.data_start(b, 0, 8), 8);
+    }
+    return 0;
+}
+
+fn test_the_frame_may_be_empty_but_not_past_the_end() -> [] int {
+    region r {
+        let b = alloc_slice[r](2048, byte_of(0));
+        // the fourth byte 255 gives an index of 1024
+        test.assert_eq(unhex(b, "200000ff"), 4);
+        test.assert_eq(wl_frame.data_start(b, 0, 1023), 0 - 1);
+        test.assert_eq(wl_frame.data_start(b, 0, 1024), 1024);
+        // a place that is out of the bytes given is refused
+        test.assert_eq(wl_frame.data_start(b, 0 - 1, 8), 0 - 1);
+        test.assert_eq(wl_frame.data_start(b, 2045, 8), 0 - 1);
+    }
+    return 0;
+}

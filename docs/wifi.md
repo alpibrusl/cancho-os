@@ -343,3 +343,27 @@ turns off and which came after 73 ms each time, that says the firmware started a
 
 **Still nothing but the board runs this.** And nothing has been said to the firmware yet: "running" is its clock
 and its second function, not an answer to a command. Step 18 is the first command and its answer.
+
+## 13. Step 18 on the board *(the same Pi 4, 2026-12-04, 0.0.88 run from memory)*
+
+```
+wifi: firmware running (its clock after 0 ms, its second function after 73 more)
+wifi: firmware wl0: Nov  1 2021 00:37:12 version 7.45.241 (1a2f2fa CY) FWID 01-5209c09
+wifi: address dc:a6:32:xx:xx:xx
+```
+
+(The last three bytes are left out here, as this repository's rule about a board's addresses asks; the console
+says all six.) 12 of 12 runs gave both answers, on the first kernel sent for this step.
+
+`src/wl_frame.cho` is the module of steps 5 to 8, built by Forge's builder and judged by tests it never saw; this
+is the first time its bytes met the firmware. A question is one frame through the second function (12 bytes of
+header, 16 of command, the name and room for the answer), and the answer is read as the references read a frame:
+its first 12 bytes, then the rest.
+
+| was not known | what was seen |
+|---|---|
+| where the chip's Wi-Fi address comes from | the chip itself: the settings file names another (`b8:27:eb:...`) and the firmware answers with one that has this board's maker's prefix, as its Ethernet has. Nothing sets it |
+| whether frames are read right with no interrupt | they are: the second function is read until a frame is there |
+| whether the headers the builder made are the firmware's | they are, for the header, a question and its answer; data frames and events have not met it yet |
+
+Step 19 is next (the regulatory table, the country, the radio on, a scan). It is the first step that transmits.

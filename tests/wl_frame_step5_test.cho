@@ -1,0 +1,113 @@
+edition 7;
+
+import std.test;
+import wl_frame;
+
+// `wl_frame` with numbers and bytes only: the 12-byte header of every frame to and from the chip's firmware.
+
+fn nib(c: int) -> [] int {
+    if c >= 97 {
+        return c - 87;
+    }
+    return c - 48;
+}
+
+// the n bytes of buf from `at` are the bytes `want` spells in lower-case hex
+fn same[&b, &w](buf: &b [byte], at: int, n: int, want: &w [byte]) -> [] bool {
+    if len(want) != n * 2 {
+        return false;
+    }
+    var i = 0;
+    while i < n {
+        if int_of(buf[at + i]) != nib(int_of(want[2 * i])) * 16 + nib(int_of(want[2 * i + 1])) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// buf's first bytes become the bytes `hex` spells; answers how many
+fn unhex[&b, &w](buf: &!b [byte], hex: &w [byte]) -> [] int {
+    var i = 0;
+    while i * 2 < len(hex) {
+        buf[i] = byte_of(nib(int_of(hex[2 * i])) * 16 + nib(int_of(hex[2 * i + 1])));
+        i = i + 1;
+    }
+    return i;
+}
+
+fn test_examples_from_the_request() -> [] int {
+    region r {
+        let b = alloc_slice[r](2048, byte_of(0));
+        let o = alloc_slice[r](2048, byte_of(0));
+        let m = alloc_slice[r](8, 0);
+        test.assert(wl_frame.sdpcm_write(o, 4, 0x5e8, 255, 2, 14) == 12);
+        test.assert(same(o, 4, 12, "e80517faff02000e00000000"));
+        test.assert(wl_frame.sdpcm_write(o, 100, 0x800, 17, 18, 12) == 12);
+        test.assert(same(o, 100, 12, "0008fff71102000c00000000"));
+        test.assert(wl_frame.sdpcm_write(o, 7, 16, 1, 15, 12) == 12);
+        test.assert(same(o, 7, 12, "1000efff010f000c00000000"));
+        test.assert(wl_frame.sdpcm_write(o, 0, 0x1ff, 200, 3, 16) == 12);
+        test.assert(same(o, 0, 12, "ff0100fec803001000000000"));
+        test.assert(unhex(b, "1c00e3ff0500000c00000000") == 12);
+        test.assert(wl_frame.sdpcm_read(b, 0, 12, m) == 1);
+        test.assert(m[0] == 28 && m[1] == 5 && m[2] == 0 && m[3] == 12 && m[4] == 0 && m[5] == 0);
+        test.assert(unhex(b, "0c00f3ff0902000c040d0000") == 12);
+        test.assert(wl_frame.sdpcm_read(b, 0, 12, m) == 1);
+        test.assert(m[0] == 12 && m[1] == 9 && m[2] == 2 && m[3] == 12 && m[4] == 4 && m[5] == 13);
+        test.assert(unhex(b, "1c00e3ff0500000c000000") == 11);
+        test.assert(wl_frame.sdpcm_read(b, 0, 11, m) == 0 - 1);
+        test.assert(wl_frame.may_send(255, 0));
+        test.assert(!wl_frame.may_send(0x100, 0));
+    }
+    return 0;
+}
+
+fn test_nothing_waiting_is_zero() -> [] int {
+    region r {
+        let b = alloc_slice[r](12, byte_of(0));
+        let m = alloc_slice[r](8, 0);
+        test.assert_eq(wl_frame.sdpcm_read(b, 0, 12, m), 0);
+    }
+    return 0;
+}
+
+fn test_a_written_header_reads_back() -> [] int {
+    region r {
+        let o = alloc_slice[r](32, byte_of(0));
+        let m = alloc_slice[r](8, 0);
+        test.assert_eq(wl_frame.sdpcm_write(o, 0, 40, 7, 17, 12), 12);
+        test.assert_eq(wl_frame.sdpcm_read(o, 0, 12, m), 1);
+        // a channel of 17 keeps its low four bits, 1
+        test.assert(m[0] == 40 && m[1] == 7 && m[2] == 1 && m[3] == 12 && m[4] == 0 && m[5] == 0);
+    }
+    return 0;
+}
+
+fn test_a_length_under_twelve_is_refused() -> [] int {
+    region r {
+        let o = alloc_slice[r](12, byte_of(0));
+        let m = alloc_slice[r](8, 0);
+        test.assert_eq(wl_frame.sdpcm_write(o, 0, 10, 0, 0, 0), 12);
+        test.assert_eq(wl_frame.sdpcm_read(o, 0, 12, m), 0 - 1);
+    }
+    return 0;
+}
+
+fn test_a_bad_check_is_refused() -> [] int {
+    region r {
+        let b = alloc_slice[r](12, byte_of(0));
+        let m = alloc_slice[r](8, 0);
+        test.assert_eq(unhex(b, "1c00e2ff0500000c00000000"), 12);
+        test.assert_eq(wl_frame.sdpcm_read(b, 0, 12, m), 0 - 1);
+    }
+    return 0;
+}
+
+fn test_may_send_follows_the_low_eight_bits() -> [] int {
+    test.assert(wl_frame.may_send(3, 2));
+    test.assert(!wl_frame.may_send(258, 2));
+    test.assert(!wl_frame.may_send(0, 256));
+    return 0;
+}

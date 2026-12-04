@@ -1,0 +1,201 @@
+edition 7;
+
+module wl_frame;
+
+// wl_frame.cho -- the 12-byte header that begins every frame between the host and the chip's firmware. Numbers in,
+// numbers out: no capability, no import. No function traps on any input: a slice too short for the header is
+// answered with -1.
+
+// A number reduced to 16 bits, so a negative or too-large value is read as one of them.
+fn norm16(x: int) -> [] int {
+    return (x % 65536 + 65536) % 65536;
+}
+
+// Writes the 12 header bytes at out[at] and answers 12, or -1 when they do not fit in out.
+pub fn sdpcm_write[&o](out: &!o [byte], at: int, total: int, seq: int, chan: int, doff: int) -> [] int {
+    if at < 0 || at + 12 > len(out) {
+        return 0 - 1;
+    }
+    let t = norm16(total);
+    let check = 65535 - t;
+    let s = (seq % 256 + 256) % 256;
+    let c = (chan % 16 + 16) % 16;
+    let d = (doff % 256 + 256) % 256;
+    out[at] = byte_of(t % 256);
+    out[at + 1] = byte_of(t / 256);
+    out[at + 2] = byte_of(check % 256);
+    out[at + 3] = byte_of(check / 256);
+    out[at + 4] = byte_of(s);
+    out[at + 5] = byte_of(c);
+    out[at + 6] = byte_of(0);
+    out[at + 7] = byte_of(d);
+    var i = 8;
+    while i < 12 {
+        out[at + i] = byte_of(0);
+        i = i + 1;
+    }
+    return 12;
+}
+
+// Reads a header from the n bytes at frame[at]. Answers -1 with fewer than 12 bytes, 0 when nothing is waiting
+// (length and check both 0), -1 when they do not add up to 0xffff or the length is under 12, and otherwise 1 with
+// m[0] the length, m[1] the sequence number, m[2] the channel, m[3] byte 7, m[4] byte 8, m[5] byte 9.
+pub fn sdpcm_read[&f, &m](frame: &f [byte], at: int, n: int, m: &!m [int]) -> [] int {
+    if n < 12 {
+        return 0 - 1;
+    }
+    if at < 0 || at + n > len(frame) {
+        return 0 - 1;
+    }
+    let total = int_of(frame[at]) + 256 * int_of(frame[at + 1]);
+    let check = int_of(frame[at + 2]) + 256 * int_of(frame[at + 3]);
+    if total == 0 && check == 0 {
+        return 0;
+    }
+    if total + check != 65535 || total < 12 {
+        return 0 - 1;
+    }
+    if len(m) < 6 {
+        return 0 - 1;
+    }
+    m[0] = total;
+    m[1] = int_of(frame[at + 4]);
+    m[2] = int_of(frame[at + 5]) % 16;
+    m[3] = int_of(frame[at + 7]);
+    m[4] = int_of(frame[at + 8]);
+    m[5] = int_of(frame[at + 9]);
+    return 1;
+}
+
+// The host may send while the low 8 bits of seq differ from the low 8 bits of window.
+pub fn may_send(seq: int, window: int) -> [] bool {
+    if (seq % 256 + 256) % 256 != (window % 256 + 256) % 256 {
+        return true;
+    }
+    return false;
+}
+
+// A number reduced to 32 bits, so a negative or too-large value is read as one of them.
+fn norm32(x: int) -> [] int {
+    return (x % 4294967296 + 4294967296) % 4294967296;
+}
+
+// Writes the 16 command bytes at out[at] and answers 16, or -1 when they do not fit in out. The flags carry `id`
+// (its low 16 bits) in bits 31 to 16, and bit 1 when `set` is true; the status is 0.
+pub fn cmd_write[&o](out: &!o [byte], at: int, cmd: int, length: int, set: bool, id: int) -> [] int {
+    if at < 0 || at + 16 > len(out) {
+        return 0 - 1;
+    }
+    let c = norm32(cmd);
+    let l = norm32(length);
+    var f = norm16(id) * 65536;
+    if set {
+        f = f + 2;
+    }
+    out[at] = byte_of(c % 256);
+    out[at + 1] = byte_of(c / 256 % 256);
+    out[at + 2] = byte_of(c / 65536 % 256);
+    out[at + 3] = byte_of(c / 16777216 % 256);
+    out[at + 4] = byte_of(l % 256);
+    out[at + 5] = byte_of(l / 256 % 256);
+    out[at + 6] = byte_of(l / 65536 % 256);
+    out[at + 7] = byte_of(l / 16777216 % 256);
+    out[at + 8] = byte_of(f % 256);
+    out[at + 9] = byte_of(f / 256 % 256);
+    out[at + 10] = byte_of(f / 65536 % 256);
+    out[at + 11] = byte_of(f / 16777216 % 256);
+    out[at + 12] = byte_of(0);
+    out[at + 13] = byte_of(0);
+    out[at + 14] = byte_of(0);
+    out[at + 15] = byte_of(0);
+    return 16;
+}
+
+// Writes at out[at] the bytes of `name`, a zero byte, and the first n bytes of `value`; answers how many bytes
+// that is, or -1 when n is negative, value is shorter than n, or they do not fit in out.
+pub fn var_write[&o, &s, &v](out: &!o [byte], at: int, name: &s [byte], value: &v [byte], n: int) -> [] int {
+    let total = len(name) + 1 + n;
+    if at < 0 || n < 0 || n > len(value) || at + total > len(out) {
+        return 0 - 1;
+    }
+    var i = 0;
+    while i < len(name) {
+        out[at + i] = name[i];
+        i = i + 1;
+    }
+    out[at + len(name)] = byte_of(0);
+    i = 0;
+    while i < n {
+        out[at + len(name) + 1 + i] = value[i];
+        i = i + 1;
+    }
+    return total;
+}
+
+// Reads a command's answer from the n bytes at frame[at]. Answers -1 with fewer than 16 bytes (or when they are
+// not all there), -2 when the flags' bits 31 to 16 are not `id`, -3 when bit 0 of the flags is set (m[0] is the
+// status), and otherwise 1 with m[0] the length of the contents.
+pub fn cmd_answer[&f, &m](frame: &f [byte], at: int, n: int, id: int, m: &!m [int]) -> [] int {
+    if n < 16 || at < 0 || at + n > len(frame) {
+        return 0 - 1;
+    }
+    let flags = int_of(frame[at + 8]) + 256 * int_of(frame[at + 9]) + 65536 * int_of(frame[at + 10]) + 16777216 * int_of(frame[at + 11]);
+    if flags / 65536 != norm16(id) {
+        return 0 - 2;
+    }
+    if len(m) < 1 {
+        return 0 - 1;
+    }
+    if flags % 2 == 1 {
+        m[0] = int_of(frame[at + 12]) + 256 * int_of(frame[at + 13]) + 65536 * int_of(frame[at + 14]) + 16777216 * int_of(frame[at + 15]);
+        return 0 - 3;
+    }
+    m[0] = int_of(frame[at + 4]) + 256 * int_of(frame[at + 5]) + 65536 * int_of(frame[at + 6]) + 16777216 * int_of(frame[at + 7]);
+    return 1;
+}
+
+pub fn data_wrap[&o](out: &!o [byte], at: int) -> [] int {
+    if at < 0 || at + 4 > len(out) {
+        return 0 - 1;
+    }
+    out[at] = byte_of(32);
+    out[at + 1] = byte_of(0);
+    out[at + 2] = byte_of(0);
+    out[at + 3] = byte_of(0);
+    return 4;
+}
+
+pub fn data_start[&f](frame: &f [byte], at: int, n: int) -> [] int {
+    if n < 4 || at < 0 || at + n > len(frame) {
+        return 0 - 1;
+    }
+    let index = at + 4 + 4 * int_of(frame[at + 3]);
+    if index > at + n {
+        return 0 - 1;
+    }
+    return index;
+}
+
+pub fn event_read[&f, &m](frame: &f [byte], at: int, n: int, m: &!m [int]) -> [] int {
+    if n < 14 {
+        return 0;
+    }
+    if at < 0 || at + 14 > len(frame) {
+        return 0 - 1;
+    }
+    if int_of(frame[at + 12]) != 0x88 || int_of(frame[at + 13]) != 0x6c {
+        return 0;
+    }
+    if n < 72 {
+        return 0 - 1;
+    }
+    if at + n > len(frame) || len(m) < 5 {
+        return 0 - 1;
+    }
+    m[0] = int_of(frame[at + 28]) * 16777216 + int_of(frame[at + 29]) * 65536 + int_of(frame[at + 30]) * 256 + int_of(frame[at + 31]);
+    m[1] = int_of(frame[at + 32]) * 16777216 + int_of(frame[at + 33]) * 65536 + int_of(frame[at + 34]) * 256 + int_of(frame[at + 35]);
+    m[2] = int_of(frame[at + 36]) * 16777216 + int_of(frame[at + 37]) * 65536 + int_of(frame[at + 38]) * 256 + int_of(frame[at + 39]);
+    m[3] = int_of(frame[at + 26]) * 256 + int_of(frame[at + 27]);
+    m[4] = int_of(frame[at + 44]) * 16777216 + int_of(frame[at + 45]) * 65536 + int_of(frame[at + 46]) * 256 + int_of(frame[at + 47]);
+    return 1;
+}

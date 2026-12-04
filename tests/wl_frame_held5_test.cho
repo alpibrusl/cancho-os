@@ -1,0 +1,95 @@
+import std.test;
+import wl_frame;
+
+fn nib(c: int) -> [] int {
+    if c >= 97 {
+        return c - 87;
+    }
+    return c - 48;
+}
+
+// the n bytes of buf from `at` are the bytes `want` spells in lower-case hex
+fn same[&b, &w](buf: &b [byte], at: int, n: int, want: &w [byte]) -> [] bool {
+    if len(want) != n * 2 {
+        return false;
+    }
+    var i = 0;
+    while i < n {
+        if int_of(buf[at + i]) != nib(int_of(want[2 * i])) * 16 + nib(int_of(want[2 * i + 1])) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// buf's first bytes become the bytes `hex` spells; answers how many
+fn unhex[&b, &w](buf: &!b [byte], hex: &w [byte]) -> [] int {
+    var i = 0;
+    while i * 2 < len(hex) {
+        buf[i] = byte_of(nib(int_of(hex[2 * i])) * 16 + nib(int_of(hex[2 * i + 1])));
+        i = i + 1;
+    }
+    return i;
+}
+
+fn test_held_out_0() -> [] int {
+    region r {
+        let b = alloc_slice[r](2048, byte_of(0));
+        let o = alloc_slice[r](2048, byte_of(0));
+        let m = alloc_slice[r](8, 0);
+        test.assert(wl_frame.sdpcm_write(o, 0, 28, 5, 0, 12) == 12);
+        test.assert(same(o, 0, 12, "1c00e3ff0500000c00000000"));
+        test.assert(wl_frame.sdpcm_write(o, 0, 12, 0, 2, 12) == 12);
+        test.assert(same(o, 0, 12, "0c00f3ff0002000c00000000"));
+        test.assert(wl_frame.sdpcm_write(o, 0, 64, 0x100, 1, 12) == 12);
+        test.assert(same(o, 0, 12, "4000bfff0001000c00000000"));
+        test.assert(wl_frame.sdpcm_write(o, 0, 40, 3, 0, 0x10c) == 12);
+        test.assert(same(o, 0, 12, "2800d7ff0300000c00000000"));
+        test.assert(unhex(b, "000000000000000000000000") == 12);
+        test.assert(wl_frame.sdpcm_read(b, 0, 12, m) == 0);
+        test.assert(unhex(b, "1c00e3fe0000000000000000") == 12);
+        test.assert(wl_frame.sdpcm_read(b, 0, 12, m) == 0 - 1);
+    }
+    return 0;
+}
+
+fn test_held_out_1() -> [] int {
+    region r {
+        let b = alloc_slice[r](2048, byte_of(0));
+        let o = alloc_slice[r](2048, byte_of(0));
+        let m = alloc_slice[r](8, 0);
+        test.assert(unhex(b, "0b00f4ff0000000c00000000") == 12);
+        test.assert(wl_frame.sdpcm_read(b, 0, 12, m) == 0 - 1);
+        test.assert(unhex(b, "64009bff4d01000e00500000") == 12);
+        test.assert(wl_frame.sdpcm_read(b, 0, 12, m) == 1);
+        test.assert(m[0] == 100 && m[1] == 77 && m[2] == 1 && m[3] == 14 && m[4] == 0 && m[5] == 80);
+        test.assert(unhex(b, "0000ffff0000000000000000") == 12);
+        test.assert(wl_frame.sdpcm_read(b, 0, 12, m) == 0 - 1);
+        test.assert(unhex(b, "dc0523fafe02000cff030909") == 12);
+        test.assert(wl_frame.sdpcm_read(b, 0, 12, m) == 1);
+        test.assert(m[0] == 0x5dc && m[1] == 254 && m[2] == 2 && m[3] == 12 && m[4] == 255 && m[5] == 3);
+        test.assert(unhex(b, "0c00f3ff0112050c00020000") == 12);
+        test.assert(wl_frame.sdpcm_read(b, 0, 12, m) == 1);
+        test.assert(m[0] == 12 && m[1] == 1 && m[2] == 2 && m[3] == 12 && m[4] == 0 && m[5] == 2);
+        test.assert(unhex(b, "0000001c00e3ff0500000c00000000") == 15);
+        test.assert(wl_frame.sdpcm_read(b, 3, 12, m) == 1);
+        test.assert(m[0] == 28 && m[1] == 5);
+    }
+    return 0;
+}
+
+fn test_held_out_2() -> [] int {
+    region r {
+        let b = alloc_slice[r](2048, byte_of(0));
+        let o = alloc_slice[r](2048, byte_of(0));
+        let m = alloc_slice[r](8, 0);
+        test.assert(wl_frame.may_send(5, 6));
+        test.assert(!wl_frame.may_send(6, 6));
+        test.assert(!wl_frame.may_send(0, 0x100));
+        test.assert(!wl_frame.may_send(0x12c, 44));
+        test.assert(wl_frame.may_send(1, 0));
+        test.assert(!wl_frame.may_send(44, 0x12c));
+    }
+    return 0;
+}
