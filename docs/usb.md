@@ -4,8 +4,8 @@
 > **#97's first half built and run on one Pi 4** (0.0.96; see "#97, as built"), which also found why
 > #94's controller stopped in QEMU. **What is plugged in is named, through hubs, in QEMU and on that Pi 4**
 > (0.0.97; see "A device named, as built"). **A device is used: endpoints opened, and on that Pi 4 a ping answered
-> by every servo of both arms through their own adapters** (0.0.99; see "Endpoints, as built" at the end). The
-> keyboard's reports were read in QEMU only. No key is decoded (PR 170) and `servo scan` does not go over USB yet (#95).
+> by every servo of both arms through their own adapters, and a real keyboard's reports read** (0.0.99; see
+> "Endpoints, as built" at the end). No key is decoded (PR 170) and `servo scan` does not go over USB yet (#95).
 > Every fact here says where it came
 > from: **measured** (a run of QEMU 8.2.2 in this session), **read** (a file of QEMU 8.2.2's source, or a
 > file of this repository), or **from memory** (not yet checked against a document). The owner's decisions
@@ -809,7 +809,7 @@ time, -14 an error on the wire, -16 a stall):
 The keyboard design's two questions: a data stage going out exists (`request`); and `usb_desc.cho` repeats nothing
 of `usb.cho`, which walks no configuration (`usb_cfg.cho` finds one endpoint of a kind and no more).
 
-**Two commands**, which are the proof and not the drivers: `usb read <place> [seconds]` opens a device's first
+**Two commands**, which are the proof and not the drivers: `usb read <place> [seconds] [hid]` opens a device's first
 interrupt endpoint and prints each report as bytes; `usb ping <place> <id>` sets a serial adapter's line, sends one
 ping (the packet `servo scan` sends: it reads, it moves nothing) and prints what comes back in 100 ms. Nothing
 else can be sent from the console.
@@ -840,8 +840,15 @@ came: ff ff 01 02 00 fc
   an id nobody holds should give. Thirteen pings, thirteen answers.
 - **The adapter does not give back what was sent**: only the servo's six bytes came. `servo scan` over USB (#95)
   has no echo to drop on these adapters.
-- **The keyboard** (1.4): its endpoint was found and opened (`endpoint 81, 8 bytes a packet`) and read for
-  3 s and for 1 s: 0 reports, with nobody pressing a key. **A report from a real keyboard has not been seen.**
+- **The keyboard** (1.4, three interfaces; the first is a boot keyboard, endpoint 81, 8 bytes, every 1 ms).
+  Opened and read as it is: **0 reports in 10 s with keys pressed**, the endpoint running and no error. Asked
+  first for no idle reports and for the boot protocol (`usb read 1.4 10 hid`: the HID class's SET_IDLE 0 and
+  SET_PROTOCOL 0, both taken): **187 reports of 8 bytes in 10 s**, up to four keys held in one, each release
+  seen. So this keyboard says nothing on its first interface until asked, and **a keyboard driver must send
+  both requests** (which of the two it needed was not separated). QEMU's keyboard answers without them.
+- Interrupt transfers to a full-speed device behind the board's own hub work, as bulk and control did.
+- `usb read` now prints the device's configuration and, at the end, the endpoint's context and the
+  controller's status: that is how the silence was told apart from an endpoint that had stopped.
 - A camera asked for a ping is refused before anything is sent: its configuration is longer than 1,024 bytes.
   (0.0.99 on the board said "no room" for that; the sentence was made plain after the run.)
 
@@ -855,7 +862,7 @@ came: ff ff 01 02 00 fc
 
 ### Not done, and said so
 
-- A key pressed on the real keyboard; anything unplugged while the controller runs (it is seen at the next `usb`).
+- Anything unplugged while the controller runs (it is seen at the next `usb`).
 - `servo scan`, `servo pos` and `arm` still go through the mini UART or the second board: #95 puts them on these
   two functions. Timing of an answer was not measured: the 100 ms is a wait, not a result.
 - One board, one hub, two adapters of one kind. The card still holds 0.0.92.

@@ -29,7 +29,8 @@ An earlier recording shows three programs failing alone: [`docs/demo/pi4-program
 - runs each program in a block of memory of its own: one that traps or runs out of memory ends alone;
 - runs a model's loop that reads and writes only what its line was lent (the recording above);
 - names what is plugged into its USB sockets, through hubs, and reaches the arms through them: every servo of
-  two real SO-101 arms answers a ping sent down its own USB adapter ([`docs/usb.md`](docs/usb.md)). It cannot
+  two real SO-101 arms answers a ping sent down its own USB adapter, and a keyboard's key reports are read
+  ([`docs/usb.md`](docs/usb.md)). It cannot
   move them, and positions are still read through a second board.
 
 **In QEMU, on every change**, all of that, and:
