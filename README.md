@@ -15,7 +15,7 @@ and one to write, so the system refuses five of its six requests, the record say
 [`docs/demo-injection.md`](docs/demo-injection.md); the typing is [`docs/demo/injection.py`](docs/demo/injection.py).
 An earlier recording shows three programs failing alone: [`docs/demo/pi4-programs.mp4`](docs/demo/pi4-programs.mp4).*
 
-## Where it stands (0.0.94, 2026-12-04)
+## Where it stands (0.0.95, 2026-12-04)
 
 **On a real Raspberry Pi 4** (one board, one card):
 
