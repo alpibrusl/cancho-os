@@ -235,3 +235,70 @@ pub fn data[&f, &mw, &b](cpu: &!f Cpu, wl: &!mw Mmio("0xfe20000c..0xfe200010,0xf
     put(cpu, wl, 0x30, 2, us);
     return 0;
 }
+
+// `data` for a controller that is already at its fast clock, where no pause is needed after a register write
+// (docs/wifi.md, section 10): the same command and the same block, with no clock asked for, so that the network's
+// link, which is lent no clock, can use it. The same answers.
+pub fn block[&mw, &b](wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), write: bool, code: int, arg: int, buf: &!b [byte], from: int, n: int) -> [mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
+    if n < 4 || n > 512 || n % 4 != 0 || from < 0 || from + n > len(buf) {
+        return 7;
+    }
+    mmio_write32(wl, at() + 0x04, 1 << 16 | n);
+    var c = code | 1 << 21;
+    var want = 0x10;
+    if !write {
+        c = c | 0x10;
+        want = 0x20;
+    }
+    if clear(wl, 0x24, 3, 5000000) != 0 {
+        return 4;
+    }
+    mmio_write32(wl, at() + 0x30, 0xffffffff);
+    mmio_write32(wl, at() + 0x08, arg);
+    mmio_write32(wl, at() + 0x0c, c);
+    var got = happened(wl, 1, 5000000);
+    if got & 0x8001 == 0 || got & 0x8000 != 0 {
+        mmio_write32(wl, at() + 0x2c, mmio_read32(wl, at() + 0x2c) | 1 << 25);
+        clear(wl, 0x2c, 1 << 25, 1000000);
+        mmio_write32(wl, at() + 0x30, 0xffffffff);
+        if got & 0x8001 == 0 {
+            return 3;
+        }
+        if got >> 16 & 1 == 1 {
+            return 1;
+        }
+        return 2;
+    }
+    mmio_write32(wl, at() + 0x30, 1);
+    got = happened(wl, want, 50000000);
+    var bad = got == 0 || got & 0x8000 != 0;
+    if !bad {
+        mmio_write32(wl, at() + 0x30, want);
+        var i = 0;
+        while i < n {
+            if write {
+                mmio_write32(wl, at() + 0x20, int_of(buf[from + i]) | int_of(buf[from + i + 1]) << 8 | int_of(buf[from + i + 2]) << 16 | int_of(buf[from + i + 3]) << 24);
+            } else {
+                let w = mmio_read32(wl, at() + 0x20);
+                buf[from + i] = byte_of(w & 255);
+                buf[from + i + 1] = byte_of(w >> 8 & 255);
+                buf[from + i + 2] = byte_of(w >> 16 & 255);
+                buf[from + i + 3] = byte_of(w >> 24 & 255);
+            }
+            i = i + 4;
+        }
+        got = happened(wl, 2, 50000000);
+        bad = got == 0 || got & 0x8000 != 0;
+    }
+    if bad {
+        mmio_write32(wl, at() + 0x2c, mmio_read32(wl, at() + 0x2c) | 1 << 26);
+        clear(wl, 0x2c, 1 << 26, 1000000);
+        mmio_write32(wl, at() + 0x30, 0xffffffff);
+        if got == 0 {
+            return 5;
+        }
+        return 6;
+    }
+    mmio_write32(wl, at() + 0x30, 2);
+    return 0;
+}
