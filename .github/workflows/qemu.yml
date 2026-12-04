@@ -709,9 +709,9 @@ jobs:
         # 256 MB the board's `authority` is the same bytes as this machine's. Typed over SSH: the line is longer than the console's.
         run: |
           rm -rf big && mkdir big
-          cp src/asks.cho src/install.cho src/undo.cho src/base.cho src/clock.cho src/disk.cho src/fat.cho src/files.cho src/inet.cho src/keys.cho src/ksys.cho src/ledger.cho src/network.cho src/own.cho src/record.cho src/sdcard.cho src/sshd.cho src/table.cho src/timer.cho src/wlink.cho src/sdhost.cho src/sdio.cho src/wl_frame.cho /tmp/cancho-ssh/src/*.cho big/
+          cp src/base.cho src/clock.cho src/disk.cho src/fat.cho src/files.cho src/inet.cho src/keys.cho src/ksys.cho src/ledger.cho src/network.cho src/own.cho src/record.cho src/sdcard.cho src/sshd.cho src/table.cho src/timer.cho src/wlink.cho src/sdhost.cho src/sdio.cho src/wl_frame.cho /tmp/cancho-ssh/src/*.cho big/
           printf 'edition 14;\n\nimport ksys;\n\nfn main(world: World) -> [] int {\n    release(world);\n    return 0;\n}\n' > big/main.cho
-          F="main.cho asks.cho install.cho undo.cho base.cho clock.cho disk.cho fat.cho files.cho inet.cho keys.cho ksys.cho ledger.cho network.cho own.cho record.cho sdcard.cho sshd.cho table.cho timer.cho wlink.cho sdhost.cho sdio.cho wl_frame.cho auth.cho channel.cho cipher.cho kex.cho server.cho sha256.cho slot.cho wire.cho"
+          F="main.cho base.cho clock.cho disk.cho fat.cho files.cho inet.cho keys.cho ksys.cho ledger.cho network.cho own.cho record.cho sdcard.cho sshd.cho table.cho timer.cho wlink.cho sdhost.cho sdio.cho wl_frame.cho auth.cho channel.cho cipher.cho kex.cho server.cho sha256.cho slot.cho wire.cho"
           (cd big && /tmp/cancho-out/cancho authority --std $F) > big-want.txt 2>&1
           mkfs.fat -F 32 -s 1 -C big.img 65536 > /dev/null
           mcopy -i big.img big/* ::
@@ -1220,6 +1220,18 @@ jobs:
           grep -E '^(ok|FAILS)' runs.txt | cut -c1-220
           test "$(grep -c '^ok' runs.txt)" = 21
           fsck.fat -n runs.img
+      - name: "an answer that is lent: a key's, or a program's"
+        # docs/answers.md (steps B and C of docs/independent.md): `answer:<kind>:<path>` on a line of KEYS.TXT lends a
+        # key the yes or no to asks of one kind under one path; a `program` line lends it to a program file with an
+        # approved row that changes nothing, which the kernel runs when the ask is made (0 yes, 2 no, anything else no
+        # answer, two seconds), and after a yes the line runs in the same command. The program is
+        # tests/loaded/guard.cho, built here. Judged by mtools, the record and Python's judge of its chain.
+        run: |
+          rm -f answers.img; mkfs.fat -F 16 -C answers.img 16384 > /dev/null
+          CANCHO=/tmp/cancho-out/cancho ./answers.sh answers.img /tmp/sshkey /tmp/agentkey /tmp/secondkey > answers.txt 2>&1 || { cat answers.txt | cut -c1-900; exit 1; }
+          grep -E '^(ok|FAILS)' answers.txt | cut -c1-220
+          test "$(grep -c '^ok' answers.txt)" = 20
+          fsck.fat -n answers.img
       - name: a program's whole answer over SSH
         # docs/tools.md: what a program prints over SSH is sent while it runs (sshd.drain), not cut at the shell's
         # queue of 4,096 bytes. A directory of 5,000 names, put there by Linux's mtools, is listed over SSH, and the

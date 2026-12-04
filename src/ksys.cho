@@ -2,7 +2,6 @@ edition 14;
 
 module ksys;
 
-import asks;
 import base;
 import disk;
 import fat;

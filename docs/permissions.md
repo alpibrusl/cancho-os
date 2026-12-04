@@ -203,6 +203,9 @@ agent ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI... read:DOCS write:WORK/OUT the buil
   `/` is the whole disk. `write` is `read` too. The first word that is not one of those ends them, and the rest of
   the line is for people. Four grants a key, a path of 62 bytes at most. A key with no `agent` line is granted
   nothing, and one that is also an owner's is an owner's.
+- **Two words lend something that is neither reading nor writing**: `undo:<path>` (docs/runs.md) and
+  `answer:<kind>:<path>` (docs/answers.md). A line that begins `program NAME.ELF` in place of a role and a key lends
+  an answer to a program file.
 - **An agent runs the tools and nothing else**: `hash`, `peek`, `seek`, `list`, `write`, `replace`, `move`, and
   `help` and `about`. Every command of the shell's own is refused it, the ones that only read too (`ls`, `cat`):
   they do not ask about grants, and the tools do.

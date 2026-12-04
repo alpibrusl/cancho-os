@@ -184,7 +184,7 @@ held('agent: `--in` narrows an agent\'s key: of two files it is granted the run 
      and t[2].startswith('error: ELSE.TXT is outside') and lines('agent', 'refused-read', 'WORK/KEPT.TXT') and lines('agent', 'refused-read', 'ELSE.TXT'), body)
 held('agent: an `--in` the key does not cover is refused when typed, and nothing is sent to the model',
      'agent.reach' in out('a-wider')[0] and 'ELSE.TXT' in out('a-wider')[0] and out('a-wider')[1] == 1 and '"type":"model"' not in out('a-wider')[0], out('a-wider'))
-held('agent: `take` typed with no ask is no ask, and an agent\'s key answers none', 'no ask of this key\'s is that line' in out('a-take')[0] and out('o-agentyes')[1] == 126, out('a-take'))
+held('agent: `take` is no line any more (0.0.89): the key is told what it is told of any line that is no tool, and it answers no ask', "this key is an agent's" in out('a-take')[0] and out('a-take')[1] == 126 and out('o-agentyes')[1] == 126, out('a-take'))
 
 t, st, body = said('a-narrowout')
 held('agent: `--out` narrows where an agent\'s key writes: inside it the file is written, beside it (though the key is granted that) it is not',

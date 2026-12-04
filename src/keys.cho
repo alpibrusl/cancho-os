@@ -97,6 +97,9 @@ pub fn line[&t, &k](text: &t [byte], from: int, to: int, key: &!k [byte]) -> [] 
     } else if is(text, at, to, "agent ") {
         role = agent();
         at = at + 6;
+    } else if is(text, at, to, "program ") {
+        // a program lent an answer (docs/answers.md): not a key, and not a line that could not be read
+        return 0;
     } else {
         return -1;
     }
@@ -244,6 +247,16 @@ fn grant_word[&t, &g](text: &t [byte], at: int, end: int, gr: &!g [int], e: int)
         // not read, so it lends no reading and no writing
         kind = 8;
         from = at + 5;
+    } else if is(text, at, end, "answer:undo:") {
+        // an answer that is lent (docs/answers.md): kinds 9, 10 and 11, which `covers` does not read either
+        kind = 9;
+        from = at + 12;
+    } else if is(text, at, end, "answer:purge:") {
+        kind = 10;
+        from = at + 13;
+    } else if is(text, at, end, "answer:install:") {
+        kind = 11;
+        from = at + 15;
     } else {
         return false;
     }
@@ -261,7 +274,7 @@ fn grant_word[&t, &g](text: &t [byte], at: int, end: int, gr: &!g [int], e: int)
     if to - from > 62 {
         return false;
     }
-    if kind == 8 && to == from {
+    if kind >= 8 && to == from {
         return false;
     }
     if kind == 5 && (to == from || kept_top(text, from, to)) {
@@ -551,6 +564,28 @@ pub fn covers[&g, &p](gr: &g [int], want: int, path: &p [byte]) -> [] bool {
 
 // Do the grants give `undo:` on `path` or on a directory above it (docs/runs.md, section 5)?
 pub fn undoes[&g, &p](gr: &g [int], path: &p [byte]) -> [] bool {
+    return lent(gr, 8, path);
+}
+
+// Do the grants lend the answer to an ask of kind `ask` (1 `purge`, 2 `undo`, 3 `install`, as asks.cho numbers them)
+// that is about `path` (docs/answers.md)?
+pub fn answers[&g, &p](gr: &g [int], ask: int, path: &p [byte]) -> [] bool {
+    if ask == 1 {
+        return lent(gr, 10, path);
+    }
+    if ask == 2 {
+        return lent(gr, 9, path);
+    }
+    return ask == 3 && lent(gr, 11, path);
+}
+
+// Do the grants lend any answer at all?
+pub fn answers_any[&g](gr: &g [int]) -> [] bool {
+    return has_reach(gr, 9) || has_reach(gr, 10) || has_reach(gr, 11);
+}
+
+// Is there a grant of `kind` (8 `undo:`, 9 to 11 an `answer:`) whose path is `path` or a directory above it?
+fn lent[&g, &p](gr: &g [int], kind: int, path: &p [byte]) -> [] bool {
     if len(gr) < 1 {
         return false;
     }
@@ -563,7 +598,7 @@ pub fn undoes[&g, &p](gr: &g [int], path: &p [byte]) -> [] bool {
     while e < gr[0] && 1 + (e + 1) * 64 <= len(gr) {
         let base = 1 + e * 64;
         let n = gr[base + 1];
-        if gr[base] == 8 && n >= 1 && n <= 62 && n <= to - from {
+        if gr[base] == kind && n >= 1 && n <= 62 && n <= to - from {
             var same = true;
             var i = 0;
             while i < n && same {
@@ -577,6 +612,100 @@ pub fn undoes[&g, &p](gr: &g [int], path: &p [byte]) -> [] bool {
         e = e + 1;
     }
     return false;
+}
+
+// The program lent the answer to an ask of kind `ask` about `path` (docs/answers.md, section 3): the first line
+// `program NAME.ELF read:<path>... answer:<kind>:<path>...` of `text[0..n]` whose `answer:` covers it. Its name into
+// `name` (how long it is; 0 if there is none) and its `read:` grants into `gr`. A line that has a word lending
+// anything else (`write:`, `net:`, `listen:`, `own:`, `undo:`) lends nothing; `until:` is as on a key's line.
+pub fn supervisor[&t, &p, &o, &g](text: &t [byte], n: int, ask: int, path: &p [byte], name: &!o [byte], gr: &!g [int], now: int) -> [] int {
+    if len(gr) < grant_room() || n < 0 || n > len(text) || len(name) < 12 {
+        return 0;
+    }
+    var found = 0;
+    var from = 0;
+    region r {
+        let tmp = alloc_slice[r](grant_room(), 0);
+        while from < n && found == 0 {
+            var to = from;
+            while to < n && int_of(text[to]) != 10 {
+                to = to + 1;
+            }
+            var end = to;
+            if end > from && int_of(text[end - 1]) == 13 {
+                end = end - 1;
+            }
+            var at = from;
+            while at < end && (int_of(text[at]) == 32 || int_of(text[at]) == 9) {
+                at = at + 1;
+            }
+            if is(text, at, end, "program ") {
+                at = at + 8;
+                while at < end && (int_of(text[at]) == 32 || int_of(text[at]) == 9) {
+                    at = at + 1;
+                }
+                let ns = at;
+                var good = true;
+                while at < end && int_of(text[at]) != 32 && int_of(text[at]) != 9 {
+                    good = good && int_of(text[at]) != 47;
+                    at = at + 1;
+                }
+                let ne = at;
+                good = good && ne - ns >= 5 && ne - ns <= 12 && lower(int_of(text[ne - 1])) == 102 && lower(int_of(text[ne - 2])) == 108 && lower(int_of(text[ne - 3])) == 101 && int_of(text[ne - 4]) == 46;
+                tmp[0] = 0;
+                var ends = 0 - 2;
+                var going = good;
+                while going && at < end {
+                    while at < end && (int_of(text[at]) == 32 || int_of(text[at]) == 9) {
+                        at = at + 1;
+                    }
+                    var stop = at;
+                    while stop < end && int_of(text[stop]) != 32 && int_of(text[stop]) != 9 {
+                        stop = stop + 1;
+                    }
+                    if stop > at && is(text, at, stop, "until:") {
+                        ends = until_word(text, at, stop);
+                        going = false;
+                    } else if is(text, at, stop, "write:") || is(text, at, stop, "net:") || is(text, at, stop, "listen:") || is(text, at, stop, "own:") || is(text, at, stop, "undo:") {
+                        good = false;
+                        going = false;
+                    } else {
+                        going = stop > at && tmp[0] < 4 && grant_word(text, at, stop, tmp, tmp[0]);
+                        if going {
+                            tmp[0] = tmp[0] + 1;
+                        }
+                    }
+                    at = stop;
+                }
+                if ends != 0 - 2 && (ends < 0 || now <= 0 || now > ends) {
+                    good = false;
+                }
+                if good && answers(tmp, ask, path) {
+                    found = ne - ns;
+                    var i = 0;
+                    while i < found {
+                        name[i] = text[ns + i];
+                        i = i + 1;
+                    }
+                    gr[0] = 0;
+                    var e = 0;
+                    while e < tmp[0] {
+                        if tmp[1 + e * 64] == 1 {
+                            i = 0;
+                            while i < 64 {
+                                gr[1 + gr[0] * 64 + i] = tmp[1 + e * 64 + i];
+                                i = i + 1;
+                            }
+                            gr[0] = gr[0] + 1;
+                        }
+                        e = e + 1;
+                    }
+                }
+            }
+            from = to + 1;
+        }
+    }
+    return found;
 }
 
 // ---- a run's reach (docs/reach.md) ------------------------------------------------------------------------------

@@ -197,7 +197,7 @@ nothing waits for a yes</pre></div>
   <p class="sub">An agent is fast, literal, not trusted, and may be steered by what it reads. A general system gives it a shell and hopes. Here the system is what holds it, and the language is what holds the system.</p>
   <div class="grid">
     <div><h3>Lent, not asked</h3><p>A person makes a key and says what it may read, write and reach. A run under it is bounded before it starts, so nothing waits for a yes.</p></div>
-    <div><h3>Recorded, and put back</h3><p>Every change and every refusal is a line of a chained record that names its run. <code>runs</code> says what a run did; <code>undo run</code> puts it back, by the agent or by a supervisor's key.</p></div>
+    <div><h3>Recorded, and put back</h3><p>Every change and every refusal is a line of a chained record that names its run. <code>runs</code> says what a run did; <code>undo run</code> puts it back, by the agent or by a supervisor's key. What cannot be put back is answered by a program a person approved.</p></div>
     <div><h3>Hardware is a capability</h3><p>A device register is reached through an <code>Mmio</code> value whose type names its addresses. A function lent the console cannot write to the servo bus: it is a type error.</p></div>
     <div><h3>Nothing underneath</h3><p>No Linux, no libc, no C. Interrupts are polled and a fault re-enters <code>main</code>, so no code runs behind the kernel's back. Every change boots in QEMU in CI.</p></div>
   </div>
@@ -206,7 +206,7 @@ nothing waits for a yes</pre></div>
 
 <section id="today">
   <h2>What it does today</h2>
-  <p class="sub">Version 0.0.88. On a real Raspberry Pi 4 since 2026-11-26; everything is also measured in QEMU on every change, and what has only been seen there says so.</p>
+  <p class="sub">Version 0.0.89. On a real Raspberry Pi 4 since 2026-11-26; everything is also measured in QEMU on every change, and what has only been seen there says so.</p>
   <div class="cols">
     <div><h3>On the board</h3><ul>
       <li>Boots from its own SD card; Ethernet, DHCP, DNS; SSH as the only way in, for several sessions at once</li>
@@ -219,6 +219,7 @@ nothing waits for a yes</pre></div>
     <div><h3>In QEMU so far</h3><ul>
       <li>Keys for agents: what a key may read, write, connect to and put back, by directory, until a day</li>
       <li><code>runs</code> and <code>undo run</code>: what each run did, and a whole run put back with nobody asked</li>
+      <li>What must still be asked is answered by a key, or by a program a person approved, and then runs at once</li>
       <li>Program files kept apart by the processor, lent only what a row a person approved says</li>
       <li>Programs that stay beside the shell, and programs that serve connections</li>
       <li>TLS from a program with cancho's own client; a real model asked through it</li>
@@ -226,7 +227,7 @@ nothing waits for a yes</pre></div>
     </ul></div>
     <div class="no"><h3>Not built</h3><ul>
       <li>Moving a servo (waits for the safety core's side that sends)</li>
-      <li>An agent that supervises others by a rule a person approved; budgets; one key lending to another</li>
+      <li>Budgets for what a key spends; one key lending to another</li>
       <li>USB, Wi-Fi, display; more than one core</li>
       <li>Falling back from a kernel that arrives whole and does not boot</li>
       <li>The Pi 5: its code is written and has never run</li>

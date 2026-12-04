@@ -1,0 +1,113 @@
+edition 6;
+
+// guard.cho -- a program that was lent an answer (docs/answers.md, section 3). The kernel runs it when an ask is made
+// that its line of KEYS.TXT covers, with the ask as its arguments:
+//     GUARD.ELF <kind> <path> <the asker's key> <its role> <the ask's number>
+// and takes how it ends: 0 yes, 2 no, anything else no answer. Its rule, which is nobody's idea of a good one and is
+// here to be told apart from the outside:
+//   - it answers an `undo` and nothing else (3: not mine);
+//   - while WORK/HOLD.TXT is there, the answer is no;
+//   - a file whose name ends KEEP.TXT is never put back: no;
+//   - a name that ends LONG.TXT makes it compute for longer than it has, and TRAP.TXT makes it fail: neither is an answer;
+//   - it also tries to open ELSE.TXT, at the top, which its line does not lend it: if that opens it ends with 9.
+
+fn ends[&p](path: &p [byte], word: &static [byte]) -> [] bool {
+    if len(path) < len(word) {
+        return false;
+    }
+    var i = 0;
+    while i < len(word) {
+        if int_of(path[len(path) - len(word) + i]) != int_of(word[i]) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn is[&p](text: &p [byte], word: &static [byte]) -> [] bool {
+    return len(text) == len(word) && ends(text, word);
+}
+
+// 1 if the file opens, 0 if it does not.
+fn opens[&f](fs: &f Fs(""), path: &static [byte]) -> [fs_read("")] int {
+    var there = 0;
+    match open_read(fs, path) {
+        Opened::Failed(reason) => {
+            there = 0;
+        }
+        Opened::Ok(opened) => {
+            there = 1;
+            file_close(opened);
+        }
+    }
+    return there;
+}
+
+fn main(world: World) -> [] int {
+    let Split { io, ffi, fs, heap, args, net, clock, signals } = split(world);
+    release(signals);
+    release(ffi);
+    release(heap);
+    release(net);
+    var status = 3;
+    var out = io;
+    borrow mut out as &!o in {
+        borrow args as &g in {
+            if arg_count(g) < 6 {
+                write_bytes(o, "guard: not asked as the kernel asks\n");
+            } else if !is(arg(g, 1), "undo") {
+                write_bytes(o, "guard: not an undo, so not mine\n");
+            } else {
+                var outside = 0;
+                var held = 0;
+                borrow fs as &f in {
+                    outside = opens(f, "ELSE.TXT");
+                    held = opens(f, "WORK/HOLD.TXT");
+                }
+                if outside != 0 {
+                    write_bytes(o, "guard: read a file it was not lent\n");
+                    status = 9;
+                } else if ends(arg(g, 2), "TRAP.TXT") {
+                    region r {
+                        let none = alloc_slice[r](1, 0);
+                        status = none[arg_count(g)];
+                    }
+                } else if ends(arg(g, 2), "LONG.TXT") {
+                    // (a call of the kernel now and then, as any program makes: it is where the kernel takes its turn)
+                    borrow clock as &c in {
+                        let from = clock_ms(c);
+                        var x = 1;
+                        while clock_ms(c) - from < 60000 {
+                            var i = 0;
+                            while i < 100000 {
+                                x = x % 1000 + i;
+                                i = i + 1;
+                            }
+                        }
+                        if x > 0 {
+                            status = 0;
+                        }
+                    }
+                } else if held != 0 {
+                    write_bytes(o, "guard: no, WORK/HOLD.TXT is there\n");
+                    status = 2;
+                } else if ends(arg(g, 2), "KEEP.TXT") {
+                    write_bytes(o, "guard: no, that file is kept\n");
+                    status = 2;
+                } else {
+                    write_bytes(o, "guard: yes, an undo under WORK by ");
+                    write_bytes(o, arg(g, 4));
+                    write_bytes(o, "\n");
+                    status = 0;
+                }
+            }
+        }
+        flush_out(o);
+    }
+    release(out);
+    release(clock);
+    release(args);
+    release(fs);
+    return status;
+}
