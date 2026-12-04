@@ -80,12 +80,17 @@ pub fn handles_of(e: int) -> [] int {
 }
 
 pub fn entry_size() -> [] int {
-    return 16 + line_room() + 1 + kept() + keys.grant_room() + handle_room() + 15;
+    return 16 + line_room() + 1 + kept() + keys.grant_room() + handle_room() + 16;
 }
 
 // Where the entry's block is (an address) and, the next word, its size in bytes (docs/blocks.md, section 4).
 pub fn block_of(e: int) -> [] int {
     return key_of(e) + 4;
+}
+
+// The run this entry is in the record (docs/runs.md): the number of the line that began it, 0 while it has left none.
+pub fn run_of(e: int) -> [] int {
+    return block_of(e) + 2;
 }
 
 // How long a program's line may be in its entry: as long as a line over SSH (`rline`, 1,024 bytes), so that a line's
@@ -459,6 +464,27 @@ pub fn refuse[&hd, &r](h: &!hd [int], dir: int, name: &r [byte], want: int) -> [
         }
         if cut {
             n = n - len(draft);
+            // a draft is `.NAME.<hash>` under the file's directory: the record has NAME, the name that was asked
+            var ls = 0;
+            j = 0;
+            while j < n {
+                if int_of(full[j]) == 47 {
+                    ls = j + 1;
+                }
+                j = j + 1;
+            }
+            var m = n;
+            while m > ls && int_of(full[m - 1]) != 46 {
+                m = m - 1;
+            }
+            if m > ls + 2 && int_of(full[ls]) == 46 {
+                n = m - 2;
+                j = ls;
+                while j < n {
+                    full[j] = full[j + 1];
+                    j = j + 1;
+                }
+            }
         }
         if n > 60 {
             n = 60;

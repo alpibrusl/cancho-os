@@ -1208,6 +1208,18 @@ jobs:
           grep -E '^(ok|FAILS)' writes.txt | cut -c1-220
           test "$(grep -c '^ok' writes.txt)" = 25
           fsck.fat -n writes.img
+      - name: "what a run did, and a run put back"
+        # docs/runs.md (step D of docs/independent.md): every line a program causes carries its run, the number of the
+        # record line that began it; `runs` says what each run did; `undo run <n>` puts back everything a run changed,
+        # asked of every file first; an agent's key undoes its own run with nobody asked, and a key with `undo:WORK`
+        # another key's. The record begins with a line from before this, made by Python. Judged by mtools, the record
+        # and Python's judge of its chain.
+        run: |
+          rm -f runs.img; mkfs.fat -F 16 -C runs.img 16384 > /dev/null
+          ./runs.sh runs.img /tmp/sshkey /tmp/agentkey /tmp/secondkey 8850 > runs.txt 2>&1 || { cat runs.txt | cut -c1-600; exit 1; }
+          grep -E '^(ok|FAILS)' runs.txt | cut -c1-220
+          test "$(grep -c '^ok' runs.txt)" = 21
+          fsck.fat -n runs.img
       - name: a program's whole answer over SSH
         # docs/tools.md: what a program prints over SSH is sent while it runs (sshd.drain), not cut at the shell's
         # queue of 4,096 bytes. A directory of 5,000 names, put there by Linux's mtools, is listed over SSH, and the

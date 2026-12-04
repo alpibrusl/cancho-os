@@ -3,6 +3,7 @@ edition 14;
 module run;
 
 import base;
+import disk;
 import keys;
 import files;
 import ksys;
@@ -657,6 +658,14 @@ fn enter[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu, &
         k[e + 13] = 0;
     }
     base.watchdog(pm, k, base.patience());
+    // the run now, for every line of the record this causes (docs/runs.md)
+    let ra = disk.run_at(k);
+    k[ra] = k[table.run_of(e)];
+    if k[ra] == 0 {
+        k[ra] = 0 - 1;
+    }
+    k[ra + 1] = e;
+    k[ra + 2] = k[table.block_of(e) + 1];
     let at = k[table.block_of(e)];
     inside(con, vio, dma, stage, pm, cpu, k, line, h, io, args, fs, heap, k[e + 2], clk, bus, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, up, progs, at, k[table.block_of(e) + 1]);
     k[table.running_at()] = 0;
@@ -687,6 +696,10 @@ fn enter[&cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu, &
             i = i + 1;
         }
     }
+    if k[ra] > 0 {
+        k[table.run_of(e)] = k[ra];
+    }
+    k[ra] = 0;
     i = 0;
     while i < len(h) {
         k[hs + i] = h[i];
@@ -809,6 +822,7 @@ fn reach[&s, &l](k: &!s [int], e: int, line: &l [byte], m: int) -> [] int {
 fn fill[&s, &l, &f](k: &!s [int], e: int, which: int, line: &l [byte], m: int, cpu: &!f Cpu, held: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0")] int {
     k[table.running_at() + 1] = k[table.running_at() + 1] + 1;
     k[e] = 1;
+    k[table.run_of(e)] = 0;
     k[e + 1] = k[table.running_at() + 1];
     k[e + 2] = which;
     k[e + 3] = k[4179];
@@ -935,6 +949,13 @@ fn stop[&mc, &mv, &md, &f, &s, &hd, &t, &ps](con: &!mc Mmio("0x9000000..0x900004
         i = i + 1;
     }
     ksys.close_connections(k, h, tcp, true);
+    let ra = disk.run_at(k);
+    k[ra] = k[table.run_of(e)];
+    if k[ra] == 0 {
+        k[ra] = 0 - 1;
+    }
+    k[ra + 1] = e;
+    k[ra + 2] = k[table.block_of(e) + 1];
     note_connections(con, vio, dma, k, h);
     i = 0;
     while i < len(h) {
@@ -957,6 +978,10 @@ fn stop[&mc, &mv, &md, &f, &s, &hd, &t, &ps](con: &!mc Mmio("0x9000000..0x900004
     } else {
         note_program(con, vio, dma, k, "end", e);
     }
+    if k[ra] > 0 {
+        k[table.run_of(e)] = k[ra];
+    }
+    k[ra] = 0;
     if k[table.line_of(e)] != 0 {
         // a line's program: its session is given the line's end, with the status of a program that failed
         line_ended(con, k, e);
@@ -1483,7 +1508,19 @@ fn note_program[&mc, &mv, &md, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f2010
             word[n] = byte_of(k[e + 16 + n]);
             n = n + 1;
         }
-        ledger.note_counts(con, vio, dma, k, who, action, word[0..n], k[e + 1], k[table.block_of(e) + 1]);
+        let ra = disk.run_at(k);
+        if k[ra] == 0 {
+            // `start`: this line is the first the run causes, and so the one its number is
+            k[ra] = 0 - 1;
+            k[ra + 1] = e;
+            ledger.note_counts(con, vio, dma, k, who, action, word[0..n], k[e + 1], k[table.block_of(e) + 1]);
+            if k[ra] > 0 {
+                k[table.run_of(e)] = k[ra];
+            }
+            k[ra] = 0;
+        } else {
+            ledger.note_counts(con, vio, dma, k, who, action, word[0..n], k[e + 1], k[table.block_of(e) + 1]);
+        }
     }
     return 0;
 }

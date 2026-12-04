@@ -478,6 +478,30 @@ fn test_a_listen_grant_names_one_port_and_nothing_else() -> [] int {
 // An `own:` word names a directory whose files a program changes in place (docs/own-files.md). On an agent's line it is that
 // agent's, and gives reading and writing under it as well; every line's `own:` words, an owner's too, are what `own_lines`
 // gathers for an owner and the console. It never names the top, `OLD`, or a file the kernel keeps.
+fn test_an_undo_word_lends_putting_back_and_no_reading_or_writing() -> [] int {
+    region a {
+        let gr = alloc_slice[a](keys.grant_room(), 0);
+        let line = "undo:WORK read:DOCS undo:";
+        test.assert(keys.grant(line, 0, 9, gr));
+        test.assert(keys.grant(line, 10, 19, gr));
+        // `undo:` with nothing after it grants nothing
+        test.assert(!keys.grant(line, 20, 25, gr));
+        test.assert_eq(gr[0], 2);
+        test.assert(keys.undoes(gr, "WORK/A.TXT"));
+        test.assert(keys.undoes(gr, "/work/sub/A.TXT"));
+        test.assert(keys.undoes(gr, "WORK"));
+        test.assert(!keys.undoes(gr, "WORKS/A.TXT"));
+        test.assert(!keys.undoes(gr, "DOCS/A.TXT"));
+        test.assert(!keys.undoes(gr, "TOP.TXT"));
+        // it is not a way to read or to write
+        test.assert(!keys.covers(gr, 1, "WORK/A.TXT"));
+        test.assert(!keys.covers(gr, 2, "WORK/A.TXT"));
+        test.assert(!keys.reaches(gr, "WORK"));
+        test.assert(keys.covers(gr, 1, "DOCS/A.TXT"));
+    }
+    return 0;
+}
+
 fn test_an_own_word_names_a_directory_changed_in_place_and_nothing_kept() -> [] int {
     region a {
         let key = alloc_slice[a](32, byte_of(0));

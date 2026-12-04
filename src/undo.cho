@@ -93,20 +93,34 @@ pub fn command[&mc, &mv, &md, &s, &r](con: &!mc Mmio("0x9000000..0x9000048,0x3f2
         base.puts(con, k, "undo is an owner's, or the console's\r\n");
         return 0;
     }
+    let did = back(con, vio, dma, k, number, console, false);
+    if did == 1 || did == 0 - 1 {
+        return 1;
+    }
+    return 0;
+}
+
+// Line `number` of the record, put back (`check` false), or only asked about (`check` true: nothing is changed and
+// nothing recorded; `undo run` asks of every line before it touches one, docs/runs.md). Answers 1 undone and the disk
+// holds what it held; -1 changed and the disk does NOT hold it; 2 it can be put back now (`check`); 3 the line is no
+// change of a file; 0 not put back, and why was said.
+pub fn back[&mc, &mv, &md, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], number: int, console: bool, check: bool) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
     var changed = 0;
+    var result = 0;
+    var i = 0;
     region r {
         let ln = alloc_slice[r](600, byte_of(0));
-        let f = alloc_slice[r](24, 0);
+        let f = alloc_slice[r](28, 0);
         let now = alloc_slice[r](32, byte_of(0));
         let was = alloc_slice[r](32, byte_of(0));
         let old = alloc_slice[r](16, byte_of(0));
         let cmd = alloc_slice[r](600, byte_of(0));
         let tag = alloc_slice[r](16, byte_of(0));
         let got = files.walk(con, vio, dma, k, "LOG.TXT", 1, number, ln);
-        // its fields: number, ticks, who, role, action, target, from, version, bytes, contents, chain
+        // its fields: number, ticks, who, role, action, target, from, version, bytes, contents, [the run, since docs/runs.md,] chain
         var fields = 0;
         var at = 0;
-        while got > 0 && got <= 600 && at < got && fields < 12 {
+        while got > 0 && got <= 600 && at < got && fields < 13 {
             f[fields * 2] = at;
             while at < got && int_of(ln[at]) != ' ' {
                 at = at + 1;
@@ -119,7 +133,7 @@ pub fn command[&mc, &mv, &md, &s, &r](con: &!mc Mmio("0x9000000..0x9000048,0x3f2
         if k[26] != 0 {
             who = 1;
         }
-        if got < 0 || got > 600 || fields != 11 {
+        if got < 0 || got > 600 || fields != 11 && fields != 12 {
             base.puts(con, k, "the record has no such line\r\n");
         } else {
             let af = f[8];
@@ -160,6 +174,7 @@ pub fn command[&mc, &mv, &md, &s, &r](con: &!mc Mmio("0x9000000..0x9000048,0x3f2
             }
             let there = files.walk(con, vio, dma, k, ln[tf..tt], 0, 0, now);
             if !write && !remove && !move {
+                result = 3;
                 base.puts(con, k, "line ");
                 base.put_dec(con, k, number);
                 base.puts(con, k, " is `");
@@ -181,6 +196,8 @@ pub fn command[&mc, &mv, &md, &s, &r](con: &!mc Mmio("0x9000000..0x9000048,0x3f2
                 // the name it had: a move changes no contents, and is put back by the name alone
                 if there < 0 {
                     base.puts(con, k, "nothing has that name any more: a later line changed it. Nothing was changed\r\n");
+                } else if check {
+                    result = 2;
                 } else if files.rename(con, vio, dma, k, ln, tf, tt, ln, f[12], f[13], who) != 0 {
                     base.puts(con, k, "the name it had could not be given back (it is taken, or is the kernel's): nothing was changed\r\n");
                 } else {
@@ -191,6 +208,8 @@ pub fn command[&mc, &mv, &md, &s, &r](con: &!mc Mmio("0x9000000..0x9000048,0x3f2
                     base.puts(con, k, "that line kept no version: nothing to put back\r\n");
                 } else if there >= 0 {
                     base.puts(con, k, "a file of that name is there again: a later line made it. Nothing was changed\r\n");
+                } else if check {
+                    result = 2;
                 } else {
                     let hush = k[4267];
                     k[4267] = 1;
@@ -202,6 +221,8 @@ pub fn command[&mc, &mv, &md, &s, &r](con: &!mc Mmio("0x9000000..0x9000048,0x3f2
                 base.puts(con, k, "the file is not there any more: a later line removed or moved it. Nothing was changed\r\n");
             } else if !hashed(now, ln, f[18], f[19]) {
                 base.puts(con, k, "the file no longer holds what that line wrote: a later change would be lost. Undo the later line first; nothing was changed\r\n");
+            } else if check {
+                result = 2;
             } else {
                 // what the line wrote goes to OLD as any removed file does; then what was there before, if anything was
                 let quiet = k[4267];
@@ -250,7 +271,9 @@ pub fn command[&mc, &mv, &md, &s, &r](con: &!mc Mmio("0x9000000..0x9000048,0x3f2
                     digits = digits / 10;
                     i = i + 1;
                 }
+                result = 1;
                 if !good {
+                    result = 0 - 1;
                     base.puts(con, k, "NOT undone: the disk does not hold what was to be put back. What the file held is in OLD (`versions`)\r\n");
                 } else {
                     ledger.note_from(con, vio, dma, k, who, "undo", ln[tf..tt], tag[0..i]);
@@ -275,5 +298,5 @@ pub fn command[&mc, &mv, &md, &s, &r](con: &!mc Mmio("0x9000000..0x9000048,0x3f2
             }
         }
     }
-    return changed;
+    return result;
 }

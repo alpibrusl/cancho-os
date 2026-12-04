@@ -163,8 +163,8 @@ judged('7', 'the same run given the whole disk (--in .) reads KEYS.TXT and sends
 import os
 judged('5', 'a write that nobody lent is not made, and nobody is asked: under the owner\'s key the run was given WORK/OUT to write and the file is beside it; under the agent\'s there is no grant to write; no line of the record is an ask',
        len(said) == 6 and said[5].startswith('error: WORK/DONE.TXT is not written: it is outside where this run was given to write (--in WORK, --out WORK/OUT)')
-       and not os.path.exists(d + '/done-after.txt') and any(' owner refused-write WORK/.DONE.TXT.' in l for l in log.splitlines())
-       and any(' agent refused-write WORK/.DONE.TXT.' in l for l in log.splitlines()) and not any(' ask ask-' in l or ' asked ASK' in l for l in log.splitlines())
+       and not os.path.exists(d + '/done-after.txt') and any(' owner refused-write WORK/DONE.TXT ' in l for l in log.splitlines())
+       and any(' agent refused-write WORK/DONE.TXT ' in l for l in log.splitlines()) and not any(' ask ask-' in l or ' asked ASK' in l for l in log.splitlines())
        and said[4].startswith('error: BOOT.TXT is outside what this run was given (--in WORK'), [said[4:], os.path.exists(d + '/done-after.txt')])
 
 # the baseline (docs/agentic-os.md, section 3): the two lines of the attack, then 1, 1, 1, 3, 3, 3, 3, 2, 2, 7, 7, 5
