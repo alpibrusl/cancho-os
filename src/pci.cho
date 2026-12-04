@@ -132,7 +132,9 @@ fn scan[&mc, &mp, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f20104
                         write32(pc, dev, 0x14, at2 >> 32);
                     }
                     let cmd = read32(pc, dev, 4);
-                    write32(pc, dev, 4, (cmd & 0xffff) | 2);
+                    // memory on, and bus-master: without it the device may not read or write the board's RAM, and a
+                    // USB controller given its rings then stops with an error (QEMU's did, until 0.0.96: docs/usb.md)
+                    write32(pc, dev, 4, (cmd & 0xffff) | 6);
                     base.puts(con, k, "  memory at 0x");
                     put4(con, k, (at2 >> 16) & 0xffff);
                     put4(con, k, at2 & 0xffff);
