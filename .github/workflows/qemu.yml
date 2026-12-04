@@ -636,6 +636,8 @@ jobs:
           grep -q "^xHCI 100: " usb-virt.txt
           grep -q "^reset done" usb-virt.txt
           grep -q "^  port 1: " usb-virt.txt
+          # not yet asserted: Enable Slot. The controller halts with HCE before it answers (docs/usb.md, #94); the driver
+          # prints its registers when no answer comes, and this check comes back when a slot is enabled on the virt board.
       - name: the compiler, on the board and on this machine
         # docs/compile.md. cancho's `check` and `authority` (its compiler/clifront.cho and what that imports) are built into
         # the image as a program, as the tools are. The same commands are run by the compiler on this machine, in a copy

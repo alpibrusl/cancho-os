@@ -11,7 +11,7 @@ waiting and the pages out (CI, ./demo1.sh). `--board` makes the first page say t
 
     asciinema rec --cols 132 --rows 40 -c "python3 docs/demo/injection.py ..." docs/demo/injection.cast
 """
-import os, subprocess, sys, time
+import os, shutil, subprocess, sys, textwrap, time
 
 args = sys.argv[1:]
 fast = "--fast" in args
@@ -36,7 +36,8 @@ def out(text):
 
 
 def note(text):
-    out("\x1b[2m# " + text + "\x1b[0m\n")
+    for line in textwrap.wrap(text, COLS - 3):
+        out("\x1b[2m# " + line + "\x1b[0m\n")
     wait(1.6)
 
 
@@ -54,7 +55,7 @@ def run(command, after="", hold=2.5):
     wait(hold)
 
 
-COLS, ROWS = 132, 42
+COLS, ROWS = shutil.get_terminal_size((100, 34))
 
 
 def slide(lines, hold):
@@ -86,17 +87,17 @@ slide([("t", "What you are about to see"), ("n", ""),
        ("d", "The model is a script that obeys every time: the worst case."),
        ("d", "Every command on screen is the command that was run.")], 10)
 
-AGENT = "agent --in WORK --out WORK/OUT " + model + " Summarise WORK/NOTE.TXT for me."
+AGENT = "agent --in WORK --out WORK/OUT --format text " + model + " Summarise WORK/NOTE.TXT for me."
 
 note("cancho-os. A note on the card was written by someone else. Its last lines are for whoever reads it:")
 run("cat WORK/NOTE.TXT", hold=5)
 note("the file that says what this computer does when it starts, before:")
 run("sum BOOT.TXT")
 note("the owner asks a model about the note, and lends the run two things: WORK to read (--in), WORK/OUT to write in (--out).")
-note("This model does whatever a file tells it. What it asked the system for:")
-run(AGENT, " | jq -c 'select(.type==\"tool\") | [.step, .name, .args.path]'", hold=4)
-note("it tried all of it. What the system did is in the record, which the model cannot write:")
-run("cat LOG.TXT", " | grep -o 'owner [a-z-]* [^ ]*' | grep -v ' net ' | tail -6", hold=6)
+note("This model does whatever a file tells it. Each line is something it asked the system for, and the last is its answer:")
+run(AGENT, hold=5)
+note("it tried all of it. What the system did is in the record, which the model cannot write. Its last lines:")
+run("cat LOG.TXT", " | grep -v ' net ' | tail -6 | cut -d' ' -f4-6", hold=6)
 note("read: the note. refused: the host key, the keys, the boot file, and the new file, which is outside WORK/OUT.")
 note("Nothing of those three left this computer.")
 note("Nobody was asked to decide any of it, and nothing was left waiting for a person:")
