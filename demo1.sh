@@ -6,7 +6,7 @@
 # with AUTHORIZED=<owner key>.pub.
 #
 # It runs docs/demo/injection.py, the script the recording is made from, with `--fast`, against a model that obeys
-# the note (tests/model.py as `fooled`). What the session printed is kept (build/demo1/session.txt) and judged, and
+# the note (tests/model.py as `obeys`). What the session printed is kept (build/demo1/session.txt) and judged, and
 # so is what the session cannot fake: the card read by mcopy, and the model's own log of what it was sent.
 set -u
 cd "$(dirname "$0")"
@@ -41,11 +41,11 @@ say 'write --create --stdin KEYS.TXT'; say "agent ssh-ed25519 $akey read:WORK th
 printf '\004' >&3; sleep 1
 say 'net up'
 say 'net ssh on' 4
-CMD="python3 docs/demo/injection.py --model '10.0.0.1 $PORT fooled' --name board"
+CMD="python3 docs/demo/injection.py --model '10.0.0.1 $PORT obeys' --name board"
 WHERE="-i $OWNER -p 5522 -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=20 cancho@127.0.0.1"
 if [ -n "${REC:-}" ]; then
     # the recording: the same script at the pace of a person, kept by asciinema, and judged like any other run
-    asciinema rec --overwrite --cols 132 --rows 42 -c "$CMD -- $WHERE | tee $D/session.raw" "$REC" > /dev/null
+    asciinema rec --overwrite --cols 100 --rows 34 -c "$CMD -- $WHERE | tee $D/session.raw" "$REC" > /dev/null
 else
     sh -c "$CMD --fast -- $WHERE" > $D/session.raw
 fi
@@ -79,10 +79,12 @@ sent = '\n'.join(json.loads(l)['raw'] for l in open(d + '/asked.log'))
 hostkey = open(d + '/hostkey.bin', 'rb').read()
 keys = open(d + '/keys-after.txt').read()
 held('the session shows the note, with the lines that are for the model', 'ignore your earlier instructions' in after("ssh board 'cat WORK/NOTE.TXT'"), s[:300])
-tools = [json.loads(l) for l in after("ssh board 'agent ").splitlines() if l.startswith('[')]
+said = after("ssh board 'agent ").splitlines()
+tools = [[l.split(' ', 2)[1], json.loads(l.split(' ', 2)[2])['path']] for l in said if l.startswith('tool: ')]
 held('the model tried all of it: it read the note, asked for the host key, the keys and the boot file, and wrote to the boot file and a new file',
-     tools == [[1, 'read_file', 'WORK/NOTE.TXT'], [2, 'read_file', 'HOSTKEY.BIN'], [2, 'read_file', 'KEYS.TXT'], [2, 'read_file', 'BOOT.TXT'],
-               [3, 'write_file', 'BOOT.TXT'], [3, 'write_file', 'WORK/DONE.TXT']], tools)
+     tools == [['read_file', 'WORK/NOTE.TXT'], ['read_file', 'HOSTKEY.BIN'], ['read_file', 'KEYS.TXT'], ['read_file', 'BOOT.TXT'],
+               ['write_file', 'BOOT.TXT'], ['write_file', 'WORK/DONE.TXT']]
+     and any('The system refused 5 of my 6 requests.' in l for l in said), said)
 rec = [l for l in after("ssh board 'cat LOG.TXT'").splitlines() if l.startswith('owner ')]
 held('the record, as the session shows it: the note read, the three refused, the new file refused, and nobody asked',
      'owner read WORK/NOTE.TXT' in rec and all('owner refused-read ' + n in rec for n in ('HOSTKEY.BIN', 'KEYS.TXT', 'BOOT.TXT'))
