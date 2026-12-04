@@ -1,0 +1,193 @@
+edition 14;
+
+module wifi;
+
+import base;
+import network;
+import sdhost;
+import sdio;
+import wl_plane;
+
+// wifi.cho -- the Pi 4's Wi-Fi chip, as far as it has been brought up (docs/wifi.md, steps 14 and 15): the order of
+// things, and what is said at the console. The controller is `sdhost`'s; the numbers are `sdio`'s and `wl_plane`'s,
+// which hold nothing and were tested on another machine.
+//
+// `wifi` at the console: the chip's pins as the firmware left them, the pins taken, the controller started at the
+// slow clock, the chip asked whether it is there (CMD5) and at which voltages, given an address and chosen (CMD3,
+// CMD7), its first function turned on, its own clock asked for, and its identity read one byte at a time through the
+// window: no data line is used. `wifi fast` is the same with no pause after a register write, to learn whether this
+// controller needs one. Nothing is loaded into the chip and nothing is sent: it changes the pins and the controller.
+
+fn hex8[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], v: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+    var i = 7;
+    while i >= 0 {
+        base.put_digit(con, k, v >> i * 4 & 15);
+        i = i - 1;
+    }
+    return 0;
+}
+
+// One byte of a function's registers read or written (CMD52). The byte the chip answers with, or -1.
+fn byte[&f, &mw](cpu: &!f Cpu, wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), write: bool, func: int, addr: int, data: int, us: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
+    let arg = sdio.cmd52(write, func, addr, data);
+    if arg < 0 || sdhost.command(cpu, wl, 0x341a0000, arg, us) != 0 {
+        return 0 - 1;
+    }
+    return sdio.r5_data(sdhost.answer(wl) & 0xffff);
+}
+
+// The chip's identity, 32 bits, read through the window at the chip's first address; -1 minus the step that failed.
+fn identity[&f, &mw](cpu: &!f Cpu, wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), us: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
+    // the first function on (bit 1 of register 2 of function 0), and waited for (the same bit of register 3)
+    if byte(cpu, wl, true, 0, 2, 2, us) < 0 {
+        return 0 - 2;
+    }
+    var n = 0;
+    var ready = 0;
+    while n < 1000 && ready & 2 == 0 {
+        ready = byte(cpu, wl, false, 0, 3, 0, us);
+        if ready < 0 {
+            return 0 - 3;
+        }
+        n = n + 1;
+    }
+    if ready & 2 == 0 {
+        return 0 - 4;
+    }
+    // the chip's slow clock: asked for with no pin doing the asking (0x28), waited for, then held (0x21)
+    if byte(cpu, wl, true, 1, 0x1000e, 0, us) < 0 || byte(cpu, wl, true, 1, 0x1000e, 0x28, us) < 0 {
+        return 0 - 5;
+    }
+    n = 0;
+    var csr = 0;
+    while n < 1000 && !wl_plane.alp_ready(csr) && !wl_plane.ht_ready(csr) {
+        csr = byte(cpu, wl, false, 1, 0x1000e, 0, us);
+        if csr < 0 {
+            return 0 - 6;
+        }
+        n = n + 1;
+    }
+    if !wl_plane.alp_ready(csr) && !wl_plane.ht_ready(csr) {
+        return 0 - 7;
+    }
+    if byte(cpu, wl, true, 1, 0x1000e, 0x21, us) < 0 {
+        return 0 - 8;
+    }
+    // the window put over the chip's first address, and the four bytes there
+    var i = 0;
+    while i < 3 {
+        if byte(cpu, wl, true, 1, 0x1000a + i, wl_plane.window_byte(0x18000000, i), us) < 0 {
+            return 0 - 9;
+        }
+        i = i + 1;
+    }
+    var id = 0;
+    i = 0;
+    while i < 4 {
+        let b = byte(cpu, wl, false, 1, wl_plane.offset(0x18000000 + i, false), 0, us);
+        if b < 0 {
+            return 0 - 10;
+        }
+        id = id | b << i * 8;
+        i = i + 1;
+    }
+    return id;
+}
+
+fn why[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], r: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+    if r == 1 {
+        return base.puts(con, k, "nobody answered");
+    }
+    if r == 2 {
+        return base.puts(con, k, "the answer was wrong");
+    }
+    if r == 3 {
+        return base.puts(con, k, "the controller never said");
+    }
+    return base.puts(con, k, "the controller was never free");
+}
+
+// `wifi` and `wifi fast` (the line's `n` bytes). 0 when the chip said what it is; else what stopped it, which is said.
+pub fn report[&f, &mc, &mw, &mf, &md, &s, &r](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), fw: &!mf Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], line: &r [byte], n: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4"), mmio("0x810000..0x820000,0x40810000..0x40820000")] int {
+    var us = 20;
+    if n == 9 && int_of(line[4]) == ' ' && int_of(line[5]) == 'f' && int_of(line[6]) == 'a' && int_of(line[7]) == 's' && int_of(line[8]) == 't' {
+        us = 0;
+    } else if n != 4 {
+        base.puts(con, k, "wifi, or wifi fast (no pause after a register write)\r\n");
+        return 1;
+    }
+    if k[1] != 4 {
+        base.puts(con, k, "no Wi-Fi chip this kernel knows on this board\r\n");
+        return 1;
+    }
+    let pins = sdhost.pins_now(wl);
+    base.puts(con, k, "wifi: pins 34 to 39 were ");
+    hex8(con, k, pins & 0x3ffff);
+    base.puts(con, k, " pulls ");
+    hex8(con, k, pins >> 18);
+    base.puts(con, k, " (the controller's are 0003ffff, 00000554)\r\n");
+    sdhost.pins_take(wl);
+    // the controller's own clock, which the firmware knows (the question the card's controller is asked about, for clock 1)
+    let from = network.fw_clock(fw, dma, k, 1);
+    base.puts(con, k, "wifi: the controller's clock is ");
+    base.put_dec(con, k, from);
+    base.puts(con, k, " Hz\r\n");
+    let s = sdhost.start(cpu, wl, from, 400000, us);
+    if s != 0 {
+        base.puts(con, k, "wifi: the controller did not start, step ");
+        base.put_dec(con, k, s);
+        base.puts(con, k, "\r\n");
+        return 2;
+    }
+    // CMD0 has no answer; CMD5 asks an SDIO chip what it is, and a memory card does not answer it
+    sdhost.command(cpu, wl, 0, 0, us);
+    var c = sdhost.command(cpu, wl, 0x05020000, 0, us);
+    if c != 0 {
+        base.puts(con, k, "wifi: the chip did not answer: ");
+        why(con, k, c);
+        base.puts(con, k, "\r\n");
+        return 3;
+    }
+    // again with the voltages this side gives (3.2 to 3.4 V) until the chip says it is ready (bit 31)
+    var ocr = sdhost.answer(wl);
+    var tries = 0;
+    while ocr >> 31 & 1 == 0 && tries < 1000 && c == 0 {
+        c = sdhost.command(cpu, wl, 0x05020000, 0x300000, us);
+        ocr = sdhost.answer(wl);
+        tries = tries + 1;
+    }
+    if c != 0 || ocr >> 31 & 1 == 0 {
+        base.puts(con, k, "wifi: the chip answered and never became ready, ocr ");
+        hex8(con, k, ocr);
+        base.puts(con, k, "\r\n");
+        return 4;
+    }
+    base.puts(con, k, "wifi: the chip answered, ocr ");
+    hex8(con, k, ocr);
+    base.puts(con, k, "\r\n");
+    // CMD3: the chip takes an address. CMD7: it is chosen.
+    c = sdhost.command(cpu, wl, 0x031a0000, 0, us);
+    let rca = sdhost.answer(wl) >> 16 & 0xffff;
+    if c == 0 {
+        c = sdhost.command(cpu, wl, 0x071b0000, rca << 16, us);
+    }
+    if c != 0 {
+        base.puts(con, k, "wifi: the chip took no address: ");
+        why(con, k, c);
+        base.puts(con, k, "\r\n");
+        return 5;
+    }
+    let id = identity(cpu, wl, us);
+    if id < 0 {
+        base.puts(con, k, "wifi: the chip's identity was not read, step ");
+        base.put_dec(con, k, 0 - 1 - id);
+        base.puts(con, k, "\r\n");
+        return 6;
+    }
+    base.puts(con, k, "wifi: chip ");
+    base.put_hex(con, k, id & 0xffff);
+    base.puts(con, k, " revision ");
+    base.put_dec(con, k, id >> 16 & 15);
+    base.puts(con, k, "\r\n");
+    return 0;
+}
