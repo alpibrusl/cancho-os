@@ -11,7 +11,7 @@ import wl_frame;
 import wl_plane;
 import wl_rom;
 
-// wifi.cho -- the Pi 4's Wi-Fi chip, as far as it has been brought up (docs/wifi.md, steps 14 to 18): the order of
+// wifi.cho -- the Pi 4's Wi-Fi chip, as far as it has been brought up (docs/wifi.md, steps 14 to 19): the order of
 // things, and what is said at the console. The controller is `sdhost`'s; the numbers are `sdio`'s and `wl_plane`'s,
 // which hold nothing and were tested on another machine.
 //
@@ -24,7 +24,7 @@ import wl_rom;
 // (WIFI.BIN of the card, a closed file this repository does not hold: board/wifi-files.sh) and its settings (WIFI.TXT)
 // written into that memory and read back, the processor started, and the chip's fast clock and second function
 // waited for. Then (step 18) the firmware is asked two things in frames (`wl_frame`), its version and its address,
-// and its answers said. The radio is not turned on.
+// and its answers said. Then (step 19) the radio is turned on, in Spain, and a scan's results are said.
 
 fn hex8[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], v: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
     var i = 7;
@@ -497,56 +497,83 @@ fn start[&f, &mw, &d, &v, &c, &m](cpu: &!f Cpu, wl: &!mw Mmio("0xfe20000c..0xfe2
     return failed;
 }
 
-// One named setting of the firmware asked for (docs/wifi.md step 18): a frame with command 262 and the name, sent
-// through the second function, then frames read until the answer with this `id` comes, two seconds at most. `buf` is
-// at least 1,024 bytes and `m` at least 6 numbers. 0, with the answer's contents at buf[m[0]] and their length in
-// m[1]; 1 the frame was not sent; 2 nothing could be read; 3 a frame's length and its check did not agree; 4 a frame
-// too long for `buf`; 5 the firmware answered with an error; 6 no answer came.
-fn asked[&f, &mw, &n, &b, &m](cpu: &!f Cpu, wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), name: &n [byte], seq: int, id: int, buf: &!b [byte], m: &!m [int]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
-    if len(buf) < 1024 || len(m) < 6 || len(name) > 64 {
+// One frame read from the second function, if one waits: its 12 bytes first, which say how long it is, then the
+// rest. `buf` holds it from 0 and `m` (6 numbers) what `wl_frame.sdpcm_read` says of it. 1 a frame; 0 none waits;
+// -2 nothing could be read; -3 its length and its check did not agree; -4 it is longer than `buf`.
+fn frame[&f, &mw, &b, &m](cpu: &!f Cpu, wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), buf: &!b [byte], m: &!m [int]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
+    if len(buf) < 1024 || len(m) < 6 {
+        return 0 - 4;
+    }
+    if sdhost.data(cpu, wl, false, 0x351a0000, sdio.cmd53(false, 2, false, true, 0x8000, 12), buf, 0, 12, 0) != 0 {
+        return 0 - 2;
+    }
+    let h = wl_frame.sdpcm_read(buf, 0, 12, m);
+    if h < 0 {
+        return 0 - 3;
+    }
+    if h == 0 {
+        return 0;
+    }
+    let size = m[0];
+    if (size + 3) / 4 * 4 > len(buf) {
+        return 0 - 4;
+    }
+    var got = 12;
+    while got < size {
+        var piece = (size - got + 3) / 4 * 4;
+        if piece > 256 {
+            piece = 256;
+        }
+        if sdhost.data(cpu, wl, false, 0x351a0000, sdio.cmd53(false, 2, false, true, 0x8000, piece), buf, got, piece, 0) != 0 {
+            return 0 - 2;
+        }
+        got = got + piece;
+    }
+    return 1;
+}
+
+// One command given to the firmware (docs/wifi.md steps 18 and 19): its `length` bytes of contents are already at
+// buf[28]; the two headers are written before them, the frame is sent through the second function in pieces of 256
+// bytes at most, and frames are read until the answer with this `id` comes, four seconds at most. The frame's
+// number is the id less one. `buf` is at least 1,024 bytes and `m` at least 6 numbers. 0, with the answer's contents
+// at buf[m[0]] and their length in m[1]; 1 the frame was not sent; 2 nothing could be read; 3 a frame's length and
+// its check did not agree; 4 a frame too long for `buf`; 5 the firmware answered with an error (m[2] is which);
+// 6 no answer came.
+fn said[&f, &mw, &b, &m](cpu: &!f Cpu, wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), cmd: int, set: bool, length: int, id: int, buf: &!b [byte], m: &!m [int]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
+    if len(buf) < 1024 || len(m) < 6 || length < 0 || 28 + length + 3 > len(buf) {
         return 1;
     }
-    var i = 0;
-    while i < 256 {
+    let total = (28 + length + 3) / 4 * 4;
+    var i = 28 + length;
+    while i < total {
         buf[i] = byte_of(0);
         i = i + 1;
     }
-    // 128 bytes of contents: the name, and room for what the firmware answers in its place
-    wl_frame.sdpcm_write(buf, 0, 156, seq, 0, 12);
-    wl_frame.cmd_write(buf, 12, 262, 128, false, id);
-    wl_frame.var_write(buf, 28, name, name, 0);
-    if sdhost.data(cpu, wl, true, 0x351a0000, sdio.cmd53(true, 2, false, true, 0x8000, 156), buf, 0, 156, 0) != 0 {
-        return 1;
+    wl_frame.sdpcm_write(buf, 0, total, id - 1 & 255, 0, 12);
+    wl_frame.cmd_write(buf, 12, cmd, length, set, id);
+    var sent = 0;
+    while sent < total {
+        var piece = total - sent;
+        if piece > 256 {
+            piece = 256;
+        }
+        if sdhost.data(cpu, wl, true, 0x351a0000, sdio.cmd53(true, 2, false, true, 0x8000, piece), buf, sent, piece, 0) != 0 {
+            return 1;
+        }
+        sent = sent + piece;
     }
     let t = base.now_us(cpu);
     var turns = 0;
-    while base.now_us(cpu) - t < 2000000 && turns < 1000000 {
+    while base.now_us(cpu) - t < 4000000 && turns < 1000000 {
         turns = turns + 1;
-        if sdhost.data(cpu, wl, false, 0x351a0000, sdio.cmd53(false, 2, false, true, 0x8000, 12), buf, 0, 12, 0) != 0 {
-            return 2;
-        }
-        let h = wl_frame.sdpcm_read(buf, 0, 12, m);
+        let h = frame(cpu, wl, buf, m);
         if h < 0 {
-            return 3;
+            return 0 - h;
         }
         if h == 1 {
             let size = m[0];
             let chan = m[2];
             let doff = m[3];
-            if size > 1024 {
-                return 4;
-            }
-            var got = 12;
-            while got < size {
-                var piece = (size - got + 3) / 4 * 4;
-                if piece > 256 {
-                    piece = 256;
-                }
-                if sdhost.data(cpu, wl, false, 0x351a0000, sdio.cmd53(false, 2, false, true, 0x8000, piece), buf, got, piece, 0) != 0 {
-                    return 2;
-                }
-                got = got + piece;
-            }
             if chan == 0 && doff >= 12 && doff + 16 <= size {
                 let c = wl_frame.cmd_answer(buf, doff, size - doff, id, m);
                 if c == 1 {
@@ -558,12 +585,37 @@ fn asked[&f, &mw, &n, &b, &m](cpu: &!f Cpu, wl: &!mw Mmio("0xfe20000c..0xfe20001
                     return 0;
                 }
                 if c == 0 - 3 {
+                    m[2] = m[0];
                     return 5;
                 }
             }
         }
     }
     return 6;
+}
+
+// One named setting of the firmware asked for: command 262 with the name and 128 bytes for what the firmware
+// answers in its place. As `said`.
+fn asked[&f, &mw, &n, &b, &m](cpu: &!f Cpu, wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), name: &n [byte], id: int, buf: &!b [byte], m: &!m [int]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
+    if len(buf) < 1024 || len(name) > 64 {
+        return 1;
+    }
+    var i = 28;
+    while i < 156 {
+        buf[i] = byte_of(0);
+        i = i + 1;
+    }
+    wl_frame.var_write(buf, 28, name, name, 0);
+    return said(cpu, wl, 262, false, 128, id, buf, m);
+}
+
+// One named setting of the firmware set: command 263 with the name and the first n bytes of `value`. As `said`.
+fn told[&f, &mw, &n, &v, &b, &m](cpu: &!f Cpu, wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), name: &n [byte], value: &v [byte], n: int, id: int, buf: &!b [byte], m: &!m [int]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
+    let l = wl_frame.var_write(buf, 28, name, value, n);
+    if l < 0 {
+        return 1;
+    }
+    return said(cpu, wl, 263, true, l, id, buf, m);
 }
 
 // Step 18: the firmware asked what it is and what its address on the air is, and both said. 0, or 30 plus what
@@ -576,7 +628,7 @@ fn spoken[&f, &mc, &mw, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0
         // frames go through the window too: it is put over the chip's first address, as the references leave it
         var a = 1;
         if window(cpu, wl, 0x18000000, 0) == 0 {
-            a = asked(cpu, wl, "ver", 0, 1, buf, m);
+            a = asked(cpu, wl, "ver", 1, buf, m);
         }
         if a != 0 {
             out = 30 + a;
@@ -588,7 +640,7 @@ fn spoken[&f, &mc, &mw, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0
                 i = i + 1;
             }
             base.puts(con, k, "\r\n");
-            a = asked(cpu, wl, "cur_etheraddr", 1, 2, buf, m);
+            a = asked(cpu, wl, "cur_etheraddr", 2, buf, m);
             if a != 0 || m[1] < 6 {
                 out = 40 + a;
             } else {
@@ -614,12 +666,189 @@ fn spoken[&f, &mc, &mw, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0
     return out;
 }
 
+// Step 19 (docs/wifi.md section 14): the radio on, in Spain, and one look at what is on the air. The firmware is told
+// not to glue frames together; given the table of what each country allows (WIFI.CLM of the card, 1,400 bytes at a
+// time); told the country; told which events to send (69, a scan's results); told to turn the radio on (command 2);
+// and asked for a scan. Its events are then read, fifteen seconds at most, and each network in them is said: name,
+// channel, signal. 0, or 50 plus the step that stopped it; `why` (6 numbers) then holds what `said` answered and,
+// for an error of the firmware's, which.
+fn radio[&f, &mc, &mw, &mv, &md, &s, &y](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], why: &!y [int]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0x810000..0x820000,0x40810000..0x40820000")] int {
+    var out = 0;
+    region r {
+        let buf = alloc_slice[r](4096, byte_of(0));
+        let clm = alloc_slice[r](8192, byte_of(0));
+        let v = alloc_slice[r](32, byte_of(0));
+        let m = alloc_slice[r](6, 0);
+        let e = alloc_slice[r](5, 0);
+        let nm = alloc_slice[r](5, 0);
+        var id = 3;
+        var a = told(cpu, wl, "bus:txglom", v, 4, id, buf, m);
+        id = id + 1;
+        if a != 0 {
+            out = 51;
+        }
+        let total = files.get(vio, dma, k, "WIFI.CLM", clm);
+        if out == 0 && (total < 16 || total >= len(clm)) {
+            base.puts(con, k, "wifi: the card has no WIFI.CLM this kernel can use (board/wifi-files.sh fetches it)\r\n");
+            a = 0;
+            out = 52;
+        }
+        var i = 0;
+        while out == 0 && wl_frame.clm_piece(total, i, nm) == 1 {
+            wl_frame.var_write(buf, 28, "clmload", v, 0);
+            wl_frame.clm_header(buf, 36, nm[2], nm[1]);
+            var j = 0;
+            while j < nm[1] {
+                buf[48 + j] = clm[nm[0] + j];
+                j = j + 1;
+            }
+            a = said(cpu, wl, 263, true, 20 + nm[1], id, buf, m);
+            id = id + 1;
+            if a != 0 {
+                out = 53;
+            }
+            i = i + 1;
+        }
+        if out == 0 {
+            base.puts(con, k, "wifi: the table of countries given, ");
+            base.put_dec(con, k, total);
+            base.puts(con, k, " bytes in ");
+            base.put_dec(con, k, i);
+            base.puts(con, k, " pieces\r\n");
+            // the country twice (as the references send it), and between them -1: whichever edition the table has
+            v[0] = byte_of('E');
+            v[1] = byte_of('S');
+            v[4] = byte_of(255);
+            v[5] = byte_of(255);
+            v[6] = byte_of(255);
+            v[7] = byte_of(255);
+            v[8] = byte_of('E');
+            v[9] = byte_of('S');
+            a = told(cpu, wl, "country", v, 12, id, buf, m);
+            id = id + 1;
+            if a != 0 {
+                out = 54;
+            }
+        }
+        if out == 0 {
+            base.puts(con, k, "wifi: country ES\r\n");
+            i = 0;
+            while i < 16 {
+                v[i] = byte_of(0);
+                i = i + 1;
+            }
+            // one bit for each kind of event: 69 is bit 5 of byte 8
+            v[8] = byte_of(32);
+            a = told(cpu, wl, "event_msgs", v, 16, id, buf, m);
+            id = id + 1;
+            if a != 0 {
+                out = 55;
+            }
+        }
+        if out == 0 {
+            buf[28] = byte_of(0);
+            buf[29] = byte_of(0);
+            buf[30] = byte_of(0);
+            buf[31] = byte_of(0);
+            let t0 = base.now_us(cpu);
+            a = said(cpu, wl, 2, true, 4, id, buf, m);
+            id = id + 1;
+            if a != 0 {
+                out = 56;
+            } else {
+                base.puts(con, k, "wifi: the radio is on (after ");
+                base.put_dec(con, k, (base.now_us(cpu) - t0) / 1000);
+                base.puts(con, k, " ms)\r\n");
+            }
+        }
+        if out == 0 {
+            wl_frame.var_write(buf, 28, "escan", v, 0);
+            wl_frame.escan_request(buf, 34, 0x1234);
+            a = said(cpu, wl, 263, true, 78, id, buf, m);
+            id = id + 1;
+            if a != 0 {
+                out = 57;
+            }
+        }
+        if out == 0 {
+            base.puts(con, k, "wifi: looking\r\n");
+            let t = base.now_us(cpu);
+            var over = false;
+            var seen = 0;
+            var events = 0;
+            var turns = 0;
+            while !over && out == 0 && base.now_us(cpu) - t < 15000000 && turns < 10000000 {
+                turns = turns + 1;
+                let h = frame(cpu, wl, buf, m);
+                if h < 0 {
+                    a = 0 - h;
+                    out = 58;
+                } else if h == 1 && m[2] == 1 && m[3] >= 12 && m[3] + 4 <= m[0] {
+                    let size = m[0];
+                    let st = wl_frame.data_start(buf, m[3], size - m[3]);
+                    if st > 0 && wl_frame.event_read(buf, st, size - st, e) == 1 {
+                        events = events + 1;
+                        if wl_frame.escan_over(e[0], e[1]) {
+                            over = true;
+                        } else if e[0] == 69 {
+                            var n = e[4];
+                            if n > size - st - 72 {
+                                n = size - st - 72;
+                            }
+                            if wl_frame.escan_name(buf, st + 72, n, nm) == 1 {
+                                seen = seen + 1;
+                                base.puts(con, k, "  ");
+                                var j = 0;
+                                while j < nm[1] {
+                                    let ch = int_of(buf[nm[0] + j]);
+                                    if ch >= 32 && ch < 127 {
+                                        base.putc(con, k, ch);
+                                    } else {
+                                        base.putc(con, k, '?');
+                                    }
+                                    j = j + 1;
+                                }
+                                if nm[1] == 0 {
+                                    base.puts(con, k, "(no name)");
+                                }
+                                base.puts(con, k, "  channel ");
+                                base.put_dec(con, k, nm[3]);
+                                base.puts(con, k, "  signal -");
+                                base.put_dec(con, k, 0 - nm[2]);
+                                base.puts(con, k, " dBm\r\n");
+                            }
+                        }
+                    }
+                }
+            }
+            if out == 0 {
+                base.puts(con, k, "wifi: ");
+                base.put_dec(con, k, seen);
+                base.puts(con, k, " networks in ");
+                base.put_dec(con, k, events);
+                base.puts(con, k, " events, ");
+                base.put_dec(con, k, (base.now_us(cpu) - t) / 1000);
+                if over {
+                    base.puts(con, k, " ms: the firmware said the scan is over\r\n");
+                } else {
+                    base.puts(con, k, " ms: the firmware never said the scan is over\r\n");
+                    a = 0;
+                    out = 59;
+                }
+            }
+        }
+        why[0] = a;
+        why[1] = m[2];
+    }
+    return out;
+}
+
 // Steps 16 and 17 with the memory the firmware needs: `fw` is 700,000 bytes of the heap.
 fn bring[&f, &mc, &mw, &mv, &md, &s, &d](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], fw: &!d [byte], from: int, us: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0x810000..0x820000,0x40810000..0x40820000")] int {
     var out = 0;
     region r {
         let c = alloc_slice[r](4, 0);
-        let m = alloc_slice[r](2, 0);
+        let m = alloc_slice[r](6, 0);
         let text = alloc_slice[r](8192, byte_of(0));
         let nv = alloc_slice[r](8192, byte_of(0));
         out = inside(cpu, con, wl, k, c, from, us);
@@ -658,6 +887,18 @@ fn bring[&f, &mc, &mw, &mv, &md, &s, &d](cpu: &!f Cpu, con: &!mc Mmio("0x9000000
                 base.put_dec(con, k, m[1]);
                 base.puts(con, k, " more)\r\n");
                 out = spoken(cpu, con, wl, k);
+                if out == 0 {
+                    out = radio(cpu, con, wl, vio, dma, k, m);
+                    if out != 0 {
+                        base.puts(con, k, "wifi: the radio, step ");
+                        base.put_dec(con, k, out);
+                        base.puts(con, k, " (51 frames not glued, 52 no table, 53 the table, 54 the country, 55 the events, 56 on, 57 the scan asked, 58 a frame, 59 never over), the command's answer ");
+                        base.put_dec(con, k, m[0]);
+                        base.puts(con, k, " (1 not sent, 2 not read, 3 a bad length, 4 too long, 5 an error, 6 none), the firmware's error ");
+                        hex8(con, k, m[1]);
+                        base.puts(con, k, "\r\n");
+                    }
+                }
             }
         }
     }
@@ -712,10 +953,27 @@ pub fn report[&f, &mc, &mw, &mf, &md, &s, &r, &mv, &hp](cpu: &!f Cpu, con: &!mc 
     // a chip that was set up before takes no CMD0 and answers no CMD5 (seen on the board: the second `wifi` after a
     // first that worked got no answer): it is reset through its own register first (bit 3 of register 6 of function
     // 0), which a chip that was never set up does not answer, and that is not looked at
-    byte(cpu, wl, true, 0, 6, 8, us);
-    // CMD0 has no answer; CMD5 asks an SDIO chip what it is, and a memory card does not answer it
-    sdhost.command(cpu, wl, 0, 0, us);
-    var c = sdhost.command(cpu, wl, 0x05020000, 0, us);
+    // a chip whose radio was on (step 19) did not answer after one reset, and did at the next `wifi` (seen on the
+    // board, every second run): so 20 ms are waited after the reset, and it is tried five times at most
+    var c = 1;
+    var resets = 0;
+    while c != 0 && resets < 5 {
+        byte(cpu, wl, true, 0, 6, 8, us);
+        let t0 = base.now_us(cpu);
+        var turns = 0;
+        while base.now_us(cpu) - t0 < 20000 && turns < 100000000 {
+            turns = turns + 1;
+        }
+        // CMD0 has no answer; CMD5 asks an SDIO chip what it is, and a memory card does not answer it
+        sdhost.command(cpu, wl, 0, 0, us);
+        c = sdhost.command(cpu, wl, 0x05020000, 0, us);
+        resets = resets + 1;
+    }
+    if resets > 1 {
+        base.puts(con, k, "wifi: the chip was reset ");
+        base.put_dec(con, k, resets);
+        base.puts(con, k, " times\r\n");
+    }
     if c != 0 {
         base.puts(con, k, "wifi: the chip did not answer: ");
         why(con, k, c);

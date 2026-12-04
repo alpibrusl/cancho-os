@@ -367,3 +367,50 @@ its first 12 bytes, then the rest.
 | whether the headers the builder made are the firmware's | they are, for the header, a question and its answer; data frames and events have not met it yet |
 
 Step 19 is next (the regulatory table, the country, the radio on, a scan). It is the first step that transmits.
+
+## 14. Step 19 on the board *(the same Pi 4, 2026-12-04, 0.0.89 run from memory)*
+
+```
+wifi: the table of countries given, 2676 bytes in 2 pieces
+wifi: country ES
+wifi: the radio is on (after 1 ms)
+wifi: looking
+  Xxxxxxx-XXXXXX  channel 44  signal -71 dBm
+  XXX_XXXX  channel 1  signal -83 dBm
+  ...
+  (no name)  channel 128  signal -68 dBm
+wifi: 26 networks in 27 events, 2378 ms: the firmware said the scan is over
+```
+
+(The names are left out here: they are the networks of the house the board is in and of its neighbours. The
+console says them.) The board transmitted for the first time: a scan asks on each channel who is there.
+
+**Counts, one board, one session.** The first kernel sent for this step scanned on its first run, and then on
+every second run only: 3 of 5, and the other 2 stopped at the very start with "the chip did not answer". A chip
+whose radio had been on did not answer straight after its reset (section 10's), and did at the next `wifi`. The
+second kernel waits 20 ms after the reset and would try five times: 6 of 6 runs scanned, and none needed a second
+try, so it is the wait that mattered. Each scan took 2.2 to 2.4 s and gave 24 to 37 results (a network heard on
+several channels, or twice, is said each time; nothing is put together yet).
+
+What is in the kernel for it: `frame` (one frame read, if one waits), `said` (any command, with contents of any
+length up to the buffer's, sent in pieces of 256 bytes), `asked` and `told` (a named setting read or set) and
+`radio` (this step) in `src/wifi.cho`. `src/wl_frame.cho` gained the builder's steps 9 and 12 (the table's pieces
+and their 12 bytes; the scan's 72 bytes and when it is over), with the builder's tests and the held-out ones, and
+one function written by hand, `escan_name`, with its own test.
+
+| was not known | what was seen |
+|---|---|
+| whether a frame longer than one transfer can be sent in pieces | it can: the table's first piece is a frame of 1,448 bytes, sent as five transfers of 256 bytes and one of 168, and the firmware took it |
+| whether events are read like answers | they are: channel 1, behind the 4 bytes a data frame has, and `event_read` (the builder's, step 8) read the firmware's own |
+| where a network's name is in a scan's result (step 12 as it was built left this out: its layout had not been checked against anything) | as `escan_name` reads it: the name's length at 18 and the name at 19 of the network, the signal at 78, the channel at 88. The names are readable, the channels are ones that exist (1, 6, 11, 44, 64, 100, 116, 128) and the signals are between -46 and -90 dBm |
+| how many bytes the list of wanted events has | 16 were given and taken; whether a longer list is needed for kinds above 127 was not tried |
+| the three faults section 8 warns of | frames not glued (`bus:txglom` 0) is set first and was taken; the other two (a data frame's offset, power saving) do not matter before a network is joined |
+
+**What this does not show.** That the country took: the firmware answered the setting without an error, and it was
+not asked back, nor was a channel only some countries allow looked for. That the house's own network is among the
+names: the session that ran this does not know which it is. Nothing is joined, so no data frame has met the
+firmware yet. There is no `net wifi scan`: the scan is the last thing `wifi` does. And still nothing but the board
+runs this.
+
+Step 20 is next: joining a network, which needs its name and its passphrase typed at the console (section 4.6: a
+passphrase is neither a command word nor a file).

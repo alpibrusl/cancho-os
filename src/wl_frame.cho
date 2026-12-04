@@ -199,3 +199,123 @@ pub fn event_read[&f, &m](frame: &f [byte], at: int, n: int, m: &!m [int]) -> []
     m[4] = int_of(frame[at + 44]) * 16777216 + int_of(frame[at + 45]) * 65536 + int_of(frame[at + 46]) * 256 + int_of(frame[at + 47]);
     return 1;
 }
+
+// The regulatory table is given to the firmware in pieces of at most 1400 bytes. Piece i begins at i * 1400; a
+// piece with no such start in a file of `total` bytes is answered 0 and m is left alone. No input traps: the
+// index is checked against the file before it is multiplied.
+pub fn clm_piece[&m](total: int, i: int, m: &!m [int]) -> [] int {
+    if i < 0 || total <= 0 || i > (total - 1) / 1400 {
+        return 0;
+    }
+    if len(m) < 3 {
+        return 0 - 1;
+    }
+    let start = i * 1400;
+    let remaining = total - start;
+    var length = remaining;
+    if length > 1400 {
+        length = 1400;
+    }
+    var flag = 4096;
+    if i == 0 {
+        flag = flag + 2;
+    }
+    if remaining <= 1400 {
+        flag = flag + 4;
+    }
+    m[0] = start;
+    m[1] = length;
+    m[2] = flag;
+    return 1;
+}
+
+// Writes the 12-byte header of a piece at out[at]: the flag in two bytes, the number 2 in two bytes, n in four
+// bytes and 0 in four bytes, each low byte first. Answers 12, or -1 when the 12 bytes do not fit in out.
+pub fn clm_header[&o](out: &!o [byte], at: int, flag: int, n: int) -> [] int {
+    if at < 0 || at + 12 > len(out) {
+        return 0 - 1;
+    }
+    let f = norm16(flag);
+    let c = norm32(n);
+    out[at] = byte_of(f % 256);
+    out[at + 1] = byte_of(f / 256);
+    out[at + 2] = byte_of(2);
+    out[at + 3] = byte_of(0);
+    out[at + 4] = byte_of(c % 256);
+    out[at + 5] = byte_of(c / 256 % 256);
+    out[at + 6] = byte_of(c / 65536 % 256);
+    out[at + 7] = byte_of(c / 16777216 % 256);
+    var i = 8;
+    while i < 12 {
+        out[at + i] = byte_of(0);
+        i = i + 1;
+    }
+    return 12;
+}
+
+// The scan request: 72 bytes that ask the firmware for a scan of every network on every channel. Its results come
+// back as events of kind 69. Writes at out[at] and answers 72, or -1 when the 72 bytes do not fit in out.
+pub fn escan_request[&o](out: &!o [byte], at: int, sync: int) -> [] int {
+    if at < 0 || at + 72 > len(out) {
+        return 0 - 1;
+    }
+    let s = norm16(sync);
+    var i = 0;
+    while i < 72 {
+        out[at + i] = byte_of(0);
+        i = i + 1;
+    }
+    out[at] = byte_of(1);
+    out[at + 4] = byte_of(1);
+    out[at + 6] = byte_of(s % 256);
+    out[at + 7] = byte_of(s / 256);
+    i = 44;
+    while i < 50 {
+        out[at + i] = byte_of(255);
+        i = i + 1;
+    }
+    out[at + 50] = byte_of(2);
+    i = 52;
+    while i < 68 {
+        out[at + i] = byte_of(255);
+        i = i + 1;
+    }
+    return 72;
+}
+
+// The scan is over when an event of kind 69 has status 0; any other event does not end it.
+pub fn escan_over(kind: int, status: int) -> [] bool {
+    return kind == 69 && status == 0;
+}
+
+// One network of a scan's results (written by hand, not by the builder; the layout is from the references and was
+// first checked against what the board's firmware sent, docs/wifi.md section 14). The n bytes at frame[at] are an
+// event's contents: 12 bytes (a length, a version, the scan's number and how many networks, in two bytes each for
+// the last two), then the first network: its address at 8, the length of its name at 18 and the name at 19, its
+// signal in two signed bytes at 78 and its channel at 88. Answers -1 with fewer than 12 bytes (or when they are not
+// all there), 0 when no network is in it or it is cut short, and otherwise 1 with m[0] where the name starts, m[1]
+// its length (32 at most), m[2] the signal in dBm, m[3] the channel and m[4] where the address starts.
+pub fn escan_name[&f, &m](frame: &f [byte], at: int, n: int, m: &!m [int]) -> [] int {
+    if n < 12 || at < 0 || at + n > len(frame) || len(m) < 5 {
+        return 0 - 1;
+    }
+    let count = int_of(frame[at + 10]) + 256 * int_of(frame[at + 11]);
+    if count == 0 || n < 12 + 89 {
+        return 0;
+    }
+    let b = at + 12;
+    var size = int_of(frame[b + 18]);
+    if size > 32 {
+        size = 32;
+    }
+    var signal = int_of(frame[b + 78]) + 256 * int_of(frame[b + 79]);
+    if signal >= 32768 {
+        signal = signal - 65536;
+    }
+    m[0] = b + 19;
+    m[1] = size;
+    m[2] = signal;
+    m[3] = int_of(frame[b + 88]);
+    m[4] = b + 8;
+    return 1;
+}
