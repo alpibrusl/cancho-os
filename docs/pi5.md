@@ -65,3 +65,21 @@ If nothing at all is printed, the first three are where to look, in that order; 
   Debug Probe has one. SSH is no use: it is Linux's, and Linux is not running.
 - **A microSD card.** This board's boot order is `0xf461`: the SD card first, then NVMe. So with a card
   in, the Pi boots the card, and with it out, the Linux on the NVMe drive, untouched.
+
+## Trying it
+
+You need a microSD card and a cable for the **debug connector** (three pins, between the HDMI ports;
+Raspberry Pi's Debug Probe has one). The 40-pin header's pins are not the console here.
+
+1. `./build.sh`.
+2. Format the card FAT32 and copy three files to it: `build/kernel8.img`, `board/config.txt`, and
+   `bcm2712-rpi-5-b.dtb` from https://github.com/raspberrypi/firmware/tree/master/boot (the kernel does
+   not read it; the boot loader may want it there). A Pi 5 needs no `start.elf`: its firmware is in the
+   board's own memory.
+3. Connect the cable, open the console at 115200 baud, put the card in and power the Pi. The boot
+   loader prints first, on the same port. Then: ``cancho-os booted. type `help`.``, and `about` should
+   say `(Raspberry Pi 5)`.
+
+A Pi 5 tries the SD card before its other disks by default (`BOOT_ORDER=0xf461`: check yours with
+`rpi-eeprom-config`). So what is installed on an NVMe drive is not touched, and boots again when the
+card is taken out.
