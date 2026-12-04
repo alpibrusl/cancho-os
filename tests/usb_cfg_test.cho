@@ -1,0 +1,65 @@
+import std.test;
+import usb_cfg;
+
+// A configuration as a serial adapter of the CDC class gives it, written out by hand from USB 2.0 chapter 9 and
+// the CDC document's descriptors: 9 bytes of configuration, an interface with one interrupt endpoint coming in
+// (0x83), three class descriptors, then an interface with a bulk endpoint going out (0x02) and one coming in (0x81).
+fn put[&b](cfg: &!b [byte], at: int, a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int, i: int) -> [] int {
+    cfg[at] = byte_of(a);
+    cfg[at + 1] = byte_of(b);
+    cfg[at + 2] = byte_of(c);
+    cfg[at + 3] = byte_of(d);
+    cfg[at + 4] = byte_of(e);
+    cfg[at + 5] = byte_of(f);
+    cfg[at + 6] = byte_of(g);
+    cfg[at + 7] = byte_of(h);
+    cfg[at + 8] = byte_of(i);
+    return 0;
+}
+
+fn serial[&b](cfg: &!b [byte]) -> [] int {
+    put(cfg, 0, 9, 2, 62, 0, 2, 1, 0, 0x80, 50);
+    put(cfg, 9, 9, 4, 0, 0, 1, 2, 2, 1, 0);
+    put(cfg, 18, 5, 0x24, 0, 0x10, 1, 4, 0x24, 2, 2);
+    put(cfg, 27, 5, 0x24, 6, 0, 1, 7, 5, 0x83, 3);
+    put(cfg, 36, 16, 0, 1, 9, 4, 1, 0, 2, 10);
+    put(cfg, 45, 0, 0, 0, 7, 5, 0x02, 2, 0, 2);
+    put(cfg, 54, 0, 7, 5, 0x81, 2, 64, 0, 0, 0);
+    return 62;
+}
+
+fn test_find() -> [] int {
+    region r {
+        let cfg = alloc_slice[r](72, byte_of(0));
+        let n = serial(cfg);
+        if usb_cfg.total(cfg, 9) != 62 { return 1; }
+        // the interrupt endpoint coming in, the bulk one going out, the bulk one coming in
+        let i = usb_cfg.find(cfg, n, 3, 1);
+        if i != 32 || usb_cfg.address(cfg, i) != 0x83 || usb_cfg.packet(cfg, i) != 16 || usb_cfg.interval(cfg, i) != 1 { return 1; }
+        let o = usb_cfg.find(cfg, n, 2, 0);
+        if o != 48 || usb_cfg.address(cfg, o) != 0x02 || usb_cfg.packet(cfg, o) != 512 || usb_cfg.attributes(cfg, o) != 2 { return 1; }
+        let b = usb_cfg.find(cfg, n, 2, 1);
+        if b != 55 || usb_cfg.address(cfg, b) != 0x81 || usb_cfg.packet(cfg, b) != 64 { return 1; }
+        // none of a kind that is not there
+        if usb_cfg.find(cfg, n, 3, 0) != 0 - 1 { return 1; }
+    }
+    return 0;
+}
+
+// A configuration cut short is walked as far as it is whole, and a length of 0 ends the walk: nothing after is read.
+fn test_cut_and_broken() -> [] int {
+    region r {
+        let cfg = alloc_slice[r](72, byte_of(0));
+        let n = serial(cfg);
+        if usb_cfg.find(cfg, 50, 2, 0) != 0 - 1 { return 1; }
+        if usb_cfg.find(cfg, 55, 2, 0) != 48 { return 1; }
+        if usb_cfg.find(cfg, n + 100, 2, 1) != 55 { return 1; }
+        cfg[9] = byte_of(0);
+        if usb_cfg.find(cfg, n, 3, 1) != 0 - 1 { return 1; }
+        cfg[9] = byte_of(1);
+        if usb_cfg.find(cfg, n, 3, 1) != 0 - 1 { return 1; }
+        cfg[1] = byte_of(4);
+        if usb_cfg.total(cfg, 9) != 0 || usb_cfg.total(cfg, 8) != 0 { return 1; }
+    }
+    return 0;
+}

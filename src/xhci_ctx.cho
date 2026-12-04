@@ -110,3 +110,58 @@ pub fn translator(speed: int, hub_speed: int, hub_slot: int, hub_names: int) -> 
     }
     return hub_names;
 }
+
+// An endpoint's number in its device's context (its "device context index"): twice the endpoint's own number,
+// and one more when it comes in. `address` is the descriptor's bEndpointAddress (bit 7: in).
+pub fn index_of(address: int) -> [] int {
+    return (address & 15) * 2 + ((address >> 7) & 1);
+}
+
+// The controller's type for an endpoint, from the descriptor's bmAttributes and bEndpointAddress: 2 bulk out,
+// 3 interrupt out, 6 bulk in, 7 interrupt in (1 and 5 are isochronous, 4 is control).
+pub fn kind_of(attributes: int, address: int) -> [] int {
+    return (attributes & 3) + ((address >> 7) & 1) * 4;
+}
+
+// The interval of an interrupt endpoint for the controller: the power of two of 125 microseconds. A high- or
+// super-speed descriptor's bInterval is that power plus one; a full- or low-speed one's is milliseconds, turned
+// to the largest power that is no longer, and kept between 3 (1 ms) and 10 (128 ms). 0 for any other endpoint.
+pub fn interval_of(speed: int, attributes: int, said: int) -> [] int {
+    if (attributes & 3) != 3 {
+        return 0;
+    }
+    if speed >= 3 {
+        if said < 1 {
+            return 0;
+        }
+        if said > 16 {
+            return 15;
+        }
+        return said - 1;
+    }
+    var e = 3;
+    while e < 10 && (1 << (e + 1)) <= said * 8 {
+        e = e + 1;
+    }
+    return e;
+}
+
+// An endpoint's context that is not endpoint 0's: `kind` as kind_of gives it, three tries, its packet size, its
+// ring and the cycle bit the first TRB will carry, its interval, and the packet size again as the average length
+// of a TRB and, for an interrupt endpoint, as the most it carries in one interval.
+pub fn endpoint[&o](o: &!o [int], kind: int, packet: int, interval: int, ring: int, cycle: int) -> [] int {
+    o[0] = (interval & 255) << 16;
+    o[1] = (3 << 1) | ((kind & 7) << 3) | ((packet & 0xffff) << 16);
+    o[2] = (ring & 0xfffffff0) | (cycle & 1);
+    o[3] = (ring >> 32) & 0xffffffff;
+    o[4] = packet & 0xffff;
+    if (kind & 3) == 3 {
+        o[4] = o[4] | ((packet & 0xffff) << 16);
+    }
+    return 0;
+}
+
+// A slot's first word with the number of its last endpoint context (bits 31:27) changed, the rest kept.
+pub fn with_entries(word0: int, entries: int) -> [] int {
+    return (word0 & 0x07ffffff) | ((entries & 31) << 27);
+}
