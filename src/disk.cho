@@ -138,7 +138,15 @@ pub fn read[&mv, &md, &s, &b](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0
 // refuses it, and the kernel says so once. Two words before the read cache: 0 whether a cut is set (1) or has happened (2),
 // 1 the count of sectors written (k[4175]) at which it happens.
 pub fn cut_room() -> [] int {
-    return 2;
+    return 6;
+}
+
+// The run now (docs/runs.md), after the cut's two words: 0 no program is the one acting, -1 a run that has left no line
+// in the record yet, else the run's number, which is the number of the first line of the record it caused; 1 the run's
+// entry of the table of programs, where its name is. `run.cho` sets them where a program's block is entered and where a
+// line is written for a program, and `ledger.record_add` reads them: it is here because both can reach it.
+pub fn run_at[&s](k: &!s [int]) -> [] int {
+    return cut_at(k) + 2;
 }
 
 pub fn cut_at[&s](k: &!s [int]) -> [] int {

@@ -239,6 +239,11 @@ fn grant_word[&t, &g](text: &t [byte], at: int, end: int, gr: &!g [int], e: int)
         // a directory whose files a program changes in place (docs/own-files.md): kept as kind 5
         kind = 5;
         from = at + 4;
+    } else if is(text, at, end, "undo:") {
+        // what other keys' runs changed under a directory may be put back (docs/runs.md): kind 8, which `covers` does
+        // not read, so it lends no reading and no writing
+        kind = 8;
+        from = at + 5;
     } else {
         return false;
     }
@@ -254,6 +259,9 @@ fn grant_word[&t, &g](text: &t [byte], at: int, end: int, gr: &!g [int], e: int)
         return false;
     }
     if to - from > 62 {
+        return false;
+    }
+    if kind == 8 && to == from {
         return false;
     }
     if kind == 5 && (to == from || kept_top(text, from, to)) {
@@ -533,6 +541,36 @@ pub fn covers[&g, &p](gr: &g [int], want: int, path: &p [byte]) -> [] bool {
                 i = i + 1;
             }
             if same && (n == 0 || n == to - from || int_of(path[from + n]) == 47) {
+                return true;
+            }
+        }
+        e = e + 1;
+    }
+    return false;
+}
+
+// Do the grants give `undo:` on `path` or on a directory above it (docs/runs.md, section 5)?
+pub fn undoes[&g, &p](gr: &g [int], path: &p [byte]) -> [] bool {
+    if len(gr) < 1 {
+        return false;
+    }
+    var from = 0;
+    var to = len(path);
+    while from < to && int_of(path[from]) == 47 {
+        from = from + 1;
+    }
+    var e = 0;
+    while e < gr[0] && 1 + (e + 1) * 64 <= len(gr) {
+        let base = 1 + e * 64;
+        let n = gr[base + 1];
+        if gr[base] == 8 && n >= 1 && n <= 62 && n <= to - from {
+            var same = true;
+            var i = 0;
+            while i < n && same {
+                same = lower(gr[base + 2 + i]) == lower(int_of(path[from + i]));
+                i = i + 1;
+            }
+            if same && (n == to - from || int_of(path[from + n]) == 47) {
                 return true;
             }
         }

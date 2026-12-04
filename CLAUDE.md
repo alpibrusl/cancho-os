@@ -190,6 +190,15 @@ Rules of the road
   and unreached). A new mechanism is not designed around "wait for a person": bound it, record it, make it
   undoable, and say who that is not a person looks at it. `./writes.sh` is the judge, 25 checks counted in CI;
   `./agentic.sh`'s baseline is fourteen and none.
+- What a run did (docs/runs.md, step D of docs/independent.md): every line of the record a program causes carries
+  `<program>:<run>` in a twelfth field, the run's number being the number of the first line it caused; `-` when the
+  shell acts, and old lines have eleven fields: a reader of the record takes both. `ledger.record_add` writes it from
+  `disk.run_at` (the run now), which `run.cho` sets where a program's block is entered and where a line is written
+  for a program: a NEW place that writes the record for a program must set it and clear it, or its lines belong to
+  no run. `src/runs.cho` is `runs` and `undo run <n>` (one pass over the record each; `undo.back` does or only asks);
+  the shell gives it every `undo ...` and `runs ...`. `undo:<path>` is a grant of its own kind (8) that lends no
+  reading and no writing. `./runs.sh` is the judge, 21 checks counted in CI. Do not give a run a line of its own:
+  it was tried, and it moved every line number the suites know.
 - A model's loop reads what its line named (docs/reach.md): `run.cho`'s `reach` turns each `--in` of an `agent` line
   into a grant of the run (`keys.reach_add`; `.` is everything), and `ksys.may` holds program 9 under a person's key
   to them (`keys.within`), where any other program of a person's is not asked. Under a person's key a line with no

@@ -54,7 +54,7 @@ A file made, written over, 100,000 bytes removed, a copy made; then:
 
 - **Not one step.** Putting an overwritten file back is a `remove` and then a `copy`. Between the two the name is
   missing; a power cut there leaves both contents in `OLD` and the record saying which. It was argued, not tried.
-- **Not a whole run.** `undo` takes one line. Undoing everything a key did since a time is the record read backwards
+- **Not a whole run** (since 0.0.88 `undo run <n>` is: docs/runs.md). `undo` takes one line. Undoing everything a key did since a time is the record read backwards
   with this operation; it is not built.
 - **Not for programs or models.** No call of a program undoes anything, and `agent` still has no tool that changes
   anything. This is the ground for lifting that (#108): what such a tool changes is then undoable by construction.

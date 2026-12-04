@@ -201,6 +201,42 @@ pub fn record_add[&mv, &md, &s, &i, &u, &a, &r, &f, &h](vio: &!mv Mmio("0xa00000
         } else {
             at = record.word(ln, at, "-", 0, 1);
         }
+        // the run that caused it (docs/runs.md): its program's name and its number, which is the number of the first
+        // line it caused, this one if it has caused none yet; `-` when the shell is the one acting
+        let ra = disk.run_at(k);
+        var first = false;
+        if k[ra] != 0 {
+            let tag = alloc_slice[r](48, byte_of(0));
+            let e = k[ra + 1];
+            var tn = 0;
+            while tn < k[e + 15] && tn < 24 && k[e + 16 + tn] != ' ' {
+                tag[tn] = byte_of(k[e + 16 + tn]);
+                tn = tn + 1;
+            }
+            if tn == 0 {
+                tag[0] = byte_of('-');
+                tn = 1;
+            }
+            tag[tn] = byte_of(':');
+            tn = tn + 1;
+            first = k[ra] < 0;
+            var run = k[ra];
+            if first {
+                run = k[4187] + 1;
+            }
+            var digits = 1;
+            while run / digits >= 10 {
+                digits = digits * 10;
+            }
+            while digits > 0 && tn < 48 {
+                tag[tn] = byte_of('0' + run / digits % 10);
+                digits = digits / 10;
+                tn = tn + 1;
+            }
+            at = record.word(ln, at, tag, 0, tn);
+        } else {
+            at = record.word(ln, at, "-", 0, 1);
+        }
         let n = record.sealed(ln, at, prev, state, dig, hex);
         if n > 0 && disk.look(vio, dma, k, sec, wt, info, name, out, o, 0, "LOG.TXT", 0, 7) == 0 && o[0] != 0 && o[8] == fat.entry_file() {
             let es = o[1];
@@ -215,6 +251,9 @@ pub fn record_add[&mv, &md, &s, &i, &u, &a, &r, &f, &h](vio: &!mv Mmio("0xa00000
             if !bad {
                 disk.counted(vio, dma, k, sec, info, w);
                 k[4187] = k[4187] + 1;
+                if first {
+                    k[ra] = k[4187];
+                }
                 i = 0;
                 while i < 64 {
                     k[4188 + i] = int_of(prev[i]);
