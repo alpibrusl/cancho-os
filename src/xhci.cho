@@ -96,6 +96,10 @@ pub fn start[&mx, &mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f
     write32(xh, reg(rt + 0x3c), 0);
     write32(xh, reg(rt + 0x30), erst & 0xffffffff);
     write32(xh, reg(rt + 0x34), 0);
+    // what the controller says before it is run: HCE here means the ring setup above is what it refuses
+    base.puts(con, k, "  before run: usbsts ");
+    base.put_hex(con, k, read32(xh, reg(op + 4)));
+    base.puts(con, k, "\r\n");
     // run: USBCMD's Run/Stop, then the controller halts (HCH clear) once it runs
     write32(xh, reg(op), read32(xh, reg(op)) | 1);
     var n = 0;
