@@ -1769,7 +1769,7 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                     // the xHCI controller, reset and its ports listed (xhci.cho, #94): console and owner only
                     xhci.report(con, xh, k);
                 } else if n >= 4 && same(line, 4, "wifi") {
-                    wifi.report(cpu, con, wl, fw, dma, k, line, n);
+                    wifi.report(cpu, con, wl, fw, vio, dma, heap, k, line, n);
                 } else if same(line, n, "pci") {
                     // the PCI bus of virt, listed, and each memory BAR given an address (pci.cho, docs/usb.md): console and owner only
                     pci.list(cpu, con, pc, stage, k);

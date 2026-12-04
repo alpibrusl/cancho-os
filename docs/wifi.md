@@ -311,4 +311,35 @@ second implementation, and not the test.
 **Not tried by anything but the board**: `sdhost.data`, and in `wifi.cho` everything after the chip's first
 answer. QEMU's Pi 4 has no chip, so there this code is compiled and never run.
 
-Step 17 is next: the firmware file read from the card and written into this memory, which needs Decision 1.
+## 12. Step 17 on the board *(the same Pi 4, 2026-12-04, 0.0.88 run from memory)*
+
+Decision 1 was answered by the owner on 2026-12-04: the minimal build, fetched by a script, not committed.
+`board/wifi-files.sh` fetches the firmware (7.45.241, 548,728 bytes), the settings and the regulatory table from
+RPi-Distro's `firmware-nonfree` at one commit and the licence from linux-firmware at one tag, and refuses a file
+whose SHA-256 is not the one it names. They went to the card over SSH with `board/put.sh` as `WIFI.BIN`,
+`WIFI.TXT`, `WIFI.CLM` and `WIFI.LIC`; the board's own `hash WIFI.BIN` gave the script's number.
+
+```
+> wifi
+...
+wifi: memory 800 KB, 4096 bytes written and read back
+wifi: firmware 548728 bytes, settings 1744 bytes packed
+wifi: firmware running (its clock after 29 ms, its second function after 65 more)
+```
+
+12 of 12 runs ended with `firmware running`, on the first kernel sent for this step. Every byte of the firmware
+and of the packed settings is read back from the chip and compared before the processor is started.
+
+| was not known | what was seen |
+|---|---|
+| whether the minimal build starts with the Pi's settings file | it does, with the file as fetched and `wl_plane.nvram_pack`'s packing: 2,074 bytes of text become 1,744 |
+| how long the firmware takes | under a tenth of a second from the processor's start to the second function ready |
+| the faults of section 8 (the second function too early, the length word) | not met, with the order of step 17 as written there |
+
+**What the times do and do not show.** On the first run after the kernel started, the chip's fast clock came 29
+ms after the processor was started. On the eleven runs after it the clock was there at once (0 ms): the chip had
+been left holding it by the run before, so on those runs it is the second function, which the chip's own reset
+turns off and which came after 73 ms each time, that says the firmware started again.
+
+**Still nothing but the board runs this.** And nothing has been said to the firmware yet: "running" is its clock
+and its second function, not an answer to a command. Step 18 is the first command and its answer.
