@@ -1,6 +1,6 @@
 # A keyboard: a USB keyboard types at the console
 
-**Status (2026-12-04): the host part is built and is in this repository, in no kernel build. The 13 host items of section 5 were cut into 19 steps, and all 19 were built by a small-model builder and pass tests it never saw: four pure modules (`usb_desc`, `hid_kbd`, `keymap`, `typed`), 1,388 lines of cancho. The first run built 15 of 19 (one step not built, three built on it not judged); a second run of those four built them all (cancho-forge `docs/feature-pipeline.md`, sections 16 to 20). The modules are in `src/` and their tests in `tests/` (the builder's, `*_stepNN_test.cho`, and the held-out ones, `*_heldNN_test.cho`, made by `tests/keyboard/oracle.py`; 38 files, run in CI on any machine); `build.sh` does not name them. Nothing is joined to the controller, and nothing was run in QEMU or on a board.** Every fact
+**Status (2026-12-05): the driver and its join are designed against the USB layer as built (section 9) and not built. Before that (2026-12-04): the host part is built and is in this repository, in no kernel build. The 13 host items of section 5 were cut into 19 steps, and all 19 were built by a small-model builder and pass tests it never saw: four pure modules (`usb_desc`, `hid_kbd`, `keymap`, `typed`), 1,388 lines of cancho. The first run built 15 of 19 (one step not built, three built on it not judged); a second run of those four built them all (cancho-forge `docs/feature-pipeline.md`, sections 16 to 20). The modules are in `src/` and their tests in `tests/` (the builder's, `*_stepNN_test.cho`, and the held-out ones, `*_heldNN_test.cho`, made by `tests/keyboard/oracle.py`; 38 files, run in CI on any machine); `build.sh` does not name them. Nothing is joined to the controller, and nothing was run in QEMU or on a board.** Every fact
 below is *read*: from this repository (file:line), or from the research of this run (`research.md`, cited as
 R and its section, with the source it names). This is the third feature taken through the pipeline of
 cancho-forge's `docs/feature-pipeline.md`, after Wi-Fi ([`wifi.md`](wifi.md)) and the screen.
@@ -120,6 +120,9 @@ chip or a board, and none may read `k[1]` (the board).
 | console input | `src/console.cho` *(later)* | the five readers' one way to ask "does a key wait" and "take it": the UART, then the queue | `con`, `k` | `mmio` of the UART |
 | the driver | `src/usb_kbd.cho` *(later)* | asks the layer below, calls the four pure modules, puts nothing on the console itself | `xh`, `k`, a buffer | what the layer below's functions need, and never `con` |
 
+*(2026-12-05: a fifth pure module, `src/kbd_drive.cho`, holds what the driver decides; `usb_kbd` is lent `con`
+after all, in its command only, never in its poll; `console` is two functions. Section 9.)*
+
 **State is the caller's, at a place the caller names.** The screen run built a queue that wanted an array of
 its own, and the kernel could not use it: its state is one array and no part of it can be lent
 (`docs/screen.md` section 11, on its branch). So every function here that keeps anything takes a slice **and
@@ -136,6 +139,12 @@ no import of the kernel, no heap. Refusals are numbers that say why, never a wor
 passing another number.
 
 ### The seam below: what the controller hands up and is asked for
+
+> **No longer true as written (2026-12-05).** What follows was a proposal. The layer is built (cancho-os PR
+> 171; `docs/usb.md`, "Endpoints, as built") and differs in four ways: S0 is done; S3 takes five numbers and
+> not 8 setup bytes; S4's "nothing yet" is 0; S5, "gone", is **not built**. The notes in italics in the table
+> ("Not in PR 169") are out of date: S2 and S4 exist. The offer of H3 was not taken: the layer computes the
+> interval itself. Section 9 is the design against what is there; this text is kept as what was asked.
 
 Proposed to the people of #94 and #97, to agree or object. A device is a small number the layer below gives
 (its slot). **Before any of S1 to S5 (S0): the controller is left running and a device's slot is kept from
@@ -337,6 +346,9 @@ source, so the judge checks each against OpenBSD's file before the step is belie
 
 ### Machine: needs QEMU with the controller working, or the board
 
+*(2026-12-05: M2 is built by the USB session. M1, M3, M4, M5 and M7 are designed again in section 9 against
+what M2 turned out to be; where the two differ, section 9 holds. M6, M8 and M9 stand.)*
+
 **M1. Console input in one module** (`src/console.cho`: "does a key wait", "take it", for the readers D1
 names). *QEMU, any board; needs no controller.* It is what makes room in kernel.cho and ksys.cho. Shown by:
 every suite of CI passing unchanged on both backends, and `./authority.sh`'s diff showing no reader lent more
@@ -480,6 +492,9 @@ rule less: the next report says it again).
 
 ## 8. Checked against the controller as built *(2026-12-04; PR 169's people's status, taken as their word)*
 
+*(2026-12-05: this section is about PR 169. Its list "Not there and needed" is no longer true: PR 171 built
+all three, and answered both questions under "Not said". See section 9.)*
+
 Rules of H1 to H13 are unchanged. What changed here:
 
 | where | change |
@@ -498,3 +513,267 @@ kept between two `usb`. **Not said, to ask them:** whether a control transfer wi
 (S3's lamps need one byte out; Set_Protocol and Set_Idle need none); whether `usb_desc` (H1, H2) repeats a
 walk `src/usb.cho` already has for hubs, in which case one of the two should go.
 
+## 9. The driver, against the layer as built *(designed 2026-12-05; nothing of it built or run)*
+
+Read for this section, in this tree: `docs/usb.md` ("Endpoints, as built"), `src/usb_dev.cho`, `src/usb_cfg.cho`,
+`src/typed.cho`, `src/hid_kbd.cho`, `src/kernel.cho:164-221` and `:1766-1768`, `src/table.cho:170-190`, `test.sh`,
+`tests/usb/peer.py`. Nothing was built or run. What the board said is the USB session's word (usb.md, "On the
+Pi 4": one board, one session).
+
+### 9.1 What the layer gives, and what follows from it
+
+* `usb_dev.configuration`, `open`, `request`, `receive` are S1 to S4 (usb_dev.cho:287-350). Each reads the kept
+  state out of the controller's region, does one thing and keeps it again (about 3,800 register accesses a call,
+  counted from `usb.recall` and `usb.keep`, **not timed**).
+* `request` takes five numbers and the data, not 8 setup bytes; it waits up to a second (usb_dev.cho:21).
+* `receive` with `us` 0 answers 0 when nothing came (usb_dev.cho:178-190, read). The coordinator's note says -10
+  can mean the same; the design takes both as "nothing came".
+* **There is no "gone"** (usb.md: "Gone (S5) is not built"). An unplugged device gives -14.
+* **`usb` starts the controller over**: slots are numbered again and nothing stays opened (usb.md, "What is built
+  here", 1). A driver's slot is then stale: `receive` answers -2, or -1.
+* **Nothing lists devices.** `slot_at` wants a place a person typed. A slot that holds nothing answers -2 to
+  `configuration`, so the driver asks slots 1 to 63 in turn.
+* **The real keyboard is silent until asked**: SET_IDLE 0 and SET_PROTOCOL 0, in that order, then 187 reports in
+  10 s (usb.md). The driver sends both, in the order that was seen to work; HID's own text has them the other way
+  round (fact 3), and which one mattered is not known.
+
+### 9.2 The pure part: `src/kbd_drive.cho`
+
+Edition 12, imports nothing, every row `[]`, no trap on any numbers: as H1 to H13. It decides; it calls nobody.
+The machine part does what it says and tells it each answer.
+
+**Where its words are: a block of its own, 16 words, straight after `typed`'s 102.** Not an extension of
+`typed`'s block: that module is built and judged at 102 words, `typed.begun` zeroes exactly those, and the
+driver's words must outlive a `begun`. One run of 118 words of `k` holds both (9.3). Every function below that
+takes the block refuses with -1, nothing changed, when `at < 0` or `at > len(d) - 16`.
+
+| word | holds |
+|---|---|
+| 0 | state: 0 off, 1 looking, 2 found, 3 opened, 4 idle asked, 5 reading, 6 ended |
+| 1..6 | slot; configuration value; interface; endpoint's address; packet size; interval byte |
+| 7 | flags: 1 lamps due, 2 lamps refused, 4 idle stalled, 8 protocol stalled |
+| 8 | errors in a row |
+| 9 | the millisecond of the last poll |
+| 10 | why: the layer's answer that ended it or lost it (0 none) |
+| 11 | reports taken (not raised past 1,000,000,000) |
+| 12..15 | settings: layout, mode, delay, period |
+
+A seam answer is the number `usb_dev` gave: 0 or more, -1, -2, -3, -10, -14, -16, or any other below -10.
+
+**K1.** `pub fn room() -> [] int`: 118 (102 and 16). `pub fn most() -> [] int`: 4, the receives of one poll.
+
+**K2.** `pub fn begin[&d](d: &!d [int], at: int) -> [] int`: words 0..11 become 0, words 12..15 become 1, 0,
+500, 50 (the defaults of D3, D9, D10). Answers 0.
+
+**K3.** `pub fn switch[&d](d: &!d [int], at: int, on: int) -> [] int`: `on` 1: from state 0 or 6, words 1..11
+become 0 and the state 1; any other state is left (a keyboard being read is not disturbed, and one looked for
+is looked for again by the machine part). `on` 0: words 0..11 become 0. Another `on`: -2. Answers the state after.
+
+**K4.** `pub fn lost[&d](d: &!d [int], at: int) -> [] int` (the controller was started over): state 0 answers 0,
+nothing changed. Any other: words 1..8 become 0, word 10 becomes 0, the state 1; answers 1.
+
+**K5.** `pub fn found[&d, &m](d: &!d [int], at: int, slot: int, n: int, kb: int, m: &m [int]) -> [] int`: one
+slot judged while looking; `n` is `configuration`'s answer for it, `kb` what `hid_kbd.boot_keyboard` answered on
+those bytes (any negative number when it was not asked), `m` its five numbers. In this order: state not 1: -2;
+`slot` outside 1..63: -3; `n` is -1: word 10 becomes -1, answers 2 (nothing is kept: stop asking); `n` below 0,
+or `kb` below 0: answers 0 (the next slot); `len(m) < 5`: -4; any of `m[0]` outside 0..255, `m[1]` outside
+0..255, `m[2]` outside 129..143, `m[3]` outside 1..1024, `m[4]` outside 0..255: answers 0. Else words 1..6
+become `slot`, `m[0]`..`m[4]`, the state 2, answers 1 (taken: stop asking).
+
+**K6.** `pub fn next[&d](d: &d [int], at: int) -> [] int`: what the machine part does now. State 2: 1 (open);
+3: 2 (ask idle); 4: 3 (ask the boot protocol); 5: 4 (read); 0, 1, 6 or any other number: 0 (nothing).
+
+**K7.** `pub fn answered[&d](d: &!d [int], at: int, action: int, answer: int, lamps: int) -> [] int`: the
+layer's answer to action 1, 2, 3, or 5 (the lamps' request). Refused with -2, nothing changed, unless `action`
+is `next`'s answer and 1..3, or is 5 with the state 5 and flag 1 set. Then:
+1 (open): 0 makes the state 3; anything else the state 6 and word 10 the answer.
+2 (idle): 0 makes the state 4; -16 the state 4 and flag 4 (**a stall of SET_IDLE is not a failure**: fact 6);
+anything else state 6 and word 10.
+3 (protocol): 0 makes the state 5; -16 the state 5 and flag 8 (reports are read all the same; the flag is shown,
+and H6 takes any 8 bytes without harm); anything else state 6 and word 10. On reaching 5: word 8 becomes 0, and
+flag 1 is set when `lamps` is 1..7 (a keyboard found again is told the locks the console still has).
+5 (lamps): flag 1 is cleared whatever came. 0: no more. -16: flag 2 (never asked again: fact 7). -1 or -2: as
+K8's "lost". Any other: as K8's "an error".
+Answers the state after.
+
+**K8.** `pub fn received[&d](d: &!d [int], at: int, got: int) -> [] int`: one `receive` judged. State not 5: -2.
+`got` above 0: word 8 becomes 0, word 11 one more; answers 1 (feed it, and receive again). 0 or -10: answers 0
+(nothing came: stop). -1 or -2 (**lost**: the controller was started over): words 1..8 become 0, word 10 `got`,
+the state 1; answers 2. Any other (**an error**; the layer has already put the endpoint right): word 8 one more;
+at 3 the state becomes 6 and word 10 `got`, answers 2; below 3 answers 0. An answer of 2 means the machine part
+calls `typed.gone`.
+
+**K9.** `pub fn due[&d](d: &!d [int], at: int, now: int) -> [] int`: 1 when the state is 5, `now` is 0..2^62
+and `now` is not word 9; word 9 then becomes `now`. Else 0. So a poll is once a millisecond at most, and a
+driver that is not reading costs one comparison.
+
+**K10.** `pub fn lamps[&d](d: &!d [int], at: int, changed: int) -> [] int`: when the state is 5, `changed` is 1
+and flag 2 is clear, flag 1 is set. Answers 1 when the state is 5 and flag 1 is set, else 0. Called with 0 it
+only asks.
+
+**K11.** `pub fn setup[&b, &o](b: &b [byte], out: &!o [int]) -> [] int`: 8 setup bytes as `request`'s five
+numbers: `out[0]` byte 0, `out[1]` byte 1, `out[2]` bytes 2..3, `out[3]` bytes 4..5, `out[4]` bytes 6..7, each
+pair low byte first. -1 when `len(b) < 8` or `len(out) < 5`. The bytes are `hid_kbd.request`'s (H5: pick 2 idle,
+1 protocol, 3 lamps), which is reused as it is; nothing here makes a request's bytes.
+
+**K12.** `pub fn asked[&l](line: &l [byte], n: int) -> [] int`: what a line that begins `usb` wants of the
+keyboard. `n` below 0 or above `len(line)`: 0. The first `n` bytes exactly `usb` or `usb trace`: 1 (the
+controller is started over). `usb keyboard`: 2. `usb keyboard on`: 3. `usb keyboard off`: 4. `usb keyboard
+layout us`: 5. `usb keyboard layout es`: 6. Any other line whose first 13 bytes are `usb keyboard `: 7. Any
+other: 0.
+
+**K13.** `pub fn set[&d](d: &!d [int], at: int, which: int, value: int) -> [] int`: `which` 12 with 1..2, 13
+with 0..1, 14 or 15 with 1..60,000: the word becomes the value, answers 0. Else -2.
+
+**K14.** `pub fn word[&d](d: &d [int], at: int, i: int) -> [] int`: word `i` for 0..15, else 0 (and 0 for a
+block not inside the slice): what the command and the tests read.
+
+Its judge, as before: a second implementation written from this text, which makes sequences of calls and the
+words after each; about a third in the request.
+
+### 9.3 The machine part
+
+**`src/usb_kbd.cho`** (the USB class's keyboard; no board's and no chip's name). It imports `usb_dev`,
+`hid_kbd`, `typed`, `kbd_drive`, `table`, `base`. It holds nothing of its own: the 118 words in `k`, and inside
+a call a region with 8 bytes for a report, 8 for a setup, 5 and 5 words, and 1,024 bytes for a configuration
+while looking. It is lent `cpu` (the clock, and `usb_dev` asks it), `xh` and `k`; `con` only in the command.
+
+*Where the 118 words are.* `table.table_room()` (table.cho:174) gains `+ kbd_drive.room()`, and the block is
+at `table.splice_at(k) - kbd_drive.room()`: the pieces before it are placed from the front and those after it
+from the end (table.cho:170-190), so nothing else moves. `kernel.cho:1815` does not change. Whether the
+screen's piece (PR 166) sits in the same gap was **not checked**.
+
+*Started* (after `usb keyboard on`, and after any `usb`):
+1. If `typed`'s block was never begun (its word 78 is 0): `kbd_drive.begin`, then `typed.begun` with words
+   12..15. Else `typed.settings` with them.
+2. `kbd_drive.switch(1)`, or `lost` after a `usb`; `typed.gone` when `lost` answered 1.
+3. For slot 1 to 63: `usb_dev.configuration(cpu, xh, k, slot, cfg, 1024)`; when it answered 0 or more,
+   `hid_kbd.boot_keyboard(cfg, n, m)`; `kbd_drive.found`. Stop at 1 or 2.
+4. While `kbd_drive.next` is 1, 2 or 3:
+   1: `usb_dev.open(cpu, xh, k, slot, value, address, 3, packet, interval, 0, 0)`;
+   2: `hid_kbd.request(2, iface, b)`, `kbd_drive.setup(b, f)`, `usb_dev.request(cpu, xh, k, slot, f[0], f[1], f[2], f[3], b, 0)`;
+   3: the same with pick 1;
+   then `kbd_drive.answered(action, answer, hid_kbd.lamps(k, block + 9))`.
+   This is `usb read <place> hid` (usb_dev.cho:485-520) with `hid_kbd` choosing the interface and endpoint in
+   place of `usb_cfg.find`, which takes the first interrupt endpoint of any interface.
+
+*Polled* (`usb_kbd.poll(cpu, xh, k)`, from 9.4):
+1. `kbd_drive.due(now)` with `base.uptime_ms`; 0: return, no register touched.
+2. Up to `most()` times: `usb_dev.receive(cpu, xh, k, slot, rep, 8, 0)`; `kbd_drive.received`; on 1,
+   `typed.fed(k, block, rep, got, now)` and `kbd_drive.lamps(1)` when it answered 1; on 2, `typed.gone` and
+   stop; on 0, stop.
+3. `typed.ticked(k, block, now)`.
+4. When `kbd_drive.lamps(0)` is 1: `hid_kbd.request(3, iface, b)`, `setup`, `usb_dev.request` with one byte of
+   data, `hid_kbd.lamps`'s; `kbd_drive.answered(5, answer, 0)`; `typed.gone` if the state is no longer 5.
+
+*The command* (`usb_kbd.typed`, same arguments as `usb_dev.typed`): `kbd_drive.asked(line, n)`. 0: the line is
+passed to `usb_dev.typed`. 1: passed, then "started" from step 2 if the state is not 0. 2: one line of what the
+block holds (state, slot, endpoint, layout, reports, `typed`'s lost count, `hid_kbd`'s two, the flags, why).
+3: started. 4: `switch(0)`, `typed.gone`. 5, 6: `set(12, ...)`, `typed.settings`. 7: the usage. Console and
+owner only, as every `usb` line is (kernel.cho:1766): *default, the owner's to change* (D6 asked for a
+reader's key too, and a word `keyboard` of its own; that needs a line kernel.cho does not have).
+
+**No line added to `kernel.cho`; four changed.**
+
+| line | now | becomes |
+|---|---|---|
+| 1768 | `usb_dev.typed(cpu, con, xh, k, pci.place(pc, k), line, n);` | `usb_kbd.typed(` the same `);` |
+| 169 | `getc`'s signature and row | one more parameter, `xh`, and its `mmio` in the row |
+| 172 | `while mmio_read32(con, uart + 0x18) & 16 != 0 \|\| k[4178] != 0 {` | `while console.none(cpu, con, xh, k) \|\| k[4178] != 0 {` |
+| 220 | `return mmio_read32(con, uart) & 255;` | `return console.take(con, k);` |
+
+and the call at 1527 passes `xh` (`shell_with` holds it). `let uart = k[0];` (170) is then unused and goes: one
+line fewer. Whether the compiler takes a function with 21 region parameters was **not checked** (`shell_with`
+has 28). **Nothing is done at boot by itself**: the keyboard is on when `usb` and `usb keyboard on` were typed,
+at the serial console or as lines of BOOT.TXT (D4; *default, the owner's to change*). For BOOT.TXT the two
+lines are added to `boot.allowed` (src/boot.cho:52, a pure module); that is a decision (CLAUDE.md), designed
+for and not taken here.
+
+**What `docs/authority.txt` would show:** by reading it, nothing: it lists the kernel's bounds once each
+(line 20 is `xh`'s) and no bound changes; `getc` and the two new modules carry a bound the image already has.
+**Not checked by running `./authority.sh`.**
+
+### 9.4 M1, the least: `src/console.cho`
+
+Two functions, and only `getc` uses them in this round.
+
+* `none(cpu, con, xh, k)`: calls `usb_kbd.poll`, then answers true when the UART has no byte **and**
+  `typed.waiting` is 0. It is the first operand of 172's `||`, so the poll runs on every pass, also while a
+  console program is away (`k[4178]`); the keys then wait in the queue, 64 at most.
+* `take(con, k)`: the UART's byte if it has one, else `typed.take`; 0 if neither (the shell drops 0).
+
+That is all that must move for a typed byte to reach the shell's line. **The screen needs nothing more**: the
+shell echoes a byte with `base.putc`, and the screen is a second place `putc`'s bytes go (screen.md 11), so
+what is typed on the keyboard shows on the serial line and on the monitor by the code that is there. Not
+checked against PR 166's tree beyond its document.
+
+Not moved in this round (D1; *default, the owner's to change*): BOOT.TXT's stop key and `load` stay the
+UART's; `ksys.key` (a program's input) and `wifi.typed` stay the UART's, so **a program that reads its input,
+and a passphrase, cannot be typed on the USB keyboard yet**. Their lines can become `console`'s question the
+same way (no line added to ksys.cho), but `ksys` is not lent `xh` and has one value left of 20, so while a
+program waits in its own loop (ksys.cho:102-105) nothing would poll the keyboard. That is M6, as before.
+
+Other defaults designed for, each the owner's to change: layout a setting, US at the start (D3); mode 0, so
+arrows type nothing (D9); 500 ms and 50 ms, Num off (D10); echo wherever `putc` goes (D2); typed bytes are the
+console's, with its authority (D4).
+
+### 9.5 How each is shown
+
+In QEMU, both backends, with `XHCI=1 USBDEV='-device usb-kbd' MACHINE=virt ./test.sh ...`. `test.sh:75` sends
+`USBKEYS` only after a line that begins `usb read`: its pattern gains `"usb keyboard on"*`. `tests/usb/peer.py`
+holds each key 60 ms.
+
+| what | lines typed, and keys | the judge |
+|---|---|---|
+| a key is a line the shell runs | `pci`, `usb`, `usb keyboard on`; `USBKEYS='a b o u t ret'` | `about`'s answer in the serial output, which no serial byte asked for |
+| Shift, and the layout | keys `shift-a b ret`; then `usb keyboard layout es` and `shift-2 ret` | the echo `Ab`; then `"` where US gives `@` |
+| found again after `usb` | `usb`, `usb keyboard on`, `usb`; keys | the keys are typed; `usb keyboard` says reading |
+| no keyboard | no `USBDEV`; `usb`, `usb keyboard on`, `usb keyboard` | "on, none found"; and before any `usb`: nothing is kept |
+| `usb read` still works | `usb read 6 3` beside it | its eight reports, as CI has them today |
+| repeat | a key held 1.5 s (`peer.py` needs a hold time it does not take today) | more than one of it in the echo |
+| the lamps | key `caps_lock`, then `a ret` | the echo `A`; and the request on the wire, from QEMU's `pcap=` on the device (R19; **not checked** that CI's QEMU has it). `usb keyboard`'s own "lamps" is the driver's account, not a judge |
+| a keyboard pulled out | QMP `device_del`, then `usb keyboard` | "ended, the device answered 14" and no key repeating |
+| a Pi in QEMU | `./test.sh 'usb keyboard on'` on raspi3b | the shell goes on; what it says is the layer's (question 6 of 9.6) |
+
+**Only the board can show:** a keyboard that is silent until asked now types (the two requests through
+`usb_kbd`, not `usb read`); its three interfaces, the first taken; reports every 1 ms against a poll that comes
+every 10 ms when the network is down, and whether a quick key is lost between two polls; the lamp lit; what a
+poll costs while the network is up and `getc` does not sleep; a keyboard pulled out behind the hub; how repeat
+feels. One board, one session, said so.
+
+### 9.6 Open
+
+**Not decided here, and why:**
+
+1. **Idle before protocol, or after.** The board's one run had idle first and did not separate them; HID has
+   the protocol first. Designed as the board had it. A run on the board with each alone would settle it.
+2. **A stalled SET_PROTOCOL goes on reading** (flag 8). The other choice is to end. No device that stalls it
+   has been seen by anyone here.
+3. **Three errors in a row end it.** The number is a guess; what an unplugged keyboard gives, how often and
+   how fast, was not measured.
+4. **`usb keyboard`, not `keyboard`** (D6), and console and owner only: because the line exists. The owner's.
+5. **BOOT.TXT's list** gaining `usb` and `usb keyboard on` (D4, D6): the owner's. Without it the keyboard is of
+   use only after someone typed two lines on the serial line.
+6. **Where the screen's words are in `k`**, and whether `getc` may take another parameter: not checked.
+7. **A program's input and the passphrase** (9.4): left as M6.
+
+**Where the layer as built does not give what this needs** (for the USB session):
+
+1. **No "gone"** (S5). The driver infers it from three errors. A device plugged in later is seen only at the
+   next `usb`, which someone must type on the serial line: with no serial line, a keyboard pulled out and put
+   back does not come back.
+2. **`usb` forgets what was opened.** Handled (K4, and "started" again), but every `usb` costs the keyboard its
+   held keys, and a `usb read` of the keyboard's own device takes reports the driver then never sees.
+3. **Nothing lists the devices kept.** The driver asks 63 slots; a "next slot that holds a device" would be one
+   call in place of that.
+4. **`request` waits up to a second**, inside `getc`'s loop when the lamps are asked. A wait given as an
+   argument, as `receive` has, would bound it.
+5. **What a call costs** (the state read and kept again each time) is not measured; the driver calls
+   `receive` up to 1,000 times a second.
+6. **Is `usb_dev.configuration` safe on a board with no controller** (a Pi 3, QEMU's Pi 4)? It reads the region
+   before it knows. `usb read` there says "no device is kept" in CI, which suggests yes; not read to the end.
+7. **One transfer asked at a time**: between two polls the controller holds at most one report. Whether a
+   keyboard then keeps or drops a change is the device's; only the board says.
+8. **Two ways to an interval**: `xhci_ctx.interval_of` is used, `usb_desc.interval` (H3) by nobody. One goes.
+9. **`receive`'s "nothing came"**: 0 by the code; -10 was also said. K8 takes both; the document of the layer
+   should say which.
