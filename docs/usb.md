@@ -1,7 +1,8 @@
 # USB, as little as reaches the servo bus
 
 > **Status: design accepted (2026-12-02, the owner chose the proposals); #93 built** (see "#93, as built" at the end);
-> **#97's first half designed and not built** (see "#97, the Pi 4's bridge" at the end).
+> **#97's first half built and run on one Pi 4** (0.0.96; see "#97, as built" at the end), which also found why
+> #94's controller stopped in QEMU.
 > Every fact here says where it came
 > from: **measured** (a run of QEMU 8.2.2 in this session), **read** (a file of QEMU 8.2.2's source, or a
 > file of this repository), or **from memory** (not yet checked against a document). The owner's decisions
@@ -27,7 +28,7 @@ The epic's tasks, in order, with where each one can be checked:
 | #94 | an xHCI controller started, the devices on its ports named | QEMU `virt`, CI |
 | #95 | a serial line over bulk transfers, bytes both ways | QEMU, **see decision D2: the test device is not CDC-ACM** |
 | #96 | the servo bus over the serial line, against the simulated servos | QEMU, CI |
-| #97 | the Pi 4's PCIe bridge and VL805 controller (first half designed, see the end) | the real board only |
+| #97 | the Pi 4's PCIe bridge and VL805 controller (first half built, see the end) | the real board only |
 | #98 | the real adapter and the real arm, read only | the real board only |
 
 ## What was measured and read
@@ -377,3 +378,89 @@ servo, and the hub's devices are only ever counted as "a port that says connecte
 2. **The device tree read is not the board's own file.** Step 1 is the check. If the owner would rather the
    card's file be read first, that is one `hash` on the board.
 3. **The hub stays plugged in for step 4 and is unplugged once**, by a person, to see the port change.
+
+## #97, as built: what the board said (2026-12-04, one Pi 4, 0.0.96 run from memory, the card untouched)
+
+`src/pcie.cho` (new, 207 lines) is the order above; `pci.list` calls it on a Pi 4; `xhci.cho` takes the
+controller's address from `pci.place`; `kernel.cho` grew by one line (1,995). `docs/authority.txt` changed in two
+lines, the two pieces that grew, as the design said.
+
+The first kernel sent, the first `pci` typed, a USB hub with servo adapters and cameras on a blue port:
+
+```
+> pci
+bridge: revision 00000304 status 00000080 reset 00000001
+bridge: link up after 100 ms
+bus 0 device 0: 14e42711 class 00060400 (vendor and device in one number, as all here)
+bus 1 device 0: 11063483 class 000c0330
+  memory at 0x600000000, 4096 bytes
+  the firmware was told the controller was reset, and answered
+> usb
+xHCI 100: 32 slots, 5 ports
+reset done
+  port 1: connected, speed not reported, powered
+  port 2: connected, speed not reported, powered
+  port 3: empty, powered
+  port 4: empty, powered
+  port 5: empty, powered
+controller running
+```
+
+The same lines came again after a restart from the card: two runs of two.
+
+| what only the board could say | what it said |
+|---|---|
+| whether the Pi's firmware leaves the bridge up | it does not: the status says "root" and no link, and the device is held in reset |
+| whether the link comes up with the spread clock and the speed left alone | it does, within the first 100 ms that are waited |
+| whether the tag is answered | it is. Whether this board needed it is not known: nothing was tried without it |
+| what is behind the bridge | `1106:3483`, class `0c0330`, 4,096 bytes of registers: the VL805, as remembered |
+| the controller | xHCI 1.00, 32 slots, 5 ports; two say connected with the hub in |
+| a second `pci` | "already set up, and left as it is", and the same two devices: nothing is reset twice |
+| the network meanwhile | the board kept its address and answered three pings of three |
+
+**What the real controller showed that QEMU's does not** (each is #94's, and none is fixed on the board yet):
+
+1. **It says a port changed before it answers a command.** Two events of type 34 came first. 0.0.96 reads past
+   events that are not the answer; until then the first event was taken for it.
+2. **It wants memory the driver does not give it.** Its second parameter word is `fc000031`: 31 scratchpad pages,
+   which the specification says must be given before it is run. The driver gives none, and Enable Slot got no
+   answer. 31 pages are 124 KB, and the region the layout keeps for the rings is 64 KB: **the owner's decision**
+   where they go.
+3. **A second reset does not finish.** The first `usb` resets the controller and it says "reset done". Any `usb`
+   after it: "the controller did not finish its reset: command 2 status 11", for as long as the board is up.
+   0.0.96 stops a running controller before the reset, as the specification asks, and that did not change it.
+   The wait is a count of a million reads and not a time; Linux waits ten seconds. Not known: whether the
+   controller is only slow, or needs its program given again after a reset.
+4. **"speed not reported"** on both connected ports: the speed is read at once after the reset, before the port
+   has settled.
+
+**And one fault of this kernel's that the board led to.** The Pi 4's path set the device's bus-master bit, as
+Linux does, and the controller ran. The path for QEMU's virt machine never set it, so QEMU's controller was not
+allowed to read the rings it was given and stopped with an error: the halt #94 had not explained. With the bit set
+(`pci.cho`, one line), in QEMU:
+
+```
+controller running
+enable slot: slot 1, completion code 1
+```
+
+and the same after a second `usb`. CI asserts both now.
+
+**In QEMU:** the Pi 3 and virt say what they said. QEMU's `raspi4b` (QEMU 11, one machine) has nothing at the
+bridge's address: `pci` and `usb` typed there end in a fault ("data abort", address `fd504068`), as `net eth` does
+on that machine. It boots and does everything else. CI's QEMU has no Pi 4.
+
+**What the design said that was not done, or done otherwise:**
+
+- Step 1 (a kernel that only looks) was not sent alone: every `pci` prints the three numbers before it writes
+  anything, and the first line above is them.
+- "5 runs of 5" for the link: 2 of 2. A run costs a restart and eight minutes of serial line.
+- `pci` does not say the controller's version; `usb` does.
+- The hub was not unplugged: nobody was at the board. That a port says "empty" without it is not shown.
+- One send of a kernel failed its checksum, because a line was typed at the console while it travelled. The
+  kernel refused it and went on, which is what `load` is for.
+- The board was restarted from its card twice. A kernel the Wi-Fi work had run from memory (0.0.95) was replaced
+  by the first one sent here; the card's own kernel (0.0.92) was not touched and is what the board runs now.
+
+**Not done:** a device named or spoken to (the second half, and #94's three findings above come first); the
+Pi 5; interrupts; anything that moves a servo.
