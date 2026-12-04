@@ -275,7 +275,7 @@ wifi: chip 4345 revision 6
 **One fault the board found and no test could.** The second `wifi` after a first that worked got no answer, with
 or without pauses. A chip that has been set up takes no CMD0 and answers no CMD5: it has to be reset through its
 own register (bit 3 of register 6 of function 0) first. QEMU has the controller and no chip, so every run there
-ends at "nobody answered" and looks the same. With the reset, 13 runs with pauses in a row read the identity.
+ends at "nobody answered" and looks the same. With the reset, all 13 runs with pauses read the identity, runs without pauses between some of them.
 
 **What a step on the board cost.** A kernel is sent over the serial line and runs from memory (eight minutes),
 so the card keeps the kernel it had and a kernel that does not start costs a restart, not a visit. Two kernels
