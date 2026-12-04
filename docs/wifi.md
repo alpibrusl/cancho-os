@@ -574,7 +574,7 @@ the board it is the same serial line and the same bytes; what a person at the co
 **What this does not show.** Decision 4 (whether the board should come back by itself) is not answered, and nothing
 here does it: with nobody and no script, the board stays on Ethernet. The join after a restart is the join after a
 cold start of the chip, which stopped once before (section 16, `the processor's memory was not sized`); it did not
-on these two. Step 24, an hour of traffic, has not been run.
+on these two. Step 24, an hour of traffic, had not been run then (it has since: section 18.3).
 
 ## 18. Step 24: an hour of traffic
 
@@ -603,3 +603,21 @@ the end `net` over SSH on the Wi-Fi address answers `link up: the Pi 4's Wi-Fi`.
 If the network goes and the firmware does not find it again, the puts after it fail and so does the run; the
 event `net` then names is the finding.
 
+
+### 18.3 The result *(2026-12-04, one board, one session, 0.0.93 from memory)*
+
+**It passes.** Joined at 16:11:42, the run began at 16:11:49 and ended at 17:11:49.
+
+* **Puts:** 10 of 10 answered `kept: 5452736 bytes`, each in 103 or 104 s, and each time the board's hash of
+  `W24.IMG` was the Mac's.
+* **No restart:** `uptime` at the end said 7,265 s (the kernel had been loaded before the join).
+* **The link at the end:** `net` over SSH on the Wi-Fi address said `link up: the Pi 4's Wi-Fi`, 216,174 packets
+  answered, 1,337 dropped (the last a frame for another card), and of TCP `0 sent again`.
+
+Reported and not judged: 357 pings answered and 15 lost. Every lost one falls inside a put (one or two in each
+of the ten), when the board is busy with the transfer; none between them. `net` printed no line about the network
+going: in this hour no event said it was gone. So the loss of section 18.1 did not come again, and its cause is
+still not known; it came on an idle link, and this hour was not idle. An idle hour has not been run on 0.0.93.
+
+At 16:43 the session tried `net` over a second SSH connection while put 6 was running; it got no answer (the
+board serves one connection) and put 6 was kept with an equal hash all the same.
