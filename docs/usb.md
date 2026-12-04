@@ -1,8 +1,9 @@
 # USB, as little as reaches the servo bus
 
 > **Status: design accepted (2026-12-02, the owner chose the proposals); #93 built** (see "#93, as built" at the end);
-> **#97's first half built and run on one Pi 4** (0.0.96; see "#97, as built" at the end), which also found why
-> #94's controller stopped in QEMU.
+> **#97's first half built and run on one Pi 4** (0.0.96; see "#97, as built"), which also found why
+> #94's controller stopped in QEMU. **What is plugged in is named, through hubs, in QEMU and on that Pi 4**
+> (0.0.97; see "A device named, as built" at the end). No device is used for anything yet: no serial line (#95).
 > Every fact here says where it came
 > from: **measured** (a run of QEMU 8.2.2 in this session), **read** (a file of QEMU 8.2.2's source, or a
 > file of this repository), or **from memory** (not yet checked against a document). The owner's decisions
@@ -483,3 +484,208 @@ on that machine. It boots and does everything else. CI's QEMU has no Pi 4.
 
 **Not done:** a device named or spoken to (the second half: #94's Address Device and the first descriptor); the
 Pi 5; interrupts; anything that moves a servo.
+
+## A device named, and the hubs walked: the design before the code (2026-12-04)
+
+> Built since: see "A device named, as built" below, which also says what building it changed. This section is
+> the design as it was written before the code. It is the rest of #94 (an address for a device, its descriptor), #97's second half (the
+> board names what is plugged in), and one thing no task of the epic has: hubs. Every fact says where it came
+> from: **header** (Linux 6.6's `drivers/usb/host/xhci.h`, read as a description of the controller; no line is
+> copied), **measured** (this document, above), or **from memory** (the USB 2.0 specification's chapters 9 and 11,
+> not opened in this session: the copy of the xHCI specification the rings were designed from is not on this
+> machine). What is from memory is checked by QEMU's devices first and by the board after.
+
+### Why hubs cannot wait
+
+On a Pi 4 the controller's port 1 is not a socket: it is a hub inside the VL805, and the four sockets' USB 2 wires
+hang off it (**from memory**; that port 1 says connected with nothing plugged in is not measured: the owner's hub
+was never out). The servo adapters are full-speed devices, so they are behind that hub whatever socket they are in, and
+on this board behind the owner's hub as well. Without a hub driver the kernel can name two things: the hub inside,
+and the owner's hub on the blue socket's fast wires.
+
+### What `usb` will say
+
+```
+> usb
+xHCI 100: 32 slots, 5 ports
+port 1: 2109:3431 class 09, high speed: a hub of 4 ports
+  port 1.2: xxxx:xxxx class 09, high speed: a hub of 4 ports
+    port 1.2.1: 1a86:55d3 class 02, full speed
+    port 1.2.3: xxxx:xxxx class ef, high speed
+port 2: xxxx:xxxx class 09, super speed: a hub of 4 ports
+```
+
+One line a device: where it is, its vendor and product, its class, its speed. The numbers are the device's own
+answer to the standard question (its device descriptor), so they are the numbers `lsusb` prints on any machine.
+`2109:3431` and `1a86:55d3` are **from memory** and from this document's first section; the board is the check.
+
+### The order, for one device
+
+1. **Its port is reset.** A root port: bit 4 of its register written, then waited for until the "reset changed"
+   bit (21) is set and the port says enabled (bit 1); a fast port (USB 3) trains by itself and is only waited
+   for. The change bits are cleared by writing them. Its speed is then bits 10 to 13: 1 full, 2 low, 3 high,
+   4 super (**header**). This is also why the ports said "speed not reported": nothing had reset them.
+2. **A slot** (Enable Slot, which there is).
+3. **Its contexts.** One page for the device's context, whose address goes into the array at the slot's number;
+   one page for the input context: the two flags "slot" and "endpoint 0" (bits 0 and 1 of the second word), then
+   the slot's context (route, speed in bits 20 to 23, one context entry, the root port in bits 16 to 23 of the
+   second word) and endpoint 0's (type 4, three retries, the packet size for the speed: 8 low, 64 high, 512
+   super, and 8 for a full-speed device until it says; the address of its ring with the cycle bit) (**header**).
+   Contexts are 32 bytes, or 64 when bit 2 of the first capability word says so: both are built.
+4. **Address Device** (command 11) with the input context. The controller gives the device its address itself.
+5. **The question.** Three transfer TRBs on endpoint 0's ring: setup (type 2, the 8 bytes in the TRB itself, "data
+   comes in"), data (type 3, 18 bytes, in), status (type 4, out, with the interrupt bit); the slot's doorbell rung
+   with 1; a transfer event (type 32) waited for. The 8 bytes are `80 06 00 01 00 00 12 00`: the device descriptor
+   (**from memory**). Completion 1 or 13 (short) is an answer.
+6. A full-speed device whose descriptor says a packet size other than 8 is told so (Evaluate Context, command 13)
+   before anything else is asked of it.
+
+### A hub
+
+Told apart by class 9. Then, all **from memory** but the context bits:
+
+1. Its first configuration descriptor (9 bytes) for the configuration's number; `SET_CONFIGURATION`.
+2. Its hub descriptor (`a0 06 00 29 ...`; type `2a` for a fast hub) for how many ports. A fast hub is told its
+   depth (`SET_HUB_DEPTH`).
+3. The controller is told the slot is a hub and how many ports it has (Configure Endpoint, command 12, with the
+   slot's context alone: bit 26 of its first word, the ports in bits 24 to 31 of its second) (**header**).
+4. Each port: power on (`SET_FEATURE` 8), 100 ms; its status (4 bytes); if something is there, reset
+   (`SET_FEATURE` 4), waited for through its status, the changes cleared.
+5. What is behind it gets the order above, with its **route** (4 bits a hub deep, the port at each) in the slot's
+   context, the same root port, and, for a slow or full-speed device behind a high-speed hub, that hub's slot and
+   port (the third word of the slot's context) (**header**).
+
+A hub's own interrupt endpoint is not used: `usb` asks each port once. Five hubs deep at most, as USB allows.
+
+### Memory
+
+The region has 64 pages; 5 are the arrays and rings, and the Pi 4's controller takes 31. Of the 28 left: one for
+the input context, one for a transfer's data, and two a device (its context, endpoint 0's ring): **13 devices**.
+More than that are said ("no room for the device on port ...") and not addressed. Every `usb` resets the
+controller and starts over, so nothing is kept between two.
+
+### What changes in this repository
+
+- **`src/xhci_ctx.cho`** (new, pure): the contexts as words in an array, for both sizes. **`src/xhci_trb.cho`**:
+  the three transfer TRBs, Configure Endpoint, Evaluate Context, Disable Slot. Both tested on the host against
+  vectors a second implementation in Python makes, as the Wi-Fi modules are.
+- **`src/usb.cho`** (new): the order, the hub, the lines. `xhci.cho` keeps the controller's start and the rings.
+- **`src/kernel.cho`**: no new line. The call of `usb` lends the clock (`cpu`) as well: the waits here are times.
+- **Authority**: nothing new. `docs/authority.txt` does not change.
+
+### The steps, each in QEMU's virt machine in CI before the board
+
+| step | what | QEMU shows | the board shows |
+|---|---|---|---|
+| 1 | the pure parts | host tests | nothing |
+| 2 | a device on a root port named | `-device usb-kbd`: QEMU's keyboard, by QEMU's own numbers | the hub inside and the owner's hub, by number |
+| 3 | a hub's ports counted and powered | `-device usb-hub`: 8 ports | the hub inside: 4 |
+| 4 | devices behind one hub named | a keyboard on `usb-hub`'s port 1 | whatever is in a socket directly |
+| 5 | hubs behind hubs | two `usb-hub`s and a `usb-serial` | the two servo adapters, the cameras, the keyboard |
+
+### What it writes to a device
+
+Only what naming it needs: a reset of its port, an address, and for a hub its configuration and its ports' power
+and reset. A device that is not a hub is not configured, and no endpoint but 0 is ever used. **The servo adapters'
+USB side is reset; nothing is sent down the servo bus**, and nothing can be: no serial line exists here yet (#95).
+
+### What only the board can say
+
+- Whether the hub inside the VL805 behaves as a hub behind port 1, and its numbers.
+- Whether full-speed devices behind high-speed hubs answer with the hub's slot and port in their context.
+- Whether the owner's hub is two hubs (one on each kind of wire), as USB 3 hubs are (**from memory**).
+- How long a port's reset takes on real devices; QEMU's take none.
+
+### Not in it
+
+A serial line (#95); a device configured; interrupts; unplugging while `usb` runs; isochronous anything; the
+keyboard's keys.
+
+### For the owner
+
+1. **Thirteen devices** is what the region holds. If the hub's devices are more, the region grows again or
+   devices that are not hubs give their slot back once named.
+2. **The specification is not on this machine.** The facts marked "from memory" are checked by QEMU and the board
+   and by nothing else until a copy is read.
+3. **The numbers are compared with `lsusb`** by plugging the hub into another machine once. A person does that.
+
+## A device named, as built (2026-12-04, 0.0.97; QEMU on every change, and one Pi 4, the kernel run from memory, the card untouched)
+
+### What `usb` says on the board
+
+The Pi 4 with the owner's hub on a blue socket (two servo adapters and two cameras on the hub) and a keyboard in
+another socket:
+
+```
+> usb
+xHCI 100: 32 slots, 5 ports
+reset done
+controller running
+port 1: 2109:3431 class 09, high speed: a hub of 4 ports
+  port 1.1: 05e3:0610 class 09, high speed: a hub of 4 ports
+    port 1.1.1: 05a3:9230 class ef, high speed
+    port 1.1.2: 1a86:55d3 class 02, full speed
+    port 1.1.3: 05a3:9230 class ef, high speed
+    port 1.1.4: 1a86:55d3 class 02, full speed
+  port 1.4: 36b0:3006 class 00, full speed
+port 2: 05e3:0626 class 09, super speed: a hub of 4 ports
+port 3: empty
+port 4: empty
+port 5: empty
+```
+
+**Measured**, three runs with the same lines:
+
+- **The two servo adapters are named**: `1a86:55d3`, class 02, full speed, the number this document's first section
+  has for them. They are two hubs from the controller.
+- Port 1 is the hub inside the controller's chip, `2109:3431`, with the four sockets' slower wires: what the design
+  had from memory. The owner's hub is two hubs, `05e3:0610` on those wires and `05e3:0626` on the fast ones (port
+  2), with nothing on the fast one.
+- A full-speed device behind a high-speed hub answers with that hub's slot and port in its context: the adapters
+  and the keyboard do.
+- One run is 20 commands and 74 control transfers, every one answered with success, in **1.45 s**, of which 0.6 s
+  are waits the code makes (200 ms after the controller starts, 200 ms after each hub's ports are powered). A
+  port's reset was over within 50 ms each time.
+- Eight devices have a slot; the region has room for 13.
+
+### In QEMU, in CI
+
+`XHCI=1 USBDEV='...' MACHINE=virt ./test.sh pci usb usb`: three of QEMU's hubs in a row, a keyboard, two
+tablets, a disk and a network card, each named twice by QEMU's own numbers, where it is and its speed; and with
+nothing plugged in, eight ports that say `empty`. The host tests are `tests/xhci_trb_test.cho` (10) and
+`tests/xhci_ctx_test.cho` (7), against the numbers of `tests/usb/oracle.py`.
+
+### What building it changed
+
+- **An event is read last word first.** The first two kernels on the board named some devices and not others,
+  differently each run. `usb trace` showed why: events with the "new" bit set and the three words before it
+  still empty. The kernel read the four words in order while the controller was writing them. Now the last word
+  is read until it says the event is new, and only then the event. QEMU writes an event at once, so QEMU could
+  not show this.
+- **Each command's answer is the event that names that command**, not the next one.
+- **`usb trace`** prints every command, control transfer and event of the run with its time in milliseconds, and
+  each reset of one of the controller's ports. It is what found the line above.
+- **A second way to address a device** is there and was never taken on the board: reset again, a slot with no
+  address sent, the first 8 bytes of the descriptor asked at address 0, another reset, then the address. It was
+  written when the hub inside looked as if it refused the short way; that was the reading above. It runs in QEMU
+  only when the source is changed to force it (done once, by hand; CI does not).
+- A full-speed device is asked the first 8 bytes of its descriptor before the whole, since its packet size is in
+  them. The keyboard's is not 8, and the controller took the new size.
+- `usb` still prints `reset done` and `controller running`, and says `empty` for a port of the controller with
+  nothing on it. A hub's empty ports are not listed.
+- The Enable Slot line of 0.0.96 is gone; the event ring is 256 events and the whole region is emptied at each
+  `usb`.
+
+### Not done, and said so
+
+- **Nobody unplugged anything.** A port of a hub going empty, or a device that appears, was not shown on the board.
+- **The numbers were not compared with `lsusb`** on another machine. A person does that.
+- **No device was refused or broken**: a device that does not answer, a hub five deep, a fourteenth device and a
+  low-speed device are code that has not run on a real one. QEMU ran none of them either.
+- A hub's 16th port and beyond are not asked.
+- Nothing on the hub's fast side: a super-speed device behind a super-speed hub was not seen.
+- `usb` takes no interrupt and keeps nothing: what is plugged in later is seen by the next `usb`.
+- No serial line (#95): the adapters are named and nothing is said to them after their descriptor.
+- The LLVM backend was run in QEMU; the board ran the native one.
+- QEMU's Pi 4 has no bridge: `usb` there faults, as `net eth` does.
+

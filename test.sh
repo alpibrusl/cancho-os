@@ -19,6 +19,7 @@
 #   MACHINE=virt DISKRW=image SSHKEY=key SSHPUT=file:NAME SSHAFTER='sum NAME' ./test.sh 'net up' 'net ssh on'
 #                                        (after the second line given here), and what it answered
 #   XHCI=1 MACHINE=virt ./test.sh pci    with a USB host controller (qemu-xhci) on the PCI bus (pci.cho, docs/usb.md)
+#   XHCI=1 USBDEV='-device usb-kbd' MACHINE=virt ./test.sh pci usb    and with those devices plugged into it
 #   PCAP=file MACHINE=virt ... ./test.sh ...   every frame of the virt machine's card kept in `file` (QEMU's filter-dump)
 #   SERVOS=1 ./test.sh 'servo scan'      with six simulated servos on the board's second serial
 #                                        port (build/servos, from sim/servos.cho: see build.sh)
@@ -50,7 +51,7 @@ if [ "$MACHINE" = virt ]; then
     # QEMU's own board: one serial port (no servo bus), RAM at 1 GB. A Cortex-A57 is how the kernel knows it.
     # A network card on QEMU's own user-mode network: the host is 10.0.0.1, the kernel 10.0.0.2, and a
     # datagram sent to this machine's port 5507 reaches the kernel's port 7, and so does a connection.
-    MACHINE="virt -cpu cortex-a57 -m 3G -global virtio-mmio.force-legacy=false -netdev user,id=n0,net=10.0.0.0/24,host=10.0.0.1,hostfwd=udp:127.0.0.1:5507-10.0.0.2:7,hostfwd=tcp:127.0.0.1:5507-10.0.0.2:7,hostfwd=tcp:127.0.0.1:5522-10.0.0.2:22 -device virtio-net-device,netdev=n0 ${PCAP:+-object filter-dump,id=f0,netdev=n0,file=$PCAP} ${NORNG:--device virtio-rng-device} ${DISK:+-drive file=$DISK,format=raw,if=none,id=d0,readonly=on -device virtio-blk-device,drive=d0} ${DISKRW:+-drive file=$DISKRW,format=raw,if=none,id=d0 -device virtio-blk-device,drive=d0} ${DUMP:+-object filter-dump,id=f0,netdev=n0,file=$DUMP} ${XHCI:+-device qemu-xhci,id=xhci}"
+    MACHINE="virt -cpu cortex-a57 -m 3G -global virtio-mmio.force-legacy=false -netdev user,id=n0,net=10.0.0.0/24,host=10.0.0.1,hostfwd=udp:127.0.0.1:5507-10.0.0.2:7,hostfwd=tcp:127.0.0.1:5507-10.0.0.2:7,hostfwd=tcp:127.0.0.1:5522-10.0.0.2:22 -device virtio-net-device,netdev=n0 ${PCAP:+-object filter-dump,id=f0,netdev=n0,file=$PCAP} ${NORNG:--device virtio-rng-device} ${DISK:+-drive file=$DISK,format=raw,if=none,id=d0,readonly=on -device virtio-blk-device,drive=d0} ${DISKRW:+-drive file=$DISKRW,format=raw,if=none,id=d0 -device virtio-blk-device,drive=d0} ${DUMP:+-object filter-dump,id=f0,netdev=n0,file=$DUMP} ${XHCI:+-device qemu-xhci,id=xhci ${USBDEV:-}}"
     KERNEL=build/kernel-virt.elf
     BUS=
 fi

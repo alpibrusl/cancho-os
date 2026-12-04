@@ -12,7 +12,7 @@ import runs;
 import base;
 import pci;
 import cyw43;
-import xhci;
+import usb;
 import timer;
 import clock;
 import network;
@@ -871,7 +871,7 @@ fn run[&mwl, &f, &mc, &mu, &mt, &mx, &mz, &s, &r, &nv, &nd, &nn, &na, &nb, &nw, 
         }
         base.puts(con, k, "\r\n(* changes a file: not for a key that may only read)\r\n");
     } else if same(line, n, "about") {
-        base.puts(con, k, "cancho-os 0.0.96: a kernel written in cancho (");
+        base.puts(con, k, "cancho-os 0.0.97: a kernel written in cancho (");
         if k[1] >= 3 {
             base.puts(con, k, "Raspberry Pi ");
             base.put_dec(con, k, k[1]);
@@ -1763,9 +1763,9 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                     base.puts(con, k, " more sectors are written\r\n");
                 } else if same(line, n, "heap") {
                     heap_try(con, k, heap);
-                } else if same(line, n, "usb") {
-                    // the xHCI controller, reset and its ports listed (xhci.cho, #94): console and owner only
-                    xhci.report(con, xh, k, pci.place(pc, k));
+                } else if same(line, n, "usb") || same(line, n, "usb trace") {
+                    // the xHCI controller reset, and what is plugged in named (usb.cho, docs/usb.md): console and owner only
+                    usb.list(cpu, con, xh, k, pci.place(pc, k), n - 3);
                 } else if n >= 4 && same(line, 4, "wifi") {
                     if cyw43.report(cpu, con, wl, fw, vio, dma, heap, rng, k, line, n) == 0 && cyw43.linked(k, n) { network.net_dhcp(cpu, con, bus, wl, vio, dma, k, ns, frame, reply, wire, tcp, bufs, inbox); }
                 } else if same(line, n, "pci") {
