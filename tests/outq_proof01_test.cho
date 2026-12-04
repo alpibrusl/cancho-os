@@ -1,0 +1,248 @@
+edition 12;
+
+import std.test;
+import outq;
+
+// Held-out examples of screen step 1, made by oracle.py. The builder never sees this file.
+
+// how many numbers the text "3,-1,20" spells; "" spells none
+fn how_many[&w](text: &w [byte]) -> [] int {
+    if len(text) == 0 {
+        return 0;
+    }
+    var n = 1;
+    var i = 0;
+    while i < len(text) {
+        if int_of(text[i]) == ',' {
+            n = n + 1;
+        }
+        i = i + 1;
+    }
+    return n;
+}
+
+// the number at place k (the first is place 0) of the text "3,-1,20"
+fn num_at[&w](text: &w [byte], k: int) -> [] int {
+    var i = 0;
+    var at = 0;
+    while i < len(text) && at < k {
+        if int_of(text[i]) == ',' {
+            at = at + 1;
+        }
+        i = i + 1;
+    }
+    var neg = false;
+    if i < len(text) && int_of(text[i]) == '-' {
+        neg = true;
+        i = i + 1;
+    }
+    var v = 0;
+    while i < len(text) && int_of(text[i]) != ',' {
+        v = v * 10 + (int_of(text[i]) - '0');
+        i = i + 1;
+    }
+    if neg {
+        return 0 - v;
+    }
+    return v;
+}
+
+// buf's first elements become the numbers the text spells
+fn fill[&b, &w](buf: &!b [int], text: &w [byte]) -> [] int {
+    let n = how_many(text);
+    var i = 0;
+    while i < n {
+        buf[i] = num_at(text, i);
+        i = i + 1;
+    }
+    return n;
+}
+
+// buf is, in whole, the numbers the text spells
+fn same[&b, &w](buf: &b [int], text: &w [byte]) -> [] bool {
+    if len(buf) != how_many(text) {
+        return false;
+    }
+    var i = 0;
+    while i < len(buf) {
+        if buf[i] != num_at(text, i) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// op 0 is put(q, arg), op 1 is take(q), op 2 is count(q, arg). The array begins as the
+// numbers of `before` (as long as they are); the answer must be `want` and the array,
+// after the call, the numbers of `after`.
+fn q_is[&a, &c](op: int, before: &a [byte], arg: int, want: int, after: &c [byte]) -> [] bool {
+    var ok = false;
+    region r {
+        let q = alloc_slice[r](how_many(before), 0);
+        fill(q, before);
+        var got = 0 - 99;
+        if op == 0 {
+            got = outq.put(q, arg);
+        }
+        if op == 1 {
+            got = outq.take(q);
+        }
+        if op == 2 {
+            got = outq.count(q, arg);
+        }
+        ok = got == want && same(q, after);
+    }
+    return ok;
+}
+
+fn put_is[&a, &c](before: &a [byte], b: int, want: int, after: &c [byte]) -> [] bool {
+    return q_is(0, before, b, want, after);
+}
+
+fn take_is[&a, &c](before: &a [byte], want: int, after: &c [byte]) -> [] bool {
+    return q_is(1, before, 0, want, after);
+}
+
+fn count_is[&a](q: &a [byte], which: int, want: int) -> [] bool {
+    return q_is(2, q, which, want, q);
+}
+
+fn test_put_with_room() -> [] int {
+    test.assert(put_is("2,1,0,9,9,33", 0, 0, "2,2,0,0,9,33"));
+    test.assert(put_is("1,3,7,21,22,23,24,25", 100, 0, "1,4,7,21,22,23,24,100"));
+    test.assert(put_is("4,4,0,1,2,3,4,5", 200, 0, "4,5,0,1,2,3,200,5"));
+    return 0;
+}
+
+fn test_put_full() -> [] int {
+    test.assert(put_is("1,3,41,5,6,7", 0, 1, "2,3,42,5,0,7"));
+    test.assert(put_is("2,5,999999998,1,2,3,4,5", 77, 1, "3,5,999999999,1,2,77,4,5"));
+    return 0;
+}
+
+fn test_put_lost_stops() -> [] int {
+    test.assert(put_is("1,2,999999999,5,6", 7, 1, "0,2,1000000000,5,7"));
+    test.assert(put_is("0,3,1000000001,5,6,7", 1, 1, "1,3,1000000001,1,6,7"));
+    test.assert(put_is("2,3,4000000000,5,6,7", 1, 1, "0,3,4000000000,5,6,1"));
+    return 0;
+}
+
+fn test_put_wrong_byte() -> [] int {
+    test.assert(put_is("1,2,3,8,9", 1000, 0 - 2, "1,2,3,8,9"));
+    test.assert(put_is("0,0,0,0", 0 - 255, 0 - 2, "0,0,0,0"));
+    return 0;
+}
+
+fn test_put_not_good() -> [] int {
+    test.assert(put_is("", 65, 0 - 1, ""));
+    test.assert(put_is("0", 65, 0 - 1, "0"));
+    test.assert(put_is("-1,0,0,0,0,0,0", 65, 0 - 1, "-1,0,0,0,0,0,0"));
+    test.assert(put_is("0,5,0,0,0,0,0", 65, 0 - 1, "0,5,0,0,0,0,0"));
+    test.assert(put_is("0,-1,0,0,0,0,0", 65, 0 - 1, "0,-1,0,0,0,0,0"));
+    test.assert(put_is("1,0,0,0", 65, 0 - 1, "1,0,0,0"));
+    return 0;
+}
+
+fn test_take() -> [] int {
+    test.assert(take_is("3,4,5,255,0,17,254", 254, "0,3,5,255,0,17,254"));
+    test.assert(take_is("0,1,0,0", 0, "0,0,0,0"));
+    return 0;
+}
+
+fn test_take_empty() -> [] int {
+    test.assert(take_is("2,0,7,1,2,3", 0 - 2, "2,0,7,1,2,3"));
+    return 0;
+}
+
+fn test_take_not_good() -> [] int {
+    test.assert(take_is("2,1,0,5,6", 0 - 1, "2,1,0,5,6"));
+    test.assert(take_is("0,3,0,5,6", 0 - 1, "0,3,0,5,6"));
+    test.assert(take_is("0,1,-5,5,6", 0 - 1, "0,1,-5,5,6"));
+    test.assert(take_is("0,1", 0 - 1, "0,1"));
+    return 0;
+}
+
+fn test_take_place_not_a_byte() -> [] int {
+    test.assert(take_is("1,2,0,7,-1", 0, "0,1,0,7,-1"));
+    test.assert(take_is("0,2,3,100000,4", 0, "1,1,3,100000,4"));
+    return 0;
+}
+
+fn test_count() -> [] int {
+    test.assert(count_is("0,0,0,0", 2, 1));
+    test.assert(count_is("0,1,1000000000,9", 1, 1000000000));
+    test.assert(count_is("0,0,3000000000,9,9", 1, 3000000000));
+    return 0;
+}
+
+fn test_count_wrong_which() -> [] int {
+    test.assert(count_is("1,2,7,0,0,0,0,0", 0 - 1, 0 - 2));
+    return 0;
+}
+
+fn test_count_not_good() -> [] int {
+    test.assert(count_is("3,0,0,1,1,1", 2, 0 - 1));
+    test.assert(count_is("0,0,-1,1,1,1", 7, 0 - 1));
+    return 0;
+}
+
+fn test_order_of_the_answers() -> [] int {
+    test.assert(put_is("0,0,0", 256, 0 - 1, "0,0,0"));
+    test.assert(put_is("9,0,0,0", 0 - 7, 0 - 1, "9,0,0,0"));
+    return 0;
+}
+
+fn test_very_large_numbers() -> [] int {
+    test.assert(put_is("9223372036854775807,0,0,1,2", 5, 0 - 1, "9223372036854775807,0,0,1,2"));
+    test.assert(put_is("0,9223372036854775807,0,1,2", 5, 0 - 1, "0,9223372036854775807,0,1,2"));
+    test.assert(put_is("1,2,9223372036854775807,1,2", 5, 1, "0,2,9223372036854775807,1,5"));
+    test.assert(put_is("0,0,0,1,2", 9223372036854775807, 0 - 2, "0,0,0,1,2"));
+    test.assert(put_is("0,0,0,1,2", 0 - 9223372036854775807, 0 - 2, "0,0,0,1,2"));
+    test.assert(take_is("0,1,9223372036854775807,9223372036854775807,2", 0, "1,0,9223372036854775807,9223372036854775807,2"));
+    test.assert(take_is("-9223372036854775807,1,0,1,2", 0 - 1, "-9223372036854775807,1,0,1,2"));
+    test.assert(count_is("0,2,9223372036854775807,1,2", 1, 9223372036854775807));
+    test.assert(count_is("0,0,0,1,2", 9223372036854775807, 0 - 2));
+    return 0;
+}
+
+fn test_one_place() -> [] int {
+    test.assert(put_is("0,0,0,0", 5, 0, "0,1,0,5"));
+    test.assert(put_is("0,1,0,5", 6, 1, "0,1,1,6"));
+    test.assert(take_is("0,1,4,6", 6, "0,0,4,6"));
+    return 0;
+}
+
+fn test_one_queue_through_many_calls() -> [] int {
+    region r {
+        let q = alloc_slice[r](7, 0);
+        test.assert(outq.put(q, 99) == 0);
+        test.assert(outq.take(q) == 99);
+        test.assert(outq.put(q, 183) == 0);
+        test.assert(outq.put(q, 109) == 0);
+        test.assert(outq.put(q, 147) == 0);
+        test.assert(outq.put(q, 108) == 0);
+        test.assert(outq.put(q, 224) == 1);
+        test.assert(same(q, "2,4,1,108,224,109,147"));
+        test.assert(outq.put(q, 98) == 1);
+        test.assert(outq.put(q, 227) == 1);
+        test.assert(outq.take(q) == 108);
+        test.assert(outq.put(q, 241) == 0);
+        test.assert(outq.take(q) == 224);
+        test.assert(outq.put(q, 206) == 0);
+        test.assert(outq.put(q, 32) == 1);
+        test.assert(same(q, "3,4,4,241,206,32,227"));
+        test.assert(outq.put(q, 155) == 1);
+        test.assert(outq.put(q, 168) == 1);
+        test.assert(outq.put(q, 136) == 1);
+        test.assert(outq.put(q, 194) == 1);
+        test.assert(outq.put(q, 39) == 1);
+        test.assert(outq.put(q, 214) == 1);
+        test.assert(outq.put(q, 237) == 1);
+        test.assert(same(q, "2,4,11,214,237,194,39"));
+        test.assert(outq.put(q, 48) == 1);
+        test.assert(outq.count(q, 0) == 4 && outq.count(q, 1) == 12);
+        test.assert(same(q, "3,4,12,214,237,48,39"));
+    }
+    return 0;
+}

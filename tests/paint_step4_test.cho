@@ -1,0 +1,130 @@
+edition 12;
+
+import std.test;
+import paint;
+
+// how many numbers the text "3,-1,20" spells; "" spells none
+fn how_many[&w](text: &w [byte]) -> [] int {
+    if len(text) == 0 {
+        return 0;
+    }
+    var n = 1;
+    var i = 0;
+    while i < len(text) {
+        if int_of(text[i]) == ',' {
+            n = n + 1;
+        }
+        i = i + 1;
+    }
+    return n;
+}
+
+// the number at place k (the first is place 0) of the text "3,-1,20"
+fn num_at[&w](text: &w [byte], k: int) -> [] int {
+    var i = 0;
+    var at = 0;
+    while i < len(text) && at < k {
+        if int_of(text[i]) == ',' {
+            at = at + 1;
+        }
+        i = i + 1;
+    }
+    var neg = false;
+    if i < len(text) && int_of(text[i]) == '-' {
+        neg = true;
+        i = i + 1;
+    }
+    var v = 0;
+    while i < len(text) && int_of(text[i]) != ',' {
+        v = v * 10 + (int_of(text[i]) - '0');
+        i = i + 1;
+    }
+    if neg {
+        return 0 - v;
+    }
+    return v;
+}
+
+// buf's first elements become the numbers the text spells
+fn fill[&b, &w](buf: &!b [int], text: &w [byte]) -> [] int {
+    let n = how_many(text);
+    var i = 0;
+    while i < n {
+        buf[i] = num_at(text, i);
+        i = i + 1;
+    }
+    return n;
+}
+
+// buf is, in whole, the numbers the text spells
+fn same[&b, &w](buf: &b [int], text: &w [byte]) -> [] bool {
+    if len(buf) != how_many(text) {
+        return false;
+    }
+    var i = 0;
+    while i < len(buf) {
+        if buf[i] != num_at(text, i) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// `fit(w, h, cw, ch, m)` with m an array of `mlen` elements, each 555: the answer must
+// be `want` and m, after the call, the numbers of `m_after`.
+fn fit_is[&a](w: int, h: int, cw: int, ch: int, mlen: int, want: int, m_after: &a [byte]) -> [] bool {
+    var ok = false;
+    region r {
+        let m = alloc_slice[r](mlen, 555);
+        let got = paint.fit(w, h, cw, ch, m);
+        ok = got == want && same(m, m_after);
+    }
+    return ok;
+}
+
+fn test_examples_from_the_request() -> [] int {
+    test.assert(fit_is(1920, 1080, 8, 16, 4, 0, "240,67,0,4"));
+    test.assert(fit_is(1024, 768, 8, 16, 4, 0, "128,48,0,0"));
+    test.assert(fit_is(800, 480, 12, 22, 4, 0, "66,21,4,9"));
+    test.assert(fit_is(640, 480, 8, 16, 4, 0, "80,30,0,0"));
+    test.assert(fit_is(3840, 2160, 8, 8, 4, 0, "255,255,900,60"));
+    test.assert(fit_is(2040, 4080, 8, 16, 4, 0, "255,255,0,0"));
+    test.assert(fit_is(16384, 16384, 1, 1, 4, 0, "255,255,8064,8064"));
+    test.assert(fit_is(8, 16, 8, 16, 4, 0, "1,1,0,0"));
+    test.assert(fit_is(15, 31, 8, 16, 4, 0, "1,1,3,7"));
+    test.assert(fit_is(7, 16, 8, 16, 4, 0 - 3, "555,555,555,555"));
+    test.assert(fit_is(8, 15, 8, 16, 4, 0 - 3, "555,555,555,555"));
+    test.assert(fit_is(0, 100, 8, 16, 4, 0 - 2, "555,555,555,555"));
+    test.assert(fit_is(100, 16385, 8, 16, 4, 0 - 2, "555,555,555,555"));
+    test.assert(fit_is(100, 100, 33, 16, 4, 0 - 2, "555,555,555,555"));
+    test.assert(fit_is(1920, 1080, 8, 16, 3, 0 - 1, "555,555,555"));
+    return 0;
+}
+
+fn test_the_cases_beyond_the_examples() -> [] int {
+    // a short array is refused, and that is judged before the sizes
+    test.assert(fit_is(1920, 1080, 8, 16, 1, 0 - 1, "555"));
+    test.assert(fit_is(1920, 1080, 8, 16, 2, 0 - 1, "555,555"));
+    test.assert(fit_is(0, 0, 0, 0, 3, 0 - 1, "555,555,555"));
+    // one cell exactly fills the display
+    test.assert(fit_is(32, 64, 32, 64, 4, 0, "1,1,0,0"));
+    test.assert(fit_is(33, 65, 32, 64, 4, 0, "1,1,0,0"));
+    // one-pixel cells on a display of 100 by 100
+    test.assert(fit_is(100, 100, 1, 1, 4, 0, "100,100,0,0"));
+    // the largest cell on the largest display: 255 columns and rows, and centred
+    test.assert(fit_is(16384, 16384, 32, 64, 4, 0, "255,255,4112,32"));
+    // a single row of the widest cells on a very wide display
+    test.assert(fit_is(16384, 64, 32, 64, 4, 0, "255,1,4112,0"));
+    // a cell too wide or too high for the display is refused, not reduced to fit
+    test.assert(fit_is(10, 100, 12, 16, 4, 0 - 3, "555,555,555,555"));
+    test.assert(fit_is(100, 40, 8, 50, 4, 0 - 3, "555,555,555,555"));
+    // the range checks come before the fit check
+    test.assert(fit_is(20, 100, 33, 16, 4, 0 - 2, "555,555,555,555"));
+    test.assert(fit_is(20, 100, 8, 65, 4, 0 - 2, "555,555,555,555"));
+    test.assert(fit_is(16385, 100, 8, 16, 4, 0 - 2, "555,555,555,555"));
+    test.assert(fit_is(100, 0, 8, 16, 4, 0 - 2, "555,555,555,555"));
+    test.assert(fit_is(100, 100, 0, 16, 4, 0 - 2, "555,555,555,555"));
+    test.assert(fit_is(100, 100, 8, 0, 4, 0 - 2, "555,555,555,555"));
+    return 0;
+}

@@ -1,0 +1,159 @@
+edition 12;
+
+module paint;
+
+// paint.cho -- how many whole cells of text fit a display, and the margins that centre them. A display is w by h
+// pixels and a cell is cw by ch pixels. The grid holds at most 255 columns and 255 rows. Nothing here imports
+// anything or holds a capability, and no function traps on any input.
+
+// Writes the columns, rows, left margin and top margin of the grid into m[0..3]. Answers 0 when written, -1 if m holds
+// fewer than four numbers, -2 if a size or cell is out of range, and -3 if one cell does not fit the display. Nothing
+// is written when it answers -1, -2 or -3.
+pub fn fit[&m](w: int, h: int, cw: int, ch: int, m: &!m [int]) -> [] int {
+    if len(m) < 4 {
+        return 0 - 1;
+    }
+    if w < 1 || w > 16384 || h < 1 || h > 16384 || cw < 1 || cw > 32 || ch < 1 || ch > 64 {
+        return 0 - 2;
+    }
+    if cw > w || ch > h {
+        return 0 - 3;
+    }
+    var cols = w / cw;
+    if cols > 255 {
+        cols = 255;
+    }
+    var rows = h / ch;
+    if rows > 255 {
+        rows = 255;
+    }
+    let left = (w - cols * cw) / 2;
+    let top = (h - rows * ch) / 2;
+    m[0] = cols;
+    m[1] = rows;
+    m[2] = left;
+    m[3] = top;
+    return 0;
+}
+
+pub fn pixel(r: int, g: int, b: int, depth: int, order: int) -> [] int {
+    if depth != 32 && depth != 16 {
+        return 0 - 1;
+    }
+    if order != 0 && order != 1 {
+        return 0 - 2;
+    }
+    if r < 0 || r > 255 || g < 0 || g > 255 || b < 0 || b > 255 {
+        return 0 - 3;
+    }
+    if depth == 32 {
+        if order == 0 {
+            return 4278190080 + r * 65536 + g * 256 + b;
+        }
+        return 4278190080 + b * 65536 + g * 256 + r;
+    }
+    if order == 0 {
+        return r / 8 * 2048 + g / 4 * 32 + b / 8;
+    }
+    return b / 8 * 2048 + g / 4 * 32 + r / 8;
+}
+
+pub fn cell_at(col: int, row: int, left: int, top: int, cw: int, ch: int, pitch: int, depth: int) -> [] int {
+    if depth != 32 && depth != 16 {
+        return 0 - 1;
+    }
+    if col < 0 || col > 254 || row < 0 || row > 254 || left < 0 || left > 16384 || top < 0 || top > 16384 || cw < 1 || cw > 32 || ch < 1 || ch > 64 || pitch < 1 || pitch > 65536 {
+        return 0 - 2;
+    }
+    let bpp = depth / 8;
+    if (left + col * cw + cw) * bpp > pitch {
+        return 0 - 3;
+    }
+    return (top + row * ch) * pitch + (left + col * cw) * bpp;
+}
+
+pub fn glyph_row[&f](font: &f [byte], cw: int, ch: int, c: int, y: int) -> [] int {
+    if cw < 1 || cw > 32 || ch < 1 || ch > 64 {
+        return 0 - 1;
+    }
+    if c < 32 || c > 127 {
+        return 0 - 2;
+    }
+    if y < 0 || y >= ch {
+        return 0 - 3;
+    }
+    let rb = (cw + 7) / 8;
+    if len(font) < 96 * ch * rb {
+        return 0 - 4;
+    }
+    let base = ((c - 32) * ch + y) * rb;
+    var bits = 0;
+    var k = 0;
+    while k < rb {
+        bits = bits * 256 + int_of(font[base + k]);
+        k = k + 1;
+    }
+    return bits;
+}
+
+pub fn row_words[&o](bits: int, cw: int, fg: int, bg: int, out: &!o [int]) -> [] int {
+    if cw < 1 || cw > 32 {
+        return 0 - 1;
+    }
+    if len(out) < cw {
+        return 0 - 2;
+    }
+    let rb = (cw + 7) / 8;
+    var limit = 1;
+    var i = 0;
+    while i < rb {
+        limit = limit * 256;
+        i = i + 1;
+    }
+    if bits < 0 || bits >= limit {
+        return 0 - 3;
+    }
+    var x = 0;
+    while x < cw {
+        let shift = 8 * rb - 1 - x;
+        var p = 1;
+        var s = 0;
+        while s < shift {
+            p = p * 2;
+            s = s + 1;
+        }
+        if bits / p % 2 == 1 {
+            out[x] = fg;
+        } else {
+            out[x] = bg;
+        }
+        x = x + 1;
+    }
+    return cw;
+}
+
+pub fn scroll_plan[&m](cols: int, rows: int, left: int, top: int, cw: int, ch: int, pitch: int, depth: int, m: &!m [int]) -> [] int {
+    if len(m) < 9 {
+        return 0 - 1;
+    }
+    if depth != 32 && depth != 16 {
+        return 0 - 2;
+    }
+    if cols < 1 || cols > 255 || rows < 1 || rows > 255 || left < 0 || left > 16384 || top < 0 || top > 16384 || cw < 1 || cw > 32 || ch < 1 || ch > 64 || pitch < 1 || pitch > 65536 {
+        return 0 - 3;
+    }
+    let bpp = depth / 8;
+    if (left + cols * cw) * bpp > pitch {
+        return 0 - 4;
+    }
+    m[0] = top * pitch + left * bpp;
+    m[1] = (top + ch) * pitch + left * bpp;
+    m[2] = cols * cw * bpp;
+    m[3] = (rows - 1) * ch;
+    m[4] = pitch;
+    m[5] = (top + (rows - 1) * ch) * pitch + left * bpp;
+    m[6] = ch;
+    m[7] = cols * cw;
+    m[8] = (top + rows * ch - 1) * pitch + (left + cols * cw) * bpp;
+    return 0;
+}

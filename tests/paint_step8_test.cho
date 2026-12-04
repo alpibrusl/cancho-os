@@ -1,0 +1,120 @@
+edition 12;
+
+import std.test;
+import paint;
+
+// how many numbers the text "3,-1,20" spells; "" spells none
+fn how_many[&w](text: &w [byte]) -> [] int {
+    if len(text) == 0 {
+        return 0;
+    }
+    var n = 1;
+    var i = 0;
+    while i < len(text) {
+        if int_of(text[i]) == ',' {
+            n = n + 1;
+        }
+        i = i + 1;
+    }
+    return n;
+}
+
+// the number at place k (the first is place 0) of the text "3,-1,20"
+fn num_at[&w](text: &w [byte], k: int) -> [] int {
+    var i = 0;
+    var at = 0;
+    while i < len(text) && at < k {
+        if int_of(text[i]) == ',' {
+            at = at + 1;
+        }
+        i = i + 1;
+    }
+    var neg = false;
+    if i < len(text) && int_of(text[i]) == '-' {
+        neg = true;
+        i = i + 1;
+    }
+    var v = 0;
+    while i < len(text) && int_of(text[i]) != ',' {
+        v = v * 10 + (int_of(text[i]) - '0');
+        i = i + 1;
+    }
+    if neg {
+        return 0 - v;
+    }
+    return v;
+}
+
+// buf's first elements become the numbers the text spells
+fn fill[&b, &w](buf: &!b [int], text: &w [byte]) -> [] int {
+    let n = how_many(text);
+    var i = 0;
+    while i < n {
+        buf[i] = num_at(text, i);
+        i = i + 1;
+    }
+    return n;
+}
+
+// buf is, in whole, the numbers the text spells
+fn same[&b, &w](buf: &b [int], text: &w [byte]) -> [] bool {
+    if len(buf) != how_many(text) {
+        return false;
+    }
+    var i = 0;
+    while i < len(buf) {
+        if buf[i] != num_at(text, i) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// `scroll_plan(cols, rows, left, top, cw, ch, pitch, depth, m)` with m an array of
+// `mlen` elements, each 555: the answer must be `want` and m, after the call, the
+// numbers of `m_after`.
+fn plan_is[&a](cols: int, rows: int, left: int, top: int, cw: int, ch: int, pitch: int, depth: int, mlen: int, want: int, m_after: &a [byte]) -> [] bool {
+    var ok = false;
+    region r {
+        let m = alloc_slice[r](mlen, 555);
+        let got = paint.scroll_plan(cols, rows, left, top, cw, ch, pitch, depth, m);
+        ok = got == want && same(m, m_after);
+    }
+    return ok;
+}
+
+fn test_examples_from_the_request() -> [] int {
+    test.assert(plan_is(240, 67, 0, 4, 8, 16, 7680, 32, 9, 0, "30720,153600,7680,1056,7680,8140800,16,1920,8263680"));
+    test.assert(plan_is(100, 30, 0, 0, 8, 16, 3200, 32, 9, 0, "0,51200,3200,464,3200,1484800,16,800,1536000"));
+    test.assert(plan_is(66, 21, 4, 9, 12, 22, 1600, 16, 9, 0, "14408,49608,1584,440,1600,718408,22,792,753592"));
+    test.assert(plan_is(80, 25, 0, 0, 8, 16, 1280, 16, 9, 0, "0,20480,1280,384,1280,491520,16,640,512000"));
+    test.assert(plan_is(100, 1, 0, 0, 8, 16, 3200, 32, 9, 0, "0,51200,3200,0,3200,0,16,800,51200"));
+    test.assert(plan_is(40, 1, 5, 7, 9, 18, 2000, 16, 9, 0, "14010,50010,720,0,2000,14010,18,360,48730"));
+    test.assert(plan_is(100, 30, 0, 0, 8, 16, 3199, 32, 9, 0 - 4, "555,555,555,555,555,555,555,555,555"));
+    test.assert(plan_is(100, 30, 1, 0, 8, 16, 3200, 32, 9, 0 - 4, "555,555,555,555,555,555,555,555,555"));
+    test.assert(plan_is(255, 255, 0, 16384, 32, 64, 65536, 32, 9, 0, "1073741824,1077936128,32640,16256,65536,2139095040,64,8160,2143256448"));
+    test.assert(plan_is(100, 30, 0, 0, 8, 16, 3200, 24, 9, 0 - 2, "555,555,555,555,555,555,555,555,555"));
+    test.assert(plan_is(100, 30, 0, 0, 8, 16, 3200, 8, 9, 0 - 2, "555,555,555,555,555,555,555,555,555"));
+    test.assert(plan_is(0, 10, 10, 10, 8, 16, 7680, 32, 9, 0 - 3, "555,555,555,555,555,555,555,555,555"));
+    test.assert(plan_is(10, 256, 10, 10, 8, 16, 7680, 32, 9, 0 - 3, "555,555,555,555,555,555,555,555,555"));
+    test.assert(plan_is(10, 10, 10, 16385, 8, 16, 7680, 32, 9, 0 - 3, "555,555,555,555,555,555,555,555,555"));
+    test.assert(plan_is(10, 10, 10, 10, 8, 0, 7680, 32, 9, 0 - 3, "555,555,555,555,555,555,555,555,555"));
+    test.assert(plan_is(10, 10, 10, 10, 8, 16, 65537, 32, 9, 0 - 3, "555,555,555,555,555,555,555,555,555"));
+    test.assert(plan_is(100, 30, 0, 0, 8, 16, 3200, 32, 8, 0 - 1, "555,555,555,555,555,555,555,555"));
+    return 0;
+}
+
+fn test_the_cases_beyond_the_examples() -> [] int {
+    // a single cell at one byte a pixel... four bytes a pixel, filling the whole line exactly
+    test.assert(plan_is(1, 1, 0, 0, 1, 1, 4, 32, 9, 0, "0,4,4,0,4,0,1,1,4"));
+    // the grid's right edge may sit exactly at the end of the line
+    test.assert(plan_is(4, 2, 0, 0, 8, 16, 128, 32, 9, 0, "0,2048,128,16,128,2048,16,32,4096"));
+    // and one byte past it is refused
+    test.assert(plan_is(4, 2, 0, 0, 8, 16, 127, 32, 9, 0 - 4, "555,555,555,555,555,555,555,555,555"));
+    // a short array is refused before the depth is judged
+    test.assert(plan_is(100, 30, 0, 0, 8, 16, 3200, 24, 8, 0 - 1, "555,555,555,555,555,555,555,555"));
+    // elements after the ninth are never written
+    test.assert(plan_is(1, 1, 0, 0, 1, 1, 4, 32, 10, 0, "0,4,4,0,4,0,1,1,4,555"));
+    return 0;
+}

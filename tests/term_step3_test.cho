@@ -1,0 +1,80 @@
+edition 12;
+
+import std.test;
+import term;
+
+fn nib(c: int) -> [] int {
+    if c >= 97 {
+        return c - 87;
+    }
+    return c - 48;
+}
+
+// buf's first bytes become the bytes `hex` spells (lower-case hex)
+fn unhex[&b, &w](buf: &!b [byte], hex: &w [byte]) -> [] int {
+    var i = 0;
+    while i * 2 < len(hex) {
+        buf[i] = byte_of(nib(int_of(hex[2 * i])) * 16 + nib(int_of(hex[2 * i + 1])));
+        i = i + 1;
+    }
+    return i;
+}
+
+// buf is, in whole, the bytes `hex` spells
+fn same_hex[&b, &w](buf: &b [byte], hex: &w [byte]) -> [] bool {
+    if len(hex) != len(buf) * 2 {
+        return false;
+    }
+    var i = 0;
+    while i < len(buf) {
+        if int_of(buf[i]) != nib(int_of(hex[2 * i])) * 16 + nib(int_of(hex[2 * i + 1])) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// `up(g, cols, rows)` on an array that holds the bytes `before` spells: the answer must
+// be `want` and the array, after the call, the bytes `after` spells.
+fn up_is[&a, &c](before: &a [byte], cols: int, rows: int, want: int, after: &c [byte]) -> [] bool {
+    var ok = false;
+    region r {
+        let g = alloc_slice[r](len(before) / 2, byte_of(0));
+        unhex(g, before);
+        let got = term.up(g, cols, rows);
+        ok = got == want && same_hex(g, after);
+    }
+    return ok;
+}
+
+fn test_examples_from_the_request() -> [] int {
+    test.assert(up_is("616263646566", 3, 2, 0, "646566202020"));
+    test.assert(up_is("616263646566", 2, 3, 0, "636465662020"));
+    test.assert(up_is("107a632f84cb50d1f22d8310", 4, 3, 0, "84cb50d1f22d831020202020"));
+    test.assert(up_is("61626364", 4, 1, 0, "20202020"));
+    test.assert(up_is("00", 1, 1, 0, "20"));
+    test.assert(up_is("61626364", 1, 4, 0, "62636420"));
+    test.assert(up_is("61626364656658595a", 3, 2, 0, "64656620202058595a"));
+    test.assert(up_is("2767ea51a2", 1, 1, 0, "2067ea51a2"));
+    test.assert(up_is("6162636465", 3, 2, 0 - 2, "6162636465"));
+    test.assert(up_is("", 1, 1, 0 - 2, ""));
+    test.assert(up_is("63159a", 2, 2, 0 - 2, "63159a"));
+    test.assert(up_is("616263646566", 0, 2, 0 - 1, "616263646566"));
+    test.assert(up_is("616263646566", 3, 0, 0 - 1, "616263646566"));
+    test.assert(up_is("616263646566", 1, 256, 0 - 1, "616263646566"));
+    test.assert(up_is("616263646566", 0 - 3, 2, 0 - 1, "616263646566"));
+    return 0;
+}
+
+fn test_bytes_past_the_grid_are_not_written() -> [] int {
+    // a 2 by 2 grid inside a 5 byte array: the fifth byte is left alone
+    test.assert(up_is("6162636465", 2, 2, 0, "6364202065"));
+    // a one column grid of two rows
+    test.assert(up_is("6162", 1, 2, 0, "6220"));
+    // one row of three columns becomes spaces
+    test.assert(up_is("616263", 3, 1, 0, "202020"));
+    // a grid longer than the array is refused, and nothing moves
+    test.assert(up_is("616263", 2, 2, 0 - 2, "616263"));
+    return 0;
+}

@@ -1,0 +1,166 @@
+edition 12;
+
+import std.test;
+import paint;
+
+// Held-out examples of screen step 8, made by oracle.py. The builder never sees this file.
+
+// how many numbers the text "3,-1,20" spells; "" spells none
+fn how_many[&w](text: &w [byte]) -> [] int {
+    if len(text) == 0 {
+        return 0;
+    }
+    var n = 1;
+    var i = 0;
+    while i < len(text) {
+        if int_of(text[i]) == ',' {
+            n = n + 1;
+        }
+        i = i + 1;
+    }
+    return n;
+}
+
+// the number at place k (the first is place 0) of the text "3,-1,20"
+fn num_at[&w](text: &w [byte], k: int) -> [] int {
+    var i = 0;
+    var at = 0;
+    while i < len(text) && at < k {
+        if int_of(text[i]) == ',' {
+            at = at + 1;
+        }
+        i = i + 1;
+    }
+    var neg = false;
+    if i < len(text) && int_of(text[i]) == '-' {
+        neg = true;
+        i = i + 1;
+    }
+    var v = 0;
+    while i < len(text) && int_of(text[i]) != ',' {
+        v = v * 10 + (int_of(text[i]) - '0');
+        i = i + 1;
+    }
+    if neg {
+        return 0 - v;
+    }
+    return v;
+}
+
+// buf's first elements become the numbers the text spells
+fn fill[&b, &w](buf: &!b [int], text: &w [byte]) -> [] int {
+    let n = how_many(text);
+    var i = 0;
+    while i < n {
+        buf[i] = num_at(text, i);
+        i = i + 1;
+    }
+    return n;
+}
+
+// buf is, in whole, the numbers the text spells
+fn same[&b, &w](buf: &b [int], text: &w [byte]) -> [] bool {
+    if len(buf) != how_many(text) {
+        return false;
+    }
+    var i = 0;
+    while i < len(buf) {
+        if buf[i] != num_at(text, i) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// `scroll_plan(cols, rows, left, top, cw, ch, pitch, depth, m)` with m an array of
+// `mlen` elements, each 555: the answer must be `want` and m, after the call, the
+// numbers of `m_after`.
+fn plan_is[&a](cols: int, rows: int, left: int, top: int, cw: int, ch: int, pitch: int, depth: int, mlen: int, want: int, m_after: &a [byte]) -> [] bool {
+    var ok = false;
+    region r {
+        let m = alloc_slice[r](mlen, 555);
+        let got = paint.scroll_plan(cols, rows, left, top, cw, ch, pitch, depth, m);
+        ok = got == want && same(m, m_after);
+    }
+    return ok;
+}
+
+fn test_plan() -> [] int {
+    test.assert(plan_is(80, 25, 192, 184, 8, 16, 4096, 32, 9, 0, "754432,819968,2560,384,4096,2327296,16,640,2391296"));
+    test.assert(plan_is(93, 32, 18, 44, 15, 34, 5824, 32, 9, 0, "256328,454344,5580,1054,5824,6394824,34,1395,6592596"));
+    test.assert(plan_is(109, 36, 15, 8, 16, 37, 7096, 32, 9, 0, "56828,319380,6976,1295,7096,9246148,37,1744,9508580"));
+    test.assert(plan_is(55, 68, 2, 34, 26, 54, 5736, 32, 9, 0, "195032,504776,5720,3618,5736,20947880,54,1430,21257608"));
+    test.assert(plan_is(19, 72, 43, 21, 22, 46, 2016, 32, 9, 0, "42508,135244,1672,3266,2016,6626764,46,418,6719156"));
+    test.assert(plan_is(101, 3, 15, 29, 30, 45, 12340, 32, 9, 0, "357920,913220,12120,90,12340,1468520,45,3030,2023600"));
+    test.assert(plan_is(29, 23, 48, 65, 32, 64, 2048, 16, 9, 0, "133216,264288,1856,1408,2048,3016800,64,928,3147680"));
+    test.assert(plan_is(21, 67, 37, 24, 14, 32, 1572, 32, 9, 0, "37876,88180,1176,2112,1572,3357940,32,294,3407848"));
+    return 0;
+}
+
+fn test_one_row() -> [] int {
+    test.assert(plan_is(1, 1, 0, 0, 1, 1, 4, 32, 9, 0, "0,4,4,0,4,0,1,1,4"));
+    test.assert(plan_is(1, 1, 0, 0, 1, 1, 2, 16, 9, 0, "0,2,2,0,2,0,1,1,2"));
+    return 0;
+}
+
+fn test_right_edge() -> [] int {
+    test.assert(plan_is(100, 30, 1, 0, 8, 16, 3204, 32, 9, 0, "4,51268,3200,464,3204,1486660,16,800,1537920"));
+    test.assert(plan_is(100, 30, 0, 0, 8, 16, 1600, 16, 9, 0, "0,25600,1600,464,1600,742400,16,800,768000"));
+    test.assert(plan_is(100, 30, 0, 0, 8, 16, 1599, 16, 9, 0 - 4, "555,555,555,555,555,555,555,555,555"));
+    test.assert(plan_is(1, 1, 16384, 0, 1, 1, 65536, 32, 9, 0 - 4, "555,555,555,555,555,555,555,555,555"));
+    return 0;
+}
+
+fn test_ends_of_the_ranges() -> [] int {
+    test.assert(plan_is(255, 255, 8192, 16384, 32, 64, 65536, 16, 9, 0, "1073758208,1077952512,16320,16256,65536,2139111424,64,8160,2143256512"));
+    test.assert(plan_is(1, 255, 16383, 16384, 1, 64, 65536, 32, 9, 0, "1073807356,1078001660,4,16256,65536,2139160572,64,1,2143289344"));
+    test.assert(plan_is(255, 1, 0, 0, 1, 1, 65536, 32, 9, 0, "0,65536,1020,0,65536,0,1,255,1020"));
+    return 0;
+}
+
+fn test_wrong_depth() -> [] int {
+    test.assert(plan_is(100, 30, 0, 0, 8, 16, 3200, 0, 9, 0 - 2, "555,555,555,555,555,555,555,555,555"));
+    return 0;
+}
+
+fn test_wrong_number() -> [] int {
+    test.assert(plan_is(256, 10, 10, 10, 8, 16, 7680, 32, 9, 0 - 3, "555,555,555,555,555,555,555,555,555"));
+    test.assert(plan_is(10, 0, 10, 10, 8, 16, 7680, 32, 9, 0 - 3, "555,555,555,555,555,555,555,555,555"));
+    test.assert(plan_is(10, 10, 0 - 1, 10, 8, 16, 7680, 32, 9, 0 - 3, "555,555,555,555,555,555,555,555,555"));
+    test.assert(plan_is(10, 10, 16385, 10, 8, 16, 7680, 32, 9, 0 - 3, "555,555,555,555,555,555,555,555,555"));
+    test.assert(plan_is(10, 10, 10, 0 - 1, 8, 16, 7680, 32, 9, 0 - 3, "555,555,555,555,555,555,555,555,555"));
+    test.assert(plan_is(10, 10, 10, 10, 0, 16, 7680, 32, 9, 0 - 3, "555,555,555,555,555,555,555,555,555"));
+    test.assert(plan_is(10, 10, 10, 10, 33, 16, 7680, 32, 9, 0 - 3, "555,555,555,555,555,555,555,555,555"));
+    test.assert(plan_is(10, 10, 10, 10, 8, 65, 7680, 32, 9, 0 - 3, "555,555,555,555,555,555,555,555,555"));
+    test.assert(plan_is(10, 10, 10, 10, 8, 16, 0, 32, 9, 0 - 3, "555,555,555,555,555,555,555,555,555"));
+    return 0;
+}
+
+fn test_array_too_short() -> [] int {
+    test.assert(plan_is(100, 30, 0, 0, 8, 16, 3200, 32, 0, 0 - 1, ""));
+    return 0;
+}
+
+fn test_order_of_the_answers() -> [] int {
+    test.assert(plan_is(0, 0, 0, 0, 0, 0, 0, 24, 8, 0 - 1, "555,555,555,555,555,555,555,555"));
+    test.assert(plan_is(0, 30, 0, 0, 8, 16, 3200, 24, 9, 0 - 2, "555,555,555,555,555,555,555,555,555"));
+    test.assert(plan_is(100, 30, 0, 0, 33, 16, 8, 32, 9, 0 - 3, "555,555,555,555,555,555,555,555,555"));
+    return 0;
+}
+
+fn test_longer_array() -> [] int {
+    test.assert(plan_is(100, 30, 0, 0, 8, 16, 3200, 32, 12, 0, "0,51200,3200,464,3200,1484800,16,800,1536000,555,555,555"));
+    test.assert(plan_is(100, 30, 0, 0, 8, 16, 3199, 32, 12, 0 - 4, "555,555,555,555,555,555,555,555,555,555,555,555"));
+    return 0;
+}
+
+fn test_very_large_numbers() -> [] int {
+    test.assert(plan_is(9223372036854775807, 30, 0, 0, 8, 16, 3200, 32, 9, 0 - 3, "555,555,555,555,555,555,555,555,555"));
+    test.assert(plan_is(100, 9223372036854775807, 0, 0, 8, 16, 3200, 32, 9, 0 - 3, "555,555,555,555,555,555,555,555,555"));
+    test.assert(plan_is(100, 30, 9223372036854775807, 9223372036854775807, 8, 16, 3200, 16, 9, 0 - 3, "555,555,555,555,555,555,555,555,555"));
+    test.assert(plan_is(100, 30, 0, 0, 9223372036854775807, 9223372036854775807, 3200, 16, 9, 0 - 3, "555,555,555,555,555,555,555,555,555"));
+    test.assert(plan_is(100, 30, 0, 0, 8, 16, 9223372036854775807, 32, 9, 0 - 3, "555,555,555,555,555,555,555,555,555"));
+    test.assert(plan_is(100, 30, 0, 0, 8, 16, 3200, 0 - 9223372036854775807, 9, 0 - 2, "555,555,555,555,555,555,555,555,555"));
+    return 0;
+}
