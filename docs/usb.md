@@ -689,3 +689,100 @@ nothing plugged in, eight ports that say `empty`. The host tests are `tests/xhci
 - The LLVM backend was run in QEMU; the board ran the native one.
 - QEMU's Pi 4 has no bridge: `usb` there faults, as `net eth` does.
 
+
+## Endpoints, and a controller that stays: the design before the code (2026-12-04)
+
+> Nothing here is built. It is what the arms' serial line (#95) and the keyboard ([`keyboard.md`](keyboard.md),
+> PR 170) both stand on, and neither of them: no key is decoded here and no servo packet is made here. The
+> keyboard design asks for it as requests S0 to S5 (its section 4); this section answers them, and its two
+> questions. Facts are marked as before: **header** (Linux 6.6's `xhci.h`, read as a description), **measured**,
+> **from memory**.
+
+### What is missing today
+
+`usb` resets the controller, names what is plugged in, and forgets: nothing is kept, no device but a hub is
+configured, and endpoint 0 is the only endpoint. A keyboard's reports come on an interrupt endpoint; a serial
+adapter's bytes go and come on two bulk endpoints.
+
+### What is built here
+
+1. **The controller is left running and what `usb` found is kept** (S0). The state of a run (the rings' places,
+   each slot's device) is written into two pages of the region the controller already has, so no word of the
+   kernel's own state is needed and `kernel.cho` grows by no line. A later command reads it back. `usb` itself
+   still starts over: reset, name, keep.
+2. **A device's configuration, whole** (S1): 9 bytes for the length, then all of it, copied into the caller's
+   slice (1,024 bytes at most).
+3. **Configure and open** (S2), one request: `SET_CONFIGURATION`, then Configure Endpoint (command 12) with one
+   endpoint coming in (interrupt or bulk) and, when asked, one bulk endpoint going out. An endpoint's context:
+   its type in bits 5:3 of the second word (2 bulk out, 6 bulk in, 7 interrupt in), three tries, its packet
+   size, its ring, and for an interrupt endpoint its interval in bits 23:16 of the first word (**header**). The
+   interval is a power of two of 125 µs: a high-speed descriptor's value less one; a full- or low-speed one's
+   milliseconds turned to that scale, between 3 and 10 (**from memory**, xHCI 6.2.3.6; the keyboard design's H3
+   says the same and one of the two will go). The slot's context is given the highest endpoint's number.
+4. **A control request with no data, or with up to 8 bytes out** (S3). Their first question: a data stage going
+   out does not exist today; it is built here (the bytes are put in the data page before the three TRBs).
+   A stall is an answer and is said; the endpoint is then put right (Reset Endpoint, command 14, and Set TR
+   Dequeue Pointer, command 16) so the next request is heard (**header**; **from memory** that a control
+   endpoint needs both).
+5. **What came in, if anything did** (S4): never waits. One transfer (a Normal TRB, type 1, with "interrupt on
+   short packet") is kept asked on the endpoint's ring; when its event has come the bytes are copied to the
+   caller's slice, the count is what was asked less what the event says was left, and another is asked.
+6. **Bytes out** on the bulk endpoint, waited for a stated time, and **bytes in waited for** a stated time (the
+   same as 5 with a wait): what a serial line needs.
+7. **Every event goes to its own box.** Today an event that is not the one waited for is dropped. With two
+   devices asked at once that loses a report. Each transfer event is put in the box of its slot and endpoint
+   (endpoint 0, in, out); whoever waits looks in its box.
+
+Their second question: `usb.cho` walks no descriptor (a hub's port count is one byte at a fixed place), so
+`usb_desc` repeats nothing and stays. The serial side needs one small walk of its own (the first bulk endpoint
+each way), in `src/usb_cfg.cho`, pure.
+
+**Gone** (S5) is not built: a device unplugged behind a hub answers with the controller's error (a transaction
+error), not with "gone". A `usb` says what is there now.
+
+### Two commands to show it, neither a feature
+
+- **`usb read <place> [seconds]`**: the device at `<place>` (as `usb` prints it: `1.4`) is configured, its first
+  interrupt endpoint coming in is opened, and each thing that comes is printed as bytes for that long (5 s
+  unless said). A keyboard prints 8 bytes a key change. It decodes nothing.
+- **`usb ping <place> <id>`**: for a serial adapter (class 02, CDC): its line set to 1,000,000 bits a second, 8
+  bits, no parity (`SET_LINE_CODING`, **from memory**, CDC PSTN 6.3.10), its two bulk endpoints opened, **one ping
+  packet** for that servo sent (`feetech.ping`, the six bytes `servo scan` already sends on the other bus), and
+  what comes back in 100 ms printed as bytes. **A ping moves nothing and writes nothing to a servo.** No other
+  packet can be typed: the command takes an id, not bytes.
+
+### Memory
+
+Of the region's 64 pages the controller's own take 5 and the Pi 4's scratchpad 31. Of the 28 left: 2 for the
+kept state, 1 input context, 1 data page; then pages are handed out as asked: 2 a device (its context,
+endpoint 0's ring) and 1 for each further endpoint's ring. The board today: 8 devices (16), a keyboard's
+endpoint (1), two adapters' two each (4): 21 of 24. **Twelve devices** at most now, not thirteen. When the pages
+are out it is said and the device or endpoint is not opened.
+
+### What changes in this repository
+
+- `src/xhci_ctx.cho`, `src/xhci_trb.cho`: an endpoint's context, its number and interval; the Normal TRB and
+  the two commands that put a stalled endpoint right. `src/usb_cfg.cho` (new, pure): the first endpoint of a
+  kind in a configuration. Host tests against `tests/usb/oracle.py`.
+- `src/usb.cho`: the kept state, the boxes, the data stage out.
+- `src/usb_dev.cho` (new): the requests above as functions a class driver calls, and the two commands.
+- `src/kernel.cho`: one line changed (the `usb` line passes the rest of what was typed), none added.
+- Authority: nothing new.
+
+### Shown in QEMU before the board
+
+A keyboard's reports, with keys pressed through QEMU's monitor; a serial device's bytes out, into a file QEMU
+writes. The board then: the keyboard's reports with a person pressing keys, and a ping down each adapter.
+
+### Not in it
+
+A key decoded or typed at the console (PR 170); `servo scan` over USB (#95: it needs the bus's timing and the
+echo of a half-duplex line looked at); isochronous anything (a camera); interrupts; unplugging seen as it
+happens; two endpoints coming in on one device; streams.
+
+### For the owner
+
+1. **A ping is sent down a real adapter** by `usb ping`. It is the packet `servo scan` sends today and it cannot
+   move a servo; nothing else can be sent from the console.
+2. **Twelve devices**, and pages for about eight endpoints, is what the region holds. More needs the region to
+   grow again.
