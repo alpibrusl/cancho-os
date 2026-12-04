@@ -560,6 +560,23 @@ takes the block refuses with -1, nothing changed, when `at < 0` or `at > len(d) 
 
 A seam answer is the number `usb_dev` gave: 0 or more, -1, -2, -3, -10, -14, -16, or any other below -10.
 
+**Settled after the Cut's questions (2026-12-05); the functions' texts below say the same.**
+1. *A block not inside the slice* answers -1 from every function that takes the block, K6, K9 and K10
+   included; their "else 0" is for a block that is inside. K14 alone answers 0, as it says.
+2. *An answer above 0* to action 1, 2, 3 or 5 is as 0 (the layer says "0 or more"). For action 5, -10 **is**
+   an error and is counted, as meant: a keyboard that leaves a request unanswered for a second is failing, and
+   a good report puts the count back to 0.
+3. *Action 5 that loses or ends the keyboard* leaves the state 1 or 6 and word 10 the answer, in both cases, as
+   K8 does. The state after not being 5 is the machine part's sign to call `typed.gone`.
+4. *On reaching state 5* flag 1 is set when `lamps` is 1..7 and **cleared** otherwise (0, or outside 0..7).
+5. *The first poll is always due*: on reaching state 5 word 9 becomes -1, which no `now` equals. (`begin`
+   still leaves it 0; it is not read before state 5.)
+
+Three functions that are not public, named so that two steps agree on them: `inside(d, at)`, true when
+`at >= 0` and `at <= len(d) - 16`, the one judge of the block's place; `lose(d, at, got)`, K8's "lost" (words
+1..8 become 0, word 10 `got`, the state 1); `fault(d, at, got)`, K8's "an error" (word 8 one more; at 3 the
+state 6 and word 10 `got`), answering whether it ended. `received` and `answered` both call the last two.
+
 **K1.** `pub fn room() -> [] int`: 118 (102 and 16). `pub fn most() -> [] int`: 4, the receives of one poll.
 
 **K2.** `pub fn begin[&d](d: &!d [int], at: int) -> [] int`: words 0..11 become 0, words 12..15 become 1, 0,
@@ -581,20 +598,23 @@ or `kb` below 0: answers 0 (the next slot); `len(m) < 5`: -4; any of `m[0]` outs
 become `slot`, `m[0]`..`m[4]`, the state 2, answers 1 (taken: stop asking).
 
 **K6.** `pub fn next[&d](d: &d [int], at: int) -> [] int`: what the machine part does now. State 2: 1 (open);
-3: 2 (ask idle); 4: 3 (ask the boot protocol); 5: 4 (read); 0, 1, 6 or any other number: 0 (nothing).
+3: 2 (ask idle); 4: 3 (ask the boot protocol); 5: 4 (read); 0, 1, 6 or any other number: 0 (nothing). A block not inside the slice: -1.
 
 **K7.** `pub fn answered[&d](d: &!d [int], at: int, action: int, answer: int, lamps: int) -> [] int`: the
 layer's answer to action 1, 2, 3, or 5 (the lamps' request). Refused with -2, nothing changed, unless `action`
 is `next`'s answer and 1..3, or is 5 with the state 5 and flag 1 set. Then:
+An answer above 0 is taken as 0 in all four.
 1 (open): 0 makes the state 3; anything else the state 6 and word 10 the answer.
 2 (idle): 0 makes the state 4; -16 the state 4 and flag 4 (**a stall of SET_IDLE is not a failure**: fact 6);
 anything else state 6 and word 10.
 3 (protocol): 0 makes the state 5; -16 the state 5 and flag 8 (reports are read all the same; the flag is shown,
-and H6 takes any 8 bytes without harm); anything else state 6 and word 10. On reaching 5: word 8 becomes 0, and
-flag 1 is set when `lamps` is 1..7 (a keyboard found again is told the locks the console still has).
-5 (lamps): flag 1 is cleared whatever came. 0: no more. -16: flag 2 (never asked again: fact 7). -1 or -2: as
-K8's "lost". Any other: as K8's "an error".
-Answers the state after.
+and H6 takes any 8 bytes without harm); anything else state 6 and word 10. On reaching 5: word 8 becomes 0, word
+9 becomes -1 (the first poll is due), and flag 1 is set when `lamps` is 1..7 (a keyboard found again is told
+the locks the console still has) and cleared otherwise.
+5 (lamps): flag 1 is cleared whatever came. 0: no more. -16: flag 2 (never asked again: fact 7). -1 or -2: `lose`, as
+K8's "lost". Any other below 0, -10 included: `fault`, as K8's "an error". Word 10 is the answer when either
+leaves the state 1 or 6.
+Answers the state after; when that is not 5 after action 5, the machine part calls `typed.gone`.
 
 **K8.** `pub fn received[&d](d: &!d [int], at: int, got: int) -> [] int`: one `receive` judged. State not 5: -2.
 `got` above 0: word 8 becomes 0, word 11 one more; answers 1 (feed it, and receive again). 0 or -10: answers 0
@@ -604,12 +624,12 @@ at 3 the state becomes 6 and word 10 `got`, answers 2; below 3 answers 0. An ans
 calls `typed.gone`.
 
 **K9.** `pub fn due[&d](d: &!d [int], at: int, now: int) -> [] int`: 1 when the state is 5, `now` is 0..2^62
-and `now` is not word 9; word 9 then becomes `now`. Else 0. So a poll is once a millisecond at most, and a
+and `now` is not word 9; word 9 then becomes `now`. Else 0 (and -1 for a block not inside the slice). So a poll is once a millisecond at most, and a
 driver that is not reading costs one comparison.
 
 **K10.** `pub fn lamps[&d](d: &!d [int], at: int, changed: int) -> [] int`: when the state is 5, `changed` is 1
-and flag 2 is clear, flag 1 is set. Answers 1 when the state is 5 and flag 1 is set, else 0. Called with 0 it
-only asks.
+and flag 2 is clear, flag 1 is set. Answers 1 when the state is 5 and flag 1 is set, else 0 (and -1 for a block not inside the slice). Called
+with 0 it only asks.
 
 **K11.** `pub fn setup[&b, &o](b: &b [byte], out: &!o [int]) -> [] int`: 8 setup bytes as `request`'s five
 numbers: `out[0]` byte 0, `out[1]` byte 1, `out[2]` bytes 2..3, `out[3]` bytes 4..5, `out[4]` bytes 6..7, each
