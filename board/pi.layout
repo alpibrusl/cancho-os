@@ -28,8 +28,8 @@ skip 0x10000
 symbol __stage          # 8 MB where a kernel sent over the serial line waits (`stage`, docs/load.md), and a `put` or a draft
 skip 0x800000
 symbol __stage_end
-symbol __xhci           # 64 KB after the stage: a USB controller's rings (docs/usb.md, #94), device memory as `dma` is
-skip 0x10000
+symbol __xhci           # 256 KB after the stage: a USB controller's rings and its scratchpad pages (docs/usb.md, #94), device memory as `dma` is
+skip 0x40000
 symbol __mapped_start = 0x1000
 symbol __copier = 0x2000
 align 4096

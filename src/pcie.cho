@@ -1,0 +1,207 @@
+edition 14;
+
+module pcie;
+
+import base;
+import network;
+
+// pcie.cho -- the Raspberry Pi 4's PCIe bridge and the one device behind it, the VL805 USB controller (docs/usb.md,
+// "#97, the Pi 4's bridge"). What the registers are and the order they are written in were read from Linux's
+// pcie-brcmstb.c as a description of the hardware; the addresses are the Pi 4's device tree's. Nothing here runs
+// anywhere else: pci.cho calls it on a Pi 4 only.
+//
+// Authority: `pc` holds the bridge's registers (0xfd500000, 0x9310 bytes), and nothing else of `pc` is reached from
+// here. `fw` and `dma` are the Pi's firmware's mailbox, asked one thing: to give the controller its program after a
+// reset. `cpu` is the clock, for the waits; every wait is a bounded count too.
+
+fn r[&mp](pc: &!mp Mmio("0x10004000..0x2a100000,0x3a100000..0x3eff0000,0xfd500000..0xfd509310,0x4010000000..0x4020000000"), off: int) -> [mmio("0x10004000..0x2a100000,0x3a100000..0x3eff0000,0xfd500000..0xfd509310,0x4010000000..0x4020000000")] int {
+    return mmio_read32(pc, 0xfd500000 + off);
+}
+
+fn w[&mp](pc: &!mp Mmio("0x10004000..0x2a100000,0x3a100000..0x3eff0000,0xfd500000..0xfd509310,0x4010000000..0x4020000000"), off: int, v: int) -> [mmio("0x10004000..0x2a100000,0x3a100000..0x3eff0000,0xfd500000..0xfd509310,0x4010000000..0x4020000000")] int {
+    return mmio_write32(pc, 0xfd500000 + off, v & 0xffffffff);
+}
+
+fn wait[&f](cpu: &!f Cpu, us: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0")] int {
+    let t = base.now_us(cpu);
+    var turns = 0;
+    while base.now_us(cpu) - t < us && turns < 100000000 {
+        turns = turns + 1;
+    }
+    return 0;
+}
+
+// the link to the device is up: the status says both "the wires" and "the data link" (bits 4 and 5)
+fn link[&mp](pc: &!mp Mmio("0x10004000..0x2a100000,0x3a100000..0x3eff0000,0xfd500000..0xfd509310,0x4010000000..0x4020000000")) -> [mmio("0x10004000..0x2a100000,0x3a100000..0x3eff0000,0xfd500000..0xfd509310,0x4010000000..0x4020000000")] bool {
+    return r(pc, 0x4068) >> 4 & 3 == 3;
+}
+
+// Where the controller's registers are for the processor, or 0: the link up, the bridge told that bus 1 is behind
+// it, and the device's first BAR at the start of the window. Reads only. A device behind a link that is down is not
+// read: the bridge has nothing to answer with.
+pub fn place[&mp](pc: &!mp Mmio("0x10004000..0x2a100000,0x3a100000..0x3eff0000,0xfd500000..0xfd509310,0x4010000000..0x4020000000")) -> [mmio("0x10004000..0x2a100000,0x3a100000..0x3eff0000,0xfd500000..0xfd509310,0x4010000000..0x4020000000")] int {
+    if !link(pc) || r(pc, 0x18) & 0xffffff != 0x010100 || r(pc, 0x400c) != 0xc0000000 {
+        return 0;
+    }
+    w(pc, 0x9000, 1 << 20);
+    if r(pc, 0x8000) & 0xffff == 0xffff || r(pc, 0x8010) & 0xfffffff0 != 0xc0000000 || r(pc, 0x8004) & 2 == 0 {
+        return 0;
+    }
+    return 0x600000000;
+}
+
+fn hex8[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], v: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+    var i = 7;
+    while i >= 0 {
+        base.put_digit(con, k, v >> i * 4 & 15);
+        i = i - 1;
+    }
+    return 0;
+}
+
+// Steps 1 to 6 of the order (docs/usb.md): the bridge reset and set up, the device let out of its reset, the link
+// waited for. 0 when the link is up; else the step that stopped it, which is said.
+fn up[&f, &mc, &mp, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), pc: &!mp Mmio("0x10004000..0x2a100000,0x3a100000..0x3eff0000,0xfd500000..0xfd509310,0x4010000000..0x4020000000"), k: &!s [int]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x10004000..0x2a100000,0x3a100000..0x3eff0000,0xfd500000..0xfd509310,0x4010000000..0x4020000000")] int {
+    // the bridge in reset (bit 1) and the device held in reset (bit 0); then the bridge out
+    w(pc, 0x9210, r(pc, 0x9210) | 2);
+    w(pc, 0x9210, r(pc, 0x9210) | 1);
+    wait(cpu, 200);
+    w(pc, 0x9210, r(pc, 0x9210) & 0xfffffffd);
+    // the link's transceiver on
+    w(pc, 0x4204, r(pc, 0x4204) & 0xf7ffffff);
+    wait(cpu, 200);
+    // bursts of 128 bytes; reads of a device that is not there answer ones; the board's RAM reachable
+    w(pc, 0x4008, r(pc, 0x4008) & 0xffcfffff | 0x3480);
+    // what a device may reach: PCI 0 is RAM 0, 4 GB (the size's code is 17, in the low five bits and in bits 27 to 31)
+    w(pc, 0x4034, 17);
+    w(pc, 0x4038, 0);
+    w(pc, 0x4008, r(pc, 0x4008) & 0x07ffffff | 17 << 27);
+    if r(pc, 0x4068) >> 7 & 1 == 0 {
+        base.puts(con, k, "bridge: it does not say it is the root of its bus\r\n");
+        return 4;
+    }
+    // two windows this kernel has no use for
+    w(pc, 0x402c, r(pc, 0x402c) & 0xffffffe0);
+    w(pc, 0x403c, r(pc, 0x403c) & 0xffffffe0);
+    // the bridge says it is a bridge (class 0x060400)
+    w(pc, 0x043c, r(pc, 0x043c) & 0xff000000 | 0x060400);
+    // what the processor reaches devices through: 1 GB at 0x600000000 is PCI 0xc0000000 (in megabytes: 0x6000 to 0x63ff)
+    w(pc, 0x400c, 0xc0000000);
+    w(pc, 0x4010, 0);
+    w(pc, 0x4070, r(pc, 0x4070) & 0x000f000f | 0x3ff << 20);
+    w(pc, 0x4080, r(pc, 0x4080) & 0xffffff00 | 6);
+    w(pc, 0x4084, r(pc, 0x4084) & 0xffffff00 | 6);
+    // little-endian
+    w(pc, 0x0188, r(pc, 0x0188) & 0xfffffff3);
+    // the device out of its reset: 100 ms, then up to 100 more, looking every 5
+    w(pc, 0x9210, r(pc, 0x9210) & 0xfffffffe);
+    let t = base.now_us(cpu);
+    wait(cpu, 100000);
+    var looks = 0;
+    while !link(pc) && looks < 20 {
+        wait(cpu, 5000);
+        looks = looks + 1;
+    }
+    if !link(pc) {
+        base.puts(con, k, "bridge: no link to a device, status ");
+        hex8(con, k, r(pc, 0x4068));
+        base.puts(con, k, "\r\n");
+        return 6;
+    }
+    base.puts(con, k, "bridge: link up after ");
+    base.put_dec(con, k, (base.now_us(cpu) - t) / 1000);
+    base.puts(con, k, " ms\r\n");
+    return 0;
+}
+
+// The size of the first BAR of the device behind the bridge, as pci.cho finds one: ones written, the bits the device
+// keeps read back, the BAR put back. 0 when it is not memory, or not 16 bytes to 1 MB (the bridge is told of 1 MB).
+fn bar_size[&mp](pc: &!mp Mmio("0x10004000..0x2a100000,0x3a100000..0x3eff0000,0xfd500000..0xfd509310,0x4010000000..0x4020000000")) -> [mmio("0x10004000..0x2a100000,0x3a100000..0x3eff0000,0xfd500000..0xfd509310,0x4010000000..0x4020000000")] int {
+    let lo0 = r(pc, 0x8010);
+    if lo0 & 1 != 0 {
+        return 0;
+    }
+    w(pc, 0x8010, 0xffffffff);
+    let mask = r(pc, 0x8010) & 0xfffffff0;
+    w(pc, 0x8010, lo0);
+    if mask == 0 {
+        return 0;
+    }
+    let size = 0x100000000 - mask;
+    if size < 16 || size > 0x100000 || size & (size - 1) != 0 {
+        return 0;
+    }
+    return size;
+}
+
+// `pci` on a Pi 4. First what is there, with nothing written; then, unless the controller is already where this
+// kernel puts it, the whole order; then the bridge and the device behind it, one line each. Answers how many USB
+// controllers were found.
+pub fn list[&f, &mc, &mp, &mw, &md, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), pc: &!mp Mmio("0x10004000..0x2a100000,0x3a100000..0x3eff0000,0xfd500000..0xfd509310,0x4010000000..0x4020000000"), fw: &!mw Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x10004000..0x2a100000,0x3a100000..0x3eff0000,0xfd500000..0xfd509310,0x4010000000..0x4020000000"), mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4"), mmio("0x810000..0x820000,0x40810000..0x40820000")] int {
+    base.puts(con, k, "bridge: revision ");
+    hex8(con, k, r(pc, 0x406c));
+    base.puts(con, k, " status ");
+    hex8(con, k, r(pc, 0x4068));
+    base.puts(con, k, " reset ");
+    hex8(con, k, r(pc, 0x9210));
+    base.puts(con, k, "\r\n");
+    let was = place(pc);
+    if was != 0 {
+        base.puts(con, k, "bridge: already set up, and left as it is\r\n");
+    } else {
+        if up(cpu, con, pc, k) != 0 {
+            return 0;
+        }
+        // the bridge's own configuration (the first 4 KB of its registers): bus 1 is behind it, and so is PCI
+        // 0xc0000000 to 0xc00fffff; memory and bus-master on
+        w(pc, 0x18, r(pc, 0x18) & 0xff000000 | 0x010100);
+        w(pc, 0x20, 0xc000c000);
+        w(pc, 0x04, r(pc, 0x04) & 0xffff | 6);
+    }
+    let own = r(pc, 0);
+    base.puts(con, k, "bus 0 device 0: ");
+    hex8(con, k, (own & 0xffff) << 16 | own >> 16);
+    base.puts(con, k, " class ");
+    hex8(con, k, r(pc, 8) >> 8);
+    base.puts(con, k, " (vendor and device in one number, as all here)\r\n");
+    // the device on bus 1: its configuration is read through the index
+    w(pc, 0x9000, 1 << 20);
+    let id = r(pc, 0x8000);
+    if id & 0xffff == 0xffff {
+        base.puts(con, k, "no device behind the bridge\r\n");
+        return 0;
+    }
+    let cls = r(pc, 0x8008) >> 8;
+    base.puts(con, k, "bus 1 device 0: ");
+    hex8(con, k, (id & 0xffff) << 16 | id >> 16);
+    base.puts(con, k, " class ");
+    hex8(con, k, cls);
+    base.puts(con, k, "\r\n");
+    if cls != 0x0c0330 {
+        base.puts(con, k, "no USB controller on the PCI bus\r\n");
+        return 0;
+    }
+    if was == 0 {
+        let size = bar_size(pc);
+        if size == 0 {
+            base.puts(con, k, "  its memory: not a size this kernel gives an address\r\n");
+            return 0;
+        }
+        w(pc, 0x8010, 0xc0000000 | r(pc, 0x8010) & 15);
+        if r(pc, 0x8010) >> 1 & 3 == 2 {
+            w(pc, 0x8014, 0);
+        }
+        w(pc, 0x8004, r(pc, 0x8004) & 0xffff | 6);
+        base.puts(con, k, "  memory at 0x600000000, ");
+        base.put_dec(con, k, size);
+        base.puts(con, k, " bytes\r\n");
+        // the Pi's firmware gives the controller its program after a reset, if the board keeps it nowhere else
+        if network.fw_usb_reset(fw, dma, k) == 0 {
+            base.puts(con, k, "  the firmware was told the controller was reset, and answered\r\n");
+        } else {
+            base.puts(con, k, "  the firmware was told the controller was reset, and did not answer\r\n");
+        }
+        wait(cpu, 1000);
+    }
+    return 1;
+}
