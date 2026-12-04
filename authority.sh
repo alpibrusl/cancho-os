@@ -10,7 +10,7 @@ set -eu
 cd "$(dirname "$0")"
 CANCHO=${CANCHO:-cancho}
 SSH=$(cd "${SSH:-../cancho-ssh}" 2>/dev/null && pwd)
-SOURCES="src/user.cho src/loaded.cho src/manifest.cho src/approved.cho src/undo.cho src/asks.cho src/install.cho src/feetech.cho src/calibration.cho src/kinematics.cho src/so101.cho src/safety.cho src/inet.cho src/base.cho src/pci.cho src/xhci.cho src/xhci_trb.cho src/sdhost.cho src/wifi.cho src/sdio.cho src/wl_plane.cho src/wl_rom.cho src/wl_frame.cho src/network.cho src/sshd.cho src/fat.cho src/disk.cho src/ledger.cho src/files.cho src/sdcard.cho src/keys.cho src/clock.cho src/ksys.cho src/table.cho src/timer.cho src/own.cho src/pages.cho src/programs.cho src/run.cho src/boot.cho src/record.cho build/authorized.cho $(echo "$SSH"/src/*.cho)"
+SOURCES="src/user.cho src/loaded.cho src/manifest.cho src/approved.cho src/undo.cho src/asks.cho src/install.cho src/feetech.cho src/calibration.cho src/kinematics.cho src/so101.cho src/safety.cho src/inet.cho src/base.cho src/pci.cho src/xhci.cho src/xhci_trb.cho src/sdhost.cho src/wifi.cho src/sdio.cho src/wl_plane.cho src/wl_rom.cho src/wl_frame.cho src/wl_join.cho src/network.cho src/sshd.cho src/fat.cho src/disk.cho src/ledger.cho src/files.cho src/sdcard.cho src/keys.cho src/clock.cho src/ksys.cho src/table.cho src/timer.cho src/own.cho src/pages.cho src/programs.cho src/run.cho src/boot.cho src/record.cho build/authorized.cho $(echo "$SSH"/src/*.cho)"
 # cancho-agent's three modules, as build.sh copied them to build/agent (docs/agent.md), and the program that uses them
 SOURCES="$SOURCES src/agentprog.cho build/agent/msg.cho build/agent/openai.cho build/agent/anthropic.cho build/agent/agent.cho"
 # cancho-tools, as build.sh left them in build/tools (run it first), and what they share

@@ -1,0 +1,269 @@
+import std.test;
+import wl_join;
+
+fn nib(c: int) -> [] int {
+    if c >= 97 {
+        return c - 87;
+    }
+    return c - 48;
+}
+
+// the n bytes of buf from `at` are the bytes `want` spells in lower-case hex
+fn same[&b, &w](buf: &b [byte], at: int, n: int, want: &w [byte]) -> [] bool {
+    if len(want) != n * 2 {
+        return false;
+    }
+    var i = 0;
+    while i < n {
+        if int_of(buf[at + i]) != nib(int_of(want[2 * i])) * 16 + nib(int_of(want[2 * i + 1])) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// buf's first bytes become the bytes `hex` spells; answers how many
+fn unhex[&b, &w](buf: &!b [byte], hex: &w [byte]) -> [] int {
+    var i = 0;
+    while i * 2 < len(hex) {
+        buf[i] = byte_of(nib(int_of(hex[2 * i])) * 16 + nib(int_of(hex[2 * i + 1])));
+        i = i + 1;
+    }
+    return i;
+}
+
+fn test_held_out_0() -> [] int {
+    region r {
+        let b = alloc_slice[r](2048, byte_of(0));
+        let o = alloc_slice[r](2048, byte_of(0));
+        let m = alloc_slice[r](8, 0);
+        let ssid = alloc_slice[r](40, byte_of(0));
+        let pass = alloc_slice[r](80, byte_of(0));
+        test.assert(unhex(ssid, "686f6d65") == 4);
+        test.assert(unhex(pass, "636f727265637420686f727365") == 13);
+        test.assert(wl_join.join_command(0, ssid, 4, pass, 13, o, m) == 4);
+        test.assert(same(o, 0, 4, "04000000"));
+        test.assert(m[0] == 134 && m[1] == 1);
+        let ssid = alloc_slice[r](40, byte_of(0));
+        let pass = alloc_slice[r](80, byte_of(0));
+        test.assert(unhex(ssid, "686f6d65") == 4);
+        test.assert(unhex(pass, "636f727265637420686f727365") == 13);
+        test.assert(wl_join.join_command(2, ssid, 4, pass, 13, o, m) == 31);
+        test.assert(same(o, 0, 31, "6273736366673a7375705f777061325f6561707665720000000000ffffffff"));
+        test.assert(m[0] == 263 && m[1] == 1);
+        let ssid = alloc_slice[r](40, byte_of(0));
+        let pass = alloc_slice[r](80, byte_of(0));
+        test.assert(unhex(ssid, "686f6d65") == 4);
+        test.assert(unhex(pass, "636f727265637420686f727365") == 13);
+        test.assert(wl_join.join_command(4, ssid, 4, pass, 13, o, m) == 68);
+        test.assert(same(o, 0, 68, "0d000100636f727265637420686f727365000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"));
+        test.assert(m[0] == 268 && m[1] == 1);
+        let ssid = alloc_slice[r](40, byte_of(0));
+        let pass = alloc_slice[r](80, byte_of(0));
+        test.assert(unhex(ssid, "686f6d65") == 4);
+        test.assert(unhex(pass, "636f727265637420686f727365") == 13);
+        test.assert(wl_join.join_command(5, ssid, 4, pass, 13, o, m) == 4);
+        test.assert(same(o, 0, 4, "01000000"));
+        test.assert(m[0] == 20 && m[1] == 1);
+        let ssid = alloc_slice[r](40, byte_of(0));
+        let pass = alloc_slice[r](80, byte_of(0));
+        test.assert(unhex(ssid, "686f6d65") == 4);
+        test.assert(unhex(pass, "636f727265637420686f727365") == 13);
+        test.assert(wl_join.join_command(6, ssid, 4, pass, 13, o, m) == 4);
+        test.assert(same(o, 0, 4, "00000000"));
+        test.assert(m[0] == 22 && m[1] == 1);
+        let ssid = alloc_slice[r](40, byte_of(0));
+        let pass = alloc_slice[r](80, byte_of(0));
+        test.assert(unhex(ssid, "686f6d65") == 4);
+        test.assert(unhex(pass, "636f727265637420686f727365") == 13);
+        test.assert(wl_join.join_command(8, ssid, 4, pass, 13, o, m) == 4);
+        test.assert(same(o, 0, 4, "80000000"));
+        test.assert(m[0] == 165 && m[1] == 1);
+    }
+    return 0;
+}
+
+fn test_held_out_1() -> [] int {
+    region r {
+        let b = alloc_slice[r](2048, byte_of(0));
+        let o = alloc_slice[r](2048, byte_of(0));
+        let m = alloc_slice[r](8, 0);
+        let ssid = alloc_slice[r](40, byte_of(0));
+        let pass = alloc_slice[r](80, byte_of(0));
+        test.assert(unhex(ssid, "686f6d65") == 4);
+        test.assert(unhex(pass, "636f727265637420686f727365") == 13);
+        test.assert(wl_join.join_command(9, ssid, 4, pass, 13, o, m) == 36);
+        test.assert(same(o, 0, 36, "04000000686f6d6500000000000000000000000000000000000000000000000000000000"));
+        test.assert(m[0] == 26 && m[1] == 1);
+        let ssid = alloc_slice[r](40, byte_of(0));
+        let pass = alloc_slice[r](80, byte_of(0));
+        test.assert(unhex(ssid, "61") == 1);
+        test.assert(unhex(pass, "3132333435363738") == 8);
+        test.assert(wl_join.join_command(0, ssid, 1, pass, 8, o, m) == 4);
+        test.assert(same(o, 0, 4, "04000000"));
+        test.assert(m[0] == 134 && m[1] == 1);
+        let ssid = alloc_slice[r](40, byte_of(0));
+        let pass = alloc_slice[r](80, byte_of(0));
+        test.assert(unhex(ssid, "61") == 1);
+        test.assert(unhex(pass, "3132333435363738") == 8);
+        test.assert(wl_join.join_command(1, ssid, 1, pass, 8, o, m) == 23);
+        test.assert(same(o, 0, 23, "6273736366673a7375705f777061000000000001000000"));
+        test.assert(m[0] == 263 && m[1] == 1);
+        let ssid = alloc_slice[r](40, byte_of(0));
+        let pass = alloc_slice[r](80, byte_of(0));
+        test.assert(unhex(ssid, "61") == 1);
+        test.assert(unhex(pass, "3132333435363738") == 8);
+        test.assert(wl_join.join_command(2, ssid, 1, pass, 8, o, m) == 31);
+        test.assert(same(o, 0, 31, "6273736366673a7375705f777061325f6561707665720000000000ffffffff"));
+        test.assert(m[0] == 263 && m[1] == 1);
+        let ssid = alloc_slice[r](40, byte_of(0));
+        let pass = alloc_slice[r](80, byte_of(0));
+        test.assert(unhex(ssid, "61") == 1);
+        test.assert(unhex(pass, "3132333435363738") == 8);
+        test.assert(wl_join.join_command(3, ssid, 1, pass, 8, o, m) == 27);
+        test.assert(same(o, 0, 27, "6273736366673a7375705f7770615f746d6f0000000000c4090000"));
+        test.assert(m[0] == 263 && m[1] == 1);
+        let ssid = alloc_slice[r](40, byte_of(0));
+        let pass = alloc_slice[r](80, byte_of(0));
+        test.assert(unhex(ssid, "61") == 1);
+        test.assert(unhex(pass, "3132333435363738") == 8);
+        test.assert(wl_join.join_command(5, ssid, 1, pass, 8, o, m) == 4);
+        test.assert(same(o, 0, 4, "01000000"));
+        test.assert(m[0] == 20 && m[1] == 1);
+    }
+    return 0;
+}
+
+fn test_held_out_2() -> [] int {
+    region r {
+        let b = alloc_slice[r](2048, byte_of(0));
+        let o = alloc_slice[r](2048, byte_of(0));
+        let m = alloc_slice[r](8, 0);
+        let ssid = alloc_slice[r](40, byte_of(0));
+        let pass = alloc_slice[r](80, byte_of(0));
+        test.assert(unhex(ssid, "61") == 1);
+        test.assert(unhex(pass, "3132333435363738") == 8);
+        test.assert(wl_join.join_command(6, ssid, 1, pass, 8, o, m) == 4);
+        test.assert(same(o, 0, 4, "00000000"));
+        test.assert(m[0] == 22 && m[1] == 1);
+        let ssid = alloc_slice[r](40, byte_of(0));
+        let pass = alloc_slice[r](80, byte_of(0));
+        test.assert(unhex(ssid, "61") == 1);
+        test.assert(unhex(pass, "3132333435363738") == 8);
+        test.assert(wl_join.join_command(8, ssid, 1, pass, 8, o, m) == 4);
+        test.assert(same(o, 0, 4, "80000000"));
+        test.assert(m[0] == 165 && m[1] == 1);
+        let ssid = alloc_slice[r](40, byte_of(0));
+        let pass = alloc_slice[r](80, byte_of(0));
+        test.assert(unhex(ssid, "7878787878787878787878787878787878787878787878787878787878787878") == 32);
+        test.assert(unhex(pass, "707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070") == 63);
+        test.assert(wl_join.join_command(0, ssid, 32, pass, 63, o, m) == 4);
+        test.assert(same(o, 0, 4, "04000000"));
+        test.assert(m[0] == 134 && m[1] == 1);
+        let ssid = alloc_slice[r](40, byte_of(0));
+        let pass = alloc_slice[r](80, byte_of(0));
+        test.assert(unhex(ssid, "7878787878787878787878787878787878787878787878787878787878787878") == 32);
+        test.assert(unhex(pass, "707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070") == 63);
+        test.assert(wl_join.join_command(2, ssid, 32, pass, 63, o, m) == 31);
+        test.assert(same(o, 0, 31, "6273736366673a7375705f777061325f6561707665720000000000ffffffff"));
+        test.assert(m[0] == 263 && m[1] == 1);
+        let ssid = alloc_slice[r](40, byte_of(0));
+        let pass = alloc_slice[r](80, byte_of(0));
+        test.assert(unhex(ssid, "7878787878787878787878787878787878787878787878787878787878787878") == 32);
+        test.assert(unhex(pass, "707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070") == 63);
+        test.assert(wl_join.join_command(3, ssid, 32, pass, 63, o, m) == 27);
+        test.assert(same(o, 0, 27, "6273736366673a7375705f7770615f746d6f0000000000c4090000"));
+        test.assert(m[0] == 263 && m[1] == 1);
+        let ssid = alloc_slice[r](40, byte_of(0));
+        let pass = alloc_slice[r](80, byte_of(0));
+        test.assert(unhex(ssid, "7878787878787878787878787878787878787878787878787878787878787878") == 32);
+        test.assert(unhex(pass, "707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070") == 63);
+        test.assert(wl_join.join_command(4, ssid, 32, pass, 63, o, m) == 68);
+        test.assert(same(o, 0, 68, "3f00010070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707000"));
+        test.assert(m[0] == 268 && m[1] == 1);
+    }
+    return 0;
+}
+
+fn test_held_out_3() -> [] int {
+    region r {
+        let b = alloc_slice[r](2048, byte_of(0));
+        let o = alloc_slice[r](2048, byte_of(0));
+        let m = alloc_slice[r](8, 0);
+        let ssid = alloc_slice[r](40, byte_of(0));
+        let pass = alloc_slice[r](80, byte_of(0));
+        test.assert(unhex(ssid, "7878787878787878787878787878787878787878787878787878787878787878") == 32);
+        test.assert(unhex(pass, "707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070") == 63);
+        test.assert(wl_join.join_command(5, ssid, 32, pass, 63, o, m) == 4);
+        test.assert(same(o, 0, 4, "01000000"));
+        test.assert(m[0] == 20 && m[1] == 1);
+        let ssid = alloc_slice[r](40, byte_of(0));
+        let pass = alloc_slice[r](80, byte_of(0));
+        test.assert(unhex(ssid, "7878787878787878787878787878787878787878787878787878787878787878") == 32);
+        test.assert(unhex(pass, "707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070") == 63);
+        test.assert(wl_join.join_command(6, ssid, 32, pass, 63, o, m) == 4);
+        test.assert(same(o, 0, 4, "00000000"));
+        test.assert(m[0] == 22 && m[1] == 1);
+        let ssid = alloc_slice[r](40, byte_of(0));
+        let pass = alloc_slice[r](80, byte_of(0));
+        test.assert(unhex(ssid, "7878787878787878787878787878787878787878787878787878787878787878") == 32);
+        test.assert(unhex(pass, "707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070") == 63);
+        test.assert(wl_join.join_command(7, ssid, 32, pass, 63, o, m) == 8);
+        test.assert(same(o, 0, 8, "6d66700001000000"));
+        test.assert(m[0] == 263 && m[1] == 1);
+        let ssid = alloc_slice[r](40, byte_of(0));
+        let pass = alloc_slice[r](80, byte_of(0));
+        test.assert(unhex(ssid, "7878787878787878787878787878787878787878787878787878787878787878") == 32);
+        test.assert(unhex(pass, "707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070") == 63);
+        test.assert(wl_join.join_command(8, ssid, 32, pass, 63, o, m) == 4);
+        test.assert(same(o, 0, 4, "80000000"));
+        test.assert(m[0] == 165 && m[1] == 1);
+        let ssid = alloc_slice[r](40, byte_of(0));
+        let pass = alloc_slice[r](80, byte_of(0));
+        test.assert(unhex(ssid, "636166c3a92077696669") == 10);
+        test.assert(unhex(pass, "70617373207068726173652039") == 13);
+        test.assert(wl_join.join_command(4, ssid, 10, pass, 13, o, m) == 68);
+        test.assert(same(o, 0, 68, "0d00010070617373207068726173652039000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"));
+        test.assert(m[0] == 268 && m[1] == 1);
+        let ssid = alloc_slice[r](40, byte_of(0));
+        let pass = alloc_slice[r](80, byte_of(0));
+        test.assert(unhex(ssid, "6e65742d3547") == 6);
+        test.assert(unhex(pass, "61626364656667683132") == 10);
+        test.assert(wl_join.join_command(4, ssid, 6, pass, 10, o, m) == 68);
+        test.assert(same(o, 0, 68, "0a00010061626364656667683132000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"));
+        test.assert(m[0] == 268 && m[1] == 1);
+    }
+    return 0;
+}
+
+fn test_held_out_4() -> [] int {
+    region r {
+        let b = alloc_slice[r](2048, byte_of(0));
+        let o = alloc_slice[r](2048, byte_of(0));
+        let m = alloc_slice[r](8, 0);
+        let ssid = alloc_slice[r](40, byte_of(0));
+        let pass = alloc_slice[r](80, byte_of(0));
+        test.assert(unhex(ssid, "6e65742d3547") == 6);
+        test.assert(unhex(pass, "61626364656667683132") == 10);
+        test.assert(wl_join.join_command(10, ssid, 6, pass, 10, o, m) == 0 - 1);
+        let ssid = alloc_slice[r](40, byte_of(0));
+        let pass = alloc_slice[r](80, byte_of(0));
+        test.assert(unhex(ssid, "6e65742d3547") == 6);
+        test.assert(unhex(pass, "61626364656667683132") == 10);
+        test.assert(wl_join.join_command(0 - 1, ssid, 6, pass, 10, o, m) == 0 - 1);
+        let ssid = alloc_slice[r](40, byte_of(65));
+        let pass = alloc_slice[r](80, byte_of(66));
+        test.assert(wl_join.join_command(0, ssid, 0, pass, 10, o, m) == 0 - 2);
+        let ssid = alloc_slice[r](40, byte_of(65));
+        let pass = alloc_slice[r](80, byte_of(66));
+        test.assert(wl_join.join_command(4, ssid, 4, pass, 64, o, m) == 0 - 2);
+        let ssid = alloc_slice[r](40, byte_of(65));
+        let pass = alloc_slice[r](80, byte_of(66));
+        test.assert(wl_join.join_command(99, ssid, 0, pass, 0, o, m) == 0 - 2);
+        let ssid = alloc_slice[r](40, byte_of(65));
+        let pass = alloc_slice[r](80, byte_of(66));
+        test.assert(wl_join.join_command(10, ssid, 32, pass, 63, o, m) == 0 - 1);
+    }
+    return 0;
+}

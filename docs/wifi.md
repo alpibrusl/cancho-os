@@ -412,5 +412,49 @@ names: the session that ran this does not know which it is. Nothing is joined, s
 firmware yet. There is no `net wifi scan`: the scan is the last thing `wifi` does. And still nothing but the board
 runs this.
 
-Step 20 is next: joining a network, which needs its name and its passphrase typed at the console (section 4.6: a
-passphrase is neither a command word nor a file).
+## 15. Steps 20 and 21: `wifi join <name>` *(the same Pi 4, 2026-12-04, 0.0.90 run from memory)*
+
+**Step 20 (Decision 3).** The owner was asked "joining a network with the name and passphrase typed at the
+console?" and answered yes: the passphrase is typed, not shown, not kept (section 4.6). Decisions 4 and 5 beyond
+that (what a restart does, a stored network) are not answered.
+
+**Step 21, as far as it can go without a real passphrase.** The session that built this does not have the house's
+passphrase and did not try a made-up one against a network that exists (they are the house's and its
+neighbours'). What the board was given is a name nobody has, and a made-up passphrase:
+
+```
+> wifi join cancho-no-such-network
+...
+wifi: the radio is on (after 1 ms)
+wifi: the passphrase (it is not shown), then Enter: 
+wifi: asked to join; the firmware's events:
+  event 0 status 3 reason 0 flags 0 after 2258 ms
+wifi: no such network
+```
+
+3 of 3 runs, 2.24 to 2.26 s each to the event. A passphrase of five characters is refused before anything is sent
+(`wifi: a WPA2 passphrase has 8 to 63 characters`), once of once. The console's record of the four runs holds
+neither passphrase.
+
+What is in the kernel for it: `src/wl_join.cho` (the builder's steps 10 and 11, with its tests and the held-out
+ones), and in `src/wifi.cho` `typed` (the passphrase read from the serial line's own register: no echo, and it is
+no line, so it is not recorded) and `joined` (the firmware asked whether it does the exchange, the passphrase asked
+for, the ten commands, the events read through `wl_join.join_next`). The passphrase is in three places for as long
+as its command takes: where it is typed into, the command, and the frame; all three are written over when the
+command is answered, and where it is typed into again when the ten are done. `wifi join` does not scan.
+
+| was not known | what was seen |
+|---|---|
+| whether this firmware does the key exchange (section 4.3 said to ask it) | it answers the question (`sup_wpa`) without an error, and took the three settings of the exchange and the passphrase (commands 1 to 4 of the ten) |
+| whether the builder's ten commands are ones the firmware takes | all ten were answered without an error, on each of the 3 runs |
+| what the firmware says of a network nobody has | event 0 with status 3, about 2.2 s after the last command; `join_next` reads it as "no such network" |
+
+**What this does not show.** A join. `wifi: joined <name>` has not been seen, and neither has `wifi: the passphrase
+was refused`: rules 3 to 5 of `join_next` have met no firmware. That the passphrase's bytes in the frame are right
+is shown only by the firmware taking the command. The passphrase is asked for at the serial console even when
+`wifi join` is typed over SSH. `wifi join` does not refuse while the Ethernet link is up (section 4.4 asks for
+that at step 22, when Wi-Fi becomes a link); nothing travels over Wi-Fi yet. Still nothing but the board runs this.
+
+The owner's part, which finishes step 21: on the Pi 5, `sh cancho-os-console/join.sh "<the network's name>"` (a
+script that exists only there: it asks for the passphrase without showing it and gives it to the board when the
+board asks), or the same by hand at the console. Then step 22: data frames, the third kind of link, `net dhcp`.
