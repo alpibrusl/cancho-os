@@ -386,8 +386,15 @@ pub fn what[&mx, &s](xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,
                 answer = (st[320 + slot] >> 16) & 15;
             } else if which == 1 {
                 answer = (st[320 + slot] >> 24) & 255;
-            } else {
+            } else if which == 2 {
                 answer = st[448 + slot];
+            } else if which == 3 {
+                // the first word of the context the controller keeps for the endpoint that comes in: its state
+                // in the low three bits (1 running, 2 halted, 3 stopped, 4 error)
+                let ctx = xhci.read32(xh, st[6] + slot * 8);
+                answer = xhci.read32(xh, ctx + ((st[576 + slot] >> 24) & 255) * st[5]);
+            } else {
+                answer = xhci.read32(xh, st[7] + st[8] + 4);
             }
         }
     }
@@ -475,13 +482,27 @@ fn bytes_out[&mc, &s, &b](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f2
 
 // `usb read <place> [seconds]`: the device configured, its first interrupt endpoint that comes in opened, and what
 // comes printed as bytes for that long. Decodes nothing.
-fn read[&f, &mc, &mx, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), k: &!s [int], slot: int, seconds: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
+fn read[&f, &mc, &mx, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), k: &!s [int], slot: int, seconds: int, hid: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
     region r {
         let cfg = alloc_slice[r](1024, byte_of(0));
         let n = configuration(cpu, xh, k, slot, cfg, 1024);
         if n < 0 {
             return refusal(con, k, n);
         }
+        base.puts(con, k, "its configuration, ");
+        base.put_dec(con, k, n);
+        base.puts(con, k, " bytes:");
+        var j = 0;
+        while j < n && j < 160 {
+            if (j & 15) == 0 {
+                base.puts(con, k, "\r\n  ");
+            } else {
+                base.puts(con, k, " ");
+            }
+            usb.hex(con, k, int_of(cfg[j]), 2);
+            j = j + 1;
+        }
+        base.puts(con, k, "\r\n");
         let at = usb_cfg.find(cfg, n, 3, 1);
         if at < 0 {
             return base.puts(con, k, "the device has no interrupt endpoint that comes in\r\n");
@@ -489,6 +510,17 @@ fn read[&f, &mc, &mx, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3
         let opened = open(cpu, xh, k, slot, int_of(cfg[5]), usb_cfg.address(cfg, at), usb_cfg.attributes(cfg, at), usb_cfg.packet(cfg, at), usb_cfg.interval(cfg, at), 0, 0);
         if opened < 0 {
             return refusal(con, k, opened);
+        }
+        if hid == 1 {
+            // the HID class's two requests to interface 0: SET_IDLE 0 (a report only when something changes) and
+            // SET_PROTOCOL 0 (the boot protocol's 8 bytes)
+            let idle = request(cpu, xh, k, slot, 0x21, 0x0a, 0, 0, cfg, 0);
+            let boot = request(cpu, xh, k, slot, 0x21, 0x0b, 0, 0, cfg, 0);
+            base.puts(con, k, "idle asked: ");
+            base.put_dec(con, k, 0 - idle);
+            base.puts(con, k, ", boot protocol asked: ");
+            base.put_dec(con, k, 0 - boot);
+            base.puts(con, k, " (0 is taken)\r\n");
         }
         base.puts(con, k, "endpoint ");
         usb.hex(con, k, usb_cfg.address(cfg, at), 2);
@@ -513,7 +545,11 @@ fn read[&f, &mc, &mx, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3
             turns = turns + 1;
         }
         base.put_dec(con, k, count);
-        base.puts(con, k, " came\r\n");
+        base.puts(con, k, " came; the endpoint's context ");
+        usb.hex(con, k, what(xh, k, slot, 3), 8);
+        base.puts(con, k, ", the controller's status ");
+        usb.hex(con, k, what(xh, k, slot, 4), 8);
+        base.puts(con, k, "\r\n");
     }
     return 0;
 }
@@ -600,7 +636,8 @@ fn ping[&f, &mc, &mx, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3
 
 // What was typed after `usb`: nothing or `trace` (the controller reset and what is plugged in named: usb.cho),
 // `read <place> [seconds]`, `ping <place> <id>`.
-pub fn typed[&f, &mc, &mx, &s, &r](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), k: &!s [int], b: int, line: &r [byte], n: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
+pub fn typed[&f, &mc, &mx, &s, &r](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), k: &!s [int], b: int, line: &r [byte], typed_n: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
+    var n = typed_n;
     if n == 3 {
         return usb.list(cpu, con, xh, k, b, 0);
     }
@@ -616,7 +653,12 @@ pub fn typed[&f, &mc, &mx, &s, &r](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x90
         is_ping = 1;
     }
     if is_read == 0 && is_ping == 0 {
-        return base.puts(con, k, "usb, usb trace, usb read <place> [seconds], usb ping <place> <servo's id>\r\n");
+        return base.puts(con, k, "usb, usb trace, usb read <place> [seconds] [hid], usb ping <place> <servo's id>\r\n");
+    }
+    var hid = 0;
+    if n > 13 && int_of(line[n - 4]) == 32 && int_of(line[n - 3]) == 104 && int_of(line[n - 2]) == 105 && int_of(line[n - 1]) == 100 {
+        hid = 1;
+        n = n - 4;
     }
     region a {
         let o = alloc_slice[a](4, 0);
@@ -637,7 +679,7 @@ pub fn typed[&f, &mc, &mx, &s, &r](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x90
             if value < 1 || value > 60 {
                 value = 5;
             }
-            return read(cpu, con, xh, k, slot, value);
+            return read(cpu, con, xh, k, slot, value, hid);
         }
         if value < 0 {
             return base.puts(con, k, "usb ping <place> <servo's id>\r\n");
