@@ -247,3 +247,24 @@ by it (the change `docs/memory.md` describes for the stage, once more); or **(b)
 - No kernel code: the region and the bounds are the owner's choice above, and every kernel change is checked only by CI here.
 - The Device Context layouts (section 6.2, pp. 406 to 426) and the slot and endpoint states (section 4.5, pp. 82 to 90)
   are not read yet; they are needed for Address Device and the first control transfer.
+
+## #94 status and handoff (2026-12-04)
+
+**Built and passing in CI (QEMU virt, both backends):** the PCI scan finds the controller (`1b36:000d`, 16 KB BAR at
+`0x10000000`); its reset finishes; its eight ports are listed; the rings are in the region `__xhci` and the controller is
+started on them (CONFIG, DCBAAP, CRCR, the event ring's segment table, then Run/Stop). The pure modules `xhci_trb` and
+`xhci_ring` pass their tests.
+
+**Not working:** Enable Slot. After Run/Stop the controller sets HCE (USBSTS bit 12, `usbsts 1000`) and writes no
+event. Measured in CI: the event ring is empty (`ev3 0`), the command ring pointer is held (`crcr 41021001`), the dequeue
+pointer is where the driver put it (`erdp 41022000`), and HCSPARAMS2 asks for no scratchpad buffers (`hcsparams2 f`).
+Read from QEMU 8.2.2's `hw/usb/hcd-xhci.c`: HCE is set only through `xhci_die()`, which the DMA reads and writes and
+the event-ring and segment-table checks call. The register offsets and the start-up order were checked against section
+4.2; they match. What is not known: which of those checks fires. The diagnostic on the last PR prints USBSTS before
+Run/Stop, to tell a ring-setup failure from one after Run/Stop.
+
+**The workflow does not assert Enable Slot** until it works. The usb step checks the version, the reset and the ports.
+
+**The next step is the Pi 4 (#97):** the Pi 4's USB is behind a VL805 PCIe bridge, so the first board steps are PCIe and
+the bridge's answer, each checked on the board by the owner (one board, one session, serial link). QEMU's xHCI model is
+not a reliable judge of the driver beyond what is listed above.
