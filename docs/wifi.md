@@ -1,11 +1,14 @@
 # Wi-Fi on the Pi 4: the design, and the work cut into steps
 
-> **Status: design only (2026-12-03). Nothing is built and nothing here was run on the board.** Every fact
-> says where it came from: **read** (a source file or a file of this repository, opened in the session
-> that wrote this), **inferred** (reasoned from what was read, not stated by a source), or **unverified**.
-> The owner's decisions are listed in "Decisions" and are not made by this file. The research and the map
-> of this repository behind it were made by two model sessions and then read by a third; no person has
-> checked them.
+> **Status: built, and run on one Pi 4 (2026-12-04, 0.0.93): the chip's firmware is started, the board joins a
+> WPA2 network with `wifi join <name>` at the console, takes an address and gives its shell over SSH; it joined
+> again after a restart and held an hour of traffic (sections 10 to 18). 0.0.94 changes which frames are read as
+> events (section 19) and has not been on the board. Nothing but the board runs any of this: CI's QEMU has no
+> Pi 4 with the chip, and checks the pure modules and the refusals.** Sections 1 to 9 are the design, written
+> before the code, with what building changed marked where it changed. Every fact there says where it came from:
+> **read** (a source file or a file of this repository, opened in the session that wrote this), **inferred**
+> (reasoned from what was read, not stated by a source), or **unverified**. The research and the map of this
+> repository behind the design were made by two model sessions and then read by a third.
 
 ## 1. What it is for
 
@@ -621,3 +624,20 @@ still not known; it came on an idle link, and this hour was not idle. An idle ho
 
 At 16:43 the session tried `net` over a second SSH connection while put 6 was running; it got no answer (the
 board serves one connection) and put 6 was kept with an equal hash all the same.
+
+## 19. Events from the events' channel only *(0.0.94, a review's finding; not run on the board)*
+
+Until 0.0.93 `wlink.recv` read a frame as an event when it had the events' ethertype (`0x886c`), whichever
+channel the firmware gave it on: its own (1) or the one for frames from the air (2). So anybody on the network
+could send the board a frame that it read as the firmware saying "the network is gone" or "it is back". What that
+changed was small, since 0.0.93 no longer takes the link down: the line `net` prints about the network going, and
+its count. It is the fault Linux's driver for this chip had as CVE-2019-9503.
+
+0.0.94 reads an event from channel 1 only. A frame of channel 2 with that ethertype goes to the network like any
+other, which has no use for it. That the firmware gives its events on channel 1 was seen on the board: the scan's
+27 and the join's are read from that channel alone (sections 14 and 15). What was not seen is an event of the
+four that say the network is gone, on any channel: none came in the hour of section 18.3. `event_read` still
+checks the ethertype and the length and not the vendor's bytes behind it; on the firmware's own channel nobody
+else writes them.
+
+Built, the pure modules' tests and the suites in QEMU held; the board has not run it.

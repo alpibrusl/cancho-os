@@ -97,7 +97,7 @@ pub fn send[&mw, &s, &p](wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2
 }
 
 // One frame from the firmware, if one waits. A data frame's Ethernet frame is copied to `out` and its length
-// answered. An event is read: the network gone (events 5, 6 and 12, or the link's event 16 with its bit 0 clear) is
+// answered. An event, which is a frame of the events' channel and of no other, is read: the network gone (events 5, 6 and 12, or the link's event 16 with its bit 0 clear) is
 // noted in k[16], and so is the network back (the link's event with that bit set, or the keys in place again). The
 // link is not taken down: a first build did that, the board lost its network within fifty minutes of doing nothing,
 // and nothing could say why or bring it back (docs/wifi.md section 18). 0 when nothing was given to `out`.
@@ -115,7 +115,9 @@ pub fn recv[&mw, &s, &o](wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2
             if (m[2] == 1 || m[2] == 2) && doff >= 12 && doff + 4 <= size {
                 st = wl_frame.data_start(buf, doff, size - doff);
             }
-            if st > 0 && wl_frame.event_read(buf, st, size - st, e) == 1 {
+            // an event is the firmware's only on its own channel (1). A frame of the data channel (2) came over the
+            // air: one with the events' ethertype is anybody's, and goes to the network, which has no use for it
+            if st > 0 && m[2] == 1 && wl_frame.event_read(buf, st, size - st, e) == 1 {
                 if e[0] == 5 || e[0] == 6 || e[0] == 12 || e[0] == 16 && e[3] % 2 == 0 {
                     // the network is gone: noted with which event said so, and counted once for each time
                     var times = k[16] / 2 % 32768;
