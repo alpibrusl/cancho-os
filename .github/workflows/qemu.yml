@@ -1301,7 +1301,7 @@ jobs:
           diff many-want.txt many-got.txt
           test "$(wc -l < many-got.txt)" -ge 5001
       - name: a kernel loaded over the serial console
-        # the running kernel takes another (this build, renamed 0.0.99) and starts it: a wrong checksum
+        # the running kernel takes another (this build, every digit of its version a 9) and starts it: a wrong checksum
         # must forget it, the right one must run it, and the fault report must still work afterwards
         run: |
           # (as a Pi 3 and on virt: this runner's QEMU has no Pi 4)
