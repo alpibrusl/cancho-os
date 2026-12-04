@@ -1,6 +1,6 @@
 # A keyboard: a USB keyboard types at the console
 
-**Status (2026-12-04): a design. Nothing of it is built, nothing was run, nothing was measured.** Every fact
+**Status (2026-12-04): the host part is built and not here yet. The 13 host items of section 5 were cut into 19 steps, and all 19 were built by a small-model builder and pass tests it never saw: four pure modules (`usb_desc`, `hid_kbd`, `keymap`, `typed`), 1,388 lines of cancho. The first run built 15 of 19 (one step not built, three built on it not judged); a second run of those four built them all (cancho-forge `docs/feature-pipeline.md`, sections 16 to 20). The modules are not in this repository yet, nothing is joined to the controller, and nothing was run in QEMU or on a board.** Every fact
 below is *read*: from this repository (file:line), or from the research of this run (`research.md`, cited as
 R and its section, with the source it names). This is the third feature taken through the pipeline of
 cancho-forge's `docs/feature-pipeline.md`, after Wi-Fi ([`wifi.md`](wifi.md)) and the screen.
@@ -25,7 +25,8 @@ and reads the console's bytes out. Nothing goes to a board. Nothing is joined to
 
 **Done, later.** (a) In QEMU `virt`, in CI, both backends: a key sent to QEMU's `usb-kbd` by a script is a
 line the shell runs. (b) On a Pi 4: a person types `about` on a USB keyboard and the console answers. (b)
-needs #97 and a hub (section 3, fact 9) and is claimed only when seen, one board, one session.
+needs the controller's PR 169 merged and what section 8 lists as not there, and is claimed only when seen,
+one board, one session.
 
 **Lines to rewrite when (a) lands** (they are not rewritten by this design):
 `docs/ROADMAP.md:6` ("Terminal = UART. USB keyboard ... deferred indefinitely"); `docs/usb.md:9-16` ("One
@@ -45,8 +46,12 @@ From `map.md` of this run (read at HEAD `5547dd7`).
   126 is kept and echoed, anything else is dropped. No history, no cursor keys.
 * **USB today**: `src/pci.cho`, `src/xhci.cho` (command `usb`, QEMU `virt` only), `src/xhci_trb.cho` and
   `src/xhci_ring.cho` (pure). Nothing is read from a device: no descriptor, no report (map part 2). CI says
-  Enable Slot is "not yet asserted" (.github/workflows/qemu.yml:646-647).
-* **Room.** `src/kernel.cho` is 1,994 lines and `src/ksys.cho` 1,983, of the rule's 2,000. `getc` has 20
+  Enable Slot is "not yet asserted" (.github/workflows/qemu.yml:646-647). That is `main`. **PR 169** (branch
+  `usb-enum-design`, not merged; its people's word of 2026-12-04, not read here) names every device, through
+  hubs, in QEMU and on the Pi 4: `src/usb.cho` (port reset, slot, address, control transfers on endpoint 0,
+  hubs), `src/xhci_ctx.cho` and `src/xhci_trb.cho` (pure, against `tests/usb/oracle.py`), `src/xhci.cho`.
+  It configures no device but a hub, opens no endpoint but 0, and keeps nothing between two `usb` (section 8).
+* **Room.** `src/kernel.cho` is 1,994 lines (1,995 on PR 169's branch, 1,998 once the screen merges) and `src/ksys.cho` 1,983, of the rule's 2,000. `getc` has 20
   parameters and is not lent `xh`; the `system ksys(...)` block lends 19 values of the compiler's 20
   (CLAUDE.md:238).
 * **Missing**: the seam (no signature or buffer exists for "bytes handed up"); any reader of a descriptor; any
@@ -79,8 +84,10 @@ From `map.md` of this run (read at HEAD `5547dd7`).
 8. **Get_Report is not to be relied on**: Linux marks every boot keyboard as not to be polled that way. *R16;
    Linux `usbhid/hid-core.c:997-1003`.* The design never asks it, so the seam needs no control transfer *in*.
 9. **On a Pi 4 every USB 2 socket is behind a hub.** The VL805's USB 2 root hub has one port, and on it a
-   four-port VIA hub. *R17; raspberrypi/linux issue 3962.* `docs/usb.md` D3 says hubs are out. Until that is
-   reopened no keyboard types on a Pi 4, whatever is built here. This does not change the host work.
+   four-port VIA hub. *R17; raspberrypi/linux issue 3962.* `docs/usb.md` D3 says hubs are out on `main`; PR 169 walks
+   hubs, and on the board its `usb` names a keyboard as "port 1.4: 36b0:3006 class 00, full speed" (its
+   people's word): behind the hub, as R17 said, and full speed, so the hub's translator carries it. Class 00
+   at the device is fact 1: the class is at the interface. This does not change the host work.
 10. **A usage names a position, not a character.** The Spanish keyboard sends the same numbers as the US one
     for different legends; nine ASCII characters are reached there only with AltGr and two only through a dead
     key. *R6, R7; HUT chapter 10; OpenBSD `ukbdmap.c`.* So the layout is data, apart from the code.
@@ -90,7 +97,8 @@ From `map.md` of this run (read at HEAD `5547dd7`).
 12. **QEMU's `usb-kbd`**: one configuration of 34 bytes, interface 0, endpoint `0x81`, 8 bytes, high speed on
     `qemu-xhci`; one key event a report; a key can be sent with no display through a monitor (`sendkey`).
     *R14, R15; QEMU 8.2.2 `hw/usb/dev-hid.c`, `hw/input/hid.c`.* The bytes were computed from the source, not
-    captured, and the monitor path was read, **not run**.
+    captured, and the monitor path was read, **not run**. PR 169's people saw it as `0627:0001` on port 5,
+    the first port that is not SuperSpeed, which agrees with R14.
 13. **An interrupt transfer's event carries no data**: the report is in the buffer, its length is what was
     asked less the residual, a short packet is data, and no report yet is no event at all. *R13; xHCI 1.2
     section 6.4.2.1 (1.2c was not fetched).*
@@ -130,19 +138,24 @@ passing another number.
 ### The seam below: what the controller hands up and is asked for
 
 Proposed to the people of #94 and #97, to agree or object. A device is a small number the layer below gives
-(its slot). Every answer is a number; nothing waits longer than a stated count (usb.md D4); bytes are
+(its slot). **Before any of S1 to S5 (S0): the controller is left running and a device's slot is kept from
+one poll to the next.** PR 169 does neither (each `usb` resets the controller and forgets the slots), so S0 is
+the first thing asked of the layer below, and it is a change of that layer's shape, not an addition. Every answer is a number; nothing waits longer than a stated count (usb.md D4); bytes are
 **copied into a slice the caller owns**, never lent in place, because the rings' memory is device memory the
 controller writes on its own (usb.md D6) and the pure modules take slices.
 
 | # | asked of the layer below | answers |
 |---|---|---|
-| S1 | **the configuration** of a device, by index, copied whole into a slice with room for 1,024 bytes (the layer asks 9 bytes, reads the total, asks again: R4) | the count of bytes; or refused: longer than the room, the device stalled, no answer in time, gone |
-| S2 | **configure**: this configuration value, and open this endpoint (address, packet size, the descriptor's interval, as `hid_kbd` read them). Set_Configuration and Configure Endpoint belong together (R5; xHCI 4.3.5), so they are one request and the layer's | done; or refused as above |
+| S1 | **the configuration** of a device, by index, copied whole into a slice with room for 1,024 bytes (the layer asks 9 bytes, reads the total, asks again: R4) | the count of bytes; or refused: longer than the room, the device stalled, no answer in time, gone. *PR 169 has control transfers on endpoint 0; whether it reads a whole configuration of a device that is not a hub was not said* |
+| S2 | **configure**: this configuration value, and open this endpoint (address, packet size, the descriptor's interval, as `hid_kbd` read them). Set_Configuration and Configure Endpoint belong together (R5; xHCI 4.3.5), so they are one request and the layer's. *Not in PR 169: only a hub is configured, and no endpoint but 0 exists* | done; or refused as above |
 | S3 | **a control request with no data, or with up to 8 bytes out**: 8 setup bytes the class made. No request with data *in* is needed (fact 8) | done; stalled (a normal answer: fact 7); no answer in time; gone |
-| S4 | **a report, if one came**: copied into a slice of 8, for this device and endpoint. Never waits. The layer keeps one transfer asked and asks again when it has handed one up | a count above 0 (asked less the residual; a short packet is data); 0, nothing yet; or stalled, error, gone |
+| S4 | **a report, if one came**: copied into a slice of 8, for this device and endpoint. Never waits. The layer keeps one transfer asked and asks again when it has handed one up. *Not in PR 169: it needs an interrupt-in endpoint context, a transfer ring of the device's own and Normal TRBs. A report is the event that names that transfer's TRB address, never "the next event", and an event is read last word first (both learned on the board; QEMU shows neither)* | a count above 0 (asked less the residual; a short packet is data); 0, nothing yet; or stalled, error, gone |
 | S5 | **gone** is said by any of the above after the port said so (usb.md D5) | |
 
-Also handed up when a device appears: its speed, as xHCI numbers it (1 full, 2 low, 3 high, 4 super). The
+Also handed up when a device appears: its speed, as xHCI numbers it (1 full, 2 low, 3 high, 4 super); the
+device's own, not its hub's (the board's keyboard is full speed behind a high-speed hub). Memory is the layer
+below's to find: PR 169 gives a device one ring page (endpoint 0's) of two pages, 13 devices in the region,
+and S4 needs a second ring and 8 bytes for the report in device memory, which changes that count. The
 layer below needs to know nothing of HID. The interval field of the endpoint's context is arithmetic on two
 numbers and is offered as a host step (H3) so both sides compute it one way; if #94 already has it, H3 is dropped.
 
@@ -329,16 +342,23 @@ names). *QEMU, any board; needs no controller.* It is what makes room in kernel.
 every suite of CI passing unchanged on both backends, and `./authority.sh`'s diff showing no reader lent more
 than it was. Needs D5.
 
-**M2. The seam's functions in the layer below** (S1 to S5). *QEMU `virt`.* #94's people's work; shown by
-`usb` printing QEMU's 34 configuration bytes as R14 computed them (which also checks R14).
+**M2. The seam's functions in the layer below** (S0 to S5), on PR 169's `src/usb.cho`. *QEMU `virt`.* Its
+people's work. Not there today: S0 (the controller left running, the slot kept), S2 and S4; S1 and S3 stand
+on its control transfers. Shown by `usb` printing QEMU's 34 configuration bytes as R14 computed them (which
+also checks R14), and by `usb trace` showing the Configure Endpoint and the first transfer event.
 
 **M3. `src/usb_kbd.cho`, the driver**: S1, H4, S2, Set_Protocol and Set_Idle through S3 (a stall of Set_Idle
-is not a failure: fact 6), then S4 at every poll into H12. *QEMU `virt` with `-device usb-kbd`.* Shown by the
+is not a failure: fact 6), then S4 at every poll into H12. *QEMU `virt` with `-device usb-kbd`*: PR 169's
+`XHCI=1 USBDEV='-device usb-kbd' MACHINE=virt ./test.sh` already attaches it (QEMU's Pi 4 has no PCIe bridge:
+`virt` only). The driver's buffers are inside the region `xh` already bounds, so `docs/authority.txt` changes
+only by the functions that now carry `xh`, and that diff is read. Shown by the
 CI check of (a): test.sh gets a monitor socket in place of `-monitor none`, a script sends `sendkey` for
 `about` and Enter, and the serial output holds `about`'s answer. R15's monitor path was not run: this is
 where it is found right or wrong.
 
-**M4. The poll in `getc`** (after M1): the driver's poll and H12's tick beside `net_poll`, before `wfi`. The
+**M4. The poll in `getc`** (after M1): the driver's poll and H12's tick beside `net_poll`, before `wfi`;
+nothing is by interrupt (PR 169 polls everything). kernel.cho has two to five lines left, so the poll is a
+function of a module called from a line that already exists. The
 tick is 10 ms and QEMU's interval 8 ms (R14). *QEMU `virt`.* Shown by a held key (`sendkey a 1500`) typing
 more than one `a`, and by the count of lost bytes staying 0 in the M3 check. On a board: not measured.
 
@@ -354,8 +374,9 @@ not checked.
 **M7. A keyboard unplugged** (`device_del` in QEMU, usb.md D5): H12's "gone", so no key repeats for ever.
 *QEMU `virt`.* Shown by a key held, the device removed, and no further byte.
 
-**M8. A keyboard on the Pi 4.** *The board only.* Needs #97, and a hub (fact 9, D8). Low-speed keyboards go
-through that hub's translator; nothing here has a view on it. Shown by a person typing `about`.
+**M8. A keyboard on the Pi 4.** *The board only.* Needs PR 169 merged (it reaches the board's keyboard
+through the hub, full speed, and names it) and M2 to M4 on it. An interrupt endpoint through the hub's
+translator has not been tried by anyone; nothing here has a view on it. Shown by a person typing `about`.
 
 **M9. A capture of a real keyboard's configuration and reports**, from any machine that has one (`lsusb -v`,
 `usbmon`: R19), added to H4's and H12's tests as they are. *A machine with a keyboard; no kernel.* It is
@@ -395,8 +416,8 @@ Generic words: the command names no chip.
 **D7. What "done" is** (map 6.9). Recommended: as section 1 says, three separate claims (host; QEMU in CI;
 one board), each said only when it is true.
 
-**D8. Hubs** (fact 9; reopens usb.md D3). Recommended: one task in the USB epic, the VL805's own hub and one
-level only; not this feature's. Without it M8 cannot happen.
+**D8. Hubs** (fact 9; reopens usb.md D3). Overtaken: PR 169 builds hubs, in QEMU and on the board. What is
+left of the decision is merging it and rewriting usb.md D3 with it; nothing of this feature waits for more.
 
 **D9. Keys that are sequences** (arrows, Home, Delete: fact 11). Recommended: mode 0 (they type nothing)
 while the shell cannot read a sequence, mode 1 when a reader can. H9 builds both.
@@ -456,4 +477,24 @@ rule less: the next report says it again).
 | 8 | H9: Ctrl and space; a mode that is neither 0 nor 1 | H9: one byte of value 0; taken as 0 (H12's "begun" refuses it) |
 | 9 | H10: the count of lost | H10: raised by the bytes not taken |
 | 10 | H4 and H1: exactly one byte left before the count | H4: the end when the configuration was cut, a broken descriptor when it was not; H1 does not change |
+
+## 8. Checked against the controller as built *(2026-12-04; PR 169's people's status, taken as their word)*
+
+Rules of H1 to H13 are unchanged. What changed here:
+
+| where | change |
+|---|---|
+| 1, "Done, later" | (b) needs PR 169 merged and the three things below, no longer "#97 and a hub" |
+| 2, USB today; Room | PR 169's files and what it does and does not do; kernel.cho's count on its branch and with the screen |
+| 3, fact 9 | hubs are built there; the board's keyboard is seen at port 1.4, full speed, device class 00 |
+| 3, fact 12 | `0627:0001` on port 5 was seen by them: agrees with R14 |
+| 4, the seam | **S0 added**: the controller left running, the slot kept (not so today). S1: stands on their control transfers, a whole configuration not said. S2 and S4: not there. S4: matched by the TRB address the event names; an event read last word first. Speed is the device's own. A second ring a device changes their count of 13 |
+| 5, M2, M3, M4, M8 | on `src/usb.cho`; their test line; authority.txt; the poll in a module from a line that exists; M8's needs |
+| 5, D8 | overtaken by PR 169 |
+
+**Not there and needed, in their words:** a device that is not a hub configured (Set_Configuration); an
+interrupt-in endpoint (Configure Endpoint, its context, a ring, Normal TRBs); the controller and the slots
+kept between two `usb`. **Not said, to ask them:** whether a control transfer with a data stage *out* exists
+(S3's lamps need one byte out; Set_Protocol and Set_Idle need none); whether `usb_desc` (H1, H2) repeats a
+walk `src/usb.cho` already has for hubs, in which case one of the two should go.
 
