@@ -643,8 +643,13 @@ jobs:
           grep -q "^xHCI 100: " usb-virt.txt
           grep -q "^reset done" usb-virt.txt
           grep -q "^  port 1: " usb-virt.txt
-          # not yet asserted: Enable Slot. The controller halts with HCE before it answers (docs/usb.md, #94); the driver
-          # prints its registers when no answer comes, and this check comes back when a slot is enabled on the virt board.
+          # Enable Slot answered (#94): the controller stopped with an error before it did, until its bus-master bit was
+          # set (pci.cho, 0.0.96): without it QEMU's controller may not read the rings it is given
+          grep -q "^controller running" usb-virt.txt
+          grep -q "^enable slot: slot 1, completion code 1" usb-virt.txt
+          # a second `usb` stops the controller, resets it and gets the same answer
+          XHCI=1 MACHINE=virt ./test.sh pci usb usb > usb-twice.txt; cat usb-twice.txt
+          test "$(grep -c "^enable slot: slot 1, completion code 1" usb-twice.txt)" = 2
           # the Wi-Fi chip (cyw43.cho, docs/wifi.md): a board without one says so and touches nothing. The order itself runs
           # only where there is a Pi 4: QEMU 9 and later have one with the controller and no chip (`MACHINE=raspi4b
           # ./test.sh wifi` ends at "nobody answered"), and this runner's QEMU is older; the real board is the judge
