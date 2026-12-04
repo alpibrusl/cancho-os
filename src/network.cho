@@ -262,6 +262,13 @@ fn fw_byte[&md, &s](dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"),
     return mmio_read8(dma, k[14] + 0x81c000 + 20 + i);
 }
 
+// The Pi 4's firmware told that the USB controller behind the PCIe bridge was reset (tag 0x30058, with the device's
+// place: bus 1): it then gives the controller its program, on a board that keeps it nowhere else (docs/usb.md, #97).
+// 0 when the firmware answered.
+pub fn fw_usb_reset[&mw, &md, &s](fw: &!mw Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int]) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4")] int {
+    return fw_ask(fw, dma, k, 0x30058, 0x100000);
+}
+
 // How fast the clock `id` runs, in Hz (1 the Pi 3's SD controller's, 12 the Pi 4's); 0 if the firmware
 // did not say.
 pub fn fw_clock[&mw, &md, &s](fw: &!mw Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], id: int) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4")] int {
