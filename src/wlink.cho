@@ -11,8 +11,10 @@ import wl_frame;
 // It is lent the chip's controller and the kernel's state and no clock: every wait is a count.
 //
 // While the chip is the card: k[15] is 0xfe300000 (the controller's place, where another card's registers would be),
-// k[18] is the number the next frame sent will carry, k[17] the last number the firmware said it will take, k[16]
-// frames it sent that were neither data nor an event read here, and k[19] the chip's address on the air.
+// k[18] is the number the next frame sent will carry, k[17] the last number the firmware said it will take, k[19]
+// the chip's address on the air, and k[16] what is known of the network going: bit 0 it is gone now, bits 1 to 15
+// how many times it went, and of the last event that said so its kind (bits 16 to 23), reason (24 to 31) and
+// status (32 to 39).
 
 // The controller's place, which is also how the kernel's state says "the card is the Wi-Fi chip".
 pub fn card() -> [] int {
@@ -95,8 +97,10 @@ pub fn send[&mw, &s, &p](wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2
 }
 
 // One frame from the firmware, if one waits. A data frame's Ethernet frame is copied to `out` and its length
-// answered. An event is read: the network gone (events 5, 6 and 12, or the link's event 16 with its bit 0 clear)
-// takes the link down (k[10] = 0). Anything else is counted in k[16]. 0 when nothing was given to `out`.
+// answered. An event is read: the network gone (events 5, 6 and 12, or the link's event 16 with its bit 0 clear) is
+// noted in k[16], and so is the network back (the link's event with that bit set, or the keys in place again). The
+// link is not taken down: a first build did that, the board lost its network within fifty minutes of doing nothing,
+// and nothing could say why or bring it back (docs/wifi.md section 18). 0 when nothing was given to `out`.
 pub fn recv[&mw, &s, &o](wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), k: &!s [int], out: &!o [byte]) -> [mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
     var n = 0;
     region r {
@@ -113,7 +117,15 @@ pub fn recv[&mw, &s, &o](wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2
             }
             if st > 0 && wl_frame.event_read(buf, st, size - st, e) == 1 {
                 if e[0] == 5 || e[0] == 6 || e[0] == 12 || e[0] == 16 && e[3] % 2 == 0 {
-                    k[10] = 0;
+                    // the network is gone: noted with which event said so, and counted once for each time
+                    var times = k[16] / 2 % 32768;
+                    if k[16] % 2 == 0 && times < 32767 {
+                        times = times + 1;
+                    }
+                    k[16] = 1 + times * 2 + e[0] % 256 * 65536 + e[2] % 256 * 16777216 + e[1] % 256 * 4294967296;
+                } else if e[0] == 46 && e[1] == 6 || e[0] == 16 && e[3] % 2 == 1 {
+                    // the firmware found it again by itself
+                    k[16] = k[16] / 2 * 2;
                 }
             } else if st > 0 && m[2] == 2 && size - st >= 14 && size - st <= len(out) {
                 n = size - st;
@@ -122,8 +134,6 @@ pub fn recv[&mw, &s, &o](wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2
                     out[i] = buf[st + i];
                     i = i + 1;
                 }
-            } else {
-                k[16] = k[16] + 1;
             }
         }
     }

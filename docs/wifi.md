@@ -576,3 +576,30 @@ here does it: with nobody and no script, the board stays on Ethernet. The join a
 cold start of the chip, which stopped once before (section 16, `the processor's memory was not sized`); it did not
 on these two. Step 24, an hour of traffic, has not been run.
 
+## 18. Step 24: an hour of traffic
+
+### 18.1 What was seen before it *(2026-12-04, 0.0.92 from the card)*
+
+The board joined at about 15:11 and was left alone. At 16:01 it did not answer on its address, and `net` at the
+console said `link down`, 3,029 s after its start. Nothing had been sent over it for forty minutes but what a
+network sends everybody. The kernel takes the link down when the firmware sends one of four events (section 16's
+"the network gone"), and that build kept neither which one nor when, printed nothing, and could not come back:
+a link that is down is not read. So what happened is not known, only that it did. 0.0.93 notes the event in the
+kernel's state, `net` says it, the link is not taken down, and an event that says the network is back is read.
+
+### 18.2 The rule, written before the run
+
+One board, one session, 0.0.93 run from memory, joined once at the start. For one hour from the join:
+
+* every six minutes the Mac sends `build/kernel8.img` to the board over Wi-Fi with `board/put.sh` as `W24.IMG` (ten
+  times; what was there goes to `OLD` each time) and asks the board for `sum W24.IMG`;
+* the Mac pings the board every ten seconds.
+
+**It passes** if all ten of these hold, and all three of these: each put answers `kept` within five minutes and
+the board's hash is the Mac's; the board does not restart (its `uptime` at the end is more than an hour); and at
+the end `net` over SSH on the Wi-Fi address answers `link up: the Pi 4's Wi-Fi`.
+
+**Reported and not judged:** how many pings were lost, and what `net` says of the network going and coming back.
+If the network goes and the firmware does not find it again, the puts after it fail and so does the run; the
+event `net` then names is the finding.
+
