@@ -577,6 +577,22 @@ Three functions that are not public, named so that two steps agree on them: `ins
 1..8 become 0, word 10 `got`, the state 1); `fault(d, at, got)`, K8's "an error" (word 8 one more; at 3 the
 state 6 and word 10 `got`), answering whether it ended. `received` and `answered` both call the last two.
 
+**Settled after the Specify role's questions (2026-12-05).** Every reading it wrote into the requests stands;
+none was changed.
+1. *Word 7 holding a number outside 0..15* is read as 0, and the next write of a flag starts from 0.
+2. *`fault` and word 8*: under 3 (a negative word too) it is raised by 1; "at 3" means 3 or more after that,
+   and then the keyboard ends; a word already 3 or more is left and the keyboard ends.
+3. *`setup`* answers 0 when it wrote the five numbers.
+4. *`lost` from state 6* makes the state 1, as meant: `lost` is called only after a person typed `usb`, the
+   keyboard is on and not off, and what the controller now names is looked at again.
+5. *The helpers' types*: `inside` answers bool; `lose` answers int, always 0; `fault` answers bool, whether it
+   ended. A fourth, `flags(d, at)`, answers word 7 as rule 1 reads it, and every function that reads a flag
+   uses it.
+
+Also confirmed as read: `answered` with action 5 and answer 0 does not put word 8 back to 0 (only a report
+does); `due` asks only "not equal", so a clock that went back is due; `found` keeps its order, so `n` of -1
+answers 2 before `m`'s length is looked at; `asked` answers 7 for the 13 bytes `usb keyboard ` alone.
+
 **K1.** `pub fn room() -> [] int`: 118 (102 and 16). `pub fn most() -> [] int`: 4, the receives of one poll.
 
 **K2.** `pub fn begin[&d](d: &!d [int], at: int) -> [] int`: words 0..11 become 0, words 12..15 become 1, 0,
