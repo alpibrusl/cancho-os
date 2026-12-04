@@ -458,3 +458,28 @@ that at step 22, when Wi-Fi becomes a link); nothing travels over Wi-Fi yet. Sti
 The owner's part, which finishes step 21: on the Pi 5, `sh cancho-os-console/join.sh "<the network's name>"` (a
 script that exists only there: it asks for the passphrase without showing it and gives it to the board when the
 board asks), or the same by hand at the console. Then step 22: data frames, the third kind of link, `net dhcp`.
+
+### 15.1 The owner's two runs *(the same session, the same kernel)*
+
+The owner ran the join against the house's network, typing the passphrase into the Pi 5's script. The first run
+was refused and the second joined; the session that wrote this saw only the board's record, not what was typed, so
+whether the first passphrase was mistyped is the likely reading and not a thing it saw.
+
+```
+wifi: asked to join; the firmware's events:          wifi: asked to join; the firmware's events:
+  event 16 status 0 reason 0 flags 1 after 3272 ms     event 16 status 0 reason 0 flags 1 after 3264 ms
+  event 0 status 0 reason 0 flags 0 after 3351 ms      event 46 status 6 reason 0 flags 0 after 3269 ms
+  event 46 status 8 reason 15 flags 0 after 5782 ms  wifi: joined <the network's name>
+  event 46 status 8 reason 14 flags 0 after 7276 ms
+  event 6 status 0 reason 15 flags 0 after 7280 ms
+wifi: the passphrase was refused
+```
+
+So step 21's two lines have both been seen, once each: one board, one session, one network (on a 5 GHz channel).
+`join_next` (the builder's step 11) read the firmware's own events right both times: the key exchange's event with
+status 6 is "joined", 3.3 s after the last command; a network that accepts and then throws the station out
+(event 0 with status 0, then event 6) is "the passphrase was refused", after 7.3 s. Two things the events show that
+the rules did not need: the link's event (16, flag 1) comes before either, and on the run that joined the "join was
+tried" event (0) had not come when the keys were in place. What is still not shown: that the join holds (nothing
+reads events after "joined", and nothing has travelled over it), and a network that is lost.
+
