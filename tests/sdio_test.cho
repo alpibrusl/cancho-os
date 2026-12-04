@@ -1,0 +1,96 @@
+edition 7;
+
+import std.test;
+import sdio;
+
+// `sdio` with numbers only: the arguments of CMD52 and CMD53, and what a card's answer means.
+
+fn nib(c: int) -> [] int {
+    if c >= 97 {
+        return c - 87;
+    }
+    return c - 48;
+}
+
+// the n bytes of buf from `at` are the bytes `want` spells in lower-case hex
+fn same[&b, &w](buf: &b [byte], at: int, n: int, want: &w [byte]) -> [] bool {
+    if len(want) != n * 2 {
+        return false;
+    }
+    var i = 0;
+    while i < n {
+        if int_of(buf[at + i]) != nib(int_of(want[2 * i])) * 16 + nib(int_of(want[2 * i + 1])) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// buf's first bytes become the bytes `hex` spells; answers how many
+fn unhex[&b, &w](buf: &!b [byte], hex: &w [byte]) -> [] int {
+    var i = 0;
+    while i * 2 < len(hex) {
+        buf[i] = byte_of(nib(int_of(hex[2 * i])) * 16 + nib(int_of(hex[2 * i + 1])));
+        i = i + 1;
+    }
+    return i;
+}
+
+fn test_examples_from_the_request() -> [] int {
+    region r {
+        let b = alloc_slice[r](2048, byte_of(0));
+        let o = alloc_slice[r](2048, byte_of(0));
+        let m = alloc_slice[r](8, 0);
+        test.assert(sdio.cmd52(true, 0, 7, 2) == 0x80000e02);
+        test.assert(sdio.cmd52(true, 0, 0, 0x100) == 0 - 1);
+        test.assert(sdio.cmd52(false, 2, 0x111, 0) == 0x20022200);
+        test.assert(sdio.cmd53(false, 1, false, true, 0x8000, 4) == 0x15000004);
+        test.assert(sdio.cmd53(false, 2, false, false, 0, 12) == 0x2000000c);
+        test.assert(sdio.r5_data(0x8000) == 0 - 1);
+        test.assert(sdio.r5_data(0x4000) == 0 - 1);
+        test.assert(sdio.r5_data(255) == 255);
+        test.assert(sdio.r5_data(0x10ff) == 255);
+        test.assert(sdio.r5_data(0x800) == 0 - 1);
+        test.assert(sdio.r5_data(0x200) == 0 - 1);
+        test.assert(sdio.r5_data(0) == 0);
+    }
+    return 0;
+}
+
+fn test_cmd52_range_edges() -> [] int {
+    test.assert(sdio.cmd52(false, 0, 0x1ffff, 255) == 0x3fffeff);
+    test.assert(sdio.cmd52(false, 7, 0, 0) == 0x70000000);
+    test.assert(sdio.cmd52(false, 0, 0x20000, 0) == 0 - 1);
+    test.assert(sdio.cmd52(false, 8, 0, 0) == 0 - 1);
+    test.assert(sdio.cmd52(false, 0 - 1, 0, 0) == 0 - 1);
+    test.assert(sdio.cmd52(true, 0, 0, 0 - 1) == 0 - 1);
+    test.assert(sdio.cmd52(true, 0, 0, 256) == 0 - 1);
+    return 0;
+}
+
+fn test_cmd53_range_edges() -> [] int {
+    test.assert(sdio.cmd53(true, 0, true, false, 0, 511) == 0x880001ff);
+    test.assert(sdio.cmd53(false, 0, false, false, 0, 512) == 0 - 1);
+    test.assert(sdio.cmd53(false, 0, false, false, 0x20000, 1) == 0 - 1);
+    test.assert(sdio.cmd53(false, 8, false, false, 0, 1) == 0 - 1);
+    return 0;
+}
+
+fn test_r5_answers_outside_the_error_bits() -> [] int {
+    test.assert(sdio.r5_data(0x1000) == 0);
+    test.assert(sdio.r5_data(0x2000) == 0);
+    test.assert(sdio.r5_data(0x4a) == 74);
+    test.assert(sdio.r5_data(0x0100) == 0 - 1);
+    return 0;
+}
+
+fn test_hex_helpers_round_trip() -> [] int {
+    region r {
+        let buf = alloc_slice[r](8, byte_of(0));
+        test.assert_eq(unhex(buf, "80000e02"), 4);
+        test.assert(same(buf, 0, 4, "80000e02"));
+        test.assert(!same(buf, 0, 4, "80000e03"));
+    }
+    return 0;
+}

@@ -6,25 +6,26 @@ import base;
 import xhci_trb;
 
 // xhci.cho -- the xHCI host controller that `pci` finds on QEMU's virt machine (docs/usb.md, #94). It resets the controller
-// (HCRST) and reports its ports; `start` gives it the rings in the 64 KB region the layout keeps for it (`__xhci`, after the
+// (HCRST) and reports its ports; `start` gives it the rings in the 256 KB region the layout keeps for it (`__xhci`, after the
 // stage): the device context base address array, the command ring, the event ring and its segment table. Then one Enable
 // Slot command, the controller's answer to it. Polled: no interrupts (docs/usb.md, decision D4).
 //
-// Authority: `xh` is the controller's registers (its BAR, at 0x10000000, where `pci.list` gives it an address) and the 64 KB
+// Authority: `xh` is the controller's registers (its BAR, at 0x10000000, where `pci.list` gives it an address) and the 256 KB
 // of rings the controller reads and writes on its own. Nothing else is reached from here.
 
 // one register, or one word of the rings, read and written at its address
-pub fn read32[&mx](xh: &!mx Mmio("0x1020000..0x1030000,0x10000000..0x10004000,0x41020000..0x41030000"), at: int) -> [mmio("0x1020000..0x1030000,0x10000000..0x10004000,0x41020000..0x41030000")] int {
+pub fn read32[&mx](xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), at: int) -> [mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
     return mmio_read32(xh, at);
 }
 
-pub fn write32[&mx](xh: &!mx Mmio("0x1020000..0x1030000,0x10000000..0x10004000,0x41020000..0x41030000"), at: int, v: int) -> [mmio("0x1020000..0x1030000,0x10000000..0x10004000,0x41020000..0x41030000")] int {
+pub fn write32[&mx](xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), at: int, v: int) -> [mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
     return mmio_write32(xh, at, v);
 }
 
-// the controller's registers, at the BAR's address (0x10000000 on virt, where pci.list gives it one)
-fn reg(at: int) -> [] int {
-    return 0x10000000 + at;
+// the controller's registers, from `b`: 0x10000000 on virt, where pci.list gives the BAR an address; 0x600000000 on a
+// Pi 4, where the bridge shows it (pci.place says which)
+fn reg(b: int, at: int) -> [] int {
+    return b + at;
 }
 
 // the speed a port reports (PORTSC bits 13..10), in the words of the xHCI specification's table
@@ -45,7 +46,7 @@ fn speed_name[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f2010
 }
 
 // writes the four dwords of a TRB at `addr`: the control dword last, which is what hands the TRB to the controller
-pub fn put_trb[&mx, &a](xh: &!mx Mmio("0x1020000..0x1030000,0x10000000..0x10004000,0x41020000..0x41030000"), addr: int, o: &a [int]) -> [mmio("0x1020000..0x1030000,0x10000000..0x10004000,0x41020000..0x41030000")] int {
+pub fn put_trb[&mx, &a](xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), addr: int, o: &a [int]) -> [mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
     mmio_write32(xh, addr, o[0]);
     mmio_write32(xh, addr + 4, o[1]);
     mmio_write32(xh, addr + 8, o[2]);
@@ -53,7 +54,7 @@ pub fn put_trb[&mx, &a](xh: &!mx Mmio("0x1020000..0x1030000,0x10000000..0x100040
 }
 
 // reads the four dwords of the TRB at `addr` into `o`
-pub fn get_trb[&mx, &a](xh: &!mx Mmio("0x1020000..0x1030000,0x10000000..0x10004000,0x41020000..0x41030000"), addr: int, o: &!a [int]) -> [mmio("0x1020000..0x1030000,0x10000000..0x10004000,0x41020000..0x41030000")] int {
+pub fn get_trb[&mx, &a](xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), addr: int, o: &!a [int]) -> [mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
     o[0] = mmio_read32(xh, addr);
     o[1] = mmio_read32(xh, addr + 4);
     o[2] = mmio_read32(xh, addr + 8);
@@ -61,23 +62,45 @@ pub fn get_trb[&mx, &a](xh: &!mx Mmio("0x1020000..0x1030000,0x10000000..0x100040
     return 0;
 }
 
-// The ring memory, from `base` (the 64 KB region's first byte, RAM-relative as the kernel gives it):
+// The ring memory, from `base` (the 256 KB region's first byte, RAM-relative as the kernel gives it):
 //   base + 0x0000  the device context base address array (256 entries of 8 bytes; entry 0 is the scratchpad)
 //   base + 0x1000  the command ring: 16 TRBs, the last a Link TRB back to the first
 //   base + 0x2000  the event ring: one segment of 16 TRBs
 //   base + 0x3000  the event ring segment table: one entry
+//   base + 0x4000  the scratchpad array: one address for each page the controller asks for (HCSPARAMS2), 59 at most
+//   base + 0x5000  those pages, 4 KB each, empty. A controller is given them before it runs (specification, 4.20); the
+//                  Pi 4's asks for 31 and answered no command without them (docs/usb.md), QEMU's asks for none
 // The alignments the specification asks for hold: each is at least 64 bytes aligned.
-pub fn start[&mx, &mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), xh: &!mx Mmio("0x1020000..0x1030000,0x10000000..0x10004000,0x41020000..0x41030000"), k: &!s [int], ring: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x1020000..0x1030000,0x10000000..0x10004000,0x41020000..0x41030000")] int {
-    let op = read32(xh, reg(0)) & 255;
-    let rt = read32(xh, reg(0x18)) & 0xffffffe0;
+pub fn start[&mx, &mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), k: &!s [int], ring: int, b: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
+    let op = read32(xh, reg(b, 0)) & 255;
+    let rt = read32(xh, reg(b, 0x18)) & 0xffffffe0;
     let cmd = ring + 0x1000;
     let ev = ring + 0x2000;
     let erst = ring + 0x3000;
-    // the array and the rings start empty (the controller reads them from their first TRB on)
+    // the pages the controller asks for: the high five bits of the count are bits 21 to 25, the low five 27 to 31
+    let p2 = read32(xh, reg(b, 8));
+    let pads = (p2 >> 21 & 31) << 5 | p2 >> 27 & 31;
+    if pads > 59 || (read32(xh, reg(b, op + 8)) & 1) == 0 {
+        base.puts(con, k, "the controller asks for more pages than the region has, or for pages that are not 4 KB\r\n");
+        return 1;
+    }
+    // the array, the rings and those pages start empty (the controller reads them from their first TRB on): so
+    // a second `usb` does not read the first one's events again
     var w = 0;
-    while w < 2048 {
+    while w < 0x5000 + pads * 0x1000 {
         mmio_write32(xh, ring + w, 0);
         w = w + 4;
+    }
+    // entry 0 of the device context array is the scratchpad array's address, when pages are asked for
+    var i = 0;
+    while i < pads {
+        mmio_write32(xh, ring + 0x4000 + i * 8, (ring + 0x5000 + i * 0x1000) & 0xffffffff);
+        mmio_write32(xh, ring + 0x4000 + i * 8 + 4, 0);
+        i = i + 1;
+    }
+    if pads > 0 {
+        mmio_write32(xh, ring, (ring + 0x4000) & 0xffffffff);
+        mmio_write32(xh, ring + 4, 0);
     }
     // the event ring segment table: one entry, the segment's address and its size in TRBs
     mmio_write32(xh, erst, ev & 0xffffffff);
@@ -86,20 +109,20 @@ pub fn start[&mx, &mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f
     mmio_write32(xh, erst + 12, 0);
     // the controller's registers, in the order the specification gives: slots, the array, the command ring, the event
     // ring's size and dequeue pointer, and its table last, which starts the event ring
-    write32(xh, reg(op + 0x38), 8);
-    write32(xh, reg(op + 0x30), ring & 0xffffffff);
-    write32(xh, reg(op + 0x34), 0);
-    write32(xh, reg(op + 0x18), (cmd & 0xffffffff) | 1);
-    write32(xh, reg(op + 0x1c), 0);
-    write32(xh, reg(rt + 0x28), 1);
-    write32(xh, reg(rt + 0x38), ev & 0xffffffff);
-    write32(xh, reg(rt + 0x3c), 0);
-    write32(xh, reg(rt + 0x30), erst & 0xffffffff);
-    write32(xh, reg(rt + 0x34), 0);
+    write32(xh, reg(b, op + 0x38), 8);
+    write32(xh, reg(b, op + 0x30), ring & 0xffffffff);
+    write32(xh, reg(b, op + 0x34), 0);
+    write32(xh, reg(b, op + 0x18), (cmd & 0xffffffff) | 1);
+    write32(xh, reg(b, op + 0x1c), 0);
+    write32(xh, reg(b, rt + 0x28), 1);
+    write32(xh, reg(b, rt + 0x38), ev & 0xffffffff);
+    write32(xh, reg(b, rt + 0x3c), 0);
+    write32(xh, reg(b, rt + 0x30), erst & 0xffffffff);
+    write32(xh, reg(b, rt + 0x34), 0);
     // run: USBCMD's Run/Stop, then the controller halts (HCH clear) once it runs
-    write32(xh, reg(op), read32(xh, reg(op)) | 1);
+    write32(xh, reg(b, op), read32(xh, reg(b, op)) | 1);
     var n = 0;
-    while n < 1000000 && (read32(xh, reg(op + 4)) & 1) != 0 {
+    while n < 1000000 && (read32(xh, reg(b, op + 4)) & 1) != 0 {
         n = n + 1;
     }
     if n == 1000000 {
@@ -110,10 +133,10 @@ pub fn start[&mx, &mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f
 
 // The Enable Slot command: one TRB on the command ring, the doorbell rung, and the controller's Command Completion Event
 // read from the event ring (polled, a bounded count). Reports the slot it gave, and the completion code.
-pub fn enable_slot[&mx, &mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), xh: &!mx Mmio("0x1020000..0x1030000,0x10000000..0x10004000,0x41020000..0x41030000"), k: &!s [int], ring: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x1020000..0x1030000,0x10000000..0x10004000,0x41020000..0x41030000")] int {
-    let op = read32(xh, reg(0)) & 255;
-    let rt = read32(xh, reg(0x18)) & 0xffffffe0;
-    let db = read32(xh, reg(0x14)) & 0xfffffffc;
+pub fn enable_slot[&mx, &mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), k: &!s [int], ring: int, b: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
+    let op = read32(xh, reg(b, 0)) & 255;
+    let rt = read32(xh, reg(b, 0x18)) & 0xffffffe0;
+    let db = read32(xh, reg(b, 0x14)) & 0xfffffffc;
     let cmd = ring + 0x1000;
     let ev = ring + 0x2000;
     region r {
@@ -122,46 +145,60 @@ pub fn enable_slot[&mx, &mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000
         put_trb(xh, cmd, o);
     }
     // ring doorbell 0: the command ring
-    write32(xh, reg(db), 0);
+    write32(xh, reg(b, db), 0);
     region r {
         let e = alloc_slice[r](4, 0);
-        var n = 0;
-        var got = 0;
-        while n < 1000000 && got == 0 {
-            get_trb(xh, ev, e);
-            if xhci_trb.cycle_of(e) == 1 {
-                got = 1;
+        // the events, in order, 16 at most (one segment): a real controller says of each port that has something
+        // on it that it changed (type 34) before it answers the command (type 33); QEMU's says nothing of ports
+        var at = 0;
+        var done = 0;
+        while at < 16 && done == 0 {
+            var n = 0;
+            var got = 0;
+            while n < 1000000 && got == 0 {
+                get_trb(xh, ev + at * 16, e);
+                if xhci_trb.cycle_of(e) == 1 {
+                    got = 1;
+                }
+                n = n + 1;
             }
-            n = n + 1;
+            if got == 0 {
+                // what the controller says of itself, for the record: its status, the command ring pointer it
+                // holds, its event ring dequeue pointer, and the event's last dword (zero: nothing was written)
+                base.puts(con, k, "enable slot: no answer from the controller\r\n");
+                base.puts(con, k, "  usbsts ");
+                base.put_hex(con, k, read32(xh, reg(b, op + 4)));
+                base.puts(con, k, " crcr ");
+                base.put_hex(con, k, read32(xh, reg(b, op + 0x18)));
+                base.puts(con, k, " erdp ");
+                base.put_hex(con, k, read32(xh, reg(b, rt + 0x38)));
+                base.puts(con, k, " ev3 ");
+                base.put_hex(con, k, e[3]);
+                base.puts(con, k, " hcsparams2 ");
+                base.put_hex(con, k, read32(xh, reg(b, 8)));
+                base.puts(con, k, "\r\n");
+                done = 2;
+            } else if xhci_trb.trb_type(e) == 33 {
+                base.puts(con, k, "enable slot: slot ");
+                base.put_dec(con, k, xhci_trb.slot_of(e));
+                base.puts(con, k, ", completion code ");
+                base.put_dec(con, k, xhci_trb.completion_code(e));
+                base.puts(con, k, "\r\n");
+                done = 1;
+            } else {
+                base.puts(con, k, "  an event of type ");
+                base.put_dec(con, k, xhci_trb.trb_type(e));
+                base.puts(con, k, ", its first word ");
+                base.put_hex(con, k, e[0]);
+                base.puts(con, k, " (type 34: a port changed; the port is the word's top byte)\r\n");
+            }
+            at = at + 1;
         }
-        if got == 0 {
-            // what the controller says of itself, for the record: its status, the command ring pointer it
-            // holds, its event ring dequeue pointer, and the first event dword (zero: nothing was written)
-            base.puts(con, k, "enable slot: no answer from the controller\r\n");
-            base.puts(con, k, "  usbsts ");
-            base.put_hex(con, k, read32(xh, reg(op + 4)));
-            base.puts(con, k, " crcr ");
-            base.put_hex(con, k, read32(xh, reg(op + 0x18)));
-            base.puts(con, k, " erdp ");
-            base.put_hex(con, k, read32(xh, reg(rt + 0x38)));
-            base.puts(con, k, " ev3 ");
-            base.put_hex(con, k, e[3]);
-            base.puts(con, k, " hcsparams2 ");
-            base.put_hex(con, k, read32(xh, reg(8)));
-            base.puts(con, k, "\r\n");
-            return 0;
+        if done != 2 {
+            // the events are taken: the event ring's dequeue pointer moves past them (EHB, bit 3, cleared by writing it)
+            write32(xh, reg(b, rt + 0x38), (ev + at * 16) & 0xffffffff | 8);
+            write32(xh, reg(b, rt + 0x3c), 0);
         }
-        if xhci_trb.trb_type(e) != 33 {
-            return base.puts(con, k, "enable slot: the first event is not a command completion\r\n");
-        }
-        base.puts(con, k, "enable slot: slot ");
-        base.put_dec(con, k, xhci_trb.slot_of(e));
-        base.puts(con, k, ", completion code ");
-        base.put_dec(con, k, xhci_trb.completion_code(e));
-        base.puts(con, k, "\r\n");
-        // the event is taken: the event ring's dequeue pointer moves past it (EHB, bit 3, cleared by writing it)
-        write32(xh, reg(rt + 0x38), (ev + 16) & 0xffffffff);
-        write32(xh, reg(rt + 0x3c), 0);
     }
     return 0;
 }
@@ -169,18 +206,21 @@ pub fn enable_slot[&mx, &mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000
 // Reports the controller at the console: its slots and ports (HCSPARAMS1), a reset of it (USBCMD's HCRST, then USBSTS's
 // CNR cleared, both waited for a bounded count), and each root-hub port of the first 16: connected or not, powered or not,
 // and the speed it reports. Then the rings are started and one slot enabled. Answers 0, or a refusal line.
-pub fn report[&mc, &mx, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), xh: &!mx Mmio("0x1020000..0x1030000,0x10000000..0x10004000,0x41020000..0x41030000"), k: &!s [int]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x1020000..0x1030000,0x10000000..0x10004000,0x41020000..0x41030000")] int {
-    if k[1] != 1 {
+pub fn report[&mc, &mx, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), k: &!s [int], b: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
+    if k[1] != 1 && k[1] != 4 {
         return base.puts(con, k, "no xHCI on this board\r\n");
     }
-    let cap = read32(xh, reg(0));
+    if b == 0 {
+        return base.puts(con, k, "no xHCI behind the bridge yet: run pci first\r\n");
+    }
+    let cap = read32(xh, reg(b, 0));
     let caplen = cap & 255;
     let version = cap >> 16;
     // the interface version of xHCI 1.0, 1.1 and 1.2; anything else is not a controller this slice knows
     if version != 0x100 && version != 0x110 && version != 0x120 || caplen < 0x20 || caplen > 0x100 {
         return base.puts(con, k, "no xHCI at its address: run pci first\r\n");
     }
-    let sp1 = read32(xh, reg(4));
+    let sp1 = read32(xh, reg(b, 4));
     let slots = sp1 & 255;
     let ports = sp1 >> 24;
     base.puts(con, k, "xHCI ");
@@ -190,20 +230,41 @@ pub fn report[&mc, &mx, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3
     base.puts(con, k, " slots, ");
     base.put_dec(con, k, ports);
     base.puts(con, k, " ports\r\n");
-    // a reset: set HCRST, then wait until the controller has cleared it and is ready (CNR clear)
-    write32(xh, reg(caplen), read32(xh, reg(caplen)) | 2);
+    // a controller that runs is stopped first (Run/Stop cleared, then HCH waited for): the specification allows a reset
+    // of a halted controller only, and the Pi 4's never finished one it was given while running (docs/usb.md, #97)
     var n = 0;
-    while n < 1000000 && ((read32(xh, reg(caplen)) & 2) != 0 || (read32(xh, reg(caplen + 4)) & 2048) != 0) {
+    if (read32(xh, reg(b, caplen + 4)) & 1) == 0 {
+        write32(xh, reg(b, caplen), read32(xh, reg(b, caplen)) & 0xfffffffe);
+        while n < 1000000 && (read32(xh, reg(b, caplen + 4)) & 1) == 0 {
+            n = n + 1;
+        }
+        if n == 1000000 {
+            return base.puts(con, k, "the controller did not stop\r\n");
+        }
+    }
+    // a reset: set HCRST, then wait until the controller has cleared it and is ready (CNR clear)
+    write32(xh, reg(b, caplen), read32(xh, reg(b, caplen)) | 2);
+    n = 0;
+    while n < 10000000 && ((read32(xh, reg(b, caplen)) & 2) != 0 || (read32(xh, reg(b, caplen + 4)) & 2048) != 0) {
         n = n + 1;
     }
-    if n == 1000000 {
-        return base.puts(con, k, "the controller did not finish its reset\r\n");
+    if n == 10000000 {
+        base.puts(con, k, "the controller did not finish its reset: command ");
+        base.put_hex(con, k, read32(xh, reg(b, caplen)));
+        base.puts(con, k, " status ");
+        base.put_hex(con, k, read32(xh, reg(b, caplen + 4)));
+        return base.puts(con, k, "\r\n");
     }
     base.puts(con, k, "reset done\r\n");
+    if n > 1000 {
+        base.puts(con, k, "  (after ");
+        base.put_dec(con, k, n);
+        base.puts(con, k, " looks)\r\n");
+    }
     var p = 1;
     while p <= ports && p <= 16 {
         // the port's own registers: 16 bytes each, after the operational registers' 0x400
-        let sc = read32(xh, reg(caplen + 0x400 + (p - 1) * 16));
+        let sc = read32(xh, reg(b, caplen + 0x400 + (p - 1) * 16));
         base.puts(con, k, "  port ");
         base.put_dec(con, k, p);
         base.puts(con, k, ": ");
@@ -226,9 +287,9 @@ pub fn report[&mc, &mx, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3
     }
     // the rings, from the region the layout keeps for them (k[14] is where RAM starts: 1 GB on virt, 0 on a Pi)
     let ring = k[14] + 0x1020000;
-    if start(con, xh, k, ring) != 0 {
+    if start(con, xh, k, ring, b) != 0 {
         return 0;
     }
-    enable_slot(con, xh, k, ring);
+    enable_slot(con, xh, k, ring, b);
     return 0;
 }

@@ -1,0 +1,125 @@
+edition 7;
+
+import std.test;
+import cyw43_join;
+
+// `cyw43_join` with numbers only: what each event the firmware sends after a join's commands means for the join.
+
+fn nib(c: int) -> [] int {
+    if c >= 97 {
+        return c - 87;
+    }
+    return c - 48;
+}
+
+// the n bytes of buf from `at` are the bytes `want` spells in lower-case hex
+fn same[&b, &w](buf: &b [byte], at: int, n: int, want: &w [byte]) -> [] bool {
+    if len(want) != n * 2 {
+        return false;
+    }
+    var i = 0;
+    while i < n {
+        if int_of(buf[at + i]) != nib(int_of(want[2 * i])) * 16 + nib(int_of(want[2 * i + 1])) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// buf's first bytes become the bytes `hex` spells; answers how many
+fn unhex[&b, &w](buf: &!b [byte], hex: &w [byte]) -> [] int {
+    var i = 0;
+    while i * 2 < len(hex) {
+        buf[i] = byte_of(nib(int_of(hex[2 * i])) * 16 + nib(int_of(hex[2 * i + 1])));
+        i = i + 1;
+    }
+    return i;
+}
+
+fn test_examples_from_the_request() -> [] int {
+    region r {
+        let b = alloc_slice[r](2048, byte_of(0));
+        let o = alloc_slice[r](2048, byte_of(0));
+        let m = alloc_slice[r](8, 0);
+        test.assert(cyw43_join.join_next(0, 0, 3, 0) == 4);
+        test.assert(cyw43_join.join_next(0, 46, 4, 0) == 0);
+        test.assert(cyw43_join.join_next(0, 46, 0, 0) == 0);
+        test.assert(cyw43_join.join_next(0, 6, 0, 0) == 3);
+        test.assert(cyw43_join.join_next(0, 69, 8, 0) == 0);
+        test.assert(cyw43_join.join_next(1, 0, 0, 0) == 1);
+        test.assert(cyw43_join.join_next(1, 5, 0, 0) == 3);
+        test.assert(cyw43_join.join_next(1, 12, 8, 0) == 3);
+        test.assert(cyw43_join.join_next(1, 16, 0, 0) == 1);
+        test.assert(cyw43_join.join_next(1, 69, 8, 0) == 1);
+        test.assert(cyw43_join.join_next(1, 7, 0, 0) == 1);
+        test.assert(cyw43_join.join_next(2, 0, 1, 0) == 2);
+        test.assert(cyw43_join.join_next(2, 46, 4, 0) == 2);
+        test.assert(cyw43_join.join_next(2, 6, 0, 0) == 5);
+        test.assert(cyw43_join.join_next(2, 16, 0, 1) == 2);
+        test.assert(cyw43_join.join_next(2, 16, 0, 2) == 5);
+        test.assert(cyw43_join.join_next(2, 69, 8, 0) == 2);
+        test.assert(cyw43_join.join_next(3, 46, 4, 0) == 3);
+        test.assert(cyw43_join.join_next(3, 16, 0, 2) == 3);
+        test.assert(cyw43_join.join_next(3, 3, 0, 0) == 3);
+        test.assert(cyw43_join.join_next(3, 7, 0, 0) == 3);
+        test.assert(cyw43_join.join_next(4, 0, 3, 0) == 4);
+        test.assert(cyw43_join.join_next(4, 0, 1, 0) == 4);
+        test.assert(cyw43_join.join_next(4, 46, 0, 0) == 4);
+        test.assert(cyw43_join.join_next(4, 5, 0, 0) == 4);
+        test.assert(cyw43_join.join_next(4, 12, 8, 0) == 4);
+        test.assert(cyw43_join.join_next(4, 16, 0, 1) == 4);
+        test.assert(cyw43_join.join_next(4, 16, 0, 2) == 4);
+        test.assert(cyw43_join.join_next(4, 1, 0, 0) == 4);
+        test.assert(cyw43_join.join_next(4, 7, 0, 0) == 4);
+        test.assert(cyw43_join.join_next(5, 46, 6, 0) == 5);
+        test.assert(cyw43_join.join_next(5, 46, 4, 0) == 5);
+        test.assert(cyw43_join.join_next(5, 6, 0, 0) == 5);
+        test.assert(cyw43_join.join_next(5, 16, 0, 2) == 5);
+        test.assert(cyw43_join.join_next(5, 1, 0, 0) == 5);
+        test.assert(cyw43_join.join_next(5, 16, 5, 3) == 5);
+        // joined, then lost
+        test.assert(cyw43_join.join_next(cyw43_join.join_next(cyw43_join.join_next(0, 0, 0, 0), 46, 6, 0), 16, 0, 0) == 5);
+        // still waiting
+        test.assert(cyw43_join.join_next(cyw43_join.join_next(cyw43_join.join_next(cyw43_join.join_next(0, 3, 0, 0), 16, 0, 1), 0, 0, 0), 46, 4, 0) == 1);
+    }
+    return 0;
+}
+
+fn test_only_the_key_exchange_with_status_six_completes_a_join() -> [] int {
+    test.assert_eq(cyw43_join.join_next(0, 46, 6, 0), 2);
+    test.assert_eq(cyw43_join.join_next(1, 46, 6, 0), 2);
+    test.assert_eq(cyw43_join.join_next(1, 46, 6, 1), 2);
+    test.assert_eq(cyw43_join.join_next(0, 46, 5, 0), 0);
+    test.assert_eq(cyw43_join.join_next(0, 0, 0, 0), 1);
+    test.assert_eq(cyw43_join.join_next(1, 0, 0, 0), 1);
+    test.assert_eq(cyw43_join.join_next(2, 0, 0, 0), 2);
+    return 0;
+}
+
+fn test_a_network_that_throws_us_out_moves_a_join_to_refused_or_lost() -> [] int {
+    test.assert_eq(cyw43_join.join_next(0, 5, 0, 0), 3);
+    test.assert_eq(cyw43_join.join_next(0, 12, 0, 0), 3);
+    test.assert_eq(cyw43_join.join_next(2, 5, 0, 0), 5);
+    test.assert_eq(cyw43_join.join_next(2, 12, 0, 0), 5);
+    test.assert_eq(cyw43_join.join_next(3, 5, 0, 0), 3);
+    test.assert_eq(cyw43_join.join_next(5, 12, 0, 0), 5);
+    return 0;
+}
+
+fn test_the_link_only_loses_a_joined_network_when_bit_zero_is_clear() -> [] int {
+    test.assert_eq(cyw43_join.join_next(0, 16, 0, 0), 0);
+    test.assert_eq(cyw43_join.join_next(2, 16, 0, 3), 2);
+    test.assert_eq(cyw43_join.join_next(2, 16, 0, 0 - 3), 2);
+    test.assert_eq(cyw43_join.join_next(2, 16, 0, 0 - 2), 5);
+    return 0;
+}
+
+fn test_a_refused_or_missing_network_stays_that_way() -> [] int {
+    test.assert_eq(cyw43_join.join_next(3, 0, 0, 0), 3);
+    test.assert_eq(cyw43_join.join_next(4, 46, 6, 0), 4);
+    test.assert_eq(cyw43_join.join_next(5, 0, 0, 0), 5);
+    test.assert_eq(cyw43_join.join_next(0, 0, 0, 0), 1);
+    test.assert_eq(cyw43_join.join_next(2, 0, 0, 0), 2);
+    return 0;
+}

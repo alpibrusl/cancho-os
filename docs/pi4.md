@@ -43,12 +43,18 @@ You need a Raspberry Pi 4, a microSD card and a USB-serial cable with **3.3 V** 
    silent on the console and never reached the network (2026-12-02). If the card held one volume
    with no partition table before, clear its first sector's old header too (the first 440 bytes):
    Linux's `sfdisk` writes the table and leaves the rest of that sector as it was.
-3. **Copy two files** to that partition, replacing what is there: `build/kernel8.img` and
-   `board/config.txt`. On a Mac with the card mounted as `bootfs`:
+3. **Put the kernel on the card.** On a Mac with the card mounted as `bootfs`:
 
    ```
-   cp build/kernel8.img board/config.txt /Volumes/bootfs/ && diskutil eject /Volumes/bootfs
+   board/card.sh pi4 /Volumes/bootfs && diskutil eject /Volumes/bootfs
    ```
+
+   It copies `build/kernel8.img` and `board/config.txt`, replacing what is there, and then the board's closed
+   files: the Wi-Fi chip's firmware, its settings, its regulatory table and its licence, as `CYW43455.BIN`, `.TXT`,
+   `.CLM` and `.LIC`. Those are not in this repository; `board/firmware.sh` fetches each from a pinned place and
+   refuses one whose SHA-256 is not the one it names ([wifi.md](wifi.md), section 4.3). `FIRMWARE=no board/card.sh ...`
+   leaves them out, and the board then has no Wi-Fi. *(The script is new on 2026-12-04 and has not made a card yet:
+   the one card there is was made by hand, by the two copies it does.)*
 
    `config.txt` is five lines: 64-bit, this kernel, the UART on, `disable-bt`, which
    puts the PL011 on GPIO14/15 instead of the Bluetooth chip, and `force_turbo=1`, which runs
