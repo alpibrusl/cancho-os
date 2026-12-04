@@ -84,6 +84,18 @@ It sends no escape sequences. Bytes above 126 can come from a file that is shown
 
 Each step is one request to the builder, in this order; steps 2 and 3 share a file, and 4 to 8 another.
 
+**Step 9, cut again** *(2026-12-04, after the run of section 10: as one step its request was 18,900 bytes and the
+builder's reply was cut off)*. Three steps in its place, each adding to `src/bdf.cho`:
+
+| step | module | what |
+|---|---|---|
+| 9 | `bdf` | the small readings every later step needs: the next line of the file from a place, a line's words, a word read as a number, a row of hex digits read as bytes |
+| 10 | `bdf` | the file's first line and its `FONTBOUNDINGBOX` judged: the cell's size, the table's length, and the refusals that need no character |
+| 11 | `bdf` | the characters: each one of 32 to 127 judged for its size and its rows, and the table written; the refusals as in the first request, in the order the file gives them |
+
+What the format is, and every refusal's number, stay as the first request 9 stated them (cancho-forge
+`spike/feature/screen/issues/09.md`): the cut changes how the work is divided, not what is right.
+
 ## 8. Who writes what, this time
 
 * **The requests** (the functions' names and signatures, the rule for every input, the wrong ones included) are
