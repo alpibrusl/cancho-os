@@ -260,8 +260,9 @@ event. Measured in CI: the event ring is empty (`ev3 0`), the command ring point
 pointer is where the driver put it (`erdp 41022000`), and HCSPARAMS2 asks for no scratchpad buffers (`hcsparams2 f`).
 Read from QEMU 8.2.2's `hw/usb/hcd-xhci.c`: HCE is set only through `xhci_die()`, which the DMA reads and writes and
 the event-ring and segment-table checks call. The register offsets and the start-up order were checked against section
-4.2; they match. What is not known: which of those checks fires. The diagnostic on the last PR prints USBSTS before
-Run/Stop, to tell a ring-setup failure from one after Run/Stop.
+4.2; they match. Measured in CI on the last PR (2026-12-04, both backends): before Run/Stop `usbsts 1001` (halted,
+no error), after it `usbsts 1000` (running, HCE set). So the ring setup is not refused: the controller fails once it
+starts running. What is not known: what the model does on Run/Stop that sets HCE; `xhci_die` is the only setter.
 
 **The workflow does not assert Enable Slot** until it works. The usb step checks the version, the reset and the ports.
 
