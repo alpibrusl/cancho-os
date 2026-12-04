@@ -231,6 +231,7 @@ last (ERSTBA starts the event ring state machine); then R/S. Every 64-bit regist
 
 ### The memory decision (for the owner)
 
+*(Changed at 0.0.96: the real controller asks for 31 scratchpad pages, and the region is 256 KB: see "#97, as built".)*
 All of it fits in 64 KB, and it has to be memory the controller reads and writes on its own, so it is device memory
 like `dma`, not heap. The layout (`docs/memory.md`, `board/virt.layout`, `board/pi.layout`) has no such room:
 
@@ -406,7 +407,7 @@ reset done
 controller running
 ```
 
-The same lines came again after a restart from the card: two runs of two.
+The same lines came from each kernel sent after it, each after a restart from the card: three runs of three.
 
 | what only the board could say | what it said |
 |---|---|
@@ -418,21 +419,39 @@ The same lines came again after a restart from the card: two runs of two.
 | a second `pci` | "already set up, and left as it is", and the same two devices: nothing is reset twice |
 | the network meanwhile | the board kept its address and answered three pings of three |
 
-**What the real controller showed that QEMU's does not** (each is #94's, and none is fixed on the board yet):
+**What the real controller showed that QEMU's does not**, and what was done (each is #94's):
 
-1. **It says a port changed before it answers a command.** Two events of type 34 came first. 0.0.96 reads past
-   events that are not the answer; until then the first event was taken for it.
-2. **It wants memory the driver does not give it.** Its second parameter word is `fc000031`: 31 scratchpad pages,
-   which the specification says must be given before it is run. The driver gives none, and Enable Slot got no
-   answer. 31 pages are 124 KB, and the region the layout keeps for the rings is 64 KB: **the owner's decision**
-   where they go.
-3. **A second reset does not finish.** The first `usb` resets the controller and it says "reset done". Any `usb`
-   after it: "the controller did not finish its reset: command 2 status 11", for as long as the board is up.
-   0.0.96 stops a running controller before the reset, as the specification asks, and that did not change it.
-   The wait is a count of a million reads and not a time; Linux waits ten seconds. Not known: whether the
-   controller is only slow, or needs its program given again after a reset.
+1. **It says a port changed before it answers a command.** An event of type 34 comes first. The driver reads past
+   events that are not the answer; before, the first event was taken for it.
+2. **It wants memory the driver did not give it.** Its second parameter word is `fc000031`: 31 scratchpad pages,
+   which the specification says a controller is given before it runs. With none, Enable Slot got no answer. 31
+   pages are 124 KB and the region the layout kept for the rings was 64 KB. **The owner chose (2026-12-04) to grow
+   the region:** it is 256 KB now (`__xhci`, `0x1020000..0x1060000`; the heap starts 192 KB later), the array of
+   page addresses is at `+0x4000` and the pages from `+0x5000`, 59 at most. QEMU's controller asks for none.
+3. **A reset after the first never finished**, for as long as the board was up: "command 2 status 11". Stopping
+   the controller first, as the specification asks, did not change it. Giving it its pages did: the controller had
+   been run without them, and that is what it did not come back from.
 4. **"speed not reported"** on both connected ports: the speed is read at once after the reset, before the port
-   has settled.
+   has settled. Not fixed.
+
+With the pages, on the board (the third kernel; a USB keyboard was added to the hub's devices meanwhile):
+
+```
+> usb
+xHCI 100: 32 slots, 5 ports
+reset done
+  port 1: connected, speed not reported, powered
+  port 2: connected, speed not reported, powered
+  port 3: empty, powered
+  port 4: empty, powered
+  port 5: empty, powered
+controller running
+  an event of type 34, its first word 1000000 (type 34: a port changed; the port is the word's top byte)
+enable slot: slot 1, completion code 1
+```
+
+and the same eleven lines from a second `usb`. So the real controller gives a slot, as QEMU's does: #94's next
+step (an address for the device, its descriptor) has a board to run on.
 
 **And one fault of this kernel's that the board led to.** The Pi 4's path set the device's bus-master bit, as
 Linux does, and the controller ran. The path for QEMU's virt machine never set it, so QEMU's controller was not
@@ -454,13 +473,13 @@ on that machine. It boots and does everything else. CI's QEMU has no Pi 4.
 
 - Step 1 (a kernel that only looks) was not sent alone: every `pci` prints the three numbers before it writes
   anything, and the first line above is them.
-- "5 runs of 5" for the link: 2 of 2. A run costs a restart and eight minutes of serial line.
+- "5 runs of 5" for the link: 3 of 3. A run costs a restart and eight minutes of serial line.
 - `pci` does not say the controller's version; `usb` does.
 - The hub was not unplugged: nobody was at the board. That a port says "empty" without it is not shown.
 - One send of a kernel failed its checksum, because a line was typed at the console while it travelled. The
   kernel refused it and went on, which is what `load` is for.
-- The board was restarted from its card twice. A kernel the Wi-Fi work had run from memory (0.0.95) was replaced
+- The board was restarted from its card three times. A kernel the Wi-Fi work had run from memory (0.0.95) was replaced
   by the first one sent here; the card's own kernel (0.0.92) was not touched and is what the board runs now.
 
-**Not done:** a device named or spoken to (the second half, and #94's three findings above come first); the
+**Not done:** a device named or spoken to (the second half: #94's Address Device and the first descriptor); the
 Pi 5; interrupts; anything that moves a servo.
