@@ -1,0 +1,83 @@
+edition 12;
+
+import std.test;
+import typed;
+
+fn test_examples_from_the_request() -> [] int {
+    region r {
+        let blk = alloc_slice[r](103, 0);
+        typed.begun(blk, 0, 1, 0, 500, 50);
+        test.assert(typed.key_typed(blk, 0, 4) == 1 && blk[12] == 1 && blk[13] == 0 && blk[14] == 97);
+        blk[0] = 2;
+        test.assert(typed.key_typed(blk, 0, 4) == 1 && blk[12] == 2 && blk[13] == 0 && blk[14] == 97 && blk[15] == 65);
+        test.assert(typed.key_typed(blk, 0, 82) == 0 && blk[12] == 2);
+        typed.settings(blk, 0, 1, 1, 500, 50);
+        test.assert(typed.key_typed(blk, 0, 82) == 3 && blk[12] == 5 && blk[16] == 27 && blk[17] == 91 && blk[18] == 65);
+        blk[0] = 1;
+        blk[9] = 2;
+        test.assert(typed.key_typed(blk, 0, 6) == 1 && blk[12] == 6 && blk[19] == 3);
+        blk[0] = 0;
+        test.assert(typed.key_typed(blk, 0, 6) == 1 && blk[12] == 7 && blk[20] == 67);
+        test.assert(typed.key_typed(blk, 0, 89) == 4 && blk[12] == 11);
+        blk[9] = 1;
+        test.assert(typed.key_typed(blk, 0, 89) == 1 && blk[12] == 12 && blk[24] == 126 && blk[25] == 49);
+        test.assert(typed.key_typed(blk, 0, 58) == 0 && blk[12] == 12);
+        test.assert(typed.key_typed(blk, 2, 4) == 0 - 1);
+        test.assert(typed.key_typed(blk, 0 - 1, 4) == 0 - 1);
+        blk[12] = 62;
+        test.assert(typed.key_typed(blk, 0, 76) == 4 && blk[12] == 62 && blk[13] == 4);
+        test.assert(typed.key_typed(blk, 0, 4) == 1 && blk[12] == 63 && blk[13] == 4 && blk[76] == 97);
+        // the key 4 repeats: pressed at clock 1000
+        typed.pressed(blk, 10, 4, 1000, 500, 50);
+        typed.empty(blk, 12);
+        test.assert(typed.ticked(blk, 0, 1499) == 0 && blk[11] == 1500 && blk[12] == 0);
+        test.assert(typed.ticked(blk, 0, 1500) == 1 && blk[11] == 1550 && blk[12] == 1);
+        test.assert(typed.ticked(blk, 0, 1549) == 0 && blk[11] == 1550 && blk[12] == 1);
+        test.assert(typed.ticked(blk, 0, 1550) == 1 && blk[11] == 1600 && blk[12] == 2);
+        test.assert(typed.ticked(blk, 0, 5000) == 1 && blk[11] == 5050 && blk[12] == 3);
+        test.assert(typed.ticked(blk, 0, 5049) == 0 && blk[11] == 5050 && blk[12] == 3);
+        blk[0] = 2;
+        test.assert(typed.ticked(blk, 0, 5050) == 1 && blk[11] == 5100 && blk[12] == 4 && blk[17] == 65);
+        test.assert(typed.ticked(blk, 0, 0 - 1) == 0 - 2);
+        test.assert(typed.ticked(blk, 2, 9000) == 0 - 1);
+        blk[81] = 0;
+        test.assert(typed.ticked(blk, 0, 9000) == 0 - 3 && blk[11] == 5100 && blk[12] == 4);
+    }
+    return 0;
+}
+
+fn test_a_key_the_queue_cannot_take_is_counted_lost() -> [] int {
+    region a {
+        let blk = alloc_slice[a](103, 0);
+        typed.begun(blk, 0, 1, 0, 500, 50);
+        blk[12] = 64;
+        test.assert_eq(typed.key_typed(blk, 0, 4), 1);
+        test.assert_eq(blk[12], 64);
+        test.assert_eq(blk[13], 1);
+    }
+    return 0;
+}
+
+fn test_a_usage_that_types_nothing_answers_zero() -> [] int {
+    region a {
+        let blk = alloc_slice[a](103, 0);
+        typed.begun(blk, 0, 1, 0, 500, 50);
+        test.assert_eq(typed.key_typed(blk, 0, 0), 0);
+        test.assert_eq(typed.key_typed(blk, 0, 0 - 7), 0);
+        test.assert_eq(typed.key_typed(blk, 0, 1000), 0);
+        test.assert_eq(blk[12], 0);
+    }
+    return 0;
+}
+
+fn test_a_key_that_types_nothing_still_moves_its_repeat() -> [] int {
+    region a {
+        let blk = alloc_slice[a](103, 0);
+        typed.begun(blk, 0, 1, 0, 500, 50);
+        typed.pressed(blk, 10, 58, 0, 500, 50);
+        test.assert_eq(typed.ticked(blk, 0, 500), 0);
+        test.assert_eq(blk[11], 550);
+        test.assert_eq(blk[12], 0);
+    }
+    return 0;
+}

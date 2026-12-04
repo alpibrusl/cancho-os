@@ -1,0 +1,313 @@
+edition 12;
+
+module typed;
+import hid_kbd;
+import keymap;
+
+// typed.cho -- the queue of bytes a keyboard typed, held in 66 words of a slice the caller owns (keyboard step 14).
+//
+// The queue is q[at .. at + 66): q[at] how many bytes wait (0 to 64), q[at + 1] how many were lost, and
+// q[at + 2 .. at + 66) the bytes that wait, the oldest first. Nothing here traps on any numbers: the place and the
+// count are judged before any word is read or written, and every refusal is an answer below zero.
+
+// put(q, at, b, n): adds the n bytes b[0] to b[n - 1], all of them or none. Answers -1 when the place is not good,
+// -2 when n is not 1 to 4 or is more than b holds, -3 when the count is not good (nothing changed in those three),
+// 0 when they do not all fit (none is added; the count of lost is raised by n, never past a billion), and n when
+// they are added.
+pub fn put[&q, &b](q: &!q [int], at: int, b: &b [byte], n: int) -> [] int {
+    if at < 0 || at > len(q) - 66 {
+        return 0 - 1;
+    }
+    if n < 1 || n > 4 || n > len(b) {
+        return 0 - 2;
+    }
+    let waiting_now = q[at];
+    if waiting_now < 0 || waiting_now > 64 {
+        return 0 - 3;
+    }
+    if waiting_now + n > 64 {
+        let lost = q[at + 1];
+        if lost < 1000000000 {
+            if lost + n > 1000000000 {
+                q[at + 1] = 1000000000;
+            } else {
+                q[at + 1] = lost + n;
+            }
+        }
+        return 0;
+    }
+    var i = 0;
+    while i < n {
+        q[at + 2 + waiting_now + i] = int_of(b[i]);
+        i = i + 1;
+    }
+    q[at] = waiting_now + n;
+    return n;
+}
+
+// take(q, at): takes the oldest waiting byte. Answers -1 when the place is not good, -3 when the count is not good,
+// -2 when none waits (nothing changed in those three), and otherwise the byte (0 when the word is outside 0 to 255).
+pub fn take[&q](q: &!q [int], at: int) -> [] int {
+    if at < 0 || at > len(q) - 66 {
+        return 0 - 1;
+    }
+    let waiting_now = q[at];
+    if waiting_now < 0 || waiting_now > 64 {
+        return 0 - 3;
+    }
+    if waiting_now == 0 {
+        return 0 - 2;
+    }
+    var answer = q[at + 2];
+    if answer < 0 || answer > 255 {
+        answer = 0;
+    }
+    var i = 0;
+    while i < waiting_now - 1 {
+        q[at + 2 + i] = q[at + 3 + i];
+        i = i + 1;
+    }
+    q[at] = waiting_now - 1;
+    return answer;
+}
+
+// waiting(q, at): -1 when the place is not good, -3 when the count is not good, otherwise the count (0 to 64).
+pub fn waiting[&q](q: &q [int], at: int) -> [] int {
+    if at < 0 || at > len(q) - 66 {
+        return 0 - 1;
+    }
+    let waiting_now = q[at];
+    if waiting_now < 0 || waiting_now > 64 {
+        return 0 - 3;
+    }
+    return waiting_now;
+}
+
+// empty(q, at): empties the queue. Answers -1 when the place is not good (nothing changed), otherwise 0.
+pub fn empty[&q](q: &!q [int], at: int) -> [] int {
+    if at < 0 || at > len(q) - 66 {
+        return 0 - 1;
+    }
+    q[at] = 0;
+    return 0;
+}
+
+// Where, counted from the queue's place, the count of lost bytes is.
+pub fn lost_at() -> [] int {
+    return 1;
+}
+
+pub fn pressed[&r](r: &!r [int], at: int, usage: int, now: int, delay: int, period: int) -> [] int {
+    if at < 0 || at > len(r) - 2 {
+        return 0 - 1;
+    }
+    if now < 0 || now > 4611686018427387904 {
+        return 0 - 2;
+    }
+    if delay < 1 || delay > 60000 {
+        return 0 - 3;
+    }
+    if period < 1 || period > 60000 {
+        return 0 - 4;
+    }
+    if usage < 1 || usage > 255 {
+        return 0 - 5;
+    }
+    r[at] = usage;
+    r[at + 1] = now + delay;
+    return 0;
+}
+
+pub fn released[&r](r: &!r [int], at: int, usage: int, now: int) -> [] int {
+    if at < 0 || at > len(r) - 2 {
+        return 0 - 1;
+    }
+    if now < 0 || now > 4611686018427387904 {
+        return 0 - 2;
+    }
+    if usage >= 1 && usage <= 255 && usage == r[at] {
+        r[at] = 0;
+        r[at + 1] = 0;
+        return 1;
+    }
+    return 0;
+}
+
+pub fn due[&r](r: &!r [int], at: int, now: int, delay: int, period: int) -> [] int {
+    if at < 0 || at > len(r) - 2 {
+        return 0 - 1;
+    }
+    if now < 0 || now > 4611686018427387904 {
+        return 0 - 2;
+    }
+    if delay < 1 || delay > 60000 {
+        return 0 - 3;
+    }
+    if period < 1 || period > 60000 {
+        return 0 - 4;
+    }
+    let usage = r[at];
+    if usage < 1 || usage > 255 {
+        return 0;
+    }
+    if now < r[at + 1] {
+        return 0;
+    }
+    var t = r[at + 1] + period;
+    if t <= now {
+        t = now + period;
+    }
+    r[at + 1] = t;
+    return usage;
+}
+
+pub fn forget[&r](r: &!r [int], at: int) -> [] int {
+    if at < 0 || at > len(r) - 2 {
+        return 0 - 1;
+    }
+    r[at] = 0;
+    r[at + 1] = 0;
+    return 0;
+}
+
+pub fn begun[&k](blk: &!k [int], at: int, layout: int, mode: int, delay: int, period: int) -> [] int {
+    if at < 0 || at > len(blk) - 102 {
+        return 0 - 1;
+    }
+    if mode != 0 && mode != 1 {
+        return 0 - 2;
+    }
+    if layout < 1 {
+        return 0 - 3;
+    }
+    if delay < 1 || delay > 60000 {
+        return 0 - 4;
+    }
+    if period < 1 || period > 60000 {
+        return 0 - 5;
+    }
+    var i = 0;
+    while i < 78 {
+        blk[at + i] = 0;
+        i = i + 1;
+    }
+    i = 82;
+    while i < 102 {
+        blk[at + i] = 0;
+        i = i + 1;
+    }
+    blk[at + 78] = layout;
+    blk[at + 79] = mode;
+    blk[at + 80] = delay;
+    blk[at + 81] = period;
+    return 0;
+}
+
+pub fn settings[&k](blk: &!k [int], at: int, layout: int, mode: int, delay: int, period: int) -> [] int {
+    if at < 0 || at > len(blk) - 102 {
+        return 0 - 1;
+    }
+    if mode != 0 && mode != 1 {
+        return 0 - 2;
+    }
+    if layout < 1 {
+        return 0 - 3;
+    }
+    if delay < 1 || delay > 60000 {
+        return 0 - 4;
+    }
+    if period < 1 || period > 60000 {
+        return 0 - 5;
+    }
+    blk[at + 78] = layout;
+    blk[at + 79] = mode;
+    blk[at + 80] = delay;
+    blk[at + 81] = period;
+    return 0;
+}
+
+pub fn judged[&k](blk: &k [int], at: int, now: int) -> [] int {
+    if at < 0 || at > len(blk) - 102 {
+        return 0 - 1;
+    }
+    if now < 0 || now > 4611686018427387904 {
+        return 0 - 2;
+    }
+    return 0;
+}
+
+pub fn gone[&k](blk: &!k [int], at: int) -> [] int {
+    if at < 0 || at > len(blk) - 102 {
+        return 0 - 1;
+    }
+    hid_kbd.forget(blk, at);
+    forget(blk, at + 10);
+    return 0;
+}
+
+// key_typed(blk, at, usage): types one key as it is pressed now. Answers -1 when the block is not inside blk
+// (nothing changed), otherwise how many bytes the key gave (0 to 4), whether or not the queue took them.
+pub fn key_typed[&k](blk: &!k [int], at: int, usage: int) -> [] int {
+    if judged(blk, at, 0) != 0 {
+        return 0 - 1;
+    }
+    region g {
+        let out = alloc_slice[g](4, byte_of(0));
+        let n = keymap.key_bytes(usage, blk[at], blk[at + 9], blk[at + 78], blk[at + 79], out);
+        if n > 0 {
+            put(blk, at + 12, out, n);
+        }
+        return n;
+    }
+}
+
+// ticked(blk, at, now): types the key that repeats when its time has come. Answers the judged refusal (-1 or -2)
+// or -3 when the repeat's settings are refused (nothing changed); 0 when no repeat is due; otherwise what
+// key_typed answers for the repeating key.
+pub fn ticked[&k](blk: &!k [int], at: int, now: int) -> [] int {
+    let j = judged(blk, at, now);
+    if j != 0 {
+        return j;
+    }
+    let u = due(blk, at + 10, now, blk[at + 80], blk[at + 81]);
+    if u < 0 {
+        return 0 - 3;
+    }
+    if u == 0 {
+        return 0;
+    }
+    return key_typed(blk, at, u);
+}
+
+// fed(blk, at, rep, n, now): one keyboard report, judged and typed. Answers the judged refusal (-1 or -2) with nothing
+// changed, or -3 when hid_kbd.feed refuses the report (nothing changed). Otherwise it answers 1 when a press of this
+// report changed the locks (so the lamp byte must be sent), else 0.
+pub fn fed[&k, &r](blk: &!k [int], at: int, rep: &r [byte], n: int, now: int) -> [] int {
+    let j = judged(blk, at, now);
+    if j != 0 {
+        return j;
+    }
+    let c = hid_kbd.feed(blk, at, rep, n, at + 82);
+    if c < 0 {
+        return 0 - 3;
+    }
+    var changed = 0;
+    var i = 0;
+    while i < c {
+        let e = blk[at + 82 + i];
+        if e < 256 {
+            released(blk, at + 10, e, now);
+        } else {
+            let u = e - 256;
+            if hid_kbd.lock_key(blk, at + 9, u, true) == 1 {
+                changed = 1;
+            }
+            let typed_n = key_typed(blk, at, u);
+            if typed_n > 0 {
+                pressed(blk, at + 10, u, now, blk[at + 80], blk[at + 81]);
+            }
+        }
+        i = i + 1;
+    }
+    return changed;
+}

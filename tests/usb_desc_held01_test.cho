@@ -1,0 +1,263 @@
+edition 12;
+
+import std.test;
+import usb_desc;
+
+// Held-out examples of keyboard step 01, made by tests/keyboard/oracle.py. The builder never sees this file.
+
+// the number a hex digit spells: '0' to '9', 'a' to 'f'
+fn nib(c: int) -> [] int {
+    if c >= 'a' {
+        return c - 'a' + 10;
+    }
+    return c - '0';
+}
+
+// writes the bytes a hex text spells ("0902" is 9 then 2) at out[at], out[at + 1], ...
+fn hex[&o, &w](out: &!o [byte], at: int, text: &w [byte]) -> [] int {
+    var i = 0;
+    while 2 * i + 1 < len(text) {
+        out[at + i] = byte_of(nib(int_of(text[2 * i])) * 16 + nib(int_of(text[2 * i + 1])));
+        i = i + 1;
+    }
+    return at + i;
+}
+
+fn test_desc_at_walks() -> [] int {
+    region r {
+        let b = alloc_slice[r](40, byte_of(170));
+        let m = alloc_slice[r](4, 555);
+        hex(b, 0, "09022200020300a032020005ff030a110b24030a11181f262d343b07");
+        hex(b, 28, "05810308000a");
+        test.assert(usb_desc.desc_at(b, 34, 0, m) == 9 && m[0] == 9 && m[1] == 2 && m[2] == 555 && m[3] == 555);
+        test.assert(usb_desc.desc_at(b, 34, 9, m) == 11 && m[0] == 2 && m[1] == 0 && m[2] == 555 && m[3] == 555);
+        test.assert(usb_desc.desc_at(b, 34, 11, m) == 16 && m[0] == 5 && m[1] == 255 && m[2] == 555 && m[3] == 555);
+        test.assert(usb_desc.desc_at(b, 34, 16, m) == 27 && m[0] == 11 && m[1] == 36 && m[2] == 555 && m[3] == 555);
+        test.assert(usb_desc.desc_at(b, 34, 27, m) == 34 && m[0] == 7 && m[1] == 5 && m[2] == 555 && m[3] == 555);
+        test.assert(usb_desc.desc_at(b, 34, 34, m) == 0 - 3 && m[0] == 7 && m[1] == 5 && m[2] == 555 && m[3] == 555);
+        test.assert(usb_desc.desc_at(b, 34, 9, m) == 11 && m[0] == 2 && m[1] == 0 && m[2] == 555 && m[3] == 555);
+        test.assert(usb_desc.desc_at(b, 11, 9, m) == 11 && m[0] == 2 && m[1] == 0 && m[2] == 555 && m[3] == 555);
+        test.assert(usb_desc.desc_at(b, 10, 9, m) == 0 - 4 && m[0] == 2 && m[1] == 0 && m[2] == 555 && m[3] == 555);
+        test.assert(usb_desc.desc_at(b, 9, 9, m) == 0 - 3 && m[0] == 2 && m[1] == 0 && m[2] == 555 && m[3] == 555);
+        test.assert(usb_desc.desc_at(b, 12, 11, m) == 0 - 4 && m[0] == 2 && m[1] == 0 && m[2] == 555 && m[3] == 555);
+        test.assert(usb_desc.desc_at(b, 15, 11, m) == 0 - 6 && m[0] == 2 && m[1] == 0 && m[2] == 555 && m[3] == 555);
+        test.assert(usb_desc.desc_at(b, 16, 11, m) == 16 && m[0] == 5 && m[1] == 255 && m[2] == 555 && m[3] == 555);
+        test.assert(usb_desc.desc_at(b, 17, 16, m) == 0 - 4 && m[0] == 5 && m[1] == 255 && m[2] == 555 && m[3] == 555);
+        test.assert(usb_desc.desc_at(b, 26, 16, m) == 0 - 6 && m[0] == 5 && m[1] == 255 && m[2] == 555 && m[3] == 555);
+        test.assert(usb_desc.desc_at(b, 27, 16, m) == 27 && m[0] == 11 && m[1] == 36 && m[2] == 555 && m[3] == 555);
+        test.assert(usb_desc.desc_at(b, 40, 27, m) == 34 && m[0] == 7 && m[1] == 5 && m[2] == 555 && m[3] == 555);
+        test.assert(usb_desc.desc_at(b, 33, 27, m) == 0 - 6 && m[0] == 7 && m[1] == 5 && m[2] == 555 && m[3] == 555);
+        test.assert(usb_desc.desc_at(b, 40, 34, m) == 0 - 6 && m[0] == 7 && m[1] == 5 && m[2] == 555 && m[3] == 555);
+        test.assert(usb_desc.desc_at(b, 40, 38, m) == 0 - 6 && m[0] == 7 && m[1] == 5 && m[2] == 555 && m[3] == 555);
+        test.assert(usb_desc.desc_at(b, 40, 39, m) == 0 - 4 && m[0] == 7 && m[1] == 5 && m[2] == 555 && m[3] == 555);
+        test.assert(usb_desc.desc_at(b, 40, 40, m) == 0 - 3 && m[0] == 7 && m[1] == 5 && m[2] == 555 && m[3] == 555);
+    }
+    return 0;
+}
+
+fn test_desc_at_refusals_in_their_order() -> [] int {
+    region r {
+        let b = alloc_slice[r](12, byte_of(0));
+        let e = alloc_slice[r](0, byte_of(0));
+        let m = alloc_slice[r](2, 555);
+        let one = alloc_slice[r](1, 555);
+        let none = alloc_slice[r](0, 555);
+        hex(b, 0, "0409aabb020002ff01000007");
+        test.assert(usb_desc.desc_at(b, 12, 0, m) == 4 && m[0] == 4 && m[1] == 9);
+        test.assert(usb_desc.desc_at(b, 12, 4, m) == 6 && m[0] == 2 && m[1] == 0);
+        test.assert(usb_desc.desc_at(b, 12, 6, m) == 8 && m[0] == 2 && m[1] == 255);
+        test.assert(usb_desc.desc_at(b, 12, 8, m) == 0 - 5 && m[0] == 2 && m[1] == 255);
+        test.assert(usb_desc.desc_at(b, 12, 10, m) == 0 - 5 && m[0] == 2 && m[1] == 255);
+        test.assert(usb_desc.desc_at(b, 12, 11, m) == 0 - 4 && m[0] == 2 && m[1] == 255);
+        test.assert(usb_desc.desc_at(b, 12, 12, m) == 0 - 3 && m[0] == 2 && m[1] == 255);
+        test.assert(usb_desc.desc_at(b, 12, 13, m) == 0 - 2 && m[0] == 2 && m[1] == 255);
+        test.assert(usb_desc.desc_at(b, 13, 0, m) == 0 - 1 && m[0] == 2 && m[1] == 255);
+        test.assert(usb_desc.desc_at(b, 13, 14, m) == 0 - 1 && m[0] == 2 && m[1] == 255);
+        test.assert(usb_desc.desc_at(b, 0 - 1, 0, m) == 0 - 1 && m[0] == 2 && m[1] == 255);
+        test.assert(usb_desc.desc_at(b, 0 - 1, 0 - 1, m) == 0 - 1 && m[0] == 2 && m[1] == 255);
+        test.assert(usb_desc.desc_at(b, 0, 0, m) == 0 - 3 && m[0] == 2 && m[1] == 255);
+        test.assert(usb_desc.desc_at(b, 0, 1, m) == 0 - 2 && m[0] == 2 && m[1] == 255);
+        test.assert(usb_desc.desc_at(b, 0, 0 - 1, m) == 0 - 2 && m[0] == 2 && m[1] == 255);
+        test.assert(usb_desc.desc_at(b, 1, 0, m) == 0 - 4 && m[0] == 2 && m[1] == 255);
+        test.assert(usb_desc.desc_at(b, 1, 1, m) == 0 - 3 && m[0] == 2 && m[1] == 255);
+        test.assert(usb_desc.desc_at(b, 1, 2, m) == 0 - 2 && m[0] == 2 && m[1] == 255);
+        test.assert(usb_desc.desc_at(b, 2, 0, m) == 0 - 6 && m[0] == 2 && m[1] == 255);
+        test.assert(usb_desc.desc_at(b, 3, 0, m) == 0 - 6 && m[0] == 2 && m[1] == 255);
+        test.assert(usb_desc.desc_at(b, 4, 0, m) == 4 && m[0] == 4 && m[1] == 9);
+        test.assert(usb_desc.desc_at(b, 5, 4, m) == 0 - 4 && m[0] == 4 && m[1] == 9);
+        test.assert(usb_desc.desc_at(b, 6, 4, m) == 6 && m[0] == 2 && m[1] == 0);
+        test.assert(usb_desc.desc_at(b, 9, 8, m) == 0 - 4 && m[0] == 2 && m[1] == 0);
+        test.assert(usb_desc.desc_at(b, 10, 8, m) == 0 - 5 && m[0] == 2 && m[1] == 0);
+        test.assert(usb_desc.desc_at(b, 11, 10, m) == 0 - 4 && m[0] == 2 && m[1] == 0);
+        test.assert(usb_desc.desc_at(b, 9223372036854775807, 0, m) == 0 - 1 && m[0] == 2 && m[1] == 0);
+        test.assert(usb_desc.desc_at(b, 9223372036854775807, 9223372036854775807, m) == 0 - 1 && m[0] == 2 && m[1] == 0);
+        test.assert(usb_desc.desc_at(b, 0 - 9223372036854775807 - 1, 0, m) == 0 - 1 && m[0] == 2 && m[1] == 0);
+        test.assert(usb_desc.desc_at(b, 12, 9223372036854775807, m) == 0 - 2 && m[0] == 2 && m[1] == 0);
+        test.assert(usb_desc.desc_at(b, 12, 0 - 9223372036854775807 - 1, m) == 0 - 2 && m[0] == 2 && m[1] == 0);
+        test.assert(usb_desc.desc_at(b, 0, 9223372036854775807, m) == 0 - 2 && m[0] == 2 && m[1] == 0);
+        test.assert(usb_desc.desc_at(b, 0, 0 - 9223372036854775807 - 1, m) == 0 - 2 && m[0] == 2 && m[1] == 0);
+        test.assert(usb_desc.desc_at(b, 0 - 9223372036854775807 - 1, 0 - 9223372036854775807 - 1, m) == 0 - 1 && m[0] == 2 && m[1] == 0);
+        test.assert(usb_desc.desc_at(e, 0, 0, m) == 0 - 3 && m[0] == 2 && m[1] == 0);
+        test.assert(usb_desc.desc_at(e, 0, 1, m) == 0 - 2 && m[0] == 2 && m[1] == 0);
+        test.assert(usb_desc.desc_at(e, 1, 0, m) == 0 - 1 && m[0] == 2 && m[1] == 0);
+        test.assert(usb_desc.desc_at(e, 0 - 1, 0, m) == 0 - 1 && m[0] == 2 && m[1] == 0);
+        test.assert(usb_desc.desc_at(e, 9223372036854775807, 0, m) == 0 - 1 && m[0] == 2 && m[1] == 0);
+        test.assert(usb_desc.desc_at(b, 12, 0, one) == 0 - 7 && one[0] == 555);
+        test.assert(usb_desc.desc_at(b, 12, 0, none) == 0 - 7);
+        test.assert(usb_desc.desc_at(b, 13, 0, one) == 0 - 7 && one[0] == 555);
+        test.assert(usb_desc.desc_at(b, 13, 0, none) == 0 - 7);
+        test.assert(usb_desc.desc_at(b, 12, 13, one) == 0 - 7 && one[0] == 555);
+        test.assert(usb_desc.desc_at(b, 12, 13, none) == 0 - 7);
+        test.assert(usb_desc.desc_at(b, 12, 12, one) == 0 - 7 && one[0] == 555);
+        test.assert(usb_desc.desc_at(b, 12, 12, none) == 0 - 7);
+        test.assert(usb_desc.desc_at(b, 0 - 1, 0 - 1, one) == 0 - 7 && one[0] == 555);
+        test.assert(usb_desc.desc_at(b, 0 - 1, 0 - 1, none) == 0 - 7);
+        test.assert(usb_desc.desc_at(e, 0, 0, none) == 0 - 7);
+    }
+    return 0;
+}
+
+fn test_desc_at_a_long_descriptor() -> [] int {
+    region r {
+        let b = alloc_slice[r](300, byte_of(0));
+        let m = alloc_slice[r](2, 555);
+        b[0] = byte_of(255);
+        b[1] = byte_of(255);
+        b[255] = byte_of(45);
+        b[256] = byte_of(9);
+        test.assert(usb_desc.desc_at(b, 300, 0, m) == 255 && m[0] == 255 && m[1] == 255);
+        test.assert(usb_desc.desc_at(b, 255, 0, m) == 255 && m[0] == 255 && m[1] == 255);
+        test.assert(usb_desc.desc_at(b, 254, 0, m) == 0 - 6 && m[0] == 255 && m[1] == 255);
+        test.assert(usb_desc.desc_at(b, 300, 255, m) == 300 && m[0] == 45 && m[1] == 9);
+        test.assert(usb_desc.desc_at(b, 299, 255, m) == 0 - 6 && m[0] == 45 && m[1] == 9);
+        test.assert(usb_desc.desc_at(b, 300, 1, m) == 256 && m[0] == 255 && m[1] == 0);
+        test.assert(usb_desc.desc_at(b, 256, 255, m) == 0 - 4 && m[0] == 255 && m[1] == 0);
+        test.assert(usb_desc.desc_at(b, 257, 255, m) == 0 - 6 && m[0] == 255 && m[1] == 0);
+        b[255] = byte_of(2);
+        test.assert(usb_desc.desc_at(b, 257, 255, m) == 257 && m[0] == 2 && m[1] == 9);
+        test.assert(usb_desc.desc_at(b, 256, 255, m) == 0 - 4 && m[0] == 2 && m[1] == 9);
+    }
+    return 0;
+}
+
+fn test_config_head_judges() -> [] int {
+    region r {
+        let b = alloc_slice[r](34, byte_of(0));
+        let m = alloc_slice[r](4, 555);
+        hex(b, 0, "09022200010100a032090400000103010100092111010001223f0007");
+        hex(b, 28, "05810308000a");
+        test.assert(usb_desc.config_head(b, 34, m) == 34 && m[0] == 1 && m[1] == 1 && m[2] == 0 && m[3] == 555);
+        test.assert(usb_desc.config_head(b, 33, m) == 33 && m[0] == 1 && m[1] == 1 && m[2] == 1 && m[3] == 555);
+        test.assert(usb_desc.config_head(b, 9, m) == 9 && m[0] == 1 && m[1] == 1 && m[2] == 1 && m[3] == 555);
+        test.assert(usb_desc.config_head(b, 10, m) == 10 && m[0] == 1 && m[1] == 1 && m[2] == 1 && m[3] == 555);
+        test.assert(usb_desc.config_head(b, 8, m) == 0 - 2 && m[0] == 1 && m[1] == 1 && m[2] == 1 && m[3] == 555);
+        test.assert(usb_desc.config_head(b, 0, m) == 0 - 2 && m[0] == 1 && m[1] == 1 && m[2] == 1 && m[3] == 555);
+        test.assert(usb_desc.config_head(b, 0 - 1, m) == 0 - 1 && m[0] == 1 && m[1] == 1 && m[2] == 1 && m[3] == 555);
+        test.assert(usb_desc.config_head(b, 35, m) == 0 - 1 && m[0] == 1 && m[1] == 1 && m[2] == 1 && m[3] == 555);
+        test.assert(usb_desc.config_head(b, 9223372036854775807, m) == 0 - 1 && m[0] == 1 && m[1] == 1 && m[2] == 1 && m[3] == 555);
+        test.assert(usb_desc.config_head(b, 0 - 9223372036854775807 - 1, m) == 0 - 1 && m[0] == 1 && m[1] == 1 && m[2] == 1 && m[3] == 555);
+        hex(b, 2, "09000500");
+        test.assert(usb_desc.config_head(b, 34, m) == 9 && m[0] == 0 && m[1] == 5 && m[2] == 0 && m[3] == 555);
+        test.assert(usb_desc.config_head(b, 9, m) == 9 && m[0] == 0 && m[1] == 5 && m[2] == 0 && m[3] == 555);
+        test.assert(usb_desc.config_head(b, 8, m) == 0 - 2 && m[0] == 0 && m[1] == 5 && m[2] == 0 && m[3] == 555);
+        hex(b, 2, "08000102");
+        test.assert(usb_desc.config_head(b, 34, m) == 0 - 5 && m[0] == 0 && m[1] == 5 && m[2] == 0 && m[3] == 555);
+        hex(b, 2, "0001");
+        test.assert(usb_desc.config_head(b, 34, m) == 34 && m[0] == 2 && m[1] == 1 && m[2] == 1 && m[3] == 555);
+        hex(b, 2, "ffffffff");
+        test.assert(usb_desc.config_head(b, 34, m) == 34 && m[0] == 255 && m[1] == 255 && m[2] == 1 && m[3] == 555);
+        test.assert(usb_desc.config_head(b, 9, m) == 9 && m[0] == 255 && m[1] == 255 && m[2] == 1 && m[3] == 555);
+        hex(b, 2, "23000209");
+        test.assert(usb_desc.config_head(b, 34, m) == 34 && m[0] == 9 && m[1] == 2 && m[2] == 1 && m[3] == 555);
+        hex(b, 2, "2100");
+        test.assert(usb_desc.config_head(b, 34, m) == 33 && m[0] == 9 && m[1] == 2 && m[2] == 0 && m[3] == 555);
+        test.assert(usb_desc.config_head(b, 33, m) == 33 && m[0] == 9 && m[1] == 2 && m[2] == 0 && m[3] == 555);
+        test.assert(usb_desc.config_head(b, 32, m) == 32 && m[0] == 9 && m[1] == 2 && m[2] == 1 && m[3] == 555);
+        hex(b, 2, "0000");
+        test.assert(usb_desc.config_head(b, 34, m) == 0 - 5 && m[0] == 9 && m[1] == 2 && m[2] == 1 && m[3] == 555);
+        hex(b, 2, "0001");
+        b[0] = byte_of(255);
+        test.assert(usb_desc.config_head(b, 34, m) == 34 && m[0] == 9 && m[1] == 2 && m[2] == 1 && m[3] == 555);
+        b[0] = byte_of(9);
+        b[1] = byte_of(0);
+        test.assert(usb_desc.config_head(b, 34, m) == 0 - 4 && m[0] == 9 && m[1] == 2 && m[2] == 1 && m[3] == 555);
+        b[1] = byte_of(1);
+        test.assert(usb_desc.config_head(b, 34, m) == 0 - 4 && m[0] == 9 && m[1] == 2 && m[2] == 1 && m[3] == 555);
+        b[1] = byte_of(3);
+        test.assert(usb_desc.config_head(b, 34, m) == 0 - 4 && m[0] == 9 && m[1] == 2 && m[2] == 1 && m[3] == 555);
+        b[1] = byte_of(4);
+        test.assert(usb_desc.config_head(b, 34, m) == 0 - 4 && m[0] == 9 && m[1] == 2 && m[2] == 1 && m[3] == 555);
+        b[1] = byte_of(255);
+        test.assert(usb_desc.config_head(b, 34, m) == 0 - 4 && m[0] == 9 && m[1] == 2 && m[2] == 1 && m[3] == 555);
+    }
+    return 0;
+}
+
+fn test_config_head_a_total_length_above_255() -> [] int {
+    region r {
+        let b = alloc_slice[r](600, byte_of(0));
+        let m = alloc_slice[r](3, 555);
+        // the total length is two bytes, the low one first
+        hex(b, 0, "09020001040300a032");
+        test.assert(usb_desc.config_head(b, 600, m) == 256 && m[0] == 3 && m[1] == 4 && m[2] == 0);
+        test.assert(usb_desc.config_head(b, 257, m) == 256 && m[0] == 3 && m[1] == 4 && m[2] == 0);
+        test.assert(usb_desc.config_head(b, 256, m) == 256 && m[0] == 3 && m[1] == 4 && m[2] == 0);
+        test.assert(usb_desc.config_head(b, 255, m) == 255 && m[0] == 3 && m[1] == 4 && m[2] == 1);
+        test.assert(usb_desc.config_head(b, 9, m) == 9 && m[0] == 3 && m[1] == 4 && m[2] == 1);
+        hex(b, 0, "09020901060100a032");
+        test.assert(usb_desc.config_head(b, 600, m) == 265 && m[0] == 1 && m[1] == 6 && m[2] == 0);
+        test.assert(usb_desc.config_head(b, 266, m) == 265 && m[0] == 1 && m[1] == 6 && m[2] == 0);
+        test.assert(usb_desc.config_head(b, 265, m) == 265 && m[0] == 1 && m[1] == 6 && m[2] == 0);
+        test.assert(usb_desc.config_head(b, 264, m) == 264 && m[0] == 1 && m[1] == 6 && m[2] == 1);
+        hex(b, 0, "0902ff01000500a032");
+        test.assert(usb_desc.config_head(b, 600, m) == 511 && m[0] == 5 && m[1] == 0 && m[2] == 0);
+        test.assert(usb_desc.config_head(b, 511, m) == 511 && m[0] == 5 && m[1] == 0 && m[2] == 0);
+        test.assert(usb_desc.config_head(b, 510, m) == 510 && m[0] == 5 && m[1] == 0 && m[2] == 1);
+        hex(b, 0, "09020002010600a032");
+        test.assert(usb_desc.config_head(b, 600, m) == 512 && m[0] == 6 && m[1] == 1 && m[2] == 0);
+        test.assert(usb_desc.config_head(b, 512, m) == 512 && m[0] == 6 && m[1] == 1 && m[2] == 0);
+        test.assert(usb_desc.config_head(b, 511, m) == 511 && m[0] == 6 && m[1] == 1 && m[2] == 1);
+        hex(b, 0, "09025802050600a032");
+        test.assert(usb_desc.config_head(b, 600, m) == 600 && m[0] == 6 && m[1] == 5 && m[2] == 0);
+        test.assert(usb_desc.config_head(b, 599, m) == 599 && m[0] == 6 && m[1] == 5 && m[2] == 1);
+        hex(b, 0, "09025902060700a032");
+        test.assert(usb_desc.config_head(b, 600, m) == 600 && m[0] == 7 && m[1] == 6 && m[2] == 1);
+        hex(b, 0, "09020004020100a032");
+        test.assert(usb_desc.config_head(b, 600, m) == 600 && m[0] == 1 && m[1] == 2 && m[2] == 1);
+        test.assert(usb_desc.config_head(b, 9, m) == 9 && m[0] == 1 && m[1] == 2 && m[2] == 1);
+        hex(b, 0, "0902ffff010800a032");
+        test.assert(usb_desc.config_head(b, 600, m) == 600 && m[0] == 8 && m[1] == 1 && m[2] == 1);
+    }
+    return 0;
+}
+
+fn test_config_head_refusals_in_their_order() -> [] int {
+    region r {
+        let b = alloc_slice[r](12, byte_of(0));
+        let e = alloc_slice[r](8, byte_of(0));
+        let m = alloc_slice[r](3, 555);
+        let two = alloc_slice[r](2, 555);
+        let none = alloc_slice[r](0, 555);
+        hex(b, 0, "080308000102000000090209");
+        hex(e, 0, "0902090001010000");
+        test.assert(usb_desc.config_head(b, 13, two) == 0 - 6 && two[0] == 555 && two[1] == 555);
+        test.assert(usb_desc.config_head(b, 12, two) == 0 - 6 && two[0] == 555 && two[1] == 555);
+        test.assert(usb_desc.config_head(b, 12, none) == 0 - 6);
+        test.assert(usb_desc.config_head(b, 13, m) == 0 - 1 && m[0] == 555 && m[1] == 555 && m[2] == 555);
+        test.assert(usb_desc.config_head(b, 8, m) == 0 - 2 && m[0] == 555 && m[1] == 555 && m[2] == 555);
+        test.assert(usb_desc.config_head(b, 12, m) == 0 - 3 && m[0] == 555 && m[1] == 555 && m[2] == 555);
+        b[0] = byte_of(9);
+        test.assert(usb_desc.config_head(b, 12, m) == 0 - 4 && m[0] == 555 && m[1] == 555 && m[2] == 555);
+        b[1] = byte_of(2);
+        test.assert(usb_desc.config_head(b, 12, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555);
+        b[2] = byte_of(9);
+        test.assert(usb_desc.config_head(b, 12, m) == 9 && m[0] == 2 && m[1] == 1 && m[2] == 0);
+        b[2] = byte_of(12);
+        test.assert(usb_desc.config_head(b, 12, m) == 12 && m[0] == 2 && m[1] == 1 && m[2] == 0);
+        b[2] = byte_of(13);
+        test.assert(usb_desc.config_head(b, 12, m) == 12 && m[0] == 2 && m[1] == 1 && m[2] == 1);
+        test.assert(usb_desc.config_head(e, 8, m) == 0 - 2 && m[0] == 2 && m[1] == 1 && m[2] == 1);
+        test.assert(usb_desc.config_head(e, 9, m) == 0 - 1 && m[0] == 2 && m[1] == 1 && m[2] == 1);
+    }
+    return 0;
+}
