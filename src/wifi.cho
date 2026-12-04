@@ -13,7 +13,7 @@ import wl_plane;
 import wl_rom;
 import wlink;
 
-// wifi.cho -- the Pi 4's Wi-Fi chip, as far as it has been brought up (docs/wifi.md, steps 14 to 21): the order of
+// wifi.cho -- the Pi 4's Wi-Fi chip, as far as it has been brought up (docs/wifi.md, steps 14 to 22): the order of
 // things, and what is said at the console. The controller is `sdhost`'s; the numbers are `sdio`'s and `wl_plane`'s,
 // which hold nothing and were tested on another machine.
 //
@@ -903,7 +903,10 @@ fn joined[&f, &mc, &mw, &s, &ln, &y](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x
         var np = 0;
         if out == 0 {
             np = typed(cpu, con, k, pass);
-            if np < 0 {
+            if np == 0 - 2 {
+                base.puts(con, k, "wifi: what was typed is longer than a passphrase can be (63 characters)\r\n");
+                out = 63;
+            } else if np < 0 {
                 base.puts(con, k, "wifi: no passphrase came\r\n");
                 out = 62;
             } else if np < 8 || np > 63 {

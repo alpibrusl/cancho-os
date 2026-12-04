@@ -89,6 +89,10 @@ would grow. `pins` is the console's and is lent to `uart_init` alone; the chip's
 controller, to the one module that uses both, and the console's start is lent nothing new.)* `fw` does not grow, but what is asked through it does (Decision 2).
 `docs/authority.txt` changes with them, and `./authority.sh` is the check.
 
+*(Changed at step 22: `wl` is lent along the whole path of the network, as `bus` (the other link's port) already
+was: to every function that may send or take a frame, the programs' own calls among them. No program is lent
+it; the kernel's authority, which is the record, has not changed by a line.)*
+
 ### 4.3 The firmware files
 
 Three files in the card's top directory, read with `files.get` into a heap buffer when Wi-Fi is first
@@ -116,6 +120,14 @@ Wi-Fi is a third kind of link (`k[10] == 3`), not a variant of "the card": `link
 get a third arm, and what is under them stays as it is. Frames from the firmware that are events (its own
 ethertype `0x886c`) are taken out in `wifi.cho` before the network sees anything. One link at a time, as
 today: `net wifi join` while the Ethernet link is up is refused, and the other way round.
+
+*(Changed when it was built, 0.0.91, section 16. Wi-Fi is not a third kind of link: it is a second card under the
+link there was (`k[10] == 2`), told apart by where the card's registers are (`k[15]`, which for the chip is its
+controller's place). The network module asks "is the link a card?" in about twenty places, for the 14 bytes in front of
+a frame, for ARP, for DHCP; a third kind would have changed all of them, and a second card changes the two functions
+under them, `card_send` and `card_recv`. The events are taken out in `wlink.cho`, not `wifi.cho`, which the
+network module cannot import (it imports the network module). The command is `wifi join`, not `net wifi join`. And
+a join is not refused while the Ethernet link is up: it takes the link over, and `net eth` takes it back.)*
 
 ### 4.5 Waiting
 
@@ -180,7 +192,7 @@ the record.
 | 19 | B | the regulatory table, the country, events on, up; a scan | `net wifi scan` lists the home network by name | 9, 12, 18 |
 | 20 | D | Decision 3, and 5 for the network's name and passphrase | answered | — |
 | 21 | B | the firmware asked whether it does the key exchange; join | `wifi: joined <name>`; a wrong passphrase says `wifi: the passphrase was refused` | 10, 11, 19, 20 |
-| 22 | B | the link: data frames to and from the network, the third link kind, the RNG started | `net dhcp` gets an address; `ping` of the router answers; SSH from the Mac logs in over Wi-Fi | 7, 21 |
+| 22 | B | the link: data frames to and from the network, the third link kind *(a second card: section 16)*, the RNG started | `net dhcp` gets an address; `ping` of the router answers; SSH from the Mac logs in over Wi-Fi | 7, 21 |
 | 23 | B | a restart, then the passphrase typed again | the board is back on SSH over Wi-Fi after one line at the console; with nobody there it stays off Wi-Fi and says so (Decision 4 changes this) | 22 |
 | 24 | B | an hour of traffic: `put` of the kernel image ten times, the hashes compared | ten equal hashes, no frame refused for its check, credit never stuck | 22 |
 
@@ -482,4 +494,56 @@ status 6 is "joined", 3.3 s after the last command; a network that accepts and t
 the rules did not need: the link's event (16, flag 1) comes before either, and on the run that joined the "join was
 tried" event (0) had not come when the keys were in place. What is still not shown: that the join holds (nothing
 reads events after "joined", and nothing has travelled over it), and a network that is lost.
+
+## 16. Step 22 on the board: the network over Wi-Fi *(the same Pi 4, 2026-12-04, 0.0.91 run from memory)*
+
+```
+wifi: joined <the network's name>
+link up: the Pi 4's Wi-Fi, card dc:a6:32:xx:xx:xx, address 10.42.0.168
+> net dhcp
+address 192.168.1.13, mask 255.255.255.0, gateway 192.168.1.254, names from 192.168.1.254
+it is lent for 43200 s, and asked for again when half of that is over
+> ping 192.168.1.254
+reply from 192.168.1.254 in 2471 us
+> lookup example.com
+example.com is 104.20.23.154
+> net time 216.239.35.0
+it is 2026-12-04 13:43:38 (UTC), by 216.239.35.0, which is believed
+```
+
+(The address the link line shows is the one the Ethernet had: nothing clears it, and `net dhcp` replaces it.)
+One board, one session, one join:
+
+| what | seen |
+|---|---|
+| `net dhcp` | an address of the house's network, once of once |
+| `ping` of the router, from the board | 3 of 3, in 1.2 to 2.5 ms |
+| `ping` of the board, from the Mac on the same network | 5 of 5, 3.8 to 8.7 ms |
+| a name looked up, and the time asked of a server on the internet | once each |
+| SSH from the Mac, the board's host key checked against the one it had on Ethernet | `about` and `net` each ran |
+| a file of 5,436,352 bytes sent with `board/put.sh` and read back | the SHA-256 the board gives is the Mac's; 102 s with the write and the reading back, so about 53 KB a second |
+
+**What stopped it first.** The first `net dhcp` over Wi-Fi was a trap, and the board restarted from its card:
+`net_dhcp` and the name lookup give their frames to `card_send` themselves, not to `link_send`, and the first
+build had put the chip's arm in `link_send` only, so the frame went to the Ethernet card's registers at the
+chip's place, outside what `vio` grants. That is the capability's bound doing what it is for; the fix puts the
+chip's arm inside `card_send` and `card_recv`, the only two places a card is touched. QEMU could not have shown
+it: it has no chip.
+
+**What else the session saw.** The first `wifi join` after that restart stopped at `the processor's memory was
+not sized`, once; the next run got past it; not looked into. A passphrase of more than 64 bytes was answered `no
+passphrase came` (the text given was not a passphrase); the kernel now says it was too long. And the chip is told
+not to sleep between beacons after a join (command 86), which the firmware's answer to is not looked at.
+
+What is in the kernel for it: `src/wlink.cho` (one frame read; one Ethernet frame sent behind 16 bytes of
+headers, or taken from behind them; an event that says the network is gone takes the link down), `sdhost.block`
+(the data transfer with no clock, since the network's path is lent none), and `wl` beside `bus` in about sixty
+signatures of `network.cho`, `ksys.cho`, `run.cho`, `loaded.cho` and `kernel.cho`.
+
+**What this does not show.** More than one join's worth: no hour of traffic (step 24), no restart and join again
+(step 23). What happens when the firmware will take no more frames (`wl_frame.may_send` says no and the frame is
+dropped; the number it will take is only learnt from frames that arrive, and no run reached it that this session
+saw). A frame longer than 2,048 bytes from the firmware is not read to its end. The network gone: the events that
+take the link down have met no firmware. The lease asked for again at half time. And still nothing but the board
+runs this.
 
