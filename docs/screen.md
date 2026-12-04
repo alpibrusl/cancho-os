@@ -95,3 +95,49 @@ Each step is one request to the builder, in this order; steps 2 and 3 share a fi
   hands the compiler's words back to the agent that wrote it. Every such hand-back is counted.
 
 The rule for the run is written before it, in cancho-forge's `docs/feature-pipeline.md`.
+
+## 9. What the firmware said, in QEMU and on the board *(2026-12-04; a probe, `src/screen.cho`; one board, one session)*
+
+`screen` asks five things and sets nothing. `screen on` sets the size the firmware named, 32 bits a pixel, and asks
+for the buffer: the first time this kernel sets anything through the mailbox (tags `0x48003` the display's size,
+`0x48004` the buffer's, `0x48009` its offset, `0x48005` the depth, `0x48006` the order of the colours, `0x40001`
+the buffer, `0x40008` its line's length, in one message, as the firmware's documentation asks). The owner said to
+go on with the screen on 2026-12-04; these are the tags that meant.
+
+| where | `screen` before | `screen on` |
+|---|---|---|
+| QEMU 11, `raspi4b` | 640 by 480, 16 bits | 640 by 480, 32 bits, order 1, 2,560 bytes a line, the buffer at `0x3c100000`, 1,228,800 bytes |
+| QEMU 11, `raspi3b` | the same | the same |
+| QEMU, `virt` | `no firmware to ask` | |
+| the board, started with no monitor | the display 0 by 0 | not asked |
+| the board, a panel on the second HDMI socket that the firmware did not see | 656 by 512, the buffer 2 by 2 | 656 by 512, order 0, 2,624 bytes a line, the buffer at `0xfea7f000`, 1,343,488 bytes; the panel showed its own "no signal" |
+| the board, the same panel after `config.txt` forced that socket on at 1024 by 600 | 1024 by 600, the buffer 2 by 2 | 1024 by 600, order 0, 4,096 bytes a line, the buffer at `0xfe967000`, 2,490,368 bytes; the panel showed the firmware's coloured square from power-on |
+
+**What that settles of section 4.**
+
+* **Where the buffer is.** The firmware answers a bus address: the top two bits are its own, and the memory is at
+  the low thirty (`0x3e967000`). It is not at one place: on the board both buffers *end* at `0x3ebc7000` and begin
+  as far below as their size, so a larger display begins lower (1920 by 1080 at 32 bits would begin near
+  `0x3e3de000`, by this arithmetic and not by measurement). QEMU puts it elsewhere (`0x3c100000`). The kernel maps
+  nothing between `0x3c000000` and `0x40000000` on a Pi today, and those addresses are in the piece cut for
+  virt's PCI windows. So the screen needs a piece of its own, a range and not an address, and the kernel must
+  refuse a buffer the firmware puts outside it.
+* **A monitor at power-on.** With none, the firmware names no display (0 by 0). With one it does not recognise it
+  names 656 by 512 and gives a buffer nobody sees. The panel here (7 inch, 1024 by 600) does not say what it is,
+  and the socket is the second: four lines of `config.txt` on that card force it (`hdmi_force_hotplug:1=1`,
+  `hdmi_group:1=2`, `hdmi_mode:1=87`, `hdmi_cvt:1=1024 600 60 6 0 0 0`). They are that card's and that panel's,
+  and are not in `board/config.txt`.
+* **The order of the colours** is the firmware's to say: asked for 1, the board answered 0 and QEMU 1. The
+  drawing must use what was answered.
+
+Nothing has been drawn. The line's length on the board (4,096 for 1,024 pixels) is four bytes a pixel with no
+padding; the buffer is 608 lines long for a display of 600.
+
+## 10. The nine steps, put to the builder *(2026-12-04)*
+
+Eight of the nine are built and pass tests the builder never saw: `outq`, `term` and `paint`, 374 lines, in a
+staging repository and not here yet. Step 9 (the font file) was not built: the request was too long for the
+builder's reply. The requests, the judge, the run and its reading are in cancho-forge,
+`docs/feature-pipeline.md` sections 11 and 12, and `spike/feature/screen/`. Two faults of section 7 came back
+from the agent that wrote the requests: byte 127 is "a block" in step 2 and blank in step 9; and the grid is
+bytes, not numbers, because 255 by 255 numbers do not fit one array.
