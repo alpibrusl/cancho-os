@@ -81,7 +81,7 @@ misreading of SLIP common to both would pass the third row. The fourth row is th
   dropped in silence, where a full stack would say "port unreachable".
 - **One address, written in the source.** No DHCP.
 - **Not tried on a real board.** On a Pi the second serial port is the mini UART, whose only header pins
-  are the console's (README, "On a real Pi 4"). And at a real line speed, polling may lose bytes that
+  are the console's (docs/pi4.md). And at a real line speed, polling may lose bytes that
   QEMU's flow control never loses here: the mini UART holds eight.
 - **Nothing is timed.** No throughput or latency was measured; in QEMU it would say little.
 

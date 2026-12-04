@@ -82,7 +82,9 @@ Rules of the road
 - The firmware's mailbox (`fw`, docs/genet.md) can set things as well as answer: the kernel asks four tags
   (three about the board, one clock's rate for the SD card) and sets nothing. A new tag is a decision, not a convenience. Never write a real board's serial number or
   full card address into a doc, a test or a commit.
-- A real Pi 4 has booted it (README, "On a real Pi 4"): one board, one session. Say exactly that, and
+- The README and the site (`docs/index.html`) are short and say what is true now: when something lands, rewrite
+  the lines it makes stale, do not add a section. Detail lives in `docs/`.
+- A real Pi 4 has booted it (docs/pi4.md): one board, one session. Say exactly that, and
   keep "measured in QEMU" on everything that was not seen on the board.
 - The Pi 5 (docs/pi5.md) is the one board whose code no test runs: QEMU has none. Do not describe it as
   working, and do not add a Pi 5 driver (RP1, the RNG200, USB) before the console has been seen on a real board.
