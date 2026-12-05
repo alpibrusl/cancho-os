@@ -1356,20 +1356,25 @@ jobs:
           grep -q "^servo 1: position 2148$" step-refused.txt
           python3 tests/buswrites.py step-refused.log | tee step-refused.judged
           grep -q "^[1-9][0-9]* packets, 0 that write, 0 bytes that are no packet$" step-refused.judged
-          BUSLOG=step-made.log SERVOS=1 SETTLE=60 ./test.sh 'arm step 5 14 33 -41 44' 'servo pos' 'arm step -30 14 33 -41 44' 'arm step -30 14 33 -41 44' 'arm step -30 14 33 -41 44' 'arm step -30 14 33 -41 44' 'arm step -30 14 33 -41 44' 'servo pos' 'echo and the kernel went on' | tr -d '\r' > step-made.txt; cat step-made.txt
+          BUSLOG=step-made.log SERVOS=1 SETTLE=60 ./test.sh 'arm step 5 14 33 -41 44' 'servo pos' 'arm step -30 14 33 -41 44' 'arm step -30 14 33 -41 44' 'arm step -30 14 33 -41 44' 'arm step -30 14 33 -41 44' 'arm step -30 14 33 -41 44' 'servo pos' 'arm hold' 'servo pos' 'arm rest' 'echo and the kernel went on' | tr -d '\r' > step-made.txt; cat step-made.txt
           # the far line is typed five times: it stops at least once (it is more than 300 ms of motion), where it stops is
           # the emulator's clock's to say, and it ends there
           test "$(grep -c '^there$' step-made.txt)" -ge 2
           grep -q "^stopped part of the way: the request was 300 ms old" step-made.txt
           grep -q "^servo 1: position 2228$" step-made.txt
-          test "$(grep '^servo 1: position ' step-made.txt | tail -1)" = "servo 1: position 1830"
-          test "$(grep -c '^servo 6: position 2648$' step-made.txt)" = 2
+          test "$(grep '^servo 1: position ' step-made.txt | tail -2 | sort -u)" = "servo 1: position 1830"
+          test "$(grep -c '^servo 6: position 2648$' step-made.txt)" = 3
+          grep -q "^torque off on servos 1 to 5$" step-made.txt
           grep -q "^and the kernel went on$" step-made.txt
           python3 tests/buswrites.py step-made.log > step-made.judged; tail -1 step-made.judged
-          # only WRITE, only goal (42) and torque (40, on), only servos 1 to 5
+          # only WRITE, only servos 1 to 5, only the goal (42), torque (40: on, and off five times by `arm rest`), and before
+          # torque the servo's own acceleration (41, 20) and torque limit (48, 300); `arm hold` moves nothing
           test "$(awk '$1 != "write" && NF == 4' step-made.judged | wc -l)" = 0
-          test "$(awk '$1 == "write" && ($2 < 1 || $2 > 5 || ($3 != 40 && $3 != 42))' step-made.judged | wc -l)" = 0
-          test "$(awk '$1 == "write" && $3 == 40 && $4 != 1' step-made.judged | wc -l)" = 0
+          test "$(awk '$1 == "write" && ($2 < 1 || $2 > 5 || ($3 != 40 && $3 != 41 && $3 != 42 && $3 != 48))' step-made.judged | wc -l)" = 0
+          test "$(awk '$1 == "write" && $3 == 40 && $4 == 0' step-made.judged | wc -l)" = 5
+          test "$(awk '$1 == "write" && $3 == 40 && $4 != 0 && $4 != 1' step-made.judged | wc -l)" = 0
+          test "$(awk '$1 == "write" && (($3 == 41 && $4 != 20) || ($3 == 48 && $4 != 300))' step-made.judged | wc -l)" = 0
+          test "$(awk '$1 == "write" && $3 == 41' step-made.judged | wc -l)" = "$(awk '$1 == "write" && $3 == 40 && $4 == 1' step-made.judged | wc -l)"
           test "$(awk '$1 == "write" && $3 == 40' step-made.judged | wc -l)" -ge 15
           grep -q ", 0 bytes that are no packet$" step-made.judged
       - name: "a model's write: made where it was lent, and nobody asked"

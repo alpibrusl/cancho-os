@@ -15,7 +15,7 @@ and one to write, so the system refuses five of its six requests, the record say
 [`docs/demo-injection.md`](docs/demo-injection.md); the typing is [`docs/demo/injection.py`](docs/demo/injection.py).
 An earlier recording shows three programs failing alone: [`docs/demo/pi4-programs.mp4`](docs/demo/pi4-programs.mp4).*
 
-## Where it stands (0.0.110, 2026-12-05)
+## Where it stands (0.0.111, 2026-12-05)
 
 **On a real Raspberry Pi 4** (one board, one card):
 
@@ -38,8 +38,9 @@ An earlier recording shows three programs failing alone: [`docs/demo/pi4-program
 - names what is plugged into its USB sockets, through hubs, and reads two real SO-101 arms through their own
   USB adapters: every servo found, its position, the arm's pose, and a motion judged by the safety core with
   nothing sent; the positions are the ones a second machine reads. A keyboard's key reports are read too
-  ([`docs/usb.md`](docs/usb.md)). No real servo has been written to: `arm step`, which writes only the goals the
-  safety core approved, has run against simulated servos only ([`docs/demo-arm.md`](docs/demo-arm.md));
+  ([`docs/usb.md`](docs/usb.md));
+- has moved a real servo, by what the safety core approved: the left arm's wrist rolled about 12 degrees and
+  back to the same tick, at a 30 % torque limit, with every other servo still ([`docs/demo-arm.md`](docs/demo-arm.md));
 - shows what the console says on a monitor (`screen on`), on a 1024 by 600 panel
   ([`docs/screen.md`](docs/screen.md)). `BOOT.TXT` can turn it on at the start, with the USB devices and the
   servo bus ([`docs/boot.md`](docs/boot.md)): that is run in QEMU only.

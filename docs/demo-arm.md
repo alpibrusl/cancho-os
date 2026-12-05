@@ -1,7 +1,8 @@
 # Demonstration 3: any model moves the arm
 
-> **Status: step 1 of section 5 built and run in QEMU against simulated servos (2026-12-05, 0.0.107), native
-> backend; the LLVM backend is CI's. Nothing has been written to a real servo.** The third of #120's demonstrations
+> **Status: steps 1 to 3 of section 5 built; steps 2 and 3 run on the real left arm (2026-12-05, 0.0.111, section
+> 10): a hold that moved nothing, and the wrist rolled 1.6 degrees and back (too small to see) and then 12 degrees and
+> back, which the owner saw. Steps 4 and 5 are not built.** The third of #120's demonstrations
 > (epic #105, task #118). The owner said on 2026-12-05 that the servos may now be written to; until that day the rule
 > was that no packet that writes could be made at all. Sections 1 to 7 are the design, written before the code;
 > section 8 is what was built and measured, and where it differs.
@@ -120,3 +121,55 @@ and a recording made from that script.
 | the bus, over the made steps | every packet that writes is a WRITE of register 42 or 40, to ids 1 to 5 |
 
 The simulated servo is at its goal at once and has no weight: nothing here says how a real arm moves.
+
+## 9. Before the real arm (0.0.111): the robot measured, and the first motion's limits
+
+- **The core refused every motion from the left arm's rest.** Read on the Pi 4 (2026-12-05, nothing written): the
+  folded arm turned 72 degrees was outside the workspace box (x 4.6 cm, the box starts at 5 cm); turned to face
+  forward by hand it was inside, and every request that stayed folded, a hold or a 2 degree roll, was
+  `collision.tower`. The core's own capsules gave the upper arm and the forearm 0 to 5 mm to the tower, under its
+  10 mm margin.
+- **Measured on this robot**, from two photographs with a tape (front and back): the arm bases are 24.6 cm apart
+  (cancho-robot's estimate 26.6), the tower is a pole about 6 cm across in the same row as the bases and midway
+  between them (estimate: 4.3 cm behind, 12 cm across), on a foot 13.7 cm wide and 5.5 cm tall. The folded
+  gripper is about 29 cm over the plate, over its base, where the core put it (29.8 cm): the arm's model was right
+  and the tower was not. In `src/safety.cho` the tower is now x -0.135, radius 0.04 (a centimetre over the pole,
+  for the reading), from the plate up; the foot is not in it. The left mount's y is 0.123 (`src/arm.cho`). With
+  them the same capsules give 10 to 15 mm, and the hold and the roll are approved; the pose CI refuses for the
+  tower is still refused. The real gap is about 4.6 cm: the arm's capsules (5 to 6.5 cm radius) are wider than
+  the arm, which is cancho-robot's estimate still. **cancho-robot's own copy is not changed here**: that is the
+  owner's.
+- **Before torque**, every `arm step` line's first cycle writes the servo's acceleration (41) to 20 (about 180
+  degrees/s^2) and its torque limit (48) to 300 (30 %) on servos 1 to 5. Both are the servo's RAM: a power cycle
+  puts back its own.
+- **`arm hold`** is `arm step` with the request read from the arm in the same cycle: the core is asked, the goals are
+  where the arm is, then torque. It is section 5's step 2 with the core still in the path.
+- **`arm rest`** writes torque off (40 = 0) to servos 1 to 5 and nothing else. `write_one` now has two callers;
+  `arm_rest` writes no goal.
+- **Still not built**: the record's line for a step, and the bound in `./authority.sh` (section 8).
+
+## 10. On the real arm (2026-12-05, 0.0.111): steps 2 and 3
+
+The left arm (adapter 1.1.2, with the tower's servos), folded at rest and turned by hand to face forward (joint 1 at
+0.2 degrees). The owner at the arm, a hand near the power. Typed at the console; `servo pos` between each line.
+
+| line | the core | servo 5 (wrist roll), ticks | the other five |
+|---|---|---|---|
+| `arm hold` | approved; one cycle; acceleration 20, torque limit 300, then torque on | 2147, then 2147 | not a tick |
+| `arm rest` | (not asked: torque off) | 2147 | not a tick |
+| `arm step 0 -102 96 -94 11` | approved; one cycle | 2147 to **2165** (goal 2173) | not a tick |
+| `arm step 0 -102 96 -94 9` | approved; one cycle | 2165 to **2155** (goal 2150) | not a tick |
+| `arm rest` | | 2155: it stayed | not a tick |
+| `arm step 0 -102 96 -94 22` (13 degrees; 20 in one line is `ik.jump`, the core's 15 degree bound) | approved; one cycle | 2155 to **2289** (goal 2298) | not a tick |
+| `arm step 0 -102 96 -94 9` | approved; one cycle | 2289 to **2155** (goal 2150) | not a tick |
+| `arm rest` | | 2155 | not a tick |
+
+- **The first motion of a real servo by this kernel**: +18 ticks (about 1.6 degrees) and back to within 5 ticks,
+  which the encoder saw and the owner did not: about a millimetre at the gripper. Then +134 ticks (about 12
+  degrees) and back to the same tick, which the owner saw.
+- **It stops short of the goal** by 5 to 8 ticks. A guess: at 30 % torque the servo's own deadband, or the
+  friction of a joint at rest, is more than what is left; not measured. The core judged the goal; what the motor
+  did is the motor's.
+- **The other joints were asked for whole degrees** (`0 -102 96 -94`, where they were 0.2, -101.9, 95.8, -94.2): the
+  goals moved them by under 4 ticks, and none of them turned.
+- Not shown: the record's line for a step (section 9); a model's tool (step 4); the recording (step 5).
