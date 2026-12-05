@@ -81,7 +81,7 @@ SHARED/           what several are lent: the work itself
 A word of its line in `KEYS.TXT`, before the key:
 
 ```
-owner  alfonso  ssh-ed25519 AAAA...
+owner  admin    ssh-ed25519 AAAA...
 agent  builder  ssh-ed25519 AAAA...  home  read:SHARED/SPEC  write:SHARED/OUT  use:servo-read
 agent  checker  ssh-ed25519 AAAA...  home  read:SHARED  answer:undo:SHARED/OUT
 ```
