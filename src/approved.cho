@@ -78,13 +78,15 @@ fn hashed[&mv, &md, &s, &n, &w, &x, &z](vio: &!mv Mmio("0xa000000..0xa004000,0x3
             i = i + 1;
         }
         if n >= 5 && n <= 12 && len(hex) >= 64 && len(size) >= 1 && len(row) > manifest.room() {
-            let bytes = files.digest(vio, dma, k, nm[0..n], d);
+            // in `PROGRAMS`, or in the top directory as before it; the row is beside the file
+            let dir = files.program_dir(vio, dma, k, nm[0..n]);
+            let bytes = files.digest_in(vio, dma, k, dir, nm[0..n], d);
             if bytes >= 0 {
                 size[0] = bytes;
                 nm[n - 3] = byte_of('R');
                 nm[n - 2] = byte_of('O');
                 nm[n - 1] = byte_of('W');
-                let rn = files.get(vio, dma, k, nm[0..n], row[0..manifest.room() + 1]);
+                let rn = files.get_in(vio, dma, k, dir, nm[0..n], row[0..manifest.room() + 1]);
                 if rn < 0 {
                     answer = 0 - 2;
                 } else if rn > manifest.room() {
@@ -399,7 +401,7 @@ pub fn command[&mc, &mv, &md, &mg, &s, &r](con: &!mc Mmio("0x9000000..0x9000048,
                     base.puts(con, k, "that program is not approved\r\n");
                 }
             } else if rn == 0 - 1 {
-                base.puts(con, k, "no program file of that name in the top directory\r\n");
+                base.puts(con, k, "no program file of that name in PROGRAMS or the top directory\r\n");
             } else if rn == 0 - 2 {
                 base.puts(con, k, "it has no row beside it (NAME.ROW, what `cancho authority` says of it): it runs lent nothing of the disk or the network, and there is nothing to approve\r\n");
             } else if rn == 0 - 3 {

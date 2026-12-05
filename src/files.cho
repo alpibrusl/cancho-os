@@ -15,9 +15,42 @@ import ssh_sha256 as sha;
 
 // ---- files the kernel keeps for itself (docs/permissions.md) ---------------------------------
 
+// Where the program file `wanted` is (docs/principals.md, 4.1): the first cluster of the directory `PROGRAMS` when the
+// file is in it, 0 when it is in the top directory, where every program file was before 0.0.106, and -1 when it is
+// in neither. `PROGRAMS` is asked first: a name in both places is the one in `PROGRAMS`. A file's row is beside it.
+pub fn program_dir[&mv, &md, &s, &m](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], wanted: &m [byte]) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+    var found = 0 - 1;
+    region r {
+        let sec = alloc_slice[r](512, byte_of(0));
+        let tab = alloc_slice[r](512, byte_of(0));
+        let info = alloc_slice[r](fat.facts(), 0);
+        let name = alloc_slice[r](12, byte_of(0));
+        let out = alloc_slice[r](3, 0);
+        let o = alloc_slice[r](12, 0);
+        if disk.volume(vio, dma, k, sec, info) == 0 {
+            let home = "PROGRAMS";
+            if disk.look(vio, dma, k, sec, tab, info, name, out, o, 0, home, 0, len(home)) == 0 && o[0] != 0 && o[8] == fat.entry_directory() && o[3] >= 2 {
+                let dir = o[3];
+                if disk.look(vio, dma, k, sec, tab, info, name, out, o, dir, wanted, 0, len(wanted)) == 0 && o[0] != 0 && o[8] == fat.entry_file() {
+                    found = dir;
+                }
+            }
+            if found < 0 && disk.look(vio, dma, k, sec, tab, info, name, out, o, 0, wanted, 0, len(wanted)) == 0 && o[0] != 0 && o[8] == fat.entry_file() {
+                found = 0;
+            }
+        }
+    }
+    return found;
+}
+
 // The file `wanted` of the top directory, into `into`: as much of it as fits. How many bytes; -1 if there
 // is no disk, no volume or no such file.
 pub fn get[&mv, &md, &s, &m, &d](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], wanted: &m [byte], into: &!d [byte]) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+    return get_in(vio, dma, k, 0, wanted, into);
+}
+
+// The same, of the directory whose first cluster is `dir` (0: the top directory).
+pub fn get_in[&mv, &md, &s, &m, &d](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], dir: int, wanted: &m [byte], into: &!d [byte]) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
     var got = -1;
     region r {
         let sec = alloc_slice[r](512, byte_of(0));
@@ -26,7 +59,7 @@ pub fn get[&mv, &md, &s, &m, &d](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000
         let name = alloc_slice[r](12, byte_of(0));
         let out = alloc_slice[r](3, 0);
         let o = alloc_slice[r](12, 0);
-        if disk.volume(vio, dma, k, sec, info) == 0 && disk.look(vio, dma, k, sec, tab, info, name, out, o, 0, wanted, 0, len(wanted)) == 0 && o[0] != 0 && o[8] == fat.entry_file() {
+        if disk.volume(vio, dma, k, sec, info) == 0 && dir >= 0 && disk.look(vio, dma, k, sec, tab, info, name, out, o, dir, wanted, 0, len(wanted)) == 0 && o[0] != 0 && o[8] == fat.entry_file() {
             var size = o[4];
             if size > len(into) {
                 size = len(into);
@@ -69,6 +102,11 @@ pub fn get[&mv, &md, &s, &m, &d](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000
 // has; -1 if there is no disk, no volume or no such file. For a program file and its row (approved.cho), which are
 // judged by what they hash to.
 pub fn digest[&mv, &md, &s, &m, &d](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], wanted: &m [byte], into: &!d [byte]) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+    return digest_in(vio, dma, k, 0, wanted, into);
+}
+
+// The same, of the directory whose first cluster is `dir` (0: the top directory).
+pub fn digest_in[&mv, &md, &s, &m, &d](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], dir: int, wanted: &m [byte], into: &!d [byte]) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
     var got = -1;
     region r {
         let sec = alloc_slice[r](512, byte_of(0));
@@ -78,7 +116,7 @@ pub fn digest[&mv, &md, &s, &m, &d](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300
         let out = alloc_slice[r](3, 0);
         let o = alloc_slice[r](12, 0);
         let hs = alloc_slice[r](sha.state_len(), 0);
-        if disk.volume(vio, dma, k, sec, info) == 0 && disk.look(vio, dma, k, sec, tab, info, name, out, o, 0, wanted, 0, len(wanted)) == 0 && o[0] != 0 && o[8] == fat.entry_file() {
+        if disk.volume(vio, dma, k, sec, info) == 0 && dir >= 0 && disk.look(vio, dma, k, sec, tab, info, name, out, o, dir, wanted, 0, len(wanted)) == 0 && o[0] != 0 && o[8] == fat.entry_file() {
             let size = o[4];
             sha.init(hs);
             got = 0;

@@ -15,7 +15,7 @@ and one to write, so the system refuses five of its six requests, the record say
 [`docs/demo-injection.md`](docs/demo-injection.md); the typing is [`docs/demo/injection.py`](docs/demo/injection.py).
 An earlier recording shows three programs failing alone: [`docs/demo/pi4-programs.mp4`](docs/demo/pi4-programs.mp4).*
 
-## Where it stands (0.0.105, 2026-12-05)
+## Where it stands (0.0.106, 2026-12-05)
 
 **On a real Raspberry Pi 4** (one board, one card):
 
@@ -40,6 +40,9 @@ An earlier recording shows three programs failing alone: [`docs/demo/pi4-program
 
 - **keys for agents**: a line of `KEYS.TXT` says what a key may read, write, connect to, put back and answer, by
   directory, and may give the key a name (`who` says it);
+- **a tool an agent brought**: an agent's key puts a program file and its row in `PROGRAMS`; it runs only once an
+  owner's key has said yes to one line of what the row lends, and a second version that asks for more does not run
+  until someone says yes to the difference ([`docs/demo-approve.md`](docs/demo-approve.md), in QEMU);
 - **a run in the record**: every line a program causes names its run; `runs` reports what each run did and
   `undo run <n>` puts a whole run back, by the agent itself or by a supervisor's key, with nobody asked;
 - **an answer that is lent**: what still has to be asked (a version given up for good, another key's line put

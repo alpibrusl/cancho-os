@@ -1303,6 +1303,17 @@ jobs:
           cat demo1.txt | cut -c1-220
           test "$(grep -c '^ok' demo1.txt)" = 10
           fsck.fat -n demo1.img
+      - name: "demonstration 2: approve the manifest, not the code"
+        # docs/demo-approve.md (#120): an agent's key puts a tool and its row in PROGRAMS; it does not run until an owner's
+        # key has said yes to one line; a second tool whose row adds a connection does not run, `approve` shows the one
+        # thing added, no yes is given, `undo` puts both files back and the approved tool runs again. Judged by the
+        # sessions, the card read by mcopy, the record, the frames QEMU kept and fsck. Nineteen checks.
+        run: |
+          rm -f demo2.img; mkfs.fat -F 16 -C demo2.img 16384 > /dev/null
+          CANCHO=/tmp/cancho-out/cancho TOOLS=/tmp/cancho-tools ./demo2.sh demo2.img /tmp/sshkey /tmp/agentkey > demo2.txt 2>&1 || { cat demo2.txt | cut -c1-400; exit 1; }
+          cat demo2.txt | cut -c1-220
+          test "$(grep -c '^ok' demo2.txt)" = 19
+          fsck.fat -n demo2.img
       - name: "a model's write: made where it was lent, and nobody asked"
         # docs/agent-write.md, docs/independent.md: tests/model.py follows a plan of calls. Under an agent's key granted
         # the directory the write is made at once, is a line of the record, leaves a version and is undone; a file the

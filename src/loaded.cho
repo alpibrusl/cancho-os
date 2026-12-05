@@ -6,6 +6,7 @@ import base;
 import disk;
 import approved;
 import fat;
+import files;
 import keys;
 import ksys;
 import table;
@@ -49,7 +50,7 @@ pub fn shared[&s](k: &!s [int]) -> [] int {
     return k[14] + 0x820000 + 0x7f0000;
 }
 
-// The file `name` of the top directory: its first cluster and its length into `o[3]` and `o[4]`. True if it is there.
+// The program file `name`, in `PROGRAMS` or the top directory (`files.program_dir`): its first cluster and its length into `o[3]` and `o[4]`. True if it is there.
 fn found[&mv, &md, &s, &i, &o, &r](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], info: &!i [int], o: &!o [int], name: &r [byte]) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] bool {
     var yes = false;
     region r {
@@ -57,7 +58,8 @@ fn found[&mv, &md, &s, &i, &o, &r](vio: &!mv Mmio("0xa000000..0xa004000,0x3f3000
         let tab = alloc_slice[r](512, byte_of(0));
         let short = alloc_slice[r](12, byte_of(0));
         let out = alloc_slice[r](3, 0);
-        if disk.volume(vio, dma, k, sec, info) == 0 && disk.look(vio, dma, k, sec, tab, info, short, out, o, 0, name, 0, len(name)) == 0 {
+        let dir = files.program_dir(vio, dma, k, name);
+        if dir >= 0 && disk.volume(vio, dma, k, sec, info) == 0 && disk.look(vio, dma, k, sec, tab, info, short, out, o, dir, name, 0, len(name)) == 0 {
             yes = o[0] != 0 && o[8] == fat.entry_file();
         }
     }
@@ -254,7 +256,7 @@ fn begun[&mc, &mv, &md, &ps, &s, &l](con: &!mc Mmio("0x9000000..0x9000048,0x3f20
             judged = approved.judge(vio, dma, k, line[0..n], gr, facts);
         }
         if judged < 0 {
-            refused(con, k, "NOT_FOUND", "loaded.no-such-file", "no program file of that name in the top directory");
+            refused(con, k, "NOT_FOUND", "loaded.no-such-file", "no program file of that name in PROGRAMS or the top directory");
         } else if judged == 2 {
             // told before, not after: nothing of it has run
             refused(con, k, "FORBIDDEN", "loaded.not-approved", "this file and its row are not ones a person has approved: `approve` and its name shows what it wants, and takes the yes (an owner's key, or the console)");
