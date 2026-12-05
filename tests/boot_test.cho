@@ -26,6 +26,26 @@ fn test_what_brings_the_board_back_is_allowed() -> [] int {
     return 0;
 }
 
+fn test_a_keyboard_and_a_screen_at_the_start() -> [] int {
+    test.assert(ok("pci"));
+    test.assert(ok("usb"));
+    test.assert(ok("screen on"));
+    test.assert(ok("usb keyboard on"));
+    test.assert(ok("usb keyboard layout es"));
+    test.assert(ok("usb keyboard layout us"));
+    test.assert(ok("usb bus 1.1.2"));
+    test.assert(ok("usb bus off"));
+    // and nothing of USB that sends to a device, or that is not one of those lines
+    test.assert(!ok("usb ping 1.1.2 1"));
+    test.assert(!ok("usb read 1.4 10"));
+    test.assert(!ok("usb trace"));
+    test.assert(!ok("usb keyboard layout fr"));
+    test.assert(!ok("usb keyboard off"));
+    test.assert(!ok("screen"));
+    test.assert(!ok("pci "));
+    return 0;
+}
+
 fn test_what_changes_the_disk_the_kernel_or_the_board_is_not() -> [] int {
     test.assert(!ok("restart"));
     test.assert(!ok("load 2000"));

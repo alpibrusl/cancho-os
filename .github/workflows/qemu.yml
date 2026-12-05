@@ -393,6 +393,16 @@ jobs:
           MACHINE=virt DISKRW=b.img ./test.sh 'write --create --stdin BOOT.TXT' '# at the start' 'net up' 'restart' 'net ssh on' 'echo the board is up' '^D' > boot1.txt; tail -4 boot1.txt
           MACHINE=virt DISKRW=b.img SSHKEY=/tmp/sshkey SSHCMD="write --if-sha256 $(printf '# at the start\nnet up\nrestart\nnet ssh on\necho the board is up\n' | sha256sum | cut -d' ' -f1) --stdin BOOT.TXT" SSHSTDIN=hello.txt ./test.sh 'echo a' 'echo b' net 'cat BOOT.TXT' > boot2.txt; cat boot2.txt
           grep -q "^BOOT.TXT: 3 lines to run, 1 not run" boot2.txt
+          # a keyboard and a screen at the start (docs/boot.md, the last section): the file finds the USB controller,
+          # names what is plugged in and says which adapter is the servo bus; the line that would send to a device is
+          # not run; `servo scan`, the one line typed, then finds the servos behind the adapter
+          cp fat16.img b2.img
+          printf '# a person sits here\npci\nusb\nusb bus 5\nusb ping 5 1\nscreen on\n' > BOOT2.TXT && mcopy -i b2.img BOOT2.TXT ::BOOT.TXT
+          XHCI=1 USBSERVO=1 MACHINE=virt DISK=b2.img ./test.sh 'servo scan' > boot3.txt; cat boot3.txt
+          grep -q "^BOOT.TXT: 4 lines to run, 1 not run" boot3.txt
+          grep -q "^the servo bus is this adapter" boot3.txt
+          grep -q "^8 servos found" boot3.txt
+          if grep -q "^sent: ff ff" boot3.txt; then exit 1; fi
           grep -q "^the board is up" boot2.txt
           grep -q "^link up: virtio-net" boot2.txt
           grep -q "^ssh on port 22" boot2.txt

@@ -15,7 +15,7 @@ and one to write, so the system refuses five of its six requests, the record say
 [`docs/demo-injection.md`](docs/demo-injection.md); the typing is [`docs/demo/injection.py`](docs/demo/injection.py).
 An earlier recording shows three programs failing alone: [`docs/demo/pi4-programs.mp4`](docs/demo/pi4-programs.mp4).*
 
-## Where it stands (0.0.103, 2026-12-05)
+## Where it stands (0.0.104, 2026-12-05)
 
 **On a real Raspberry Pi 4** (one board, one card):
 
@@ -32,8 +32,9 @@ An earlier recording shows three programs failing alone: [`docs/demo/pi4-program
   USB adapters: every servo found, its position, the arm's pose, and a motion judged by the safety core with
   nothing sent; the positions are the ones a second machine reads. A keyboard's key reports are read too
   ([`docs/usb.md`](docs/usb.md)). It cannot move a servo;
-- shows what the console says on a monitor (`screen on`), seen once on a 1024 by 600 panel, with 0.0.95
-  ([`docs/screen.md`](docs/screen.md)).
+- shows what the console says on a monitor (`screen on`), on a 1024 by 600 panel
+  ([`docs/screen.md`](docs/screen.md)). `BOOT.TXT` can turn it on at the start, with the USB devices and the
+  servo bus ([`docs/boot.md`](docs/boot.md)): that is run in QEMU only.
 
 **In QEMU, on every change**, all of that, and:
 

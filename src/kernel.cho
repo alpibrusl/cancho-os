@@ -838,7 +838,7 @@ fn run[&mwl, &mxh, &f, &mc, &mu, &mt, &mx, &mz, &s, &r, &nv, &nd, &nn, &na, &nb,
         }
         base.puts(con, k, "\r\n(* changes a file: not for a key that may only read)\r\n");
     } else if same(line, n, "about") {
-        base.puts(con, k, "cancho-os 0.0.103: a kernel written in cancho (");
+        base.puts(con, k, "cancho-os 0.0.104: a kernel written in cancho (");
         if k[1] >= 3 {
             base.puts(con, k, "Raspberry Pi ");
             base.put_dec(con, k, k[1]);
@@ -1467,7 +1467,7 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                 if count[1] > 0 {
                     base.puts(con, k, ", ");
                     base.put_dec(con, k, count[1]);
-                    base.puts(con, k, " not run (only `net up|eth|dhcp`, `net ssh on`, `servo via`, `net time`, `watch on` and `echo` are)");
+                    base.puts(con, k, " not run (only the lines docs/boot.md lists are: the network, SSH, the servo bus, USB, a keyboard, the screen, `echo`)");
                 }
                 base.puts(con, k, "; a key in the next second stops it\r\n");
                 let since = base.uptime_ms(cpu);
