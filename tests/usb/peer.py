@@ -3,7 +3,7 @@
 behind QEMU's serial adapter.
 
     python3 tests/usb/peer.py keys <qmp socket> a b shift-c     press and let go each key, through QEMU's monitor
-    python3 tests/usb/peer.py servo <socket>                    answer as servos 1 to 6, 9 and 10 would: a ping
+    python3 tests/usb/peer.py servo <socket>                    answer as servos 1 to 6, 9 and 10 would (`bad` after it: servo 3 holds a range that is backwards): a ping
                                                                 (ff ff id 02 01 sum) with ff ff id 02 00 sum, a
                                                                 read of the position with 2000 + 10 * id ticks
 """
@@ -36,7 +36,7 @@ def keys(path, names):
         time.sleep(0.25)
 
 
-def servo(path):
+def servo(path, bad=False):
     s = connect(path)
     got = b""
     while True:
@@ -59,6 +59,13 @@ def servo(path):
                 if there and got[5] == 56 and got[6] == 2:
                     body = [ident, 4, 0, ticks & 255, ticks >> 8]
                     s.sendall(bytes([0xff, 0xff] + body + [0xff & ~sum(body)]))
+                elif there and got[5] == 9 and got[6] == 4:
+                    # READ of the range a calibration left: one real arm's joints 1 to 4, the whole turn for the others
+                    low, high = {1: (884, 3460), 2: (1056, 3116), 3: (885, 3057), 4: (2060, 3773)}.get(ident, (0, 4095))
+                    if bad and ident == 3:
+                        low, high = high, low  # a range no arm has: the kernel must compute nothing from it
+                    body = [ident, 6, 0, low & 255, low >> 8, high & 255, high >> 8]
+                    s.sendall(bytes([0xff, 0xff] + body + [0xff & ~sum(body)]))
                 elif there and got[5] == 33 and got[6] == 1:
                     # READ of the mode: 9 and 10 turn at a speed (wheels), the others go to a place
                     body = [ident, 3, 0, 1 if ident > 6 else 0]
@@ -71,7 +78,7 @@ def servo(path):
 if __name__ == "__main__":
     if len(sys.argv) >= 3 and sys.argv[1] == "keys":
         keys(sys.argv[2], sys.argv[3:])
-    elif len(sys.argv) == 3 and sys.argv[1] == "servo":
-        servo(sys.argv[2])
+    elif len(sys.argv) >= 3 and sys.argv[1] == "servo":
+        servo(sys.argv[2], sys.argv[3:] == ["bad"])
     else:
         sys.exit(__doc__)

@@ -38,7 +38,9 @@ def fake(p):
         body = bytes([ident, 2, 0])
     elif inst == 0x02 and len(p) == 8:
         position = 1000 + 300 * ident
-        memory = {56: position & 0xFF, 57: position >> 8}
+        # 9 to 12: the range a calibration leaves in a servo (one real arm's joints 1 to 4; the whole turn for the others)
+        low, high = {1: (884, 3460), 2: (1056, 3116), 3: (885, 3057), 4: (2060, 3773)}.get(ident, (0, 4095))
+        memory = {9: low & 0xFF, 10: low >> 8, 11: high & 0xFF, 12: high >> 8, 56: position & 0xFF, 57: position >> 8}
         data = bytes(memory.get(p[5] + i, 0) for i in range(p[6]))
         body = bytes([ident, 2 + len(data), 0]) + data
     else:
