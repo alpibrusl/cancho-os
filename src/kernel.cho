@@ -6,6 +6,7 @@ import kinematics;
 import safety;
 import inet;
 import approved;
+import arm;
 import answers;
 import asks;
 import runs;
@@ -241,344 +242,14 @@ fn bus_init[&mu, &s](bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe2150
     return mmio_write32(bus, u + 0x60, 3);
 }
 
-// What `transact` answers besides what `feetech.decode` does.
-fn bus_timeout() -> [] int {
-    return -90;
-}
-
-fn bus_overflow() -> [] int {
-    return -91;
-}
-
-// A servo's stored range that is empty, backwards or past the last tick: nothing is computed from it.
-fn bus_range() -> [] int {
-    return -92;
-}
-
-// Send `pkt[0..n]` and collect the status packet of servo `id` into `reply`, for at most
-// `timeout_us`. Bytes already waiting are dropped first: a late answer to an earlier
-// request must not be read as this one's. Answers what `feetech.decode` answers (the end
-// of the packet, with `table` filled, or one of its errors), or `bus_timeout`/`bus_overflow`.
-// The same shape as cancho-robot's `serial.transact`, on our own driver.
-fn transact[&mwl, &mxh, &f, &mu, &s, &p, &r, &t, &mc, &nv, &nd, &nn, &na, &nb, &nw, &nt, &ng, &nh](cpu: &!f Cpu, bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), xh: &!mxh Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), k: &!s [int], pkt: &p [byte], n: int, reply: &!r [byte], id: int, table: &!t [int], timeout_us: int, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!nv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!nd Mmio("0x810000..0x820000,0x40810000..0x40820000"), ns: &!nn [int], nframe: &!na [byte], nreply: &!nb [byte], nwire: &!nw [byte], ntcp: &!nt [int], nbufs: &!ng [byte], ninbox: &!nh [byte]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
-    // the bus is a USB adapter a person chose (`usb bus <place>`, docs/usb.md)
-    if k[4262] == 0 && usb_dev.bus(xh, k) != 0 { return usb_dev.exchange(cpu, xh, k, usb_dev.bus(xh, k), pkt, n, reply, id, table, timeout_us); }
-    if k[4262] != 0 {
-        // the bus is another machine's, reached over the network (docs/netbus.md): the packet goes there
-        // whole, and what the servo said comes back whole
-        let m = network.bus_exchange(cpu, con, bus, wl, vio, dma, k, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, pkt, n, reply, timeout_us);
-        var have = 0;
-        var answer = feetech.need_more();
-        while answer == feetech.need_more() && have < m {
-            have = have + 1;
-            answer = feetech.decode(reply[0..have], id, table);
-        }
-        if answer == feetech.need_more() {
-            return bus_timeout();
-        }
-        return answer;
-    }
-    while base.bus_get(bus, k) >= 0 {
-    }
-    var i = 0;
-    while i < n {
-        base.bus_put(bus, k, int_of(pkt[i]));
-        i = i + 1;
-    }
-    let start = base.now_us(cpu);
-    var got = 0;
-    var result = feetech.need_more();
-    while result == feetech.need_more() {
-        let c = base.bus_get(bus, k);
-        if c >= 0 {
-            if got >= len(reply) {
-                result = bus_overflow();
-            } else {
-                reply[got] = byte_of(c);
-                got = got + 1;
-                result = feetech.decode(reply[0..got], id, table);
-            }
-        } else if base.now_us(cpu) - start > timeout_us {
-            result = bus_timeout();
-        }
-    }
-    return result;
-}
-
-fn put_bus_error[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], code: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
-    if code == bus_timeout() {
-        return base.puts(con, k, "no answer");
-    }
-    if code == bus_overflow() {
-        return base.puts(con, k, "answer too long");
-    }
-    if code == bus_range() {
-        return base.puts(con, k, "the range the servo holds is not usable");
-    }
-    return base.puts(con, k, feetech.error_tag(code));
-}
-
-// `servo scan` (pos 0): ping ids 1 to 12, say who answered and which of them is a wheel. `servo pos` (pos 1): the present
-// position (register 56, two bytes) in raw ticks, of 1 to 6 always and of 7 to 12 when they answer. Read-only: this
-// kernel builds no packet that can move a servo (src/feetech.cho has none).
-fn servo_list[&mwl, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &nt, &ng, &nh](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), xh: &!mxh Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), k: &!s [int], vio: &!nv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!nd Mmio("0x810000..0x820000,0x40810000..0x40820000"), ns: &!nn [int], nframe: &!na [byte], nreply: &!nb [byte], nwire: &!nw [byte], ntcp: &!nt [int], nbufs: &!ng [byte], ninbox: &!nh [byte], pos: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
-    var found = 0;
-    region r {
-        let pkt = alloc_slice[r](16, byte_of(0));
-        let reply = alloc_slice[r](64, byte_of(0));
-        let table = alloc_slice[r](feetech.slots(), 0);
-        var id = 1;
-        while id <= 12 {
-            var n = feetech.ping(pkt, id);
-            if pos == 1 { n = feetech.read(pkt, id, 56, 2); }
-            let got = transact(cpu, bus, wl,xh, k, pkt, n, reply, id, table, 20000, con, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox);
-            if pos == 0 || id <= 6 || got > 0 {
-                base.puts(con, k, "servo ");
-                base.put_dec(con, k, id);
-                if got > 0 && pos == 0 {
-                    base.puts(con, k, ": present");
-                    found = found + 1;
-                    // its mode (register 33, one byte): 1 is a servo that turns at a speed and has no end, a wheel
-                    n = feetech.read(pkt, id, 33, 1);
-                    if transact(cpu, bus, wl,xh, k, pkt, n, reply, id, table, 20000, con, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox) > 0 && table[3] == 1 && int_of(reply[table[2]]) == 1 { base.puts(con, k, ", a wheel"); }
-                } else if got > 0 && table[3] == 2 {
-                    base.puts(con, k, ": position ");
-                    base.put_dec(con, k, feetech.u16(reply, table[2]));
-                } else {
-                    base.puts(con, k, ": ");
-                    put_bus_error(con, k, got);
-                }
-                base.puts(con, k, "\r\n");
-            }
-            id = id + 1;
-        }
-    }
-    if pos == 0 {
-        base.put_dec(con, k, found);
-        base.puts(con, k, " servos found\r\n");
-    }
-    return 0;
-}
-
-// ---- the arm: ticks to degrees to where the gripper is ----------------------------
-// Calibration and kinematics are cancho-robot's, unchanged (src/calibration.cho,
-// src/kinematics.cho, src/so101.cho): there they are held to LeRobot and to placo. What
-// is checked here is that they compute the same with no system under them.
-//
-// The span of each joint, in ticks, is the servo's own: `read_joints` asks each one for it.
-fn put_int[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], v: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
-    if v < 0 {
-        base.putc(con, k, 45);
-        return base.put_dec(con, k, 0 - v);
-    }
-    return base.put_dec(con, k, v);
-}
-
-// Where the gripper frame is for five joint angles, in micrometres, in the base's frame.
-fn put_gripper[&mc, &s, &d](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], degrees: &d [float]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
-    region r {
-        let pose = alloc_slice[r](16, 0.0);
-        if kinematics.forward(degrees, pose) != 0 {
-            return base.puts(con, k, "kinematics refused the angles\r\n");
-        }
-        base.puts(con, k, "gripper at x ");
-        put_int(con, k, truncate(pose[3] * 1000000.0));
-        base.puts(con, k, " y ");
-        put_int(con, k, truncate(pose[7] * 1000000.0));
-        base.puts(con, k, " z ");
-        put_int(con, k, truncate(pose[11] * 1000000.0));
-    }
-    return base.puts(con, k, " um\r\n");
-}
-
 // `arm zero`: the pose with every joint at zero. No bus involved: placo puts it at
 // x 0.3913614702201581, y -9.212063114501261e-06, z 0.2264697102403328 metres.
 fn arm_zero[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
     region r {
         let degrees = alloc_slice[r](5, 0.0);
-        put_gripper(con, k, degrees);
+        arm.put_gripper(con, k, degrees);
     }
     return 0;
-}
-
-// `arm pose`: read joints 1 to 5 from the bus, turn ticks into degrees, and say where
-// that puts the gripper. Read-only.
-fn arm_pose[&mwl, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &nt, &ng, &nh](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), xh: &!mxh Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), k: &!s [int], vio: &!nv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!nd Mmio("0x810000..0x820000,0x40810000..0x40820000"), ns: &!nn [int], nframe: &!na [byte], nreply: &!nb [byte], nwire: &!nw [byte], ntcp: &!nt [int], nbufs: &!ng [byte], ninbox: &!nh [byte]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
-    region r {
-        let degrees = alloc_slice[r](5, 0.0);
-        let spans = alloc_slice[r](10, 0);
-        let at = alloc_slice[r](1, 0);
-        let read = read_joints(cpu, bus, wl,xh, k, degrees, at, spans, con, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox);
-        var joint = 0;
-        while joint < 5 && (read == 0 || joint <= at[0]) {
-            base.puts(con, k, "joint ");
-            base.put_dec(con, k, joint + 1);
-            base.puts(con, k, ": ");
-            if read != 0 && joint == at[0] {
-                put_bus_error(con, k, read);
-            } else {
-                put_int(con, k, truncate(degrees[joint] * 1000.0));
-                base.puts(con, k, " mdeg, its range ");
-                base.put_dec(con, k, spans[joint * 2]);
-                base.puts(con, k, " to ");
-                base.put_dec(con, k, spans[joint * 2 + 1]);
-            }
-            base.puts(con, k, "\r\n");
-            joint = joint + 1;
-        }
-        if read == 0 {
-            put_gripper(con, k, degrees);
-        }
-    }
-    return 0;
-}
-
-// ---- the safety core, judging -----------------------------------------------------
-// `arm check a1 a2 a3 a4 a5`: would the safety core let the arm go to these five angles
-// (whole degrees) from where it is now? cancho-robot's `safety.approve`, unchanged, on the
-// pose read from the bus: joint limits from the calibration spans, the workspace in the
-// arm's own frame, the jump bound, the capsule collisions (tower and tray; the other arm
-// is taken as absent), then the speed clamp for a 10 ms cycle. It answers and sends
-// nothing: the kernel still holds no packet that moves a servo.
-
-// Up to `len(out)` whole numbers, each possibly negative, from `line[from..n]`, separated
-// by spaces. How many were read; -1 for anything that is not one.
-fn numbers[&r, &o](line: &r [byte], from: int, n: int, out: &!o [int]) -> [] int {
-    var i = from;
-    var count = 0;
-    var bad = false;
-    while i < n && !bad {
-        if int_of(line[i]) == 32 {
-            i = i + 1;
-        } else {
-            var negative = false;
-            if int_of(line[i]) == 45 {
-                negative = true;
-                i = i + 1;
-            }
-            var digits = 0;
-            var v = 0;
-            while i < n && int_of(line[i]) >= 48 && int_of(line[i]) <= 57 && digits < 6 {
-                v = v * 10 + int_of(line[i]) - 48;
-                digits = digits + 1;
-                i = i + 1;
-            }
-            if digits == 0 || count >= len(out) || i < n && int_of(line[i]) != 32 {
-                bad = true;
-            } else {
-                if negative {
-                    v = 0 - v;
-                }
-                out[count] = v;
-                count = count + 1;
-            }
-        }
-    }
-    if bad {
-        return -1;
-    }
-    return count;
-}
-
-// Joints 1 to 5 from the bus: the range each servo holds (registers 9 to 12, its lowest and highest tick, into
-// `spans`), then where it is, in degrees of that range. 0, or the bus error (and which joint in `at`).
-fn read_joints[&mwl, &mxh, &f, &mu, &s, &d, &a, &sp, &nv, &nd, &nn, &na, &nb, &nw, &nt, &ng, &nh, &mc](cpu: &!f Cpu, bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), xh: &!mxh Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), k: &!s [int], degrees: &!d [float], at: &!a [int], spans: &!sp [int], con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!nv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!nd Mmio("0x810000..0x820000,0x40810000..0x40820000"), ns: &!nn [int], nframe: &!na [byte], nreply: &!nb [byte], nwire: &!nw [byte], ntcp: &!nt [int], nbufs: &!ng [byte], ninbox: &!nh [byte]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
-    var result = 0;
-    region r {
-        let pkt = alloc_slice[r](16, byte_of(0));
-        let reply = alloc_slice[r](64, byte_of(0));
-        let table = alloc_slice[r](feetech.slots(), 0);
-        var joint = 0;
-        while joint < 5 && result == 0 {
-            var n = feetech.read(pkt, joint + 1, 9, 4);
-            var got = transact(cpu, bus, wl,xh, k, pkt, n, reply, joint + 1, table, 20000, con, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox);
-            if got > 0 && table[3] != 4 { got = feetech.error_bad_length(); }
-            if got > 0 {
-                spans[joint * 2] = feetech.u16(reply, table[2]);
-                spans[joint * 2 + 1] = feetech.u16(reply, table[2] + 2);
-                if spans[joint * 2] >= spans[joint * 2 + 1] || spans[joint * 2 + 1] > 4095 { got = bus_range(); }
-            }
-            if got > 0 {
-                n = feetech.read(pkt, joint + 1, 56, 2);
-                got = transact(cpu, bus, wl,xh, k, pkt, n, reply, joint + 1, table, 20000, con, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox);
-                if got > 0 && table[3] != 2 { got = feetech.error_bad_length(); }
-            }
-            if got > 0 {
-                degrees[joint] = calibration.degrees(feetech.u16(reply, table[2]), spans[joint * 2], spans[joint * 2 + 1]);
-            } else {
-                at[0] = joint;
-                result = got;
-                if got == 0 { result = feetech.error_bad_length(); }
-            }
-            joint = joint + 1;
-        }
-    }
-    return result;
-}
-
-fn arm_check[&mwl, &mxh, &f, &mc, &mu, &s, &l, &nv, &nd, &nn, &na, &nb, &nw, &nt, &ng, &nh](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), xh: &!mxh Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), k: &!s [int], line: &l [byte], from: int, n: int, vio: &!nv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!nd Mmio("0x810000..0x820000,0x40810000..0x40820000"), ns: &!nn [int], nframe: &!na [byte], nreply: &!nb [byte], nwire: &!nw [byte], ntcp: &!nt [int], nbufs: &!ng [byte], ninbox: &!nh [byte]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
-    region r {
-        let wanted = alloc_slice[r](5, 0);
-        if numbers(line, from, n, wanted) != 5 {
-            return base.puts(con, k, "usage: arm check a1 a2 a3 a4 a5 (whole degrees)\r\n");
-        }
-        let current = alloc_slice[r](5, 0.0);
-        let at = alloc_slice[r](1, 0);
-        let spans = alloc_slice[r](10, 0);
-        let read = read_joints(cpu, bus, wl,xh, k, current, at, spans, con, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox);
-        if read != 0 {
-            base.puts(con, k, "joint ");
-            base.put_dec(con, k, at[0] + 1);
-            base.puts(con, k, ": ");
-            put_bus_error(con, k, read);
-            return base.puts(con, k, "\r\n");
-        }
-        let request = alloc_slice[r](5, 0.0);
-        let limits = alloc_slice[r](10, 0.0);
-        var j = 0;
-        while j < 5 {
-            request[j] = float_of(wanted[j]);
-            limits[j * 2] = calibration.degrees(spans[j * 2], spans[j * 2], spans[j * 2 + 1]);
-            limits[j * 2 + 1] = calibration.degrees(spans[j * 2 + 1], spans[j * 2], spans[j * 2 + 1]);
-            j = j + 1;
-        }
-        let goals = alloc_slice[r](5, 0.0);
-        let scale = alloc_slice[r](1, 0.0);
-        let joint = alloc_slice[r](1, 0);
-        let other = alloc_slice[r](0, 0.0);
-        // the left arm's mount on the robot (cancho-robot tests/safety_driver.cho)
-        let mount = safety.Mount { x: -0.135, y: 0.133, z: 0.76, yaw_deg: 0.0 };
-        var rule = 0;
-        borrow mount as &m in {
-            rule = safety.approve(request, current, limits, m, other, 0, 10, goals, scale, joint);
-        }
-        if rule == safety.rule_ok() {
-            base.puts(con, k, "approved");
-            if scale[0] < 1.0 {
-                base.puts(con, k, ", slowed to ");
-                put_int(con, k, truncate(scale[0] * 1000.0));
-                base.puts(con, k, " per mille of the step");
-            }
-            base.puts(con, k, "\r\ngoals:");
-            j = 0;
-            while j < 5 {
-                base.puts(con, k, " ");
-                put_int(con, k, truncate(goals[j] * 1000.0));
-                j = j + 1;
-            }
-            base.puts(con, k, " mdeg\r\n");
-        } else {
-            base.puts(con, k, "refused: ");
-            base.puts(con, k, safety.rule_name(rule));
-            if joint[0] >= 0 {
-                base.puts(con, k, " (joint ");
-                base.put_dec(con, k, joint[0] + 1);
-                base.puts(con, k, ")");
-            }
-            base.puts(con, k, "\r\n");
-        }
-    }
-    return base.puts(con, k, "nothing was sent\r\n");
 }
 
 // ---- memory: identity-mapped translation tables ---------------------------------
@@ -871,7 +542,7 @@ fn run[&mwl, &mxh, &f, &mc, &mu, &mt, &mx, &mz, &s, &r, &nv, &nd, &nn, &na, &nb,
             k[10] = 2;
         }
         network.put_net(con, k);
-    } else if k[9] == 0 && k[4262] == 0 && usb_dev.bus(xh, k) == 0 && (same(line, n, "servo scan") || same(line, n, "servo pos") || same(line, n, "arm pose") || n > 10 && same(line, 10, "arm check ")) {
+    } else if k[9] == 0 && k[4262] == 0 && usb_dev.bus(xh, k) == 0 && (same(line, n, "servo scan") || same(line, n, "servo pos") || same(line, n, "arm pose") || n > 10 && same(line, 10, "arm check ") || n > 9 && same(line, 9, "arm step ")) {
         base.puts(con, k, "this board has no second serial port\r\n");
     } else if same(line, n, "net up") {
         k[10] = 1;
@@ -881,18 +552,20 @@ fn run[&mwl, &mxh, &f, &mc, &mu, &mt, &mx, &mz, &s, &r, &nv, &nd, &nn, &na, &nb,
         network.put_net(con, k);
     } else if same(line, n, "net") {
         network.put_net(con, k);
-    } else if k[4262] == 0 && k[10] == 1 && usb_dev.bus(xh, k) == 0 && (same(line, n, "servo scan") || same(line, n, "servo pos") || same(line, n, "arm pose") || n > 10 && same(line, 10, "arm check ")) {
+    } else if k[4262] == 0 && k[10] == 1 && usb_dev.bus(xh, k) == 0 && (same(line, n, "servo scan") || same(line, n, "servo pos") || same(line, n, "arm pose") || n > 10 && same(line, 10, "arm check ") || n > 9 && same(line, 9, "arm step ")) {
         base.puts(con, k, "the second serial port is the network link: `net down` first\r\n");
     } else if same(line, n, "servo scan") {
-        servo_list(cpu, con, bus, wl,xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, 0);
+        arm.servo_list(cpu, con, bus, wl,xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, 0);
     } else if same(line, n, "servo pos") {
-        servo_list(cpu, con, bus, wl,xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, 1);
+        arm.servo_list(cpu, con, bus, wl,xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, 1);
     } else if same(line, n, "arm zero") {
         arm_zero(con, k);
     } else if same(line, n, "arm pose") {
-        arm_pose(cpu, con, bus, wl,xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox);
+        arm.arm_pose(cpu, con, bus, wl,xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox);
     } else if n > 10 && same(line, 10, "arm check ") {
-        arm_check(cpu, con, bus, wl,xh, k, line, 10, n, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox);
+        arm.arm_check(cpu, con, bus, wl,xh, k, line, 10, n, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox);
+    } else if n > 9 && same(line, 9, "arm step ") {
+        arm.arm_step(cpu, con, bus, wl,xh, k, line, 9, n, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox);
     } else if same(line, n, "crash null") {
         // page 0 is not mapped
         mmio_read8(probe, 0);
