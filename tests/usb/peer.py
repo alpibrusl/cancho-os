@@ -3,7 +3,7 @@
 behind QEMU's serial adapter.
 
     python3 tests/usb/peer.py keys <qmp socket> a b shift-c     press and let go each key, through QEMU's monitor
-    python3 tests/usb/peer.py servo <socket>                    answer as servos 1 to 6 would: a ping
+    python3 tests/usb/peer.py servo <socket>                    answer as servos 1 to 6, 9 and 10 would: a ping
                                                                 (ff ff id 02 01 sum) with ff ff id 02 00 sum, a
                                                                 read of the position with 2000 + 10 * id ticks
 """
@@ -47,7 +47,7 @@ def servo(path):
         while len(got) >= 6:
             if got[0] == 0xff and got[1] == 0xff and got[3] == 2 and got[4] == 1:
                 ident = got[2]
-                if ident <= 6:
+                if ident <= 6 or ident in (9, 10):
                     s.sendall(bytes([0xff, 0xff, ident, 2, 0, 0xff & ~(ident + 2)]))
                 got = got[6:]
             elif got[0] == 0xff and got[1] == 0xff and got[3] == 4 and got[4] == 2:
@@ -55,8 +55,13 @@ def servo(path):
                 if len(got) < 8:
                     break
                 ident, ticks = got[2], 2000 + 10 * got[2]
-                if ident <= 6 and got[5] == 56 and got[6] == 2:
+                there = ident <= 6 or ident in (9, 10)
+                if there and got[5] == 56 and got[6] == 2:
                     body = [ident, 4, 0, ticks & 255, ticks >> 8]
+                    s.sendall(bytes([0xff, 0xff] + body + [0xff & ~sum(body)]))
+                elif there and got[5] == 33 and got[6] == 1:
+                    # READ of the mode: 9 and 10 turn at a speed (wheels), the others go to a place
+                    body = [ident, 3, 0, 1 if ident > 6 else 0]
                     s.sendall(bytes([0xff, 0xff] + body + [0xff & ~sum(body)]))
                 got = got[8:]
             else:

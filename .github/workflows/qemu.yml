@@ -699,13 +699,20 @@ jobs:
           grep -q "^the device has no interrupt endpoint that comes in" usb-ping.txt
           # the arms' bus over USB (#95, docs/usb.md): a person names the adapter, and the four commands that read an arm
           # go down it with cancho-robot's codec, calibration and kinematics, unchanged. The far end answers as servos 1 to
-          # 6 do, each at 2000 + 10 * id ticks. Before a bus is named, and after `usb bus off`, the board has none
+          # 6 and 9 and 10 do, each at 2000 + 10 * id ticks. Before a bus is named, and after `usb bus off`, the board has none
           XHCI=1 USBSERVO=1 MACHINE=virt ./test.sh 'servo scan' pci usb 'usb bus 6' 'usb bus 5' 'servo scan' 'servo pos' 'arm pose' 'usb bus off' 'servo pos' > usb-bus.txt; cat usb-bus.txt
           test "$(grep -c "^this board has no second serial port" usb-bus.txt)" = 2
           grep -q "^no device is kept at that place" usb-bus.txt
           grep -q "^the servo bus is this adapter" usb-bus.txt
-          grep -q "^6 servos found" usb-bus.txt
+          # the far end is an arm's six and two wheels at 9 and 10, as the real robot's second adapter is
+          grep -q "^8 servos found" usb-bus.txt
           grep -q "^servo 7: no answer" usb-bus.txt
+          grep -q "^servo 6: present$" usb-bus.txt
+          grep -q "^servo 9: present, a wheel" usb-bus.txt
+          grep -q "^servo 10: position 2100" usb-bus.txt
+          # a servo past the arm's six that does not answer is a line of the scan and no line of the positions
+          test "$(grep -c "^servo 11: " usb-bus.txt)" = 1
+          if grep -q "^servo 7: position" usb-bus.txt; then exit 1; fi
           grep -q "^servo 1: position 2010" usb-bus.txt
           grep -q "^servo 6: position 2060" usb-bus.txt
           grep -q "^joint 1: -14241 mdeg" usb-bus.txt

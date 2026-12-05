@@ -15,7 +15,7 @@ and one to write, so the system refuses five of its six requests, the record say
 [`docs/demo-injection.md`](docs/demo-injection.md); the typing is [`docs/demo/injection.py`](docs/demo/injection.py).
 An earlier recording shows three programs failing alone: [`docs/demo/pi4-programs.mp4`](docs/demo/pi4-programs.mp4).*
 
-## Where it stands (0.0.101, 2026-12-05)
+## Where it stands (0.0.102, 2026-12-05)
 
 **On a real Raspberry Pi 4** (one board, one card):
 
@@ -125,7 +125,8 @@ board/put.sh cancho@<address> build/kernel8.img KERNEL8.IMG && ssh cancho@<addre
 The first job is the safety controller of a robot arm, the SO-101 of
 [cancho-robot](https://github.com/alpibrusl/cancho-robot): a machine where the only program that can reach the servo
 bus is the one the kernel hands it to. Today the kernel reads the bus (`servo scan`, `servo pos`), computes the arm's
-pose, and judges a motion without making it (`arm check`), on the Pi 4 through the arms' USB adapters. It holds no packet that can move a servo, and will not
+pose, and judges a motion without making it (`arm check`), on the Pi 4 through the arms' USB adapters. In QEMU the
+scan also finds the robot's two wheels. It holds no packet that can move a servo, and will not
 until the safety core's side that sends exists.
 
 ## Licence

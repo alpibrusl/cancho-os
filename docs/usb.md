@@ -7,7 +7,8 @@
 > by every servo of both arms through their own adapters, and a real keyboard's reports read** (0.0.99; see
 > "Endpoints, as built"). **Both arms are read through their adapters by the commands that read an arm** (0.0.100;
 > see "#95, as built"): servos found, positions, the pose, and a motion judged. **The positions are the ones a second
-> reader gets** (see "The positions, checked" at the end); the pose is not checked. No key is decoded (PR 170). Nothing that moves a servo exists here.
+> reader gets** (see "The positions, checked"); the pose is not checked. **The scan reaches the wheels** (0.0.102, QEMU only;
+> see "The whole robot on its two buses" at the end). No key is decoded (PR 170). Nothing that moves a servo exists here.
 > Every fact here says where it came
 > from: **measured** (a run of QEMU 8.2.2 in this session), **read** (a file of QEMU 8.2.2's source, or a
 > file of this repository), or **from memory** (not yet checked against a document). The owner's decisions
@@ -1009,3 +1010,47 @@ the xHCI path add and lose nothing for this register.
   Each arm needs its own table, and then a pose measured another way.
 - The script was tested without hardware for its two packets and its framing, and then against these twelve
   servos; nothing else.
+
+## The whole robot on its two buses (2026-12-05; designed, then built as 0.0.102, QEMU only)
+
+### What the second reader found
+
+The same day, the same script's packets asked ids 1 to 20 on each adapter from the Pi 5 for the model (register
+3), the mode (33), the position (56) and the speed (58). Reads only.
+
+| adapter | ids that answer | mode | what they are |
+|---|---|---|---|
+| the one at 1.1.2 on the Pi 4 | 1 to 6 | 0, goes to a place | the **left** arm: its owner moved it and these six changed |
+| | 7 and 8 | 0 | the tower's two |
+| the one at 1.1.4 | 1 to 6 | 0 | the right arm |
+| | 9 and 10 | 1, turns at a speed | the two wheels; torque off, the speed asked for 0 |
+
+All eighteen are model 777. `servo scan` stopped at id 8, so this kernel had never seen a wheel; `servo pos`
+stopped at 6, so it had never read the tower's two.
+
+### The design
+
+- **`servo scan` asks ids 1 to 12.** For each one present it reads the mode, one byte at register 33, and says
+  `present, a wheel` when it is 1. A servo whose mode is 0, or that does not answer that read, is `present` as
+  before. The mode is the servo's own word: nothing in the kernel says which id is a wheel.
+- **`servo pos` asks 1 to 12.** 1 to 6 are an arm and are printed whether they answer or not, as before; 7 to 12
+  are printed only when they answer.
+- **Nothing else changes.** `arm pose` and `arm check` read 1 to 6. No new packet: a ping and a read are what
+  `feetech.cho` has, and `board/busbridge.py` already passes both. Twelve and not 253, because each id that is
+  silent costs its 20 ms and the bridge's.
+- **A wheel has no pose.** Its position is a place in a turn, not an angle of the robot; what is useful of a wheel
+  (its speed, and that it stops) belongs with the safety core's side that sends, which does not exist.
+
+### As built
+
+`servo_scan` and `servo_pos` became one function of `src/kernel.cho`, `servo_list`, which left the file at 1,984
+lines. In QEMU, both backends: `tests/usb/peer.py` now answers as 1 to 6 and as two wheels at 9 and 10. The scan
+says `8 servos found`, `servo 9: present, a wheel`, and `servo pos` adds `servo 9: position 2090` and
+`servo 10: position 2100`; 7, 8, 11 and 12 are `no answer` in the scan and absent from the positions. The second
+serial port's six simulated servos and the bridge's six made-up ones give what they gave, with four more
+`no answer` lines.
+
+**Not done.** Not run on the board: the adapters were on the Pi 5 when this was built. The speed of a wheel is
+not read. Which adapter is which arm is known to a person and to this page, not to the kernel: `arm pose` still
+uses the left arm's spans for both.
+
