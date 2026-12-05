@@ -1,0 +1,86 @@
+edition 12;
+
+module outq;
+
+// outq.cho -- a queue of bytes, held in an [int] array the caller owns, that loses the oldest byte when it is full.
+// q[0] is head, q[1] is n, q[2] is lost, and q[3..] are the places for bytes. An array of all zeros is an empty queue.
+// Nothing here imports anything or holds a capability, and no function traps on any input.
+
+// Is the queue judged good, given its length and its three numbers? Only called once len(q) >= 4 is known.
+fn judged(len_q: int, head: int, n: int, lost: int) -> [] bool {
+    let room = len_q - 3;
+    return head >= 0 && head < room && n >= 0 && n <= room && lost >= 0;
+}
+
+// Adds the byte b as the newest. -1 if the queue is not good, -2 if b is not a byte, 0 when it was stored, and 1 when
+// the queue was full and the oldest byte was lost to make room.
+pub fn put[&q](q: &!q [int], b: int) -> [] int {
+    if len(q) < 4 {
+        return 0 - 1;
+    }
+    if !judged(len(q), q[0], q[1], q[2]) {
+        return 0 - 1;
+    }
+    if b < 0 || b > 255 {
+        return 0 - 2;
+    }
+    let room = len(q) - 3;
+    let head = q[0];
+    let n = q[1];
+    if n < room {
+        q[3 + (head + n) % room] = b;
+        q[1] = n + 1;
+        return 0;
+    }
+    q[3 + head] = b;
+    q[0] = (head + 1) % room;
+    if q[2] < 1000000000 {
+        q[2] = q[2] + 1;
+    }
+    return 1;
+}
+
+// Takes the oldest byte out. -1 if the queue is not good, -2 if it is empty, otherwise the byte, or 0 when the place
+// does not hold a byte.
+pub fn take[&q](q: &!q [int]) -> [] int {
+    if len(q) < 4 {
+        return 0 - 1;
+    }
+    if !judged(len(q), q[0], q[1], q[2]) {
+        return 0 - 1;
+    }
+    let n = q[1];
+    if n == 0 {
+        return 0 - 2;
+    }
+    let room = len(q) - 3;
+    let head = q[0];
+    let v = q[3 + head];
+    q[0] = (head + 1) % room;
+    q[1] = n - 1;
+    if v >= 0 && v <= 255 {
+        return v;
+    }
+    return 0;
+}
+
+// Writes nothing. which 0 is how many wait, 1 how many were lost, 2 the capacity. -1 if the queue is not good, -2 for
+// any other which.
+pub fn count[&q](q: &q [int], which: int) -> [] int {
+    if len(q) < 4 {
+        return 0 - 1;
+    }
+    if !judged(len(q), q[0], q[1], q[2]) {
+        return 0 - 1;
+    }
+    if which == 0 {
+        return q[1];
+    }
+    if which == 1 {
+        return q[2];
+    }
+    if which == 2 {
+        return len(q) - 3;
+    }
+    return 0 - 2;
+}

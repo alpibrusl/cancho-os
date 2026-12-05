@@ -5,7 +5,9 @@
 > #94's controller stopped in QEMU. **What is plugged in is named, through hubs, in QEMU and on that Pi 4**
 > (0.0.97; see "A device named, as built"). **A device is used: endpoints opened, and on that Pi 4 a ping answered
 > by every servo of both arms through their own adapters, and a real keyboard's reports read** (0.0.99; see
-> "Endpoints, as built" at the end). No key is decoded (PR 170) and `servo scan` does not go over USB yet (#95).
+> "Endpoints, as built"). **Both arms are read through their adapters by the commands that read an arm** (0.0.100;
+> see "#95, as built"): servos found, positions, the pose, and a motion judged. **The positions are the ones a second
+> reader gets** (see "The positions, checked" at the end); the pose is not checked. No key is decoded (PR 170). Nothing that moves a servo exists here.
 > Every fact here says where it came
 > from: **measured** (a run of QEMU 8.2.2 in this session), **read** (a file of QEMU 8.2.2's source, or a
 > file of this repository), or **from memory** (not yet checked against a document). The owner's decisions
@@ -866,3 +868,144 @@ came: ff ff 01 02 00 fc
 - `servo scan`, `servo pos` and `arm` still go through the mini UART or the second board: #95 puts them on these
   two functions. Timing of an answer was not measured: the 100 ms is a wait, not a result.
 - One board, one hub, two adapters of one kind. The card still holds 0.0.92.
+
+## #95, the arms' bus over USB: the design before the code (2026-12-05)
+
+> Nothing here is built. It joins what cancho-robot gave this kernel (the codec, calibration, kinematics and the
+> safety core's judgement, vendored unchanged) to the adapters the Pi 4 now reaches. It reads; it sends nothing
+> that moves a servo, and `feetech_write.cho` is still not in this repository.
+
+### What there is
+
+`servo scan`, `servo pos`, `arm pose` and `arm check` end in one function, `transact`: a packet out, the servo's
+status packet in, decoded by `feetech.decode`. It has two ways to the bus: the mini UART (which on a Pi 4 is the
+console's pins, so no arm is there) and another machine over the network (`net bus`, docs/netbus.md). The arms on
+the owner's bench are read through that second machine. Since 0.0.99 a ping goes down each arm's own USB adapter.
+
+### What is built here
+
+1. **A third way to the bus, chosen by a person**: `usb bus <place>` checks that the device there is a serial
+   adapter, sets its line (1,000,000 bits a second, 8 bits, no parity), opens its two endpoints and keeps its
+   slot as the servo bus. `usb bus off` forgets it. `usb` (which resets the controller) forgets it too, and
+   says nothing: the place may hold another device afterwards.
+2. **`transact` asks the USB driver first.** When a bus is kept, the packet goes out on the adapter's endpoint
+   and what comes back is given to `feetech.decode` as it comes, until it answers or the time is up. Nothing
+   else of the four commands changes: the same packets, the same calibration, the same judgement.
+3. **One bus at a time.** The two arms are two adapters; the commands read the one chosen. Which arm an adapter
+   holds is told by the servos' own registers and not by the place (cancho-robot's rule); the kernel's table of
+   spans is still the left arm's.
+
+### Where it is kept
+
+The slot is one word of the state the USB driver already keeps in the controller's region: no word of the
+kernel's own state. `kernel.cho` gains the controller's piece in the signatures of the five functions and of the
+function that runs a command, and three lines in `transact`; two blank lines go, so it stays under 2,000.
+
+### What a packet is, still
+
+Only what `feetech.cho` builds: PING, READ, SYNC READ. `usb_dev.exchange` takes bytes, so the guarantee is the
+one the UART path has: the kernel links no function that builds a packet that writes.
+
+### Shown in QEMU before the board
+
+QEMU's serial device with the script that answers as servos do, extended to answer READ of the position
+register: `usb bus 5`, then `servo scan`, `servo pos`, `arm pose`. The two status bytes QEMU's device puts first
+are dropped by `feetech.decode`'s search for the header, or the test says they are not.
+
+Then the board: `usb bus 1.1.2`, `servo scan`, `servo pos`, `arm pose`, `arm check`; the same for `1.1.4`.
+
+### Not in it
+
+Both arms at once; the arm told from its registers; a timing measurement worth the name; anything that writes.
+
+## #95, as built (2026-12-05, 0.0.100; QEMU on every change, and one Pi 4, the kernel run from memory, the card untouched)
+
+Built as designed above. `usb bus <place>` names an adapter as the servo bus; `transact` asks the USB driver
+first; `usb bus off` and `usb` forget it. `kernel.cho` is 1,997 lines.
+
+### In QEMU (CI, both backends)
+
+QEMU's serial device, its far end answering as servos 1 to 6 (`tests/usb/peer.py`): `servo scan` finds six and
+gets no answer from 7 and 8; `servo pos` reads the six positions the script holds; `arm pose` computes from them
+the pose the UART path computes from the same ticks. A keyboard named as a bus is refused. Before a bus is named
+and after `usb bus off` the commands say what they said before. The mini UART's simulated bus (`SERVOS=1`) still
+answers as it did.
+
+### On the Pi 4, two real SO-101 arms
+
+```
+> usb bus 1.1.4
+the line: 1000000 bits a second, 8 bits, no parity
+the servo bus is this adapter: servo scan, servo pos, arm pose and arm check read it
+> servo scan
+servo 1: present
+  ...
+servo 6: present
+servo 7: no answer
+servo 8: no answer
+6 servos found
+> arm pose
+joint 1: -27164 mdeg
+  ...
+gripper at x 128280 y 53383 z 287876 um
+> arm check 0 0 0 0 0
+approved, slowed to 9 per mille of the step
+goals: -26918 -89901 94605 -73741 -117821 mdeg
+nothing was sent
+```
+
+- **The adapter at 1.1.4**: servos 1 to 6, none at 7 and 8. **The adapter at 1.1.2**: servos 1 to 8 (an arm and
+  the two servos of the tower). All six positions read on each, first try; a pose and a judgement from each.
+- **Every command, both arms, no failed read**: 16 pings, 12 position reads for `servo pos`, 12 for `arm pose`,
+  12 for `arm check`. That is 52 exchanges, not a measurement of reliability.
+- So the Pi 4 reads the arms with no second board between: `net bus` and the Pi 5's bridge are no longer the
+  only way.
+
+### What this does not show
+
+- **The poses are not checked against anything.** The kernel's table of spans is the left arm's calibration, used
+  for both adapters; which adapter holds which arm was not told from the servos' registers, and no other program
+  read the same arms at the same moment to compare. The ticks are the servos'; the degrees and the gripper's
+  place are right only for the arm whose calibration that is.
+- **No timing.** An exchange was given 20 ms and never ran out of it; how long one takes was not measured.
+- **Nothing moves.** The kernel links no function that builds a packet that writes. `arm check` judges and says
+  "nothing was sent".
+- One bus at a time; one board; the card still holds 0.0.92.
+
+## The positions, checked against a second reader (2026-12-05; one Pi 4 with 0.0.100, one Pi 5, both arms)
+
+The question was whether the ticks `servo pos` prints are the servos' or something this kernel's USB path makes of
+them. The arms were left where they lay, with no torque, and read from two machines one after the other.
+
+- **First, the Pi 4**: `usb bus <place>` and `servo pos` for each adapter, twice, three seconds apart.
+- **Then the adapters were moved by hand to a Pi 5** running Linux, and read by `tests/usb/readarm.py`, twice, two
+  seconds apart. That script is on pyserial and shares no code with this kernel or with cancho-robot: it builds
+  the packet, sums it and frames the answer itself. It can build a ping and a read of register 56 and refuses
+  any other instruction.
+
+| servo | adapter at 1.1.2, Pi 4 | the same, Pi 5 | adapter at 1.1.4, Pi 4 | the same, Pi 5 |
+|---|---|---|---|---|
+| 1 | 1929 | 1929 | 1863 | 1863 |
+| 2 | 456 | 456 | 1054 | 1054 |
+| 3 | 3034 | 3034 | 3057 | 3057 |
+| 4 | 1080 | 1080 | 2070 | 2070 |
+| 5 | 2146 | 2146 | 695 | 695 |
+| 6 | 2066 | 2066 | 2052 | 2052 |
+
+Twelve of twelve the same tick, and each machine's two readings the same as each other. The Pi 5 also read the
+first adapter's servos 7 and 8 (1464 and 3182), which `servo pos` does not ask for, and got no answer from 7 and 8
+on the second, as `servo scan` on the Pi 4 had said.
+
+**What this shows.** The position this kernel prints is the one the servo gives: the codec, the adapter's line and
+the xHCI path add and lose nothing for this register.
+
+**What it does not show.**
+
+- **Not at the same moment.** Minutes and a move of two plugs lay between the readings. Arms that do not move give
+  the same tick; a reading that was late or that belonged to another servo's question would not have shown here
+  unless it also changed the number.
+- **One pose of each arm**, so nothing about ticks near 0 or 4095, or a servo that turns.
+- **Not the degrees and not the gripper's place.** `arm pose` still uses the left arm's spans for both adapters.
+  Each arm needs its own table, and then a pose measured another way.
+- The script was tested without hardware for its two packets and its framing, and then against these twelve
+  servos; nothing else.

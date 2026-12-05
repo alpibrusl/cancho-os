@@ -1,0 +1,129 @@
+edition 12;
+
+module term;
+
+// term.cho -- where one byte of output goes on a grid of text: the size and the place are held in an [int] array the
+// caller owns, and each byte says whether the grid goes up one line, which cell changes and to what.
+// t[0] is cols, t[1] is rows, t[2] is row and t[3] is col (cols itself means past the last column). Elements of t
+// after the fourth are never read or written. Nothing here imports anything or holds a capability, and no function
+// traps on any input.
+
+// Is the state good: the size in range, and the place on the grid, past the last column allowed?
+fn state_ok(cols: int, rows: int, row: int, col: int) -> [] bool {
+    return cols >= 1 && cols <= 255 && rows >= 1 && rows <= 255 && row >= 0 && row < rows && col >= 0 && col <= cols;
+}
+
+// Sets the size to cols by rows with the place at the top left. Answers cols * rows, or -1 if t holds fewer than four
+// numbers, or -2 if the size is out of range. Nothing is written when it answers -1 or -2.
+pub fn begin[&t](t: &!t [int], cols: int, rows: int) -> [] int {
+    if len(t) < 4 {
+        return 0 - 1;
+    }
+    if cols < 1 || cols > 255 || rows < 1 || rows > 255 {
+        return 0 - 2;
+    }
+    t[0] = cols;
+    t[1] = rows;
+    t[2] = 0;
+    t[3] = 0;
+    return cols * rows;
+}
+
+// Applies the byte b to the state in t. Answers 0, or -1 if the state is not good, -2 if m holds fewer than three
+// numbers, -3 if b is not a byte. m[0] is 1 when the grid must go up one line, m[1] is the number of the cell that
+// changes (or -1), and m[2] is the byte that cell becomes (or 0).
+pub fn apply[&t, &m](t: &!t [int], b: int, m: &!m [int]) -> [] int {
+    if len(t) < 4 {
+        return 0 - 1;
+    }
+    if !state_ok(t[0], t[1], t[2], t[3]) {
+        return 0 - 1;
+    }
+    if len(m) < 3 {
+        return 0 - 2;
+    }
+    if b < 0 || b > 255 {
+        return 0 - 3;
+    }
+    let cols = t[0];
+    let rows = t[1];
+    var row = t[2];
+    var col = t[3];
+    var down = 0;
+    var written = 0;
+    var v = 127;
+    if b == 10 {
+        down = 1;
+    }
+    if b == 13 {
+        col = 0;
+    }
+    if b == 8 && col > 0 {
+        col = col - 1;
+    }
+    if b == 9 {
+        let n = (col / 8 + 1) * 8;
+        if n <= cols - 1 {
+            col = n;
+        } else {
+            col = cols - 1;
+        }
+    }
+    if b != 8 && b != 9 && b != 10 && b != 13 {
+        written = 1;
+        if b >= 32 && b <= 126 {
+            v = b;
+        }
+        if col == cols {
+            col = 0;
+            down = 1;
+        }
+    }
+    var up = 0;
+    if down == 1 {
+        if row == rows - 1 {
+            up = 1;
+        } else {
+            row = row + 1;
+        }
+    }
+    var cell = 0 - 1;
+    if written == 1 {
+        cell = row * cols + col;
+        col = col + 1;
+    }
+    t[2] = row;
+    t[3] = col;
+    m[0] = up;
+    m[1] = cell;
+    if written == 1 {
+        m[2] = v;
+    } else {
+        m[2] = 0;
+    }
+    return 0;
+}
+
+pub fn up[&g](g: &!g [byte], cols: int, rows: int) -> [] int {
+    if cols < 1 || cols > 255 || rows < 1 || rows > 255 {
+        return 0 - 1;
+    }
+    if len(g) < cols * rows {
+        return 0 - 2;
+    }
+    var r = 0;
+    while r < rows - 1 {
+        var k = 0;
+        while k < cols {
+            g[r * cols + k] = g[(r + 1) * cols + k];
+            k = k + 1;
+        }
+        r = r + 1;
+    }
+    var last = 0;
+    while last < cols {
+        g[(rows - 1) * cols + last] = byte_of(32);
+        last = last + 1;
+    }
+    return 0;
+}

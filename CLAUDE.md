@@ -77,7 +77,7 @@ Rules of the road
 - SSH (docs/ssh.md) is cancho-ssh, pinned by `SSH_REF` in the workflow and taken from `../cancho-ssh` (or
   `SSH=`) by build.sh: change it there, never copy it here. `src/sshd.cho` is the loop and must keep its two
   rules (read the connection only when nothing else moved; keep what `feed` and `tcp_write` did not take).
-  Its first key exchange is `mlkem768x25519-sha256` since 0.0.100 (docs/ssh.md, "The hybrid key exchange"); `tests/hybrid.py`
+  Its first key exchange is `mlkem768x25519-sha256` since 0.0.102 (docs/ssh.md, "The hybrid key exchange"); `tests/hybrid.py`
   is the judge, with asyncssh, because OpenSSH on CI's runner has no hybrid: a change to the exchange is tried with it.
   A real person's public key goes into an image, never into the repository: `AUTHORIZED=` writes
   `build/authorized.cho`, and `build/` is ignored. SSH must refuse to start without a generator.

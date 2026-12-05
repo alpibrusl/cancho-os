@@ -1,0 +1,163 @@
+edition 12;
+
+import std.test;
+import outq;
+
+// how many numbers the text "3,-1,20" spells; "" spells none
+fn how_many[&w](text: &w [byte]) -> [] int {
+    if len(text) == 0 {
+        return 0;
+    }
+    var n = 1;
+    var i = 0;
+    while i < len(text) {
+        if int_of(text[i]) == ',' {
+            n = n + 1;
+        }
+        i = i + 1;
+    }
+    return n;
+}
+
+// the number at place k (the first is place 0) of the text "3,-1,20"
+fn num_at[&w](text: &w [byte], k: int) -> [] int {
+    var i = 0;
+    var at = 0;
+    while i < len(text) && at < k {
+        if int_of(text[i]) == ',' {
+            at = at + 1;
+        }
+        i = i + 1;
+    }
+    var neg = false;
+    if i < len(text) && int_of(text[i]) == '-' {
+        neg = true;
+        i = i + 1;
+    }
+    var v = 0;
+    while i < len(text) && int_of(text[i]) != ',' {
+        v = v * 10 + (int_of(text[i]) - '0');
+        i = i + 1;
+    }
+    if neg {
+        return 0 - v;
+    }
+    return v;
+}
+
+// buf's first elements become the numbers the text spells
+fn fill[&b, &w](buf: &!b [int], text: &w [byte]) -> [] int {
+    let n = how_many(text);
+    var i = 0;
+    while i < n {
+        buf[i] = num_at(text, i);
+        i = i + 1;
+    }
+    return n;
+}
+
+// buf is, in whole, the numbers the text spells
+fn same[&b, &w](buf: &b [int], text: &w [byte]) -> [] bool {
+    if len(buf) != how_many(text) {
+        return false;
+    }
+    var i = 0;
+    while i < len(buf) {
+        if buf[i] != num_at(text, i) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// op 0 is put(q, arg), op 1 is take(q), op 2 is count(q, arg). The array begins as the
+// numbers of `before` (as long as they are); the answer must be `want` and the array,
+// after the call, the numbers of `after`.
+fn q_is[&a, &c](op: int, before: &a [byte], arg: int, want: int, after: &c [byte]) -> [] bool {
+    var ok = false;
+    region r {
+        let q = alloc_slice[r](how_many(before), 0);
+        fill(q, before);
+        var got = 0 - 99;
+        if op == 0 {
+            got = outq.put(q, arg);
+        }
+        if op == 1 {
+            got = outq.take(q);
+        }
+        if op == 2 {
+            got = outq.count(q, arg);
+        }
+        ok = got == want && same(q, after);
+    }
+    return ok;
+}
+
+fn put_is[&a, &c](before: &a [byte], b: int, want: int, after: &c [byte]) -> [] bool {
+    return q_is(0, before, b, want, after);
+}
+
+fn take_is[&a, &c](before: &a [byte], want: int, after: &c [byte]) -> [] bool {
+    return q_is(1, before, 0, want, after);
+}
+
+fn count_is[&a](q: &a [byte], which: int, want: int) -> [] bool {
+    return q_is(2, q, which, want, q);
+}
+
+fn test_examples_from_the_request() -> [] int {
+    test.assert(put_is("0,0,0,0,0,0,0", 65, 0, "0,1,0,65,0,0,0"));
+    test.assert(put_is("0,2,0,10,11,0,0", 12, 0, "0,3,0,10,11,12,0"));
+    test.assert(put_is("3,2,5,7,7,7,40,41", 255, 0, "3,3,5,255,7,7,40,41"));
+    test.assert(put_is("0,4,0,1,2,3,4", 9, 1, "1,4,1,9,2,3,4"));
+    test.assert(put_is("3,4,2,1,2,3,4", 9, 1, "0,4,3,1,2,3,9"));
+    test.assert(put_is("0,2,1000000000,5,6", 7, 1, "1,2,1000000000,7,6"));
+    test.assert(put_is("0,0,0,0,0", 0 - 1, 0 - 2, "0,0,0,0,0"));
+    test.assert(put_is("0,1,0,8,0", 256, 0 - 2, "0,1,0,8,0"));
+    test.assert(put_is("0,0,0", 65, 0 - 1, "0,0,0"));
+    test.assert(put_is("4,0,0,0,0,0,0", 65, 0 - 1, "4,0,0,0,0,0,0"));
+    test.assert(put_is("0,0,-1,0,0,0,0", 65, 0 - 1, "0,0,-1,0,0,0,0"));
+    test.assert(take_is("0,1,0,65,0", 65, "1,0,0,65,0"));
+    test.assert(take_is("1,2,0,12,10,11", 10, "2,1,0,12,10,11"));
+    test.assert(take_is("2,3,9,1,2,3,4", 3, "3,2,9,1,2,3,4"));
+    test.assert(take_is("0,0,0,65,66", 0 - 2, "0,0,0,65,66"));
+    test.assert(take_is("0,0,0", 0 - 1, "0,0,0"));
+    test.assert(take_is("0,1,0,256,7", 0, "1,0,0,256,7"));
+    test.assert(count_is("1,2,7,0,0,0,0,0", 0, 2));
+    test.assert(count_is("1,2,7,0,0,0,0,0", 1, 7));
+    test.assert(count_is("1,2,7,0,0,0,0,0", 2, 5));
+    test.assert(count_is("1,2,7,0,0,0,0,0", 3, 0 - 2));
+    test.assert(count_is("0,0,0", 0, 0 - 1));
+    return 0;
+}
+
+fn test_the_cases_beyond_the_examples() -> [] int {
+    // a full queue whose head is at the end wraps round to the front
+    test.assert(put_is("1,1,0,8,9", 7, 0, "1,2,0,7,9"));
+    // a full queue loses its oldest byte and counts it
+    test.assert(put_is("0,2,4,3,2", 3, 1, "1,2,5,3,2"));
+    test.assert(put_is("0,2,999999999,5,6", 7, 1, "1,2,1000000000,7,6"));
+    // take wraps round too
+    test.assert(take_is("1,1,0,8,9", 9, "0,0,0,8,9"));
+    test.assert(take_is("0,0,0,1,2", 0 - 2, "0,0,0,1,2"));
+    // a head or a count outside the judged range is not good
+    test.assert(put_is("0,3,0,1,2", 5, 0 - 1, "0,3,0,1,2"));
+    test.assert(put_is("2,0,0,0,0", 5, 0 - 1, "2,0,0,0,0"));
+    // count answers what is in the queue
+    test.assert(count_is("0,2,4,1,2", 1, 4));
+    test.assert(count_is("0,0,0,0,0,0,0", 2, 4));
+    test.assert(count_is("0,0,0,0", 2, 1));
+    test.assert(count_is("0,0,0,0", 5, 0 - 2));
+    test.assert(count_is("0,2,0,1,2", 0, 2));
+    return 0;
+}
+
+fn test_short_queues_are_refused_not_trapped() -> [] int {
+    test.assert(put_is("0", 65, 0 - 1, "0"));
+    test.assert(put_is("0,0", 65, 0 - 1, "0,0"));
+    test.assert(take_is("5", 0 - 1, "5"));
+    test.assert(count_is("7,7", 0, 0 - 1));
+    test.assert(count_is("7", 1, 0 - 1));
+    return 0;
+}

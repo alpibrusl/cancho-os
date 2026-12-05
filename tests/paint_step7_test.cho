@@ -1,0 +1,83 @@
+edition 12;
+
+import std.test;
+import paint;
+
+// A font table of `n` bytes, byte i being (i * a + b) % 256:
+// `glyph_row(font, cw, ch, c, y)` must answer `want`.
+fn glyph_is(n: int, a: int, b: int, cw: int, ch: int, c: int, y: int, want: int) -> [] bool {
+    var ok = false;
+    region r {
+        let font = alloc_slice[r](n, byte_of(0));
+        var i = 0;
+        while i < n {
+            font[i] = byte_of((i * a + b) % 256);
+            i = i + 1;
+        }
+        ok = paint.glyph_row(font, cw, ch, c, y) == want;
+    }
+    return ok;
+}
+
+// `row_words(bits, cw, fg, bg, out)` with out an array of `n` elements, each 555: the
+// answer must be `want`, and element x of out, after the call, what the letter x of
+// `after` says: `#` is fg, `.` is bg, `?` is 555 (not written).
+fn words_is[&a](bits: int, cw: int, fg: int, bg: int, n: int, want: int, after: &a [byte]) -> [] bool {
+    var ok = false;
+    region r {
+        let out = alloc_slice[r](n, 555);
+        ok = paint.row_words(bits, cw, fg, bg, out) == want && len(after) == n;
+        var x = 0;
+        while ok && x < n {
+            var w = 555;
+            if int_of(after[x]) == '#' {
+                w = fg;
+            }
+            if int_of(after[x]) == '.' {
+                w = bg;
+            }
+            ok = out[x] == w;
+            x = x + 1;
+        }
+    }
+    return ok;
+}
+
+fn test_examples_from_the_request() -> [] int {
+    test.assert(glyph_is(1536, 7, 3, 8, 16, 65, 0, 115));
+    test.assert(glyph_is(1536, 7, 3, 8, 16, 65, 15, 220));
+    test.assert(glyph_is(672, 11, 200, 5, 7, 90, 3, 91));
+    test.assert(glyph_is(4224, 13, 5, 12, 22, 66, 4, 25970));
+    test.assert(glyph_is(6144, 13, 5, 16, 32, 126, 31, 43960));
+    test.assert(glyph_is(864, 5, 250, 24, 3, 33, 1, 3554112));
+    test.assert(glyph_is(768, 0, 255, 32, 2, 77, 1, 4294967295));
+    test.assert(glyph_is(1535, 7, 3, 8, 16, 32, 0, 0 - 4));
+    test.assert(glyph_is(1536, 7, 3, 9, 16, 65, 0, 0 - 4));
+    test.assert(glyph_is(1536, 7, 3, 0, 16, 65, 0, 0 - 1));
+    test.assert(glyph_is(1536, 7, 3, 8, 16, 31, 0, 0 - 2));
+    test.assert(glyph_is(1536, 7, 3, 8, 16, 65, 16, 0 - 3));
+    test.assert(words_is(24, 8, 1, 0, 8, 8, "...##..."));
+    test.assert(words_is(129, 8, 4294967295, 4278190080, 8, 8, "#......#"));
+    test.assert(words_is(42435, 16, 65535, 0, 16, 16, "#.#..#.###....##"));
+    test.assert(words_is(3855, 12, 3, 4, 12, 12, "....####...."));
+    test.assert(words_is(2147483649, 32, 1, 2, 32, 32, "#..............................#"));
+    test.assert(words_is(60, 6, 1, 0, 9, 6, "..####???"));
+    test.assert(words_is(24, 0, 1, 0, 8, 0 - 1, "????????"));
+    test.assert(words_is(24, 8, 1, 0, 7, 0 - 2, "???????"));
+    test.assert(words_is(256, 8, 1, 0, 8, 0 - 3, "????????"));
+    test.assert(words_is(65536, 16, 1, 0, 16, 0 - 3, "????????????????"));
+    test.assert(words_is(0 - 1, 8, 1, 0, 8, 0 - 3, "????????"));
+    return 0;
+}
+
+fn test_the_cases_beyond_the_examples() -> [] int {
+    // a one-pixel character: the top bit of its one byte is the pixel
+    test.assert(glyph_is(96, 1, 0, 1, 1, 32, 0, 0));
+    test.assert(glyph_is(96, 1, 0, 1, 1, 127, 0, 95));
+    test.assert(words_is(1, 1, 7, 9, 1, 1, "."));
+    test.assert(words_is(128, 1, 7, 9, 1, 1, "#"));
+    // bits after the cw-th change nothing; the elements after cw are left alone
+    test.assert(words_is(3, 8, 1, 0, 10, 8, "......##??"));
+    test.assert(words_is(255, 8, 1, 0, 8, 8, "########"));
+    return 0;
+}

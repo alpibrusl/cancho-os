@@ -1,0 +1,138 @@
+edition 12;
+
+import std.test;
+import paint;
+
+// Held-out examples of screen step 7, made by oracle.py. The builder never sees this file.
+
+// A font table of `n` bytes, byte i being (i * a + b) % 256:
+// `glyph_row(font, cw, ch, c, y)` must answer `want`.
+fn glyph_is(n: int, a: int, b: int, cw: int, ch: int, c: int, y: int, want: int) -> [] bool {
+    var ok = false;
+    region r {
+        let font = alloc_slice[r](n, byte_of(0));
+        var i = 0;
+        while i < n {
+            font[i] = byte_of((i * a + b) % 256);
+            i = i + 1;
+        }
+        ok = paint.glyph_row(font, cw, ch, c, y) == want;
+    }
+    return ok;
+}
+
+// `row_words(bits, cw, fg, bg, out)` with out an array of `n` elements, each 555: the
+// answer must be `want`, and element x of out, after the call, what the letter x of
+// `after` says: `#` is fg, `.` is bg, `?` is 555 (not written).
+fn words_is[&a](bits: int, cw: int, fg: int, bg: int, n: int, want: int, after: &a [byte]) -> [] bool {
+    var ok = false;
+    region r {
+        let out = alloc_slice[r](n, 555);
+        ok = paint.row_words(bits, cw, fg, bg, out) == want && len(after) == n;
+        var x = 0;
+        while ok && x < n {
+            var w = 555;
+            if int_of(after[x]) == '#' {
+                w = fg;
+            }
+            if int_of(after[x]) == '.' {
+                w = bg;
+            }
+            ok = out[x] == w;
+            x = x + 1;
+        }
+    }
+    return ok;
+}
+
+fn test_glyph_one_byte_rows() -> [] int {
+    test.assert(glyph_is(1536, 7, 3, 8, 16, 32, 0, 3));
+    test.assert(glyph_is(1536, 7, 3, 8, 16, 127, 15, 252));
+    test.assert(glyph_is(96, 3, 1, 1, 1, 100, 0, 205));
+    return 0;
+}
+
+fn test_glyph_wider_rows() -> [] int {
+    test.assert(glyph_is(3456, 201, 99, 9, 18, 48, 17, 21790));
+    test.assert(glyph_is(576, 77, 1, 17, 2, 127, 1, 5941236));
+    test.assert(glyph_is(24576, 3, 9, 32, 64, 127, 63, 4244636422));
+    test.assert(glyph_is(1536, 91, 17, 25, 4, 64, 2, 3913588730));
+    test.assert(glyph_is(768, 0, 128, 32, 2, 77, 0, 2155905152));
+    test.assert(glyph_is(1061, 170, 0, 2, 11, 96, 8, 208));
+    test.assert(glyph_is(1157, 120, 20, 20, 4, 113, 0, 11807908));
+    test.assert(glyph_is(4032, 222, 140, 18, 14, 114, 7, 5912598));
+    test.assert(glyph_is(4325, 62, 204, 18, 15, 79, 9, 9489932));
+    return 0;
+}
+
+fn test_glyph_table_not_whole() -> [] int {
+    test.assert(glyph_is(0, 7, 3, 8, 16, 65, 0, 0 - 4));
+    test.assert(glyph_is(24575, 7, 3, 32, 64, 32, 0, 0 - 4));
+    test.assert(glyph_is(3071, 7, 3, 16, 16, 127, 15, 0 - 4));
+    return 0;
+}
+
+fn test_glyph_refused() -> [] int {
+    test.assert(glyph_is(1536, 7, 3, 33, 16, 65, 0, 0 - 1));
+    test.assert(glyph_is(1536, 7, 3, 8, 0, 65, 0, 0 - 1));
+    test.assert(glyph_is(1536, 7, 3, 8, 65, 65, 0, 0 - 1));
+    test.assert(glyph_is(1536, 7, 3, 8, 16, 128, 0, 0 - 2));
+    test.assert(glyph_is(1536, 7, 3, 8, 16, 0 - 65, 0, 0 - 2));
+    test.assert(glyph_is(1536, 7, 3, 8, 16, 65, 0 - 1, 0 - 3));
+    return 0;
+}
+
+fn test_words() -> [] int {
+    test.assert(words_is(255, 8, 7, 9, 8, 8, "########"));
+    test.assert(words_is(0, 8, 7, 9, 8, 8, "........"));
+    test.assert(words_is(4294967295, 32, 0 - 1, 0 - 2, 32, 32, "################################"));
+    test.assert(words_is(128, 1, 6, 5, 1, 1, "#"));
+    test.assert(words_is(127, 1, 6, 5, 1, 1, "."));
+    test.assert(words_is(128, 17, 6, 5, 17, 17, "................#"));
+    test.assert(words_is(1193046, 24, 6, 5, 24, 24, "...#..#...##.#...#.#.##."));
+    test.assert(words_is(19088743, 25, 6, 5, 25, 25, ".......#..#...##.#...#.#."));
+    test.assert(words_is(511, 9, 6, 5, 9, 9, ".......##"));
+    return 0;
+}
+
+fn test_words_longer_array() -> [] int {
+    test.assert(words_is(65535, 9, 8, 2, 16, 9, "#########???????"));
+    return 0;
+}
+
+fn test_words_refused() -> [] int {
+    test.assert(words_is(24, 33, 1, 0, 40, 0 - 1, "????????????????????????????????????????"));
+    test.assert(words_is(65536, 9, 1, 0, 9, 0 - 3, "?????????"));
+    test.assert(words_is(16777216, 24, 1, 0, 24, 0 - 3, "????????????????????????"));
+    test.assert(words_is(4294967296, 32, 1, 0, 32, 0 - 3, "????????????????????????????????"));
+    test.assert(words_is(255, 0 - 8, 1, 0, 3, 0 - 1, "???"));
+    return 0;
+}
+
+fn test_order_of_the_answers() -> [] int {
+    test.assert(glyph_is(0, 7, 3, 0, 16, 31, 99, 0 - 1));
+    test.assert(glyph_is(0, 7, 3, 8, 16, 31, 99, 0 - 2));
+    test.assert(glyph_is(0, 7, 3, 8, 16, 65, 99, 0 - 3));
+    test.assert(words_is(0 - 1, 0, 1, 0, 0, 0 - 1, ""));
+    test.assert(words_is(0 - 1, 8, 1, 0, 7, 0 - 2, "???????"));
+    test.assert(words_is(256, 8, 1, 0, 0, 0 - 2, ""));
+    return 0;
+}
+
+fn test_very_large_numbers() -> [] int {
+    test.assert(glyph_is(96, 7, 3, 9223372036854775807, 1, 65, 0, 0 - 1));
+    test.assert(glyph_is(96, 7, 3, 8, 9223372036854775807, 65, 0, 0 - 1));
+    test.assert(glyph_is(96, 7, 3, 8, 1, 9223372036854775807, 0, 0 - 2));
+    test.assert(glyph_is(96, 7, 3, 8, 1, 65, 9223372036854775807, 0 - 3));
+    test.assert(glyph_is(96, 7, 3, 8, 1, 65, 0 - 9223372036854775807, 0 - 3));
+    test.assert(words_is(9223372036854775807, 32, 1, 0, 32, 0 - 3, "????????????????????????????????"));
+    test.assert(words_is(0 - 9223372036854775807, 32, 1, 0, 32, 0 - 3, "????????????????????????????????"));
+    test.assert(words_is(1, 9223372036854775807, 1, 0, 4, 0 - 1, "????"));
+    test.assert(words_is(32769, 16, 9223372036854775807, 0 - 9223372036854775807, 16, 16, "#..............#"));
+    return 0;
+}
+
+fn test_same_fore_and_back() -> [] int {
+    test.assert(words_is(90, 8, 4, 4, 8, 8, "########"));
+    return 0;
+}

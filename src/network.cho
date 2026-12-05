@@ -6,6 +6,7 @@ import base;
 import clock;
 import inet;
 import ledger;
+import pi_screen;
 import sshd;
 import cyw43_link;
 
@@ -1598,6 +1599,14 @@ pub fn net_command[&mwl, &f, &mc, &mu, &mv, &md, &s, &n, &a, &b, &w, &t, &g, &h,
         put_board(con, fw, dma, k);
         return 1;
     }
+    if n == 6 && begins(text, n, "screen") || n == 9 && begins(text, n, "screen on") {
+        // what the firmware says of the screen; `screen on` has the shell's loop ask it for the pixels (pi_screen.cho, docs/screen.md)
+        pi_screen.report(con, fw, dma, k, 0);
+        if n == 9 {
+            pi_screen.ask(k);
+        }
+        return 1;
+    }
     if n > 12 && begins(text, n, "net address ") {
         // an address by hand, on a network of 256, with no gateway: for a network that gives none
         let a = address(text, 12, n);
@@ -1881,4 +1890,14 @@ pub fn listen_room() -> [] int {
 
 pub fn listen_at[&s](k: &!s [int]) -> [] int {
     return len(k) - sshd.store_room() - listen_room();
+}
+
+// The screen's turn in the shell's loop, and its share of the kernel's state (pi_screen.cho): here so that kernel.cho
+// names one module less.
+pub fn screen_tick[&mc, &mw, &md, &mp, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), fw: &!mw Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), px: &!mp Mmio("0x3c000000..0x3eff0000"), k: &!s [int]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4"), mmio("0x3c000000..0x3eff0000")] int {
+    return pi_screen.tick(con, fw, dma, px, k);
+}
+
+pub fn screen_room() -> [] int {
+    return pi_screen.room();
 }
