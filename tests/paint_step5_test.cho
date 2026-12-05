@@ -1,0 +1,41 @@
+edition 12;
+
+import std.test;
+import paint;
+
+fn test_examples_from_the_request() -> [] int {
+    test.assert(paint.pixel(255, 0, 0, 32, 0) == 4294901760);
+    test.assert(paint.pixel(255, 0, 0, 32, 1) == 4278190335);
+    test.assert(paint.pixel(18, 52, 86, 32, 0) == 4279383126);
+    test.assert(paint.pixel(0, 0, 0, 32, 0) == 4278190080);
+    test.assert(paint.pixel(255, 255, 255, 32, 1) == 4294967295);
+    test.assert(paint.pixel(255, 0, 0, 16, 0) == 63488);
+    test.assert(paint.pixel(255, 0, 0, 16, 1) == 31);
+    test.assert(paint.pixel(255, 255, 255, 16, 0) == 65535);
+    test.assert(paint.pixel(18, 52, 86, 16, 0) == 4522);
+    test.assert(paint.pixel(18, 52, 86, 16, 1) == 20898);
+    test.assert(paint.pixel(7, 3, 7, 16, 0) == 0);
+    test.assert(paint.pixel(8, 4, 8, 16, 0) == 2081);
+    test.assert(paint.pixel(1, 2, 3, 24, 0) == 0 - 1);
+    test.assert(paint.pixel(1, 2, 3, 8, 1) == 0 - 1);
+    test.assert(paint.pixel(1, 2, 3, 32, 2) == 0 - 2);
+    test.assert(paint.pixel(1, 2, 3, 16, 0 - 1) == 0 - 2);
+    test.assert(paint.pixel(256, 0, 0, 32, 0) == 0 - 3);
+    test.assert(paint.pixel(0, 0 - 1, 0, 32, 0) == 0 - 3);
+    test.assert(paint.pixel(0, 0, 256, 16, 1) == 0 - 3);
+    return 0;
+}
+
+fn test_the_cases_beyond_the_examples() -> [] int {
+    test.assert_eq(paint.pixel(0, 0, 255, 16, 1), 63488);
+    test.assert_eq(paint.pixel(0, 0, 255, 32, 0), 4278190335);
+    test.assert_eq(paint.pixel(0, 0, 255, 32, 1), 4294901760);
+    test.assert_eq(paint.pixel(0, 255, 0, 16, 0), 2016);
+    test.assert_eq(paint.pixel(0, 0, 8, 16, 0), 1);
+    test.assert_eq(paint.pixel(8, 0, 0, 16, 1), 1);
+    test.assert_eq(paint.pixel(0, 0, 0, 16, 1), 0);
+    test.assert_eq(paint.pixel(255, 255, 255, 16, 1), 65535);
+    test.assert_eq(paint.pixel(0, 0, 0, 8, 2), 0 - 1);
+    test.assert_eq(paint.pixel(256, 0, 0, 32, 2), 0 - 2);
+    return 0;
+}

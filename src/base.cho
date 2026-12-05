@@ -25,6 +25,18 @@ pub fn putc[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048
         }
         return 0;
     }
+    let e = len(k);
+    if k[e - 1] == 0x5343524e {
+        // a screen's queue is at the end of the kernel's state (pi_screen.cho): what the console says waits there to be
+        // drawn. Full, the oldest byte is lost and counted.
+        if k[e - 2] == 8192 {
+            k[e - 3] = (k[e - 3] + 1) % 8192;
+            k[e - 2] = 8191;
+            k[e - 4] = k[e - 4] + 1;
+        }
+        k[e - 8196 + (k[e - 3] + k[e - 2]) % 8192] = c;
+        k[e - 2] = k[e - 2] + 1;
+    }
     let uart = k[0];
     while mmio_read32(con, uart + 0x18) & 32 != 0 {
     }

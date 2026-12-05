@@ -15,7 +15,7 @@ and one to write, so the system refuses five of its six requests, the record say
 [`docs/demo-injection.md`](docs/demo-injection.md); the typing is [`docs/demo/injection.py`](docs/demo/injection.py).
 An earlier recording shows three programs failing alone: [`docs/demo/pi4-programs.mp4`](docs/demo/pi4-programs.mp4).*
 
-## Where it stands (0.0.100, 2026-12-05)
+## Where it stands (0.0.101, 2026-12-05)
 
 **On a real Raspberry Pi 4** (one board, one card):
 
@@ -30,7 +30,9 @@ An earlier recording shows three programs failing alone: [`docs/demo/pi4-program
 - runs a model's loop that reads and writes only what its line was lent (the recording above);
 - names what is plugged into its USB sockets, through hubs, and reads two real SO-101 arms through their own
   USB adapters: every servo found, its position, the arm's pose, and a motion judged by the safety core with
-  nothing sent. A keyboard's key reports are read too ([`docs/usb.md`](docs/usb.md)). It cannot move a servo.
+  nothing sent. A keyboard's key reports are read too ([`docs/usb.md`](docs/usb.md)). It cannot move a servo;
+- shows what the console says on a monitor (`screen on`), seen once on a 1024 by 600 panel, with 0.0.95
+  ([`docs/screen.md`](docs/screen.md)).
 
 **In QEMU, on every change**, all of that, and:
 
@@ -113,7 +115,7 @@ board/put.sh cancho@<address> build/kernel8.img KERNEL8.IMG && ssh cancho@<addre
 | Storage and the SD card | [storage.md](docs/storage.md), [sdcard.md](docs/sdcard.md), [own-files.md](docs/own-files.md) |
 | The network, SSH, TLS | [network.md](docs/network.md), [genet.md](docs/genet.md), [wifi.md](docs/wifi.md), [ssh.md](docs/ssh.md), [sessions.md](docs/sessions.md), [tls.md](docs/tls.md) |
 | Updating and restarting a board | [update.md](docs/update.md), [restart.md](docs/restart.md), [boot.md](docs/boot.md) |
-| The boards | [pi4.md](docs/pi4.md), [pi5.md](docs/pi5.md), [drivers.md](docs/drivers.md), [usb.md](docs/usb.md), [memory.md](docs/memory.md) |
+| The boards | [pi4.md](docs/pi4.md), [pi5.md](docs/pi5.md), [drivers.md](docs/drivers.md), [usb.md](docs/usb.md), [screen.md](docs/screen.md), [memory.md](docs/memory.md) |
 | The arms, read through another machine | [netbus.md](docs/netbus.md) |
 | Decisions and order | [ROADMAP.md](docs/ROADMAP.md) |
 

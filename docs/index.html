@@ -206,7 +206,7 @@ nothing waits for a yes</pre></div>
 
 <section id="today">
   <h2>What it does today</h2>
-  <p class="sub">Version 0.0.100. On a real Raspberry Pi 4 since 2026-11-26; everything is also measured in QEMU on every change, and what has only been seen there says so.</p>
+  <p class="sub">Version 0.0.101. On a real Raspberry Pi 4 since 2026-11-26; everything is also measured in QEMU on every change, and what has only been seen there says so.</p>
   <div class="cols">
     <div><h3>On the board</h3><ul>
       <li>Boots from its own SD card; Ethernet, DHCP, DNS; SSH as the only way in, for several sessions at once</li>
@@ -216,6 +216,7 @@ nothing waits for a yes</pre></div>
       <li>Each program in a block of memory of its own: one that traps or runs out of memory ends alone</li>
       <li>A model's loop that reads and writes only what its line was lent</li>
       <li>What is plugged into its USB sockets named, through hubs; two real arms read through their own USB adapters (servos, positions, pose, a motion judged and not sent); a keyboard's key reports read</li>
+      <li>What the console says, on a monitor (<code>screen on</code>): seen once, on one panel, with 0.0.95</li>
       <li>Two real robot arms read, through a second board. It cannot move them</li>
     </ul></div>
     <div><h3>In QEMU so far</h3><ul>
@@ -230,7 +231,7 @@ nothing waits for a yes</pre></div>
     <div class="no"><h3>Not built</h3><ul>
       <li>Moving a servo (waits for the safety core's side that sends)</li>
       <li>Budgets for what a key spends; one key lending to another</li>
-      <li>A USB keyboard that types; display; more than one core; a Wi-Fi board that joins again with nobody at the console</li>
+      <li>A USB keyboard that types; more than one core; a Wi-Fi board that joins again with nobody at the console</li>
       <li>Falling back from a kernel that arrives whole and does not boot</li>
       <li>The Pi 5: its code is written and has never run</li>
     </ul></div>

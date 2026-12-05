@@ -1,0 +1,299 @@
+edition 12;
+
+import std.test;
+import bdf;
+
+// Held-out examples of screen step 9, made by oracle.py. The builder never sees this file.
+
+// how many numbers the text "3,-1,20" spells; "" spells none
+fn how_many[&w](text: &w [byte]) -> [] int {
+    if len(text) == 0 {
+        return 0;
+    }
+    var n = 1;
+    var i = 0;
+    while i < len(text) {
+        if int_of(text[i]) == ',' {
+            n = n + 1;
+        }
+        i = i + 1;
+    }
+    return n;
+}
+
+// the number at place k (the first is place 0) of the text "3,-1,20"
+fn num_at[&w](text: &w [byte], k: int) -> [] int {
+    var i = 0;
+    var at = 0;
+    while i < len(text) && at < k {
+        if int_of(text[i]) == ',' {
+            at = at + 1;
+        }
+        i = i + 1;
+    }
+    var neg = false;
+    if i < len(text) && int_of(text[i]) == '-' {
+        neg = true;
+        i = i + 1;
+    }
+    var v = 0;
+    while i < len(text) && int_of(text[i]) != ',' {
+        v = v * 10 + (int_of(text[i]) - '0');
+        i = i + 1;
+    }
+    if neg {
+        return 0 - v;
+    }
+    return v;
+}
+
+// buf's first elements become the numbers the text spells
+fn fill[&b, &w](buf: &!b [int], text: &w [byte]) -> [] int {
+    let n = how_many(text);
+    var i = 0;
+    while i < n {
+        buf[i] = num_at(text, i);
+        i = i + 1;
+    }
+    return n;
+}
+
+// buf is, in whole, the numbers the text spells
+fn same[&b, &w](buf: &b [int], text: &w [byte]) -> [] bool {
+    if len(buf) != how_many(text) {
+        return false;
+    }
+    var i = 0;
+    while i < len(buf) {
+        if buf[i] != num_at(text, i) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// `size(file, m)` with m an array of `mlen` elements, each 555: the answer must be
+// `want` and m, after the call, the numbers of `m_after`.
+fn size_is[&f, &a](file: &f [byte], mlen: int, want: int, m_after: &a [byte]) -> [] bool {
+    var ok = false;
+    region r {
+        let m = alloc_slice[r](mlen, 555);
+        let got = bdf.size(file, m);
+        ok = got == want && same(m, m_after);
+    }
+    return ok;
+}
+
+// `table(file, out)` with out an array of `n` bytes, each 238: the answer must be
+// `want`. When want is under 0, out must be left as it was. Otherwise `bytes` is
+// pairs "place,value,place,value" in rising places: the first `want` bytes of out
+// must be those values at those places and 0 everywhere else, and the bytes after
+// them still 238.
+fn table_is[&f, &a](file: &f [byte], n: int, want: int, bytes: &a [byte]) -> [] bool {
+    var ok = false;
+    region r {
+        let out = alloc_slice[r](n, byte_of(238));
+        ok = bdf.table(file, out) == want;
+        let pairs = how_many(bytes) / 2;
+        var p = 0;
+        var i = 0;
+        while ok && i < n {
+            var w = 238;
+            if want >= 0 && i < want {
+                w = 0;
+                if p < pairs && num_at(bytes, 2 * p) == i {
+                    w = num_at(bytes, 2 * p + 1);
+                    p = p + 1;
+                }
+            }
+            ok = int_of(out[i]) == w;
+            i = i + 1;
+        }
+        ok = ok && (want < 0 || p == pairs);
+    }
+    return ok;
+}
+
+fn test_accepted() -> [] int {
+    test.assert(size_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 2 0 0\nSTARTCHAR c65\nENCODING 65\nBBX 8 2 0 0\nBITMAP\n18\nff\nENDCHAR\nSTARTCHAR c66\nENCODING 66\nBBX 8 2 0 0\nBITMAP\n7e\n81\nENDCHAR\nENDFONT\n", 2, 192, "8,2"));
+    test.assert(table_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 1 0 0\nSTARTCHAR c33\nENCODING 33\nBBX 8 1 0 0\nBITMAP\naB\nENDCHAR\nSTARTCHAR c34\nENCODING 34\nBBX 8 1 0 0\nBITMAP\nCd\nENDCHAR\nENDFONT\n", 99, 96, "1,171,2,205"));
+    test.assert(size_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 2 0 0\nSTARTCHAR c65\nENCODING 65\nBBX 8 2 0 0\nBITMAP\n18\nff\nENDCHAR\n", 2, 192, "8,2"));
+    test.assert(table_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 2 0 0\nSTARTCHAR c65\nENCODING 65\nBBX 8 2 0 0\nBITMAP\n18\nff\nENDCHAR\nENDFONT", 195, 192, "66,24,67,255"));
+    return 0;
+}
+
+fn test_wider_cells() -> [] int {
+    test.assert(size_is("STARTFONT 2.1\nFONTBOUNDINGBOX 9 1 0 0\nSTARTCHAR c126\nENCODING 126\nBBX 9 1 0 0\nBITMAP\nff80\nENDCHAR\nENDFONT\n", 2, 192, "9,1"));
+    test.assert(table_is("STARTFONT 2.1\nFONTBOUNDINGBOX 16 1 0 0\nSTARTCHAR c40\nENCODING 40\nBBX 16 1 0 0\nBITMAP\n1234\nENDCHAR\nENDFONT\n", 195, 192, "16,18,17,52"));
+    test.assert(size_is("STARTFONT 2.1\nFONTBOUNDINGBOX 1 1 0 0\nSTARTCHAR c41\nENCODING 41\nBBX 1 1 0 0\nBITMAP\n80\nENDCHAR\nENDFONT\n", 2, 96, "1,1"));
+    return 0;
+}
+
+fn test_things_ignored() -> [] int {
+    test.assert(size_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 1 0 0\nSTARTCHAR c65\nENCODING 65\nSWIDTH 1 2\n\nFONTBOUNDINGBOX 9 9 9\nfoo\nBBX 8 1 0 0\nBITMAP\n3c\nENDCHAR\nENDFONT\n", 2, 96, "8,1"));
+    test.assert(table_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 1 0 0\nSTARTCHAR c65\nENCODING 65\nBBX 8 1 0 0 9 9\nBITMAP\n3c junk 77\nENDCHAR\nENDFONT\n", 99, 96, "33,60"));
+    test.assert(size_is("STARTFONT\nFONTBOUNDINGBOX 8 1 0 0 extra words\nSTARTCHAR\nENCODING 65 66\nBBX 8 1 x y\nBBX 8 1 0 0\nBITMAP now\n3c\nENDCHAR x\nENDFONT x\n", 2, 0 - 4, "555,555"));
+    return 0;
+}
+
+fn test_characters_outside_32_to_127() -> [] int {
+    test.assert(size_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 1 0 0\nSTARTCHAR c1000\nENCODING 1000\nBBX 8 2 0 0\nBITMAP\n00\n00\nENDCHAR\nENDFONT\n", 2, 96, "8,1"));
+    return 0;
+}
+
+fn test_same_character_twice() -> [] int {
+    test.assert(table_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 2 0 0\nSTARTCHAR c65\nENCODING 65\nBBX 8 2 0 0\nBITMAP\n18\nff\nENDCHAR\nSTARTCHAR c66\nENCODING 66\nBBX 8 2 0 0\nBITMAP\n01\n02\nENDCHAR\nSTARTCHAR c65\nENCODING 65\nBBX 8 2 0 0\nBITMAP\n00\n03\nENDCHAR\nENDFONT\n", 195, 192, "67,3,68,1,69,2"));
+    return 0;
+}
+
+fn test_replaced_within_a_character() -> [] int {
+    test.assert(size_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 1 0 0\nSTARTCHAR a\nENCODING 66\nBBX 9 9 0 0\nENCODING 65\nBBX 8 1 0 0\nBITMAP\n3c\nENDCHAR\nENDFONT\n", 2, 96, "8,1"));
+    test.assert(table_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 1 0 0\nSTARTCHAR a\nENCODING 65\nBBX 8 1 0 0\nENCODING 200\nBBX 5 5 0 0\nBITMAP\nnothing\nENDCHAR\nENDFONT\n", 99, 96, ""));
+    return 0;
+}
+
+fn test_not_a_bdf_file() -> [] int {
+    test.assert(size_is("\nSTARTFONT 2.1\nFONTBOUNDINGBOX 8 1 0 0\n", 2, 0 - 1, "555,555"));
+    test.assert(table_is("startfont 2.1\nFONTBOUNDINGBOX 8 1 0 0\n", 40, 0 - 1, ""));
+    test.assert(size_is("STARTFONTS\nFONTBOUNDINGBOX 8 1 0 0\n", 2, 0 - 1, "555,555"));
+    test.assert(table_is(" \t \n", 40, 0 - 1, ""));
+    return 0;
+}
+
+fn test_wrong_bounding_box() -> [] int {
+    test.assert(table_is("STARTFONT 2.1\nFONTBOUNDINGBOX 32 65 0 0\n", 40, 0 - 2, ""));
+    test.assert(size_is("STARTFONT 2.1\nFONTBOUNDINGBOX 0 16 0 0\n", 2, 0 - 2, "555,555"));
+    test.assert(table_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 0 0 0\n", 40, 0 - 2, ""));
+    test.assert(size_is("STARTFONT 2.1\nFONTBOUNDINGBOX -8 16 0 0\n", 2, 0 - 2, "555,555"));
+    test.assert(table_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 16 0 x\n", 40, 0 - 2, ""));
+    test.assert(size_is("STARTFONT 2.1\nFONTBOUNDINGBOX +8 16 0 0\n", 2, 0 - 2, "555,555"));
+    test.assert(table_is("STARTFONT 2.1\nFONTBOUNDINGBOX\n", 40, 0 - 2, ""));
+    return 0;
+}
+
+fn test_largest_cell() -> [] int {
+    test.assert(size_is("STARTFONT 2.1\nFONTBOUNDINGBOX 32 64 0 0\nENDFONT\n", 2, 24576, "32,64"));
+    return 0;
+}
+
+fn test_no_bounding_box() -> [] int {
+    test.assert(table_is("STARTFONT 2.1\nENDFONT\nFONTBOUNDINGBOX 8 1 0 0\n", 40, 0 - 3, ""));
+    test.assert(size_is("STARTFONT", 2, 0 - 3, "555,555"));
+    return 0;
+}
+
+fn test_wrong_encoding_or_bbx() -> [] int {
+    test.assert(size_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 1 0 0\nSTARTCHAR a\nENCODING A\nENDFONT\n", 2, 0 - 4, "555,555"));
+    test.assert(size_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 1 0 0\nSTARTCHAR a\nENCODING 65\nBBX 8 1 0 0x\nENDFONT\n", 2, 0 - 4, "555,555"));
+    test.assert(size_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 1 0 0\nSTARTCHAR a\nENCODING 6.5\nENDFONT\n", 2, 0 - 4, "555,555"));
+    test.assert(table_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 1 0 0\nSTARTCHAR a\nENCODING 300\nBBX a b c d\nENDFONT\n", 40, 0 - 4, ""));
+    return 0;
+}
+
+fn test_not_the_cells_size() -> [] int {
+    test.assert(size_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 2 0 0\nSTARTCHAR c65\nENCODING 65\nBBX 8 1 0 0\nBITMAP\n18\nENDCHAR\nENDFONT\n", 2, 0 - 5, "555,555"));
+    test.assert(table_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 2 0 0\nSTARTCHAR c127\nENCODING 127\nBBX 8 3 0 0\nBITMAP\n18\nff\nENDCHAR\nENDFONT\n", 40, 0 - 5, ""));
+    test.assert(size_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 2 0 0\nSTARTCHAR c32\nENCODING 32\nBBX -8 2 0 0\nBITMAP\n18\nff\nENDCHAR\nENDFONT\n", 2, 0 - 5, "555,555"));
+    return 0;
+}
+
+fn test_not_closed_or_nested() -> [] int {
+    test.assert(table_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 1 0 0\nSTARTCHAR a\nENCODING 65\nBBX 8 1 0 0\nBITMAP\n3c\n", 40, 0 - 6, ""));
+    test.assert(size_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 1 0 0\nSTARTCHAR a\nENCODING 65\nENDCHAR\nENDFONT\n", 2, 0 - 6, "555,555"));
+    test.assert(table_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 1 0 0\nSTARTCHAR a\nENDFONT\n", 40, 0 - 6, ""));
+    test.assert(size_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 1 0 0\nSTARTCHAR a\nENCODING 200\nBITMAP\nENDFONT\n", 2, 0 - 6, "555,555"));
+    return 0;
+}
+
+fn test_wrong_rows() -> [] int {
+    test.assert(table_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 2 0 0\nSTARTCHAR c65\nENCODING 65\nBBX 8 2 0 0\nBITMAP\n18\nf\nENDCHAR\nENDFONT\n", 40, 0 - 7, ""));
+    test.assert(size_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 2 0 0\nSTARTCHAR c65\nENCODING 65\nBBX 8 2 0 0\nBITMAP\n18\nff0\nENDCHAR\nENDFONT\n", 2, 0 - 7, "555,555"));
+    test.assert(size_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 2 0 0\nSTARTCHAR c65\nENCODING 65\nBBX 8 2 0 0\nBITMAP\n18\n\nENDCHAR\nENDFONT\n", 2, 0 - 7, "555,555"));
+    test.assert(table_is("STARTFONT 2.1\nFONTBOUNDINGBOX 12 1 0 0\nSTARTCHAR c65\nENCODING 65\nBBX 12 1 0 0\nBITMAP\nff\nENDCHAR\nENDFONT\n", 40, 0 - 7, ""));
+    test.assert(size_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 1 0 0\nSTARTCHAR c65\nENCODING 65\nBBX 8 1 0 0\nBITMAP\nENDCHAR\nENDFONT\n", 2, 0 - 7, "555,555"));
+    test.assert(table_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 1 0 0\nSTARTCHAR a\nENCODING 65\nBBX 8 1 0 0\nBITMAP\n3c\nENDFONT\n", 40, 0 - 7, ""));
+    test.assert(size_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 1 0 0\nSTARTCHAR c65\nENCODING 65\nBBX 8 1 0 0\nBITMAP\n0x\nENDCHAR\nENDFONT\n", 2, 0 - 7, "555,555"));
+    return 0;
+}
+
+fn test_array_too_short() -> [] int {
+    test.assert(size_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 2 0 0\nSTARTCHAR c65\nENCODING 65\nBBX 8 2 0 0\nBITMAP\n18\nff\nENDCHAR\nENDFONT\n", 0, 0 - 8, ""));
+    test.assert(table_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 2 0 0\nSTARTCHAR c65\nENCODING 65\nBBX 8 2 0 0\nBITMAP\n18\nff\nENDCHAR\nENDFONT\n", 0, 0 - 8, ""));
+    test.assert(table_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 2 0 0\nSTARTCHAR c65\nENCODING 65\nBBX 8 2 0 0\nBITMAP\n18\nENDCHAR\nENDFONT\n", 10, 0 - 7, ""));
+    return 0;
+}
+
+fn test_array_exactly_long_enough() -> [] int {
+    test.assert(table_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 2 0 0\nSTARTCHAR c65\nENCODING 65\nBBX 8 2 0 0\nBITMAP\n18\nff\nENDCHAR\nENDFONT\n", 192, 192, "66,24,67,255"));
+    return 0;
+}
+
+fn test_longer_array() -> [] int {
+    test.assert(size_is("STARTFONT 2.1\nFONTBOUNDINGBOX 12 2 0 0\nSTARTCHAR c65\nENCODING 65\nBBX 12 2 0 0\nBITMAP\n0f30\n8001\nENDCHAR\nENDFONT\n", 5, 384, "12,2,555,555,555"));
+    return 0;
+}
+
+fn test_wide_rows_of_three_and_four_bytes() -> [] int {
+    test.assert(table_is("STARTFONT 2.1\nFONTBOUNDINGBOX 17 1 0 0\nSTARTCHAR c65\nENCODING 65\nBBX 17 1 0 0\nBITMAP\nabcdef\nENDCHAR\nENDFONT\n", 291, 288, "99,171,100,205,101,239"));
+    test.assert(size_is("STARTFONT 2.1\nFONTBOUNDINGBOX 24 2 0 0\nSTARTCHAR c90\nENCODING 90\nBBX 24 2 0 0\nBITMAP\n000001\nFfFfFf\nENDCHAR\nENDFONT\n", 2, 576, "24,2"));
+    test.assert(table_is("STARTFONT 2.1\nFONTBOUNDINGBOX 25 1 0 0\nSTARTCHAR c65\nENCODING 65\nBBX 25 1 0 0\nBITMAP\n01020304\nENDCHAR\nENDFONT\n", 387, 384, "132,1,133,2,134,3,135,4"));
+    test.assert(size_is("STARTFONT 2.1\nFONTBOUNDINGBOX 32 2 0 0\nSTARTCHAR c127\nENCODING 127\nBBX 32 2 0 0\nBITMAP\ndeadbeef\n00000000\nENDCHAR\nENDFONT\n", 2, 768, "32,2"));
+    test.assert(table_is("STARTFONT 2.1\nFONTBOUNDINGBOX 32 1 0 0\nSTARTCHAR c65\nENCODING 65\nBBX 32 1 0 0\nBITMAP\ndeadbee\nENDCHAR\nENDFONT\n", 40, 0 - 7, ""));
+    test.assert(size_is("STARTFONT 2.1\nFONTBOUNDINGBOX 17 1 0 0\nSTARTCHAR c65\nENCODING 65\nBBX 17 1 0 0\nBITMAP\nBITMAP\nENDCHAR\nENDFONT\n", 2, 0 - 7, "555,555"));
+    return 0;
+}
+
+fn test_the_first_refusal_wins() -> [] int {
+    test.assert(table_is("STARTFONT 2.1\nSTARTCHAR a\nFONTBOUNDINGBOX 99 99\n", 40, 0 - 3, ""));
+    test.assert(size_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 1 0 0\nSTARTCHAR a\nBITMAP\nSTARTCHAR b\nENDFONT\n", 2, 0 - 4, "555,555"));
+    test.assert(table_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 1 0 0\nSTARTCHAR c65\nENCODING 65\nBBX 9 1 0 0\nBITMAP\nzz\nENDCHAR\nFONTBOUNDINGBOX 8 1 0 0\nENDFONT\n", 40, 0 - 5, ""));
+    test.assert(size_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 1 0 0\nSTARTCHAR c65\nENCODING 65\nBBX 8 1 0 0\nBITMAP\nzz\nENDCHAR\nSTARTCHAR b\nSTARTCHAR c\nENDFONT\n", 2, 0 - 7, "555,555"));
+    test.assert(table_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 1 0 0\nSTARTCHAR c65\nENCODING 65\nBBX 8 1 0 0\nBITMAP\n3c\nENDCHAR\nFONTBOUNDINGBOX 8 1 0 0\nSTARTCHAR b\n", 40, 0 - 2, ""));
+    return 0;
+}
+
+fn test_carriage_returns() -> [] int {
+    test.assert(size_is("STARTFONT\r\r\nFONTBOUNDINGBOX 8 1 0 0\n", 2, 0 - 1, "555,555"));
+    test.assert(table_is("STARTFONT 2.1\rFONTBOUNDINGBOX 8 1 0 0\r", 40, 0 - 3, ""));
+    test.assert(size_is("\r\nSTARTFONT 2.1\r\nFONTBOUNDINGBOX 8 1 0 0\r\n", 2, 0 - 1, "555,555"));
+    test.assert(table_is("STARTFONT 2.1\r\nFONTBOUNDINGBOX 8 1 0 0\r\n\r\nSTARTCHAR a\r\nENCODING 65\r\nBBX 8 1 0 0\r\nBITMAP\r\n3c\r\nENDCHAR\r\nENDFONT\r", 99, 96, "33,60"));
+    test.assert(size_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 1 0 0\nSTARTCHAR a\nENCODING 65\nBBX 8 1 0 0\nBITMAP\n3c\r\r\nENDCHAR\nENDFONT\n", 2, 0 - 7, "555,555"));
+    return 0;
+}
+
+fn test_numbers_at_their_limits() -> [] int {
+    test.assert(table_is("STARTFONT 2.1\nFONTBOUNDINGBOX 000000008 000000001 999999999 -999999999\n", 99, 96, ""));
+    test.assert(size_is("STARTFONT 2.1\nFONTBOUNDINGBOX 0000000008 1 0 0\n", 2, 0 - 2, "555,555"));
+    test.assert(table_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 1 0 1234567890\n", 40, 0 - 2, ""));
+    test.assert(size_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 1 - 0\n", 2, 0 - 2, "555,555"));
+    test.assert(table_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 1 0 --1\n", 40, 0 - 2, ""));
+    test.assert(size_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 1 0 0\nSTARTCHAR a\nENCODING 99999999999999999999\nENDFONT\n", 2, 0 - 4, "555,555"));
+    test.assert(table_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 1 0 0\nSTARTCHAR c999999999\nENCODING 999999999\nBITMAP\nx\nENDCHAR\nSTARTCHAR c-999999999\nENCODING -999999999\nBITMAP\ny\nENDCHAR\nENDFONT\n", 99, 96, ""));
+    test.assert(size_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 1 0 0\nSTARTCHAR c65\nENCODING 65\nBBX 8 1 0 99999999999\nBITMAP\n3c\nENDCHAR\nENDFONT\n", 2, 0 - 4, "555,555"));
+    test.assert(table_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 1 0 0\nSTARTCHAR c65\nENCODING 65\nBBX 8 1 12a 0\nBITMAP\n3c\nENDCHAR\nENDFONT\n", 40, 0 - 4, ""));
+    return 0;
+}
+
+fn test_keywords_are_exact() -> [] int {
+    test.assert(size_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 1 0 0\nendfont\nEndFont\nENDFONTS\nSTARTCHARS\nstartchar\nSTARTCHAR c65\nENCODING 65\nBBX 8 1 0 0\nBITMAP\n3c\nENDCHAR\nENDFONT\n", 2, 96, "8,1"));
+    test.assert(table_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 1 0 0\nSTARTCHAR a\nencoding 65\nBBX 8 1 0 0\nBITMAP\nENDFONT\n", 40, 0 - 4, ""));
+    test.assert(size_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 1 0 0\nSTARTCHAR a\nENCODING 65\nBBX 8 1 0 0\nBITMAP\n3c\nendchar\nENDCHAR\nENDFONT\n", 2, 0 - 7, "555,555"));
+    test.assert(table_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 1 0 0\nSTARTCHAR a\nENCODING 65\nbbx 8 1 0 0\nBITMAP\n3c\nENDCHAR\nENDFONT\n", 40, 0 - 5, ""));
+    test.assert(size_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 1 0 0\nSTARTCHAR a\nENCODING 65\nBBX 8 1 0 0\nBITMAPS\nbitmap\n", 2, 0 - 6, "555,555"));
+    return 0;
+}
+
+fn test_unusual_bytes() -> [] int {
+    test.assert(table_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 1 0 0\nCOMMENT café 日\nSTARTCHAR c65\nENCODING 65\nBBX 8 1 0 0\nBITMAP\n3c\nENDCHAR\nENDFONT\n", 99, 96, "33,60"));
+    test.assert(size_is("STARTFONT\0 2.1\nFONTBOUNDINGBOX 8 1 0 0\n", 2, 0 - 1, "555,555"));
+    test.assert(table_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 1 0 0\nSTARTCHAR c65\nENCODING 65\nBBX 8 1 0 0\nBITMAP\n3c\0\nENDCHAR\nENDFONT\n", 40, 0 - 7, ""));
+    test.assert(size_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 1 0 0\n\0\nSTARTCHAR c65\nENCODING 65\nBBX 8 1 0 0\nBITMAP\n3c\nENDCHAR\nENDFONT\n", 2, 96, "8,1"));
+    return 0;
+}
+
+fn test_tall_cell() -> [] int {
+    test.assert(table_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 64 0 0\nSTARTCHAR c127\nENCODING 127\nBBX 8 64 0 0\nBITMAP\n01\n04\n07\n0a\n0d\n10\n13\n16\n19\n1c\n1f\n22\n25\n28\n2b\n2e\n31\n34\n37\n3a\n3d\n40\n43\n46\n49\n4c\n4f\n52\n55\n58\n5b\n5e\n61\n64\n67\n6a\n6d\n70\n73\n76\n79\n7c\n7f\n82\n85\n88\n8b\n8e\n91\n94\n97\n9a\n9d\na0\na3\na6\na9\nac\naf\nb2\nb5\nb8\nbb\nbe\nENDCHAR\nENDFONT\n", 6147, 6144, "6080,1,6081,4,6082,7,6083,10,6084,13,6085,16,6086,19,6087,22,6088,25,6089,28,6090,31,6091,34,6092,37,6093,40,6094,43,6095,46,6096,49,6097,52,6098,55,6099,58,6100,61,6101,64,6102,67,6103,70,6104,73,6105,76,6106,79,6107,82,6108,85,6109,88,6110,91,6111,94,6112,97,6113,100,6114,103,6115,106,6116,109,6117,112,6118,115,6119,118,6120,121,6121,124,6122,127,6123,130,6124,133,6125,136,6126,139,6127,142,6128,145,6129,148,6130,151,6131,154,6132,157,6133,160,6134,163,6135,166,6136,169,6137,172,6138,175,6139,178,6140,181,6141,184,6142,187,6143,190"));
+    test.assert(size_is("STARTFONT 2.1\nFONTBOUNDINGBOX 8 64 0 0\nSTARTCHAR c127\nENCODING 127\nBBX 8 64 0 0\nBITMAP\n01\n04\n07\n0a\n0d\n10\n13\n16\n19\n1c\n1f\n22\n25\n28\n2b\n2e\n31\n34\n37\n3a\n3d\n40\n43\n46\n49\n4c\n4f\n52\n55\n58\n5b\n5e\n61\n64\n67\n6a\n6d\n70\n73\n76\n79\n7c\n7f\n82\n85\n88\n8b\n8e\n91\n94\n97\n9a\n9d\na0\na3\na6\na9\nac\naf\nb2\nb5\nb8\nbb\nENDCHAR\nENDFONT\n", 2, 0 - 7, "555,555"));
+    return 0;
+}

@@ -1,0 +1,195 @@
+edition 12;
+
+import std.test;
+import term;
+
+// Held-out examples of screen step 3, made by oracle.py. The builder never sees this file.
+
+fn nib(c: int) -> [] int {
+    if c >= 97 {
+        return c - 87;
+    }
+    return c - 48;
+}
+
+// buf's first bytes become the bytes `hex` spells (lower-case hex)
+fn unhex[&b, &w](buf: &!b [byte], hex: &w [byte]) -> [] int {
+    var i = 0;
+    while i * 2 < len(hex) {
+        buf[i] = byte_of(nib(int_of(hex[2 * i])) * 16 + nib(int_of(hex[2 * i + 1])));
+        i = i + 1;
+    }
+    return i;
+}
+
+// buf is, in whole, the bytes `hex` spells
+fn same_hex[&b, &w](buf: &b [byte], hex: &w [byte]) -> [] bool {
+    if len(hex) != len(buf) * 2 {
+        return false;
+    }
+    var i = 0;
+    while i < len(buf) {
+        if int_of(buf[i]) != nib(int_of(hex[2 * i])) * 16 + nib(int_of(hex[2 * i + 1])) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// `up(g, cols, rows)` on an array that holds the bytes `before` spells: the answer must
+// be `want` and the array, after the call, the bytes `after` spells.
+fn up_is[&a, &c](before: &a [byte], cols: int, rows: int, want: int, after: &c [byte]) -> [] bool {
+    var ok = false;
+    region r {
+        let g = alloc_slice[r](len(before) / 2, byte_of(0));
+        unhex(g, before);
+        let got = term.up(g, cols, rows);
+        ok = got == want && same_hex(g, after);
+    }
+    return ok;
+}
+
+fn pat(i: int) -> [] int {
+    return (i * 31 + 7) % 256;
+}
+
+// an array of n bytes, byte i being pat(i): `up` must answer `want`; when want is 0 the
+// grid went up one line and nothing after it changed, otherwise nothing changed
+fn up_large(n: int, cols: int, rows: int, want: int) -> [] bool {
+    var ok = false;
+    region r {
+        let g = alloc_slice[r](n, byte_of(0));
+        var i = 0;
+        while i < n {
+            g[i] = byte_of(pat(i));
+            i = i + 1;
+        }
+        ok = term.up(g, cols, rows) == want;
+        i = 0;
+        while i < n {
+            var w = pat(i);
+            if want == 0 && i < cols * rows {
+                w = 32;
+                if i < cols * (rows - 1) {
+                    w = pat(i + cols);
+                }
+            }
+            if int_of(g[i]) != w {
+                ok = false;
+            }
+            i = i + 1;
+        }
+    }
+    return ok;
+}
+
+// A grid of cols by rows spaces and a state from `begin`; every byte of `text` goes
+// through `apply`, the grid goes up when m[0] says so, the cell m[1] becomes m[2].
+// The grid must end as `want` and the place as `row`, `col`.
+fn shows[&x, &w](cols: int, rows: int, text: &x [byte], want: &w [byte], row: int, col: int) -> [] bool {
+    var ok = false;
+    region r {
+        let t = alloc_slice[r](4, 0);
+        let m = alloc_slice[r](3, 0);
+        let g = alloc_slice[r](cols * rows, byte_of(32));
+        ok = term.begin(t, cols, rows) == cols * rows && len(want) == cols * rows;
+        var i = 0;
+        while ok && i < len(text) {
+            ok = term.apply(t, int_of(text[i]), m) == 0;
+            if ok && m[0] == 1 {
+                ok = term.up(g, cols, rows) == 0;
+            }
+            if ok && m[1] != 0 - 1 {
+                ok = m[1] >= 0 && m[1] < cols * rows && m[2] >= 32 && m[2] <= 127;
+                if ok {
+                    g[m[1]] = byte_of(m[2]);
+                }
+            }
+            i = i + 1;
+        }
+        i = 0;
+        while ok && i < cols * rows {
+            ok = int_of(g[i]) == int_of(want[i]);
+            i = i + 1;
+        }
+        ok = ok && t[2] == row && t[3] == col;
+    }
+    return ok;
+}
+
+fn test_up() -> [] int {
+    test.assert(up_is("3ec846fc9402d38f13756eac", 3, 4, 0, "fc9402d38f13756eac202020"));
+    test.assert(up_is("4c506a96377f807f0a8b8c41b424fc568a473e59", 5, 4, 0, "7f807f0a8b8c41b424fc568a473e592020202020"));
+    test.assert(up_is("f82f5dc013a5785425dc0136a5455680", 8, 2, 0, "25dc0136a54556802020202020202020"));
+    test.assert(up_is("202020202020", 3, 2, 0, "202020202020"));
+    return 0;
+}
+
+fn test_one_row() -> [] int {
+    test.assert(up_is("620d02840e2081", 7, 1, 0, "20202020202020"));
+    return 0;
+}
+
+fn test_one_column() -> [] int {
+    test.assert(up_is("625dc014fd4e", 1, 6, 0, "5dc014fd4e20"));
+    return 0;
+}
+
+fn test_longer_array() -> [] int {
+    test.assert(up_is("5e2024f8d24c6ce6b2d7", 2, 3, 0, "24f8d24c20206ce6b2d7"));
+    test.assert(up_is("ae13f5efd70d97cbdd", 4, 1, 0, "20202020d70d97cbdd"));
+    return 0;
+}
+
+fn test_array_too_short() -> [] int {
+    test.assert(up_is("f82b834f4cae8aab78b8ed", 4, 3, 0 - 2, "f82b834f4cae8aab78b8ed"));
+    test.assert(up_is("88168371ab914fa483c90d", 3, 4, 0 - 2, "88168371ab914fa483c90d"));
+    test.assert(up_is("4f0a2a838b0dd6c7", 255, 255, 0 - 2, "4f0a2a838b0dd6c7"));
+    return 0;
+}
+
+fn test_wrong_size() -> [] int {
+    test.assert(up_is("616263646566", 256, 1, 0 - 1, "616263646566"));
+    test.assert(up_is("616263646566", 3, 0 - 2, 0 - 1, "616263646566"));
+    test.assert(up_is("616263646566", 0 - 2, 0 - 3, 0 - 1, "616263646566"));
+    return 0;
+}
+
+fn test_order_of_the_answers() -> [] int {
+    test.assert(up_is("", 0, 0, 0 - 1, ""));
+    test.assert(up_is("5388", 256, 256, 0 - 1, "5388"));
+    test.assert(up_is("", 1000000, 1, 0 - 1, ""));
+    return 0;
+}
+
+fn test_very_large_numbers() -> [] int {
+    test.assert(up_is("5acea23e", 9223372036854775807, 1, 0 - 1, "5acea23e"));
+    test.assert(up_is("52f28db9", 1, 9223372036854775807, 0 - 1, "52f28db9"));
+    test.assert(up_is("59d8ae5e", 9223372036854775807, 9223372036854775807, 0 - 1, "59d8ae5e"));
+    test.assert(up_is("d9240a18", 0 - 9223372036854775807, 2, 0 - 1, "d9240a18"));
+    return 0;
+}
+
+fn test_large_grids() -> [] int {
+    test.assert(up_large(2000, 80, 25, 0));
+    test.assert(up_large(2100, 80, 25, 0));
+    test.assert(up_large(1999, 80, 25, 0 - 2));
+    test.assert(up_large(255, 255, 1, 0));
+    test.assert(up_large(300, 1, 255, 0));
+    test.assert(up_large(254, 1, 255, 0 - 2));
+    test.assert(up_large(65025, 255, 255, 0));
+    test.assert(up_large(65024, 255, 255, 0 - 2));
+    return 0;
+}
+
+fn test_apply_and_up_together() -> [] int {
+    test.assert(shows(5, 3, "hello", "hello          ", 0, 5));
+    test.assert(shows(5, 3, "hello world, this is long", "d, this is long", 2, 5));
+    test.assert(shows(8, 2, "one\r\ntwo\r\nthree\r\nfour", "three   four    ", 1, 4));
+    test.assert(shows(6, 3, "a\nb\nc\nd\ne", "  c      d      e ", 2, 5));
+    test.assert(shows(10, 4, "x\ty\tz\r\nabc\r\n\n\n\nend", "                              end       ", 3, 3));
+    test.assert(shows(1, 1, "abc", "c", 0, 1));
+    test.assert(shows(4, 2, "abcd\nef\rg\n\nhijklmnop", "klmnop  ", 1, 2));
+    return 0;
+}

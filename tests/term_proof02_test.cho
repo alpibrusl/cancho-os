@@ -1,0 +1,255 @@
+edition 12;
+
+import std.test;
+import term;
+
+// Held-out examples of screen step 2, made by oracle.py. The builder never sees this file.
+
+// how many numbers the text "3,-1,20" spells; "" spells none
+fn how_many[&w](text: &w [byte]) -> [] int {
+    if len(text) == 0 {
+        return 0;
+    }
+    var n = 1;
+    var i = 0;
+    while i < len(text) {
+        if int_of(text[i]) == ',' {
+            n = n + 1;
+        }
+        i = i + 1;
+    }
+    return n;
+}
+
+// the number at place k (the first is place 0) of the text "3,-1,20"
+fn num_at[&w](text: &w [byte], k: int) -> [] int {
+    var i = 0;
+    var at = 0;
+    while i < len(text) && at < k {
+        if int_of(text[i]) == ',' {
+            at = at + 1;
+        }
+        i = i + 1;
+    }
+    var neg = false;
+    if i < len(text) && int_of(text[i]) == '-' {
+        neg = true;
+        i = i + 1;
+    }
+    var v = 0;
+    while i < len(text) && int_of(text[i]) != ',' {
+        v = v * 10 + (int_of(text[i]) - '0');
+        i = i + 1;
+    }
+    if neg {
+        return 0 - v;
+    }
+    return v;
+}
+
+// buf's first elements become the numbers the text spells
+fn fill[&b, &w](buf: &!b [int], text: &w [byte]) -> [] int {
+    let n = how_many(text);
+    var i = 0;
+    while i < n {
+        buf[i] = num_at(text, i);
+        i = i + 1;
+    }
+    return n;
+}
+
+// buf is, in whole, the numbers the text spells
+fn same[&b, &w](buf: &b [int], text: &w [byte]) -> [] bool {
+    if len(buf) != how_many(text) {
+        return false;
+    }
+    var i = 0;
+    while i < len(buf) {
+        if buf[i] != num_at(text, i) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// `begin(t, cols, rows)` on an array that holds `before`: the answer must be `want`
+// and the array, after the call, `after`.
+fn begin_is[&a, &c](before: &a [byte], cols: int, rows: int, want: int, after: &c [byte]) -> [] bool {
+    var ok = false;
+    region r {
+        let t = alloc_slice[r](how_many(before), 0);
+        fill(t, before);
+        let got = term.begin(t, cols, rows);
+        ok = got == want && same(t, after);
+    }
+    return ok;
+}
+
+// `apply(t, b, m)` with t holding `before` and m an array of `mlen` elements, each 555:
+// the answer must be `want`, t after the call `after`, and m after the call `m_after`.
+fn apply_is[&a, &c, &d](before: &a [byte], b: int, mlen: int, want: int, after: &c [byte], m_after: &d [byte]) -> [] bool {
+    var ok = false;
+    region r {
+        let t = alloc_slice[r](how_many(before), 0);
+        let m = alloc_slice[r](mlen, 555);
+        fill(t, before);
+        let got = term.apply(t, b, m);
+        ok = got == want && same(t, after) && same(m, m_after);
+    }
+    return ok;
+}
+
+fn test_begin() -> [] int {
+    test.assert(begin_is("7,7,7,7", 255, 255, 65025, "255,255,0,0"));
+    test.assert(begin_is("5,6,7,8,9,10", 100, 37, 3700, "100,37,0,0,9,10"));
+    test.assert(begin_is("0,0,0,0", 255, 1, 255, "255,1,0,0"));
+    return 0;
+}
+
+fn test_begin_refused() -> [] int {
+    test.assert(begin_is("", 80, 25, 0 - 1, ""));
+    test.assert(begin_is("9,9,9,9", 256, 25, 0 - 2, "9,9,9,9"));
+    test.assert(begin_is("9,9,9,9", 80, 0, 0 - 2, "9,9,9,9"));
+    test.assert(begin_is("9,9,9,9", 0 - 80, 25, 0 - 2, "9,9,9,9"));
+    test.assert(begin_is("9,9,9", 0, 0, 0 - 1, "9,9,9"));
+    return 0;
+}
+
+fn test_written() -> [] int {
+    test.assert(apply_is("80,25,24,79", 32, 3, 0, "80,25,24,80", "0,1999,32"));
+    test.assert(apply_is("80,25,12,40", 33, 3, 0, "80,25,12,41", "0,1000,33"));
+    test.assert(apply_is("10,4,2,9", 120, 3, 0, "10,4,2,10", "0,29,120"));
+    test.assert(apply_is("10,4,3,10", 121, 3, 0, "10,4,3,1", "1,30,121"));
+    test.assert(apply_is("10,4,2,10", 122, 3, 0, "10,4,3,1", "0,30,122"));
+    return 0;
+}
+
+fn test_written_as_127() -> [] int {
+    test.assert(apply_is("80,25,5,5", 255, 3, 0, "80,25,5,6", "0,405,127"));
+    test.assert(apply_is("80,25,5,5", 128, 3, 0, "80,25,5,6", "0,405,127"));
+    test.assert(apply_is("80,25,5,5", 7, 3, 0, "80,25,5,6", "0,405,127"));
+    test.assert(apply_is("80,25,5,5", 11, 3, 0, "80,25,5,6", "0,405,127"));
+    test.assert(apply_is("80,25,5,5", 12, 3, 0, "80,25,5,6", "0,405,127"));
+    test.assert(apply_is("80,25,5,5", 14, 3, 0, "80,25,5,6", "0,405,127"));
+    test.assert(apply_is("80,25,24,80", 27, 3, 0, "80,25,24,1", "1,1920,127"));
+    return 0;
+}
+
+fn test_carriage_return() -> [] int {
+    test.assert(apply_is("80,25,24,80", 13, 3, 0, "80,25,24,0", "0,-1,0"));
+    test.assert(apply_is("80,25,0,0", 13, 3, 0, "80,25,0,0", "0,-1,0"));
+    return 0;
+}
+
+fn test_line_feed() -> [] int {
+    test.assert(apply_is("80,25,23,0", 10, 3, 0, "80,25,24,0", "0,-1,0"));
+    test.assert(apply_is("80,25,24,80", 10, 3, 0, "80,25,24,80", "1,-1,0"));
+    return 0;
+}
+
+fn test_backspace() -> [] int {
+    test.assert(apply_is("80,25,7,80", 8, 3, 0, "80,25,7,79", "0,-1,0"));
+    test.assert(apply_is("80,25,0,1", 8, 3, 0, "80,25,0,0", "0,-1,0"));
+    return 0;
+}
+
+fn test_tab() -> [] int {
+    test.assert(apply_is("80,25,1,7", 9, 3, 0, "80,25,1,8", "0,-1,0"));
+    test.assert(apply_is("80,25,1,71", 9, 3, 0, "80,25,1,72", "0,-1,0"));
+    test.assert(apply_is("80,25,1,80", 9, 3, 0, "80,25,1,79", "0,-1,0"));
+    test.assert(apply_is("81,5,4,72", 9, 3, 0, "81,5,4,80", "0,-1,0"));
+    test.assert(apply_is("5,5,0,0", 9, 3, 0, "5,5,0,4", "0,-1,0"));
+    return 0;
+}
+
+fn test_apply_refused() -> [] int {
+    test.assert(apply_is("80,25,0", 65, 3, 0 - 1, "80,25,0", "555,555,555"));
+    test.assert(apply_is("0,25,0,0", 65, 3, 0 - 1, "0,25,0,0", "555,555,555"));
+    test.assert(apply_is("256,25,0,0", 65, 3, 0 - 1, "256,25,0,0", "555,555,555"));
+    test.assert(apply_is("80,0,0,0", 65, 3, 0 - 1, "80,0,0,0", "555,555,555"));
+    test.assert(apply_is("80,256,0,0", 65, 3, 0 - 1, "80,256,0,0", "555,555,555"));
+    test.assert(apply_is("80,25,-1,0", 65, 3, 0 - 1, "80,25,-1,0", "555,555,555"));
+    test.assert(apply_is("80,25,0,-1", 65, 3, 0 - 1, "80,25,0,-1", "555,555,555"));
+    test.assert(apply_is("80,25,0,0", 65, 0, 0 - 2, "80,25,0,0", ""));
+    test.assert(apply_is("80,25,24,80", 1000, 3, 0 - 3, "80,25,24,80", "555,555,555"));
+    return 0;
+}
+
+fn test_order_of_the_answers() -> [] int {
+    test.assert(apply_is("80,25,25,0", 256, 2, 0 - 1, "80,25,25,0", "555,555"));
+    test.assert(apply_is("80,25,0,0", 256, 2, 0 - 2, "80,25,0,0", "555,555"));
+    test.assert(apply_is("", 0 - 1, 0, 0 - 1, "", ""));
+    return 0;
+}
+
+fn test_longer_arrays() -> [] int {
+    test.assert(apply_is("80,25,24,80,11,12", 90, 5, 0, "80,25,24,1,11,12", "1,1920,90,555,555"));
+    test.assert(apply_is("80,25,3,3,-4", 10, 4, 0, "80,25,4,3,-4", "0,-1,0,555"));
+    test.assert(apply_is("80,25,99,3,-4", 10, 4, 0 - 1, "80,25,99,3,-4", "555,555,555,555"));
+    return 0;
+}
+
+fn test_grid_of_one_cell() -> [] int {
+    test.assert(apply_is("1,1,0,0", 65, 3, 0, "1,1,0,1", "0,0,65"));
+    test.assert(apply_is("1,1,0,1", 66, 3, 0, "1,1,0,1", "1,0,66"));
+    test.assert(apply_is("1,1,0,1", 10, 3, 0, "1,1,0,1", "1,-1,0"));
+    test.assert(apply_is("1,1,0,1", 9, 3, 0, "1,1,0,0", "0,-1,0"));
+    test.assert(apply_is("1,1,0,0", 9, 3, 0, "1,1,0,0", "0,-1,0"));
+    test.assert(apply_is("1,1,0,1", 8, 3, 0, "1,1,0,0", "0,-1,0"));
+    return 0;
+}
+
+fn test_largest_grid() -> [] int {
+    test.assert(apply_is("255,255,254,255", 48, 3, 0, "255,255,254,1", "1,64770,48"));
+    test.assert(apply_is("255,255,254,254", 49, 3, 0, "255,255,254,255", "0,65024,49"));
+    test.assert(apply_is("255,255,253,255", 50, 3, 0, "255,255,254,1", "0,64770,50"));
+    test.assert(apply_is("255,255,254,248", 9, 3, 0, "255,255,254,254", "0,-1,0"));
+    return 0;
+}
+
+fn test_one_state_through_many_bytes() -> [] int {
+    region r {
+        let t = alloc_slice[r](4, 0);
+        let m = alloc_slice[r](3, 0);
+        test.assert(term.begin(t, 6, 3) == 18);
+        test.assert(term.apply(t, 97, m) == 0 && same(t, "6,3,0,1") && same(m, "0,0,97"));
+        test.assert(term.apply(t, 98, m) == 0 && same(t, "6,3,0,2") && same(m, "0,1,98"));
+        test.assert(term.apply(t, 13, m) == 0 && same(t, "6,3,0,0") && same(m, "0,-1,0"));
+        test.assert(term.apply(t, 10, m) == 0 && same(t, "6,3,1,0") && same(m, "0,-1,0"));
+        test.assert(term.apply(t, 99, m) == 0 && same(t, "6,3,1,1") && same(m, "0,6,99"));
+        test.assert(term.apply(t, 100, m) == 0 && same(t, "6,3,1,2") && same(m, "0,7,100"));
+        test.assert(term.apply(t, 101, m) == 0 && same(t, "6,3,1,3") && same(m, "0,8,101"));
+        test.assert(term.apply(t, 102, m) == 0 && same(t, "6,3,1,4") && same(m, "0,9,102"));
+        test.assert(term.apply(t, 103, m) == 0 && same(t, "6,3,1,5") && same(m, "0,10,103"));
+        test.assert(term.apply(t, 104, m) == 0 && same(t, "6,3,1,6") && same(m, "0,11,104"));
+        test.assert(term.apply(t, 9, m) == 0 && same(t, "6,3,1,5") && same(m, "0,-1,0"));
+        test.assert(term.apply(t, 105, m) == 0 && same(t, "6,3,1,6") && same(m, "0,11,105"));
+        test.assert(term.apply(t, 10, m) == 0 && same(t, "6,3,2,6") && same(m, "0,-1,0"));
+        test.assert(term.apply(t, 10, m) == 0 && same(t, "6,3,2,6") && same(m, "1,-1,0"));
+        test.assert(term.apply(t, 8, m) == 0 && same(t, "6,3,2,5") && same(m, "0,-1,0"));
+        test.assert(term.apply(t, 8, m) == 0 && same(t, "6,3,2,4") && same(m, "0,-1,0"));
+        test.assert(term.apply(t, 120, m) == 0 && same(t, "6,3,2,5") && same(m, "0,16,120"));
+        test.assert(term.apply(t, 121, m) == 0 && same(t, "6,3,2,6") && same(m, "0,17,121"));
+        test.assert(term.apply(t, 122, m) == 0 && same(t, "6,3,2,1") && same(m, "1,12,122"));
+        test.assert(term.apply(t, 122, m) == 0 && same(t, "6,3,2,2") && same(m, "0,13,122"));
+        test.assert(term.apply(t, 121, m) == 0 && same(t, "6,3,2,3") && same(m, "0,14,121"));
+        test.assert(term.apply(t, 10, m) == 0 && same(t, "6,3,2,3") && same(m, "1,-1,0"));
+        test.assert(term.apply(t, 49, m) == 0 && same(t, "6,3,2,4") && same(m, "0,15,49"));
+        test.assert(term.apply(t, 50, m) == 0 && same(t, "6,3,2,5") && same(m, "0,16,50"));
+        test.assert(term.apply(t, 51, m) == 0 && same(t, "6,3,2,6") && same(m, "0,17,51"));
+        test.assert(term.apply(t, 52, m) == 0 && same(t, "6,3,2,1") && same(m, "1,12,52"));
+        test.assert(term.apply(t, 53, m) == 0 && same(t, "6,3,2,2") && same(m, "0,13,53"));
+        test.assert(term.apply(t, 54, m) == 0 && same(t, "6,3,2,3") && same(m, "0,14,54"));
+        test.assert(term.apply(t, 55, m) == 0 && same(t, "6,3,2,4") && same(m, "0,15,55"));
+        test.assert(term.apply(t, 56, m) == 0 && same(t, "6,3,2,5") && same(m, "0,16,56"));
+        test.assert(term.apply(t, 57, m) == 0 && same(t, "6,3,2,6") && same(m, "0,17,57"));
+        test.assert(term.apply(t, 48, m) == 0 && same(t, "6,3,2,1") && same(m, "1,12,48"));
+        test.assert(term.apply(t, 49, m) == 0 && same(t, "6,3,2,2") && same(m, "0,13,49"));
+        test.assert(term.apply(t, 13, m) == 0 && same(t, "6,3,2,0") && same(m, "0,-1,0"));
+        test.assert(term.apply(t, 9, m) == 0 && same(t, "6,3,2,5") && same(m, "0,-1,0"));
+        test.assert(term.apply(t, 9, m) == 0 && same(t, "6,3,2,5") && same(m, "0,-1,0"));
+        test.assert(term.apply(t, 113, m) == 0 && same(t, "6,3,2,6") && same(m, "0,17,113"));
+    }
+    return 0;
+}

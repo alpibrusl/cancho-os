@@ -1,0 +1,372 @@
+edition 14;
+
+module pi_screen;
+
+import base;
+import paint;
+import term;
+
+// pi_screen.cho -- a Raspberry Pi's screen: what its firmware says of it, a block of pixels asked of the firmware, and
+// the console's text drawn there (docs/screen.md). Named for the board: the firmware has brought the monitor up before
+// the kernel starts, nothing here is an HDMI driver, and another board's screen is another module under the same
+// command. A message of several tags goes through the mailbox (`fw`, channel 8, as network.cho's `fw_ask` does for one
+// tag) and is answered in place, in `dma` at +0xc000. `screen` asks and sets nothing; `screen on` sets a size and a
+// depth and asks for the buffer.
+//
+// Authority: `px` is where the firmware may put the buffer (0x3c000000 to 0x3eff0000: above the kernel's heap, below
+// the peripherals); a buffer that is not wholly inside it is refused and never written. What is drawn is decided by
+// two modules that hold nothing (`term`: the grid of characters; `paint`: the arithmetic of pixels), built by Forge
+// from requests and judged by tests it never saw (docs/screen.md, section 10).
+//
+// What the screen keeps is at the END of the kernel's state `k` (len(k) is `e`), so that no numbered place is taken:
+//   k[e-1] a mark that the queue is there; k[e-2] how many bytes wait; k[e-3] where the oldest is; k[e-4] how many were
+//   lost; k[e-8196 .. e-5] the queue (`base.putc` puts every byte of the console's output there: base.cho);
+//   k[e-8260 ..] 64 numbers: +0 0 off, 1 asked for, 2 on; +1 the buffer's address; +2 bytes a line; +3 the order of the
+//   colours; +4, +5 the display's size; +6, +7 the margins; +8, +9 the two colours as pixels; +10 the buffer's size;
+//   +11 to +14 the grid's state, as `term` keeps it; k[e-24644 ..] the grid, a cell a number, at most 16,384.
+
+fn at[&s](k: &s [int]) -> [] int {
+    return k[14] + 0x81c000;
+}
+
+// word `i` of the message
+fn word[&md, &s](dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], i: int) -> [mmio("0x810000..0x820000,0x40810000..0x40820000")] int {
+    return mmio_read32(dma, at(k) + i * 4);
+}
+
+// one tag written from word `i` on: the tag, room for `room` bytes of value, two values. The next free word.
+fn tag[&md, &s](dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], i: int, id: int, room: int, a: int, b: int) -> [mmio("0x810000..0x820000,0x40810000..0x40820000")] int {
+    let p = at(k) + i * 4;
+    mmio_write32(dma, p, id);
+    mmio_write32(dma, p + 4, room);
+    mmio_write32(dma, p + 8, 0);
+    mmio_write32(dma, p + 12, a);
+    if room == 8 {
+        mmio_write32(dma, p + 16, b);
+        return i + 5;
+    }
+    return i + 4;
+}
+
+// The message of `words` words (its tags already written from word 2) sent and answered: 0, or 1 when there is no
+// firmware here, it did not answer, or it said the message was not understood.
+fn sent[&mw, &md, &s](fw: &!mw Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], words: int) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4")] int {
+    var m = 0;
+    if k[1] == 3 {
+        m = 0x3f00b880;
+    } else if k[1] == 4 {
+        m = 0xfe00b880;
+    } else {
+        return 1;
+    }
+    let b = at(k);
+    mmio_write32(dma, b + words * 4, 0);
+    mmio_write32(dma, b, words * 4 + 4);
+    mmio_write32(dma, b + 4, 0);
+    var spins = 0;
+    while mmio_read32(fw, m + 0x18) >> 31 & 1 != 0 && spins < 1000000 {
+        spins = spins + 1;
+    }
+    mmio_write32(fw, m + 0x20, b | 8);
+    var answered = false;
+    spins = 0;
+    while !answered && spins < 1000000 {
+        if mmio_read32(fw, m + 0x18) >> 30 & 1 == 0 {
+            answered = mmio_read32(fw, m) & 15 == 8;
+        }
+        spins = spins + 1;
+    }
+    if !answered || mmio_read32(dma, b + 4) != 0x80000000 {
+        return 1;
+    }
+    return 0;
+}
+
+// `screen` (on == 0): what the firmware says the screen is now. `screen on`: a buffer of the display's own size, 32
+// bits a pixel, asked for, and where the firmware put it. Every word of the answer is printed as it came.
+pub fn report[&mc, &mw, &md, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), fw: &!mw Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], on: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4")] int {
+    var i = tag(dma, k, 2, 0x40003, 8, 0, 0);
+    i = tag(dma, k, i, 0x40004, 8, 0, 0);
+    i = tag(dma, k, i, 0x40005, 4, 0, 0);
+    i = tag(dma, k, i, 0x40006, 4, 0, 0);
+    i = tag(dma, k, i, 0x40008, 4, 0, 0);
+    if sent(fw, dma, k, i) != 0 {
+        return base.puts(con, k, "screen: this board has no firmware to ask, or it did not answer\r\n");
+    }
+    let w = word(dma, k, 5);
+    let h = word(dma, k, 6);
+    base.puts(con, k, "screen: the display ");
+    base.put_dec(con, k, w);
+    base.puts(con, k, " by ");
+    base.put_dec(con, k, h);
+    base.puts(con, k, ", the buffer ");
+    base.put_dec(con, k, word(dma, k, 10));
+    base.puts(con, k, " by ");
+    base.put_dec(con, k, word(dma, k, 11));
+    base.puts(con, k, ", ");
+    base.put_dec(con, k, word(dma, k, 15));
+    base.puts(con, k, " bits a pixel, order ");
+    base.put_dec(con, k, word(dma, k, 19));
+    base.puts(con, k, ", ");
+    base.put_dec(con, k, word(dma, k, 23));
+    base.puts(con, k, " bytes a line\r\n");
+    if on == 0 {
+        return 0;
+    }
+    if w < 320 || h < 200 || w > 4096 || h > 2160 {
+        return base.puts(con, k, "screen: the firmware names no display to take a size from\r\n");
+    }
+    i = tag(dma, k, 2, 0x48003, 8, w, h);
+    i = tag(dma, k, i, 0x48004, 8, w, h);
+    i = tag(dma, k, i, 0x48009, 8, 0, 0);
+    i = tag(dma, k, i, 0x48005, 4, 32, 0);
+    i = tag(dma, k, i, 0x48006, 4, 1, 0);
+    i = tag(dma, k, i, 0x40001, 8, 16, 0);
+    i = tag(dma, k, i, 0x40008, 4, 0, 0);
+    if sent(fw, dma, k, i) != 0 {
+        return base.puts(con, k, "screen: the firmware did not take the request for a buffer\r\n");
+    }
+    base.puts(con, k, "screen on: ");
+    base.put_dec(con, k, word(dma, k, 5));
+    base.puts(con, k, " by ");
+    base.put_dec(con, k, word(dma, k, 6));
+    base.puts(con, k, ", ");
+    base.put_dec(con, k, word(dma, k, 20));
+    base.puts(con, k, " bits a pixel, order ");
+    base.put_dec(con, k, word(dma, k, 24));
+    base.puts(con, k, ", ");
+    base.put_dec(con, k, word(dma, k, 33));
+    base.puts(con, k, " bytes a line; the buffer at 0x");
+    var s = 28;
+    while s >= 0 {
+        base.put_hex(con, k, word(dma, k, 28) >> s & 15);
+        s = s - 4;
+    }
+    base.puts(con, k, ", ");
+    base.put_dec(con, k, word(dma, k, 29));
+    return base.puts(con, k, " bytes\r\n");
+}
+
+// How much of the kernel's state the screen takes (the layout is at the top of this file).
+pub fn room() -> [] int {
+    return 24644;
+}
+
+fn mark() -> [] int {
+    return 0x5343524e;
+}
+
+// `screen on` typed: the buffer is asked for when the shell next comes round (`tick`), which holds the pixels.
+pub fn ask[&s](k: &!s [int]) -> [] int {
+    k[len(k) - 8260] = 1;
+    return 0;
+}
+
+fn nib(c: int) -> [] int {
+    if c >= 97 {
+        return c - 87;
+    }
+    return c - 48;
+}
+
+// Spleen 8x16 2.3.0 (Frederic Cambus, BSD 2-Clause: board/SPLEEN.LICENSE), characters 32 to 126, sixteen rows each, a
+// row a byte, in hex. Made from spleen-8x16.bdf by tests/screen/oracle.py's reading of the BDF format; character 127,
+// which the font does not have, is filled in `font_into` as a block.
+fn font_hex() -> [] &static [byte] {
+    return "00000000000000000000000000000000000018181818181818001818000000000066666666000000000000000000000000006c6cfe6c6c6c6cfe6c6c0000000000107ed0d0d07c16161616fc10000000000006666c0c181830366660000000000000386c6c6c3870dacccc7a0000000000181818180000000000000000000000000e183030606060603030180e0000000070180c0c060606060c0c187000000000000000663c18ff183c660000000000000000000018187e181800000000000000000000000000000000181830000000000000000000007e0000000000000000000000000000000000001818000000000006060c0c181830306060c0c000000000007cc6c6cedef6e6c6c67c0000000000001838785818181818187e0000000000007cc606060c183060c6fe0000000000007cc606063c060606c67c000000000000c0c0ccccccccfe0c0c0c000000000000fec6c0c0fc060606c67c0000000000007cc6c0c0fcc6c6c6c67c000000000000fec606060c18303030300000000000007cc6c6c67cc6c6c6c67c0000000000007cc6c6c6c67e0606c67c0000000000000000001818000000181800000000000000000018180000001818300000000000060c1830606030180c060000000000000000007e00007e0000000000000000006030180c06060c1830600000000000007cc6060c183030003030000000000000007cc2dadadadadec07c0000000000007cc6c6c6fec6c6c6c6c6000000000000fcc6c6c6fcc6c6c6c6fc0000000000007ec0c0c0c0c0c0c0c07e000000000000fcc6c6c6c6c6c6c6c6fc0000000000007ec0c0c0f8c0c0c0c07e0000000000007ec0c0c0f8c0c0c0c0c00000000000007ec0c0c0dec6c6c6c67e000000000000c6c6c6c6fec6c6c6c6c60000000000007e18181818181818187e0000000000007e1818181818181818f0000000000000c6c6c6ccf8ccc6c6c6c6000000000000c0c0c0c0c0c0c0c0c07e000000000000c6eefed6c6c6c6c6c6c6000000000000c6c6e6e6d6d6cecec6c60000000000007cc6c6c6c6c6c6c6c67c000000000000fcc6c6c6fcc0c0c0c0c00000000000007cc6c6c6c6c6c6d6d67c180c00000000fcc6c6c6fcc6c6c6c6c60000000000007ec0c0c07c06060606fc000000000000ff181818181818181818000000000000c6c6c6c6c6c6c6c6c67e000000000000c6c6c6c6c6c6c66c3810000000000000c6c6c6c6c6c6d6feeec6000000000000c6c6c66c386cc6c6c6c6000000000000c6c6c6c67e06060606fc000000000000fe06060c183060c0c0fe00000000003e303030303030303030303e00000000c0c06060303018180c0c0606000000007c0c0c0c0c0c0c0c0c0c0c7c0000000010386cc600000000000000000000000000000000000000000000000000fe000030180c00000000000000000000000000000000007c067ec6c6c67e000000000000c0c0c0fcc6c6c6c6c6fc0000000000000000007ec0c0c0c0c07e0000000000000606067ec6c6c6c6c67e0000000000000000007ec6c6fec0c07e0000000000001e3030307c30303030300000000000000000007ec6c6c6c6c67c0606fc000000c0c0c0fcc6c6c6c6c6c60000000000001818003818181818181c00000000000018180018181818181818181870000000c0c0c0ccd8f0f0d8ccc60000000000003030303030303030301c000000000000000000ecd6d6d6d6c6c6000000000000000000fcc6c6c6c6c6c60000000000000000007cc6c6c6c6c67c000000000000000000fcc6c6c6c6c6fcc0c0c00000000000007ec6c6c6c6c67e0606060000000000007ec6c0c0c0c0c00000000000000000007ec0c07c0606fc0000000000003030307c30303030301e000000000000000000c6c6c6c6c6c67e000000000000000000c6c6c6c66c3810000000000000000000c6c6d6d6d6d66e000000000000000000c66c38386cc6c6000000000000000000c6c6c6c6c6c67e0606fc000000000000fe060c183060fe00000000000e181818187070181818180e000000001818181818181818181818180000000070181818180e0e1818181870000000000000000000327e4c0000000000000000000000000000000000000000000000";
+}
+
+fn font_into[&f](font: &!f [byte]) -> [] int {
+    let h = font_hex();
+    var i = 0;
+    while i < 1520 {
+        font[i] = byte_of(nib(int_of(h[2 * i])) * 16 + nib(int_of(h[2 * i + 1])));
+        i = i + 1;
+    }
+    while i < 1536 {
+        font[i] = byte_of(126);
+        i = i + 1;
+    }
+    return 0;
+}
+
+// one cell drawn: the character `c` at cell (col, row)
+fn cell[&mp, &s, &f, &w](px: &!mp Mmio("0x3c000000..0x3eff0000"), k: &!s [int], font: &f [byte], words: &!w [int], col: int, row: int, c: int) -> [mmio("0x3c000000..0x3eff0000")] int {
+    let p = len(k) - 8260;
+    let at = paint.cell_at(col, row, k[p + 6], k[p + 7], 8, 16, k[p + 2], 32);
+    if at < 0 {
+        return at;
+    }
+    var y = 0;
+    while y < 16 {
+        let bits = paint.glyph_row(font, 8, 16, c, y);
+        if bits >= 0 && paint.row_words(bits, 8, k[p + 8], k[p + 9], words) == 8 {
+            let line = k[p + 1] + at + y * k[p + 2];
+            var x = 0;
+            while x < 8 {
+                mmio_write32(px, line + x * 4, words[x]);
+                x = x + 1;
+            }
+        }
+        y = y + 1;
+    }
+    return 0;
+}
+
+// The buffer asked of the firmware at the display's own size, judged, cleared, and the grid begun. 0, or a line that
+// says why not.
+fn on[&mc, &mw, &md, &mp, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), fw: &!mw Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), px: &!mp Mmio("0x3c000000..0x3eff0000"), k: &!s [int]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4"), mmio("0x3c000000..0x3eff0000")] int {
+    let p = len(k) - 8260;
+    k[p] = 0;
+    var i = tag(dma, k, 2, 0x40003, 8, 0, 0);
+    if sent(fw, dma, k, i) != 0 {
+        return base.puts(con, k, "screen: this board has no firmware to ask, or it did not answer\r\n");
+    }
+    let w = word(dma, k, 5);
+    let h = word(dma, k, 6);
+    if w < 320 || h < 200 || w > 4096 || h > 2160 {
+        return base.puts(con, k, "screen: the firmware names no display to take a size from\r\n");
+    }
+    i = tag(dma, k, 2, 0x48003, 8, w, h);
+    i = tag(dma, k, i, 0x48004, 8, w, h);
+    i = tag(dma, k, i, 0x48009, 8, 0, 0);
+    i = tag(dma, k, i, 0x48005, 4, 32, 0);
+    i = tag(dma, k, i, 0x48006, 4, 1, 0);
+    i = tag(dma, k, i, 0x40001, 8, 16, 0);
+    i = tag(dma, k, i, 0x40008, 4, 0, 0);
+    if sent(fw, dma, k, i) != 0 {
+        return base.puts(con, k, "screen: the firmware did not take the request for a buffer\r\n");
+    }
+    // the firmware answers a bus address: its low thirty bits are where the memory is
+    let addr = word(dma, k, 28) & 0x3fffffff;
+    let size = word(dma, k, 29);
+    let pitch = word(dma, k, 33);
+    let order = word(dma, k, 24);
+    region r {
+        let m = alloc_slice[r](4, 0);
+        if word(dma, k, 5) != w || word(dma, k, 6) != h || word(dma, k, 20) != 32 || order < 0 || order > 1 || pitch < w * 4 || pitch > 65536 || pitch * h > size {
+            return base.puts(con, k, "screen: the firmware gave a buffer that is not the one asked for\r\n");
+        }
+        if addr < 0x3c000000 || addr + size > 0x3eff0000 {
+            return base.puts(con, k, "screen: the firmware put the buffer where this kernel may not write\r\n");
+        }
+        if paint.fit(w, h, 8, 16, m) != 0 {
+            return base.puts(con, k, "screen: no character fits this display\r\n");
+        }
+        var rows = m[1];
+        while m[0] * rows > 16384 {
+            rows = rows - 1;
+        }
+        k[p + 1] = addr;
+        k[p + 2] = pitch;
+        k[p + 3] = order;
+        k[p + 4] = w;
+        k[p + 5] = h;
+        k[p + 6] = m[2];
+        k[p + 7] = m[3];
+        k[p + 8] = paint.pixel(220, 220, 220, 32, order);
+        k[p + 9] = paint.pixel(8, 12, 40, 32, order);
+        k[p + 10] = size;
+        k[p + 11] = m[0];
+        k[p + 12] = rows;
+        k[p + 13] = 0;
+        k[p + 14] = 0;
+        var c = 0;
+        while c < m[0] * rows {
+            k[len(k) - 24644 + c] = 32;
+            c = c + 1;
+        }
+        // every pixel the background, two at a time
+        let two = k[p + 9] | k[p + 9] << 32;
+        var at = 0;
+        while at + 8 <= pitch * h {
+            mmio_write64(px, addr + at, two);
+            at = at + 8;
+        }
+        k[p] = 2;
+        base.puts(con, k, "screen on: ");
+        base.put_dec(con, k, w);
+        base.puts(con, k, " by ");
+        base.put_dec(con, k, h);
+        base.puts(con, k, ", ");
+        base.put_dec(con, k, m[0]);
+        base.puts(con, k, " by ");
+        base.put_dec(con, k, rows);
+        base.puts(con, k, " characters, colours in order ");
+        base.put_dec(con, k, order);
+        base.puts(con, k, "\r\n");
+    }
+    return 0;
+}
+
+// The shell's loop comes here before every key: the queue is begun the first time; a buffer that was asked for is
+// got; and what the console has said since the last time is drawn. With no screen on, nothing is drawn and the queue
+// keeps the latest 8,192 bytes, which are the first thing a screen turned on later shows.
+pub fn tick[&mc, &mw, &md, &mp, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), fw: &!mw Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), px: &!mp Mmio("0x3c000000..0x3eff0000"), k: &!s [int]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4"), mmio("0x3c000000..0x3eff0000")] int {
+    let e = len(k);
+    let p = e - 8260;
+    if k[e - 1] != mark() {
+        k[e - 2] = 0;
+        k[e - 3] = 0;
+        k[e - 4] = 0;
+        k[p] = 0;
+        k[e - 1] = mark();
+    }
+    if k[p] == 1 {
+        on(con, fw, dma, px, k);
+    }
+    if k[p] != 2 || k[e - 2] == 0 {
+        return 0;
+    }
+    let cols = k[p + 11];
+    let rows = k[p + 12];
+    region r {
+        let t = alloc_slice[r](4, 0);
+        let m = alloc_slice[r](4, 0);
+        let words = alloc_slice[r](8, 0);
+        let font = alloc_slice[r](1536, byte_of(0));
+        let grid = alloc_slice[r](16384, byte_of(32));
+        font_into(font);
+        t[0] = cols;
+        t[1] = rows;
+        t[2] = k[p + 13];
+        t[3] = k[p + 14];
+        var i = 0;
+        while i < cols * rows {
+            grid[i] = byte_of(k[e - 24644 + i]);
+            i = i + 1;
+        }
+        var ups = 0;
+        while k[e - 2] > 0 {
+            let c = k[e - 8196 + k[e - 3]];
+            k[e - 3] = (k[e - 3] + 1) % 8192;
+            k[e - 2] = k[e - 2] - 1;
+            if term.apply(t, c & 255, m) == 0 {
+                if m[0] == 1 {
+                    term.up(grid, cols, rows);
+                    ups = ups + 1;
+                }
+                if m[1] >= 0 && m[1] < cols * rows {
+                    grid[m[1]] = byte_of(m[2]);
+                    if ups == 0 {
+                        cell(px, k, font, words, m[1] % cols, m[1] / cols, m[2]);
+                    }
+                }
+            }
+        }
+        // when the grid went up, every cell is drawn again from the grid: the picture is never read back
+        i = 0;
+        while ups > 0 && i < cols * rows {
+            cell(px, k, font, words, i % cols, i / cols, int_of(grid[i]));
+            i = i + 1;
+        }
+        i = 0;
+        while i < cols * rows {
+            k[e - 24644 + i] = int_of(grid[i]);
+            i = i + 1;
+        }
+        k[p + 13] = t[2];
+        k[p + 14] = t[3];
+    }
+    return 0;
+}
