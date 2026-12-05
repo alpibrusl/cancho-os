@@ -6,7 +6,8 @@
 > (0.0.97; see "A device named, as built"). **A device is used: endpoints opened, and on that Pi 4 a ping answered
 > by every servo of both arms through their own adapters, and a real keyboard's reports read** (0.0.99; see
 > "Endpoints, as built"). **Both arms are read through their adapters by the commands that read an arm** (0.0.100;
-> see "#95, as built" at the end): servos found, positions, the pose, and a motion judged. No key is decoded (PR 170). Nothing that moves a servo exists here.
+> see "#95, as built"): servos found, positions, the pose, and a motion judged. **The positions are the ones a second
+> reader gets** (see "The positions, checked" at the end); the pose is not checked. No key is decoded (PR 170). Nothing that moves a servo exists here.
 > Every fact here says where it came
 > from: **measured** (a run of QEMU 8.2.2 in this session), **read** (a file of QEMU 8.2.2's source, or a
 > file of this repository), or **from memory** (not yet checked against a document). The owner's decisions
@@ -970,3 +971,41 @@ nothing was sent
 - **Nothing moves.** The kernel links no function that builds a packet that writes. `arm check` judges and says
   "nothing was sent".
 - One bus at a time; one board; the card still holds 0.0.92.
+
+## The positions, checked against a second reader (2026-12-05; one Pi 4 with 0.0.100, one Pi 5, both arms)
+
+The question was whether the ticks `servo pos` prints are the servos' or something this kernel's USB path makes of
+them. The arms were left where they lay, with no torque, and read from two machines one after the other.
+
+- **First, the Pi 4**: `usb bus <place>` and `servo pos` for each adapter, twice, three seconds apart.
+- **Then the adapters were moved by hand to a Pi 5** running Linux, and read by `tests/usb/readarm.py`, twice, two
+  seconds apart. That script is on pyserial and shares no code with this kernel or with cancho-robot: it builds
+  the packet, sums it and frames the answer itself. It can build a ping and a read of register 56 and refuses
+  any other instruction.
+
+| servo | adapter at 1.1.2, Pi 4 | the same, Pi 5 | adapter at 1.1.4, Pi 4 | the same, Pi 5 |
+|---|---|---|---|---|
+| 1 | 1929 | 1929 | 1863 | 1863 |
+| 2 | 456 | 456 | 1054 | 1054 |
+| 3 | 3034 | 3034 | 3057 | 3057 |
+| 4 | 1080 | 1080 | 2070 | 2070 |
+| 5 | 2146 | 2146 | 695 | 695 |
+| 6 | 2066 | 2066 | 2052 | 2052 |
+
+Twelve of twelve the same tick, and each machine's two readings the same as each other. The Pi 5 also read the
+first adapter's servos 7 and 8 (1464 and 3182), which `servo pos` does not ask for, and got no answer from 7 and 8
+on the second, as `servo scan` on the Pi 4 had said.
+
+**What this shows.** The position this kernel prints is the one the servo gives: the codec, the adapter's line and
+the xHCI path add and lose nothing for this register.
+
+**What it does not show.**
+
+- **Not at the same moment.** Minutes and a move of two plugs lay between the readings. Arms that do not move give
+  the same tick; a reading that was late or that belonged to another servo's question would not have shown here
+  unless it also changed the number.
+- **One pose of each arm**, so nothing about ticks near 0 or 4095, or a servo that turns.
+- **Not the degrees and not the gripper's place.** `arm pose` still uses the left arm's spans for both adapters.
+  Each arm needs its own table, and then a pose measured another way.
+- The script was tested without hardware for its two packets and its framing, and then against these twelve
+  servos; nothing else.
