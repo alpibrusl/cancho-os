@@ -2,8 +2,8 @@
 
 > **Status: steps 1 to 3 of section 5 built; steps 2 and 3 run on the real left arm (2026-12-05, 0.0.111, section
 > 10): a hold that moved nothing, and the wrist rolled 1.6 degrees and back (too small to see) and then 12 degrees and
-> back, which the owner saw. Step 4, a model moves the arm, is built and runs in QEMU against simulated servos
-> (0.0.112, section 11); not yet on the real arm. Step 5 is not built.** The third of #120's demonstrations
+> back, which the owner saw. Step 4, a model moves the arm, is built: in QEMU against simulated servos, and a scripted
+> model has rolled the real wrist and back (0.0.112, section 11). Step 5 is not built.** The third of #120's demonstrations
 > (epic #105, task #118). The owner said on 2026-12-05 that the servos may now be written to; until that day the rule
 > was that no packet that writes could be made at all. Sections 1 to 7 are the design, written before the code;
 > section 8 is what was built and measured, and where it differs.
@@ -209,4 +209,14 @@ Built in `src/armline.cho`:
   serial adapter (`USBSERVO=sim`) so that the virt machine keeps its network card for the scripted model. The pose,
   a move, one into the tower (refused, nothing written), a far one (slowed, asked again, there), the pose; the same
   plan without `--arm` is five "no such tool". Only registers 40, 41, 42 and 48 of servos 1 to 5 were written.
-- **Not yet:** the real arm, first with the scripted model and the owner at the arm, then a real model.
+- **On the real arm** (2026-12-05, the owner at it): the scripted model, served from the Pi 5, read the pose, rolled
+  the wrist to 22 degrees and back to 9, and was refused 200 (`limit.joint`, joint 5, nothing written); servo 5 ended
+  at tick 2155, where it began. Its last pose read 20.1: "there" had said the goals were written, not that the wrist
+  had arrived, and the model read it on its way.
+- **So "there" is said of where the arm is** (0.0.112, after that run): once the last goals are written, the arm is
+  read until every joint is within 1.5 degrees of the request, for 2 s at most; otherwise the answer is `not there`,
+  with the first joint that was not. The console's `arm step` says the same.
+- **An answer is waited for once more after its time.** Through QEMU's USB adapter a step sometimes missed an answer
+  the simulator had given within 5 ms: the emulator's processor had been paused by a busy machine, and the clock
+  passed 20 ms while it was. `usb_dev.exchange` now gives up only after a look made once the time had passed.
+- **Not yet:** a real model.

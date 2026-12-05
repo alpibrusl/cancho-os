@@ -168,13 +168,13 @@ fn put_num[&o](out: &!o [byte], at: int, v: int) -> [] int {
 }
 
 // What happened, written into `out` from `from` (where it ends), as the program reads it and as the console shows it:
-// `outcome` 1 to 5 as `arm.step_core` says, 6 a pose was read; `detail` the core's rule + 256 * (joint + 1) +
+// `outcome` 1 to 6 as `arm.step_core` says, 8 a pose was read; `detail` the core's rule + 256 * (joint + 1) +
 // 65,536 * cycles, or for a pose the five angles in tenths of a degree (12 bits each, 2,048 added); `failed` the bus's
 // error.
 fn said[&o](outcome: int, detail: int, failed: int, out: &!o [byte], from: int) -> [] int {
     var at = from;
     let joint = detail / 256 % 256 - 1;
-    if outcome == 6 {
+    if outcome == 8 {
         at = put(out, at, "pose");
         var j = 0;
         while j < 5 {
@@ -203,6 +203,10 @@ fn said[&o](outcome: int, detail: int, failed: int, out: &!o [byte], from: int) 
             at = put_num(out, at, joint + 1);
             at = put(out, at, ")");
         }
+    } else if outcome == 6 {
+        at = put(out, at, "not there: the goals were written, and 2 s later joint ");
+        at = put_num(out, at, joint + 1);
+        at = put(out, at, " was more than 1.5 degrees from its goal");
     } else if outcome == 4 {
         at = put(out, at, "joint ");
         at = put_num(out, at, joint + 1);
@@ -260,7 +264,7 @@ pub fn serve[&mwl, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &nt, &n
                             packed = packed | (t + 2048) << j * 12;
                             j = j + 1;
                         }
-                        k[p + 4] = 6;
+                        k[p + 4] = 8;
                         k[p + 5] = packed;
                     }
                 } else {
@@ -293,7 +297,7 @@ pub fn serve[&mwl, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &nt, &n
                     if j > 0 {
                         an = put(asked, an, ",");
                     }
-                    if k[p + 2] == 1 && k[p + 4] == 6 {
+                    if k[p + 2] == 1 && k[p + 4] == 8 {
                         var t = (k[p + 5] >> j * 12 & 4095) - 2048;
                         if t < 0 {
                             an = put(asked, an, "-");
@@ -322,6 +326,9 @@ pub fn serve[&mwl, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &nt, &n
                     cn = put(came, 0, "no-answer:joint");
                     cn = put_num(came, cn, joint);
                 } else if k[p + 4] == 6 {
+                    cn = put(came, 0, "not-there:joint");
+                    cn = put_num(came, cn, joint);
+                } else if k[p + 4] == 8 {
                     cn = put(came, 0, "read");
                 } else {
                     cn = put(came, 0, "not-here");
