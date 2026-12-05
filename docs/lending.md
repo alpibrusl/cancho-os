@@ -174,7 +174,8 @@ all six as recommended ("accepted, build it"). They are kept as they were asked.
 
 ## 11. As built (0.0.108): steps 1 and 2
 
-- **Four words more in a line of `KEYS.TXT`, and in a program's row**: `list:`, `create:`, `replace:`, `rename:`.
+- **Four words more in a line of `KEYS.TXT`** (and in a `program NAME.ELF` line of it): `list:`, `create:`,
+  `replace:`, `rename:`.
   What follows is one name, or ends in `*` and is every name that begins so. Letters are compared without their
   case.
 - **The kernel asks by what is done.** Listing a directory asks `list`. A draft that becomes a file asks `create`
@@ -196,8 +197,9 @@ all six as recommended ("accepted, build it"). They are kept as they were asked.
 - **A refusal does not name the effect.** The record says `refused-write` or `refused-read`, as before.
 - **A pattern with `*` must be inside a directory** (`create:WORK/*`, not `create:W*`), except for `list:`: a
   name at the top that begins so could be one the kernel keeps.
-- **A program's row is held to "may write", not to which.** A row with `create:` lets its program write under
-  that name; whether it is made or written over is asked of the key that runs it, and the console and an owner
-  are not asked. So a row cannot yet hold a program an owner runs to `create` alone.
+- **A program's row has none of the four words.** A row is what the compiler says a program performs
+  (`fs_read`, `fs_write`, a host, a port), and the kernel makes `read:`, `write:`, `net:` and `listen:` of it. So
+  a program an owner runs cannot yet be held to `create` alone; under an agent's key it is held to what the key
+  is lent, which may be.
 - **`put` is still `write:`'s.** A key with `create:PROGRAMS/*` and no `write:` cannot `put` a file.
 - **Four grants a line still** (twelve was decided in docs/principals.md and is not built).
