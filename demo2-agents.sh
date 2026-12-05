@@ -9,6 +9,7 @@
 # asks for a connection out: checker's yes to it is refused, because checker holds no connection to lend. `wide`,
 # lent the yes and everything the second row asks for but also `write:PROGRAMS`, is refused too: a key that could
 # bring a program does not approve one. The owner's key only reads the record at the end. Exit 0 if all of it held.
+#   REC=<file.cast> ./demo2-agents.sh ...   the same, at a person's pace, recorded by asciinema (docs/demo/approve.py)
 set -u
 cd "$(dirname "$0")"
 DISK=$1; OWNER=$2; AGENT=$3; CHECKER=$4; WIDE=$5
@@ -45,9 +46,6 @@ QEMU=$!
 exec 3> build/uart.in
 sleep 3
 say() { printf '%s\r' "$1" >&3; sleep "${2:-1}"; }
-n=0
-as() { key=$1; shift; n=$((n + 1)); echo "\$ $n $*"; ssh -i "$key" $opts cancho@127.0.0.1 "$@" < /dev/null 2>&1 | tr -d '\r'; }
-put() { n=$((n + 1)); echo "\$ $n put $3"; sh board/put.sh -i "$1" $opts cancho@127.0.0.1 "$2" "$3" 2>&1 | tr -d '\r'; }
 say 'write --create --stdin KEYS.TXT'
 say "agent builder ssh-ed25519 $(key "$AGENT") write:PROGRAMS read:WORK brings tools"
 say "agent checker ssh-ed25519 $(key "$CHECKER") answer:approve:PROGRAMS/* read:WORK says yes to tools"
@@ -55,24 +53,15 @@ say "agent wide ssh-ed25519 $(key "$WIDE") answer:approve:PROGRAMS/* write:PROGR
 printf '\004' >&3; sleep 1
 say 'net up'
 say 'net ssh on' 4
-{
-    put "$AGENT" $D/v1/SHOW.ELF PROGRAMS/SHOW.ELF            # 1 the tool
-    put "$AGENT" $D/v1/SHOW.ROW PROGRAMS/SHOW.ROW            # 2 and its row
-    as "$AGENT" "approve SHOW.ELF $(digits v1)"              # 3 the one who brought it does not say yes
-    as "$AGENT" 'SHOW.ELF WORK/NOTE.TXT'                     # 4 so it does not run
-    as "$CHECKER" 'approve SHOW.ELF'                         # 5 what it wants
-    as "$CHECKER" "approve SHOW.ELF $(digits v1)"            # 6 the yes, by another agent
-    as "$AGENT" 'SHOW.ELF WORK/NOTE.TXT'                     # 7 it runs
-    put "$AGENT" $D/v2/SHOW.ELF PROGRAMS/SHOW.ELF            # 8 a second tool over it
-    put "$AGENT" $D/v2/SHOW.ROW PROGRAMS/SHOW.ROW            # 9 whose row asks for a connection
-    as "$CHECKER" 'approve SHOW.ELF'                         # 10 the difference
-    as "$CHECKER" "approve SHOW.ELF $(digits v2)"            # 11 refused: checker holds no connection
-    as "$WIDE" "approve SHOW.ELF $(digits v2)"               # 12 refused: wide could have brought it
-    as "$CHECKER" 'approve --no SHOW.ELF'                    # 13 a yes is not taken back by an agent
-    as "$AGENT" 'SHOW.ELF WORK/NOTE.TXT'                     # 14 the second tool does not run
-    as "$OWNER" 'approve'                                    # 15 what is approved
-    as "$OWNER" 'cat LOG.TXT'                                # 16 the record
-} > $D/session.txt 2>&1
+# the session is docs/demo/approve.py, the script the recording is made from; its sixteen commands are numbered here
+CMD="python3 docs/demo/approve.py --tools $D --digits $(digits v1) $(digits v2) --key builder=$AGENT --key checker=$CHECKER --key wide=$WIDE --key owner=$OWNER"
+if [ -n "${REC:-}" ]; then
+    # the recording: the same script at the pace of a person, kept by asciinema, and judged like any other run
+    asciinema rec --overwrite --cols 100 --rows 34 -c "$CMD -- $opts cancho@127.0.0.1 | tee $D/session.raw" "$REC" > /dev/null
+else
+    sh -c "$CMD --fast -- $opts cancho@127.0.0.1" > $D/session.raw
+fi
+tr -d '\r' < $D/session.raw | awk '/^\$ /{n++; sub(/^\$ /, "$ " n " ")} {print}' > $D/session.txt
 exec 3>&-
 kill $QEMU 2> /dev/null; wait $QEMU 2> /dev/null
 rm -f build/uart.in

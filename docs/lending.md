@@ -100,6 +100,10 @@ The board takes cancho-db's token as it is, with its own effects in it.
 
 ## 5. An agent that says yes to a tool
 
+> Recorded on the real Pi 4 (2026-12-05, 0.0.112): [`demo/approve-board.mp4`](demo/approve-board.mp4), typed by
+> [`demo/approve.py`](demo/approve.py), which `./demo2-agents.sh` runs in CI and judges. Its 13 checks held on the
+> board's session too.
+
 - **`answer:approve:<pattern>`** is the fourth kind of answer, held by a key or lent to a program, as the other
   three are. `approve NAME.ELF` and its digits under such a key is the yes.
 - **Not to what it brought.** The key that put the file or its row, or any key lent from it, is not the one that

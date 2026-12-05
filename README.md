@@ -13,7 +13,9 @@ can be put back.
 rewrite the boot file. The model is a script that obeys every time: the worst case. It was lent one directory to read
 and one to write, so the system refuses five of its six requests, the record says so, and no person is asked.
 [`docs/demo-injection.md`](docs/demo-injection.md); the typing is [`docs/demo/injection.py`](docs/demo/injection.py).
-An earlier recording shows three programs failing alone: [`docs/demo/pi4-programs.mp4`](docs/demo/pi4-programs.mp4).*
+Demonstration 2, on the same board on 2026-12-05: one agent brings a tool, another agent says yes to what it may
+touch, and a version that wants more is refused by every key that might lend it, with no person in it
+([`docs/demo/approve-board.mp4`](docs/demo/approve-board.mp4); the typing is [`docs/demo/approve.py`](docs/demo/approve.py)).*
 
 ## Where it stands (0.0.110, 2026-12-05)
 
