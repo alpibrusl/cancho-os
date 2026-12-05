@@ -1316,6 +1316,21 @@ jobs:
           cat demo2.txt | cut -c1-220
           test "$(grep -c '^ok' demo2.txt)" = 19
           fsck.fat -n demo2.img
+      - name: "a key is lent one thing to do: create, replace, list"
+        # docs/lending.md, sections 3 and 11. Two agents' keys made here: one may make files under WORK/OUT and is
+        # refused when it writes over, edits or renames the one it made; the other may write over one file and list
+        # one directory, and is refused a new file, another file and the bytes of what it may only list. The owner's
+        # key then reads the disk and the record. Then Linux's tools judge the volume.
+        run: |
+          ssh-keygen -q -t ed25519 -N "" -C "adder" -f /tmp/adderkey
+          ssh-keygen -q -t ed25519 -N "" -C "editor" -f /tmp/editorkey
+          for img in fat32 fat16; do
+            cp $img.img e-$img.img
+            ./effects.sh e-$img.img /tmp/sshkey /tmp/adderkey /tmp/editorkey > effects-$img.txt 2>&1 || { cat effects-$img.txt; exit 1; }
+            grep -v "ssh-ed25519" effects-$img.txt | cut -c1-200
+            grep -q "^effects: ok$" effects-$img.txt
+            fsck.fat -n e-$img.img
+          done
       - name: "arm step: a servo is written to only what the safety core approved"
         # docs/demo-arm.md, step 1, against the simulated servos, which take writes since 0.0.107. Every byte the board
         # put on the bus is kept and read by tests/buswrites.py, which shares no code with the kernel: a refused step is

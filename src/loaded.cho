@@ -212,16 +212,16 @@ fn row_may[&hd, &g, &r](h: &!hd [int], row: &g [int], dir: int, name: &r [byte],
         let full = alloc_slice[r](1400, byte_of(0));
         let n = table.pathed(h, dir, name, full);
         if n >= 0 {
-            if want == 0 {
-                yes = keys.covers(row, 1, full[0..n]) || keys.reaches(row, full[0..n]);
-            } else {
-                yes = keys.covers(row, want, full[0..n]);
+            var m = n;
+            if want >= 2 {
+                m = keys.plain_name(full, n);
             }
+            yes = keys.allows(row, want, full[0..m]);
         }
     }
     if !yes {
         // what its row did not let it name is in the record when it leaves (docs/refused.md)
-        table.refuse(h, dir, name, want);
+        table.refuse(h, dir, name, keys.coarse(want));
     }
     return yes;
 }
@@ -426,7 +426,7 @@ pub fn turn[&mwl, &cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &c
                     answer = ksys.size(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0]);
                 } else if op == 12 || op == 15 {
                     answer = ksys.close(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0]);
-                } else if op == 13 && !row_may(h, row, regs[0], "", 1) {
+                } else if op == 13 && !row_may(h, row, regs[0], "", keys.to_list()) {
                     answer = 0 - 13;
                 } else if op == 13 {
                     answer = ksys.list(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0]);

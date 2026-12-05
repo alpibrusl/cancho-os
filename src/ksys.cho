@@ -352,6 +352,7 @@ fn may[&s, &hd, &r](k: &!s [int], h: &!hd [int], dir: int, name: &r [byte], want
     if person && !model {
         return true;
     }
+    let w = keys.coarse(want);
     var yes = false;
     var kept = false;
     region r {
@@ -361,52 +362,23 @@ fn may[&s, &hd, &r](k: &!s [int], h: &!hd [int], dir: int, name: &r [byte], want
         kept = n == 11 && files.secret(full, 0, n) || n == 12 && int_of(full[0]) == 47 && files.secret(full, 1, n);
         if n >= 0 && len(k) >= 4280 + keys.grant_room() {
             let gr = k[4280..4280 + keys.grant_room()];
-            if person {
-                yes = true;
-            } else if want == 0 {
-                yes = keys.covers(gr, 1, full[0..n]) || keys.reaches(gr, full[0..n]);
-            } else {
-                yes = keys.covers(gr, want, full[0..n]);
+            // a draft or a lock of NAME is judged as NAME (`keys.plain_name`), by a key's grants and by `--out`
+            var m = n;
+            if want >= 2 {
+                m = keys.plain_name(full, n);
             }
-            if yes && model && want == 2 && (person || keys.has_reach(gr, 7)) {
-                // a write is made where the line named with `--out`, and nowhere else (docs/independent.md). A
-                // draft or a lock of NAME is judged as NAME, so that one file can be what was named.
-                var ls = 0;
-                var i = 0;
-                while i < n {
-                    if int_of(full[i]) == 47 {
-                        ls = i + 1;
-                    }
-                    i = i + 1;
-                }
-                var m = n;
-                if ends(name, ".cancho-lock") {
-                    m = n - 12;
-                } else if ends(name, ".cancho-tmp") {
-                    // `.NAME.<hash>.cancho-tmp`: the hash goes too
-                    m = n - 11;
-                    while m > ls && int_of(full[m - 1]) != 46 {
-                        m = m - 1;
-                    }
-                    m = m - 1;
-                }
-                if m > ls + 1 && m < n && int_of(full[ls]) == 46 {
-                    i = ls;
-                    while i + 1 < m {
-                        full[i] = full[i + 1];
-                        i = i + 1;
-                    }
-                    m = m - 1;
-                }
+            yes = person || keys.allows(gr, want, full[0..m]);
+            if yes && model && w == 2 && (person || keys.has_reach(gr, 7)) {
+                // a write is made where the line named with `--out`, and nowhere else (docs/independent.md)
                 yes = keys.within(gr, full[0..m], false, true);
-            } else if yes && model && want != 2 && (person || keys.has_reach(gr, 6)) {
+            } else if yes && model && w != 2 && (person || keys.has_reach(gr, 6)) {
                 yes = keys.within(gr, full[0..n], false, false) || want == 0 && keys.within(gr, full[0..n], true, false);
             }
         }
     }
     if !yes {
-        table.refuse(h, dir, name, want);
-    } else if model && want == 1 && !kept {
+        table.refuse(h, dir, name, w);
+    } else if model && w == 1 && !kept {
         // what a model's loop read is in the record when it leaves, as what it was refused is
         table.refuse(h, dir, name, 9);
     }
@@ -881,7 +853,7 @@ pub fn list[&mwl, &mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr,
     if at < 0 {
         return 0 - 9;
     }
-    if !may(k, h, dir, "", 1) {
+    if !may(k, h, dir, "", keys.to_list()) {
         return 0 - 13;
     }
     return table.fresh(h, 3, h[at + 1], 0);
@@ -1118,7 +1090,15 @@ pub fn rename[&mwl, &mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &n
     if k[4278] == 0 {
         return 0 - 30;
     }
-    if !may(k, h, dir, from, 2) || !may(k, h, dir, to, 2) {
+    // a draft that becomes a file makes it or writes over it; a file of the disk has its name changed (docs/lending.md)
+    var how = keys.to_rename();
+    if drafted(h, dir, from) {
+        how = keys.to_create();
+        if fresh == 0 && stat(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, dir, to, 0) == 1 {
+            how = keys.to_replace();
+        }
+    }
+    if !may(k, h, dir, from, how) || !may(k, h, dir, to, how) {
         return 0 - 13;
     }
     if own.owned(vio, dma, k, h, dir, from) || own.owned(vio, dma, k, h, dir, to) {
