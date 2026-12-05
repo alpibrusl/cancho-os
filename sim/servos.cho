@@ -9,8 +9,10 @@ edition 5;
 //     status:       FF FF  id  length  error        parameters...  checksum
 //
 // Servos 1 to 6 exist, as on an SO-101 arm; any other id is silence, which is what a real bus does. A packet
-// with a wrong checksum is dropped without an answer. PING, READ and SYNC READ are answered; nothing else is,
-// so this simulator cannot be told to move.
+// with a wrong checksum is dropped without an answer. PING, READ and SYNC READ are answered. Since 0.0.107 WRITE
+// and SYNC WRITE are taken too (docs/demo-arm.md): torque (register 40) and a goal position (42, two bytes). A
+// servo whose torque is on is at its goal at once, held inside its own range (9 to 12) as a real one holds it;
+// one whose torque is off does not move. What was written elsewhere is taken and kept nowhere.
 //
 // It is a model written from the protocol, not a recording of a servo: it can share a misreading with the
 // driver. What ties it to reality is that its answers must decode with `feetech.decode`, which cancho-robot
@@ -19,8 +21,8 @@ import feetech;
 
 // The register a servo answers a read with. 3-4: model number (777, an STS3215). 5: its id.
 // 56-57: present position, little-endian; here 2048 (the middle of the range) plus 100 for each id.
-fn register(id: int, address: int) -> [] int {
-    let position = 2048 + 100 * id;
+fn register[&s](st: &s [int], id: int, address: int) -> [] int {
+    let position = st[id];
     if address == 3 {
         return 777 % 256;
     }
@@ -50,11 +52,38 @@ fn register(id: int, address: int) -> [] int {
     if address == 57 {
         return position / 256;
     }
+    if address == 40 {
+        return st[8 + id];
+    }
+    return 0;
+}
+
+// One byte written at `address` of servo `id`. `st` is 0..7 where each servo is, 8..15 its torque, 16..23 the low
+// byte of a goal that is being written.
+fn store[&s](st: &!s [int], id: int, address: int, v: int) -> [] int {
+    if address == 40 {
+        st[8 + id] = v % 2;
+    }
+    if address == 42 {
+        st[16 + id] = v;
+    }
+    if address == 43 && st[8 + id] == 1 {
+        var goal = st[16 + id] + v * 256;
+        let low = register(st, id, 9) + register(st, id, 10) * 256;
+        let high = register(st, id, 11) + register(st, id, 12) * 256;
+        if goal < low {
+            goal = low;
+        }
+        if goal > high {
+            goal = high;
+        }
+        st[id] = goal;
+    }
     return 0;
 }
 
 // The status packet of servo `id` carrying `count` registers from `address` (none for a PING).
-fn answer[&i](io: &!i Io, id: int, address: int, count: int) -> [io_write] int {
+fn answer[&i, &s](io: &!i Io, st: &s [int], id: int, address: int, count: int) -> [io_write] int {
     var sum = id + count + 2;
     putchar(io, 255);
     putchar(io, 255);
@@ -63,7 +92,7 @@ fn answer[&i](io: &!i Io, id: int, address: int, count: int) -> [io_write] int {
     putchar(io, 0);
     var k = 0;
     while k < count {
-        let v = register(id, address + k);
+        let v = register(st, id, address + k);
         putchar(io, v);
         sum = sum + v;
         k = k + 1;
@@ -76,20 +105,42 @@ fn exists(id: int) -> [] bool {
 }
 
 // One whole instruction packet, `p[0..n]`, checksum already verified.
-fn serve[&i, &p](io: &!i Io, p: &p [byte], n: int) -> [io_write] int {
+fn serve[&i, &p, &s](io: &!i Io, st: &!s [int], p: &p [byte], n: int) -> [io_write] int {
     let id = int_of(p[2]);
     let instr = int_of(p[4]);
     if instr == feetech.inst_ping() && exists(id) {
-        answer(io, id, 0, 0);
+        answer(io, st, id, 0, 0);
     } else if instr == feetech.inst_read() && exists(id) && n == 8 {
-        answer(io, id, int_of(p[5]), int_of(p[6]));
+        answer(io, st, id, int_of(p[5]), int_of(p[6]));
     } else if instr == feetech.inst_sync_read() && id == feetech.broadcast_id() && n >= 9 {
         var k = 7;
         while k < n - 1 {
             if exists(int_of(p[k])) {
-                answer(io, int_of(p[k]), int_of(p[5]), int_of(p[6]));
+                answer(io, st, int_of(p[k]), int_of(p[5]), int_of(p[6]));
             }
             k = k + 1;
+        }
+    } else if instr == 3 && exists(id) && n >= 8 {
+        // WRITE: an address, then its bytes; the servo says it took them
+        var k = 6;
+        while k < n - 1 {
+            store(st, id, int_of(p[5]) + k - 6, int_of(p[k]));
+            k = k + 1;
+        }
+        answer(io, st, id, 0, 0);
+    } else if instr == 131 && id == feetech.broadcast_id() && n >= 9 && int_of(p[6]) > 0 {
+        // SYNC WRITE: an address, how many bytes each, then a block a servo (its id, its bytes); nobody answers
+        let each = int_of(p[6]);
+        var k = 7;
+        while k + each < n - 1 {
+            if exists(int_of(p[k])) {
+                var b = 0;
+                while b < each {
+                    store(st, int_of(p[k]), int_of(p[5]) + b, int_of(p[k + 1 + b]));
+                    b = b + 1;
+                }
+            }
+            k = k + each + 1;
         }
     }
     // The answer must leave now: the other end is waiting for it.
@@ -106,6 +157,12 @@ fn serve[&i, &p](io: &!i Io, p: &p [byte], n: int) -> [io_write] int {
 fn run[&i](io: &!i Io) -> [io_read, io_write] int {
     region r {
         let p = alloc_slice[r](256, byte_of(0));
+        let st = alloc_slice[r](24, 0);
+        var id = 0;
+        while id < 8 {
+            st[id] = 2048 + 100 * id;
+            id = id + 1;
+        }
         var n = 0;
         var c = getchar(io);
         while c >= 0 {
@@ -118,7 +175,7 @@ fn run[&i](io: &!i Io) -> [io_read, io_write] int {
             }
             if n >= 4 && n == int_of(p[3]) + 4 {
                 if int_of(p[n - 1]) == feetech.checksum(p, 2, n - 1) {
-                    serve(io, p, n);
+                    serve(io, st, p, n);
                 }
                 n = 0;
             }
