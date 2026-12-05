@@ -1,7 +1,7 @@
 # What may be done, lent on, and answered by an agent
 
-> **Status: design, its decisions made (2026-12-05). Steps 1 to 3 of section 8 are built and run in QEMU (0.0.108 and
-> 0.0.109, sections 11 and 12); nothing of them has run on the board. The rest is not built.** Asked for by the owner: agents that approve other
+> **Status: design, its decisions made (2026-12-05). Steps 1 to 3 of section 8 are built (0.0.108 and 0.0.109, sections
+> 11 and 12); step 3 has run on the real Pi 4 (0.0.110, demonstration 2 with no person, 13 checks). The rest is not built.** Asked for by the owner: agents that approve other
 > agents' requests, keys that are temporary and limited as cancho-db's tokens are, and grants that say **what may be
 > done**, not only under which directory. It is #110 (authority passed on narrower) and #59 (one token for the board
 > and the database), and step 7 of docs/principals.md. Sections 1 and 2 are what there is, *read* from this
