@@ -6,8 +6,11 @@ behind QEMU's serial adapter.
     python3 tests/usb/peer.py servo <socket>                    answer as servos 1 to 6, 9 and 10 would (`bad` after it: servo 3 holds a range that is backwards): a ping
                                                                 (ff ff id 02 01 sum) with ff ff id 02 00 sum, a
                                                                 read of the position with 2000 + 10 * id ticks
+    python3 tests/usb/peer.py sim <socket> <simulator> [log]    the simulated servos the second serial port has
+                                                                (build/servos, which take writes) behind the adapter
+                                                                instead, every byte the board sent kept in `log`
 """
-import json, socket, sys, time
+import json, os, socket, sys, time
 
 
 def connect(path):
@@ -75,10 +78,37 @@ def servo(path, bad=False):
                 got = got[1:]
 
 
+def sim(path, program, log):
+    """Bytes from the adapter to the simulator and back, as test.sh's pipes do for the second serial port."""
+    import subprocess, threading
+    s = connect(path)
+    p = subprocess.Popen([program], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
+    kept = open(log, "wb", buffering=0) if log else None
+
+    def back():
+        while True:
+            more = os.read(p.stdout.fileno(), 64)
+            if not more:
+                return
+            s.sendall(more)
+
+    threading.Thread(target=back, daemon=True).start()
+    while True:
+        more = s.recv(64)
+        if not more:
+            p.stdin.close()
+            return
+        if kept:
+            kept.write(more)
+        p.stdin.write(more)
+
+
 if __name__ == "__main__":
     if len(sys.argv) >= 3 and sys.argv[1] == "keys":
         keys(sys.argv[2], sys.argv[3:])
     elif len(sys.argv) >= 3 and sys.argv[1] == "servo":
         servo(sys.argv[2], sys.argv[3:] == ["bad"])
+    elif len(sys.argv) >= 4 and sys.argv[1] == "sim":
+        sim(sys.argv[2], sys.argv[3], sys.argv[4] if len(sys.argv) > 4 else "")
     else:
         sys.exit(__doc__)

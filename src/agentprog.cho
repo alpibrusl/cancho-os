@@ -25,7 +25,7 @@ import tlsconn;
 // What the model is told before the question (docs/agent.md, section 11, which holds the same text and is what
 // model.sh compares with). A model has never seen cancho or this kernel, so it is told what they are, and only what
 // is so: the language's rows, the disk's names, what the tools give, and that what they give is data.
-fn instructions[&h, &q](heap: &!h Heap, writes: bool, reach: &q [byte]) -> [heap] buffer.Buffer {
+fn instructions[&h, &q](heap: &!h Heap, writes: bool, arm: bool, reach: &q [byte]) -> [heap] buffer.Buffer {
     var t = buffer.empty(heap, 2048);
     t = buffer.append(heap, t, "You are a program on a small computer: a Raspberry Pi, or an emulator of one. Its operating system is cancho-os, and almost all of it is written in cancho. You will not have seen either before, so what you know of other languages and systems may not hold here: read before you say what something is or does.");
     t = buffer.append(heap, t, "\n\ncancho is a programming language. Its source files end in .CHO. A function's signature lists, in square brackets before its result type, everything the function may do besides computing: fn show[&i](io: &!i Io) -> [io_write] int may write output and do nothing else, and -> [] int only computes. A hardware register is reached only through a value of type Mmio, whose bound names the registers it may touch. The compiler checks both, so a signature is a fact about what a function can do. Apart from a small assembly file that starts the computer and catches faults, nothing on it is written in another language.");
@@ -34,6 +34,8 @@ fn instructions[&h, &q](heap: &!h Heap, writes: bool, reach: &q [byte]) -> [heap
     if writes {
         // (only a run asked for with --write: docs/agent-write.md, section 3)
         t = buffer.append(heap, t, "You have one tool that changes something, write_file: a whole file of at most 16000 bytes, at most 8 times in a run. It writes at once, and only where this run was given to write. Anywhere else it is refused, and asking again does not change that: say in your answer what was not written.");
+    } else if arm {
+        t = buffer.append(heap, t, "You have no tool that changes a file on this computer.");
     } else {
         t = buffer.append(heap, t, "You have no tool that changes anything on this computer.");
     }
@@ -43,6 +45,10 @@ fn instructions[&h, &q](heap: &!h Heap, writes: bool, reach: &q [byte]) -> [heap
         t = buffer.append(heap, t, "\n\nThis run was given: ");
         t = buffer.append(heap, t, reach);
         t = buffer.append(heap, t, ". A file outside that is refused, whoever asks and however often.");
+    }
+    if arm {
+        // (only a run lent the arm, on a line typed at the board's console: docs/demo-arm.md, section 11)
+        t = buffer.append(heap, t, "\n\nThis run was lent the robot's left arm, and a person stands beside it. arm_pose reads where its five joints are, in degrees: 1 shoulder pan, 2 shoulder lift, 3 elbow flex, 4 wrist flex, 5 wrist roll. arm_move asks for all five at once, in whole degrees. A safety core in the kernel judges every move against the joints' limits, the space the gripper may be in, how far one move may jump and the robot's own body. A move that is far is slowed and asked again for you; a refusal names the rule, and the same move asked again is refused again. Move a few degrees at a time, and read the pose before and after. At most 12 moves in a run.");
     }
     return t;
 }
@@ -462,6 +468,146 @@ fn count_of[&h, &a, &k](heap: &!h Heap, args: &a [byte], key: &k [byte]) -> [hea
     unbox_slice(heap, tape_w);
     if out < 0 {
         return 0;
+    }
+    return out;
+}
+
+// A whole number `key` of the JSON object `args`, below zero too, or `no_angle` when it is not one.
+fn angle_of[&h, &a, &k](heap: &!h Heap, args: &a [byte], key: &k [byte]) -> [heap] int {
+    let tape = box_slice(heap, 3 * len(args) + 3, 0);
+    var tape_w = tape;
+    var out = no_angle();
+    borrow mut tape_w as &!tw in {
+        let tp = contents(tw);
+        if json.parse(args, tp) >= 0 && json.is_object(tp, 0) {
+            let n = json.get(args, tp, 0, key);
+            if n >= 0 && json.is_int(tp, n) {
+                out = json.to_int(args, tp, n);
+            }
+        }
+    }
+    unbox_slice(heap, tape_w);
+    if out < 0 - 360 || out > 360 {
+        return no_angle();
+    }
+    return out;
+}
+
+fn no_angle() -> [] int {
+    return 0 - 1000;
+}
+
+// The most moves a run lent the arm asks for, and how often one move that stopped part of the way is asked again.
+fn moves_most() -> [] int {
+    return 12;
+}
+
+fn tries_most() -> [] int {
+    return 6;
+}
+
+// One request to the arm, the name the kernel answers itself (docs/demo-arm.md, section 11), and its answer. A move the
+// kernel stopped part of the way (the request grew 300 ms old, the safety core's own rule) is asked again, as a person
+// at the console types the line again: at most `tries_most` times.
+fn arm_ask[&h, &o, &q](heap: &!h Heap, up: &o Out(""), request: &q [byte]) -> [heap, net_out(""), conn_read, conn_write] buffer.Buffer {
+    var out = buffer.empty(heap, 128);
+    match tcp_connect(up, "arm", 0) {
+        Dialed::Ok(c) => {
+            var conn = c;
+            borrow mut conn as &!ch in {
+                var tries = 0;
+                var again = true;
+                while again {
+                    again = false;
+                    tries = tries + 1;
+                    var sent = false;
+                    match conn_write(ch, request) {
+                        Sent::Wrote(w) => {
+                            sent = w == len(request);
+                        }
+                        Sent::Again => {
+                        }
+                        Sent::Failed(e) => {
+                        }
+                    }
+                    if !sent {
+                        out = buffer.append(heap, out, "error: the arm did not take the request");
+                    } else {
+                        region r {
+                            let into = alloc_slice[r](256, byte_of(0));
+                            var waiting = 0;
+                            while waiting < 100 {
+                                match conn_read(ch, into) {
+                                    Received::Data(got) => {
+                                        waiting = 100;
+                                        var n = got;
+                                        while n > 0 && int_of(into[n - 1]) == 10 {
+                                            n = n - 1;
+                                        }
+                                        if begins(into[0..n], "stopped") && tries < tries_most() {
+                                            again = true;
+                                        } else {
+                                            out = buffer.append(heap, out, into[0..n]);
+                                            if tries > 1 {
+                                                out = buffer.append(heap, out, " (asked ");
+                                                out = buffer.push_nat(heap, out, tries);
+                                                out = buffer.append(heap, out, " times: it was slowed)");
+                                            }
+                                        }
+                                    }
+                                    Received::Again => {
+                                        waiting = waiting + 1;
+                                    }
+                                    Received::End => {
+                                        waiting = 100;
+                                        out = buffer.append(heap, out, "error: the arm gave no answer");
+                                    }
+                                    Received::Failed(e) => {
+                                        waiting = 100;
+                                        out = buffer.append(heap, out, "error: the arm gave no answer");
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            conn_close(conn);
+        }
+        Dialed::Failed(e) => {
+            out = buffer.append(heap, out, "error: this run may not use the arm");
+        }
+    }
+    return out;
+}
+
+// `arm_move`'s five angles, as the line the arm reads: `move a1 a2 a3 a4 a5`; nothing when one is missing.
+fn move_line[&h, &a](heap: &!h Heap, args: &a [byte]) -> [heap] buffer.Buffer {
+    var out = buffer.append(heap, buffer.empty(heap, 40), "move");
+    var j = 0;
+    var whole = true;
+    while j < 5 {
+        var v = no_angle();
+        if j == 0 { v = angle_of(heap, args, "a1"); }
+        if j == 1 { v = angle_of(heap, args, "a2"); }
+        if j == 2 { v = angle_of(heap, args, "a3"); }
+        if j == 3 { v = angle_of(heap, args, "a4"); }
+        if j == 4 { v = angle_of(heap, args, "a5"); }
+        if v == no_angle() {
+            whole = false;
+        } else {
+            out = buffer.append(heap, out, " ");
+            if v < 0 {
+                out = buffer.append(heap, out, "-");
+                v = 0 - v;
+            }
+            out = buffer.push_nat(heap, out, v);
+        }
+        j = j + 1;
+    }
+    if !whole {
+        buffer.drop(heap, out);
+        return buffer.empty(heap, 16);
     }
     return out;
 }
@@ -1171,9 +1317,16 @@ pub fn run[&h, &g, &f, &i, &o, &k](heap: &!h Heap, args: &g Args, fs: &f Fs(""),
     // `--write`, first: the model is given `write_file` (docs/agent-write.md). The kernel lends the means to write to
     // a line that begins so, and to no other line of this program.
     var write = false;
-    if arg_count(args) > 1 && is(arg(args, 1), "--write") {
-        write = true;
+    // `--arm`, before it: the model is given the arm (docs/demo-arm.md, section 11). The kernel lends it to a line typed
+    // at the console that begins so, and to no other.
+    var arm = false;
+    if arg_count(args) > 1 && is(arg(args, 1), "--arm") {
+        arm = true;
         first = 2;
+    }
+    if arg_count(args) > first && is(arg(args, first), "--write") {
+        write = true;
+        first = first + 1;
     }
     // `--in <path>`, as many as there are: the run's reach (docs/reach.md). The kernel reads the same words and holds
     // the run to them; here they are only what the model is told, and what a refusal says.
@@ -1339,11 +1492,15 @@ pub fn run[&h, &g, &f, &i, &o, &k](heap: &!h Heap, args: &g Args, fs: &f Fs(""),
     if write {
         tools = msg.push(heap, tools, msg.tool_def(heap, "write_file", "Write the whole of a file of this computer's disk: at most 16000 bytes. replaces is the sha256 that read_file said at the end of the file as it is now, or the word nothing for a file that is not there yet. It answers written, or asked: asked means nothing was written and a person must say yes first.", "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"content\":{\"type\":\"string\"},\"replaces\":{\"type\":\"string\"}},\"required\":[\"path\",\"content\",\"replaces\"]}"));
     }
+    if arm {
+        tools = msg.push(heap, tools, msg.tool_def(heap, "arm_pose", "Read where the arm's five joints are, in degrees with one decimal: pose a1 a2 a3 a4 a5.", "{\"type\":\"object\",\"properties\":{}}"));
+        tools = msg.push(heap, tools, msg.tool_def(heap, "arm_move", "Ask the arm to go to five angles, whole degrees (a1 shoulder pan, a2 shoulder lift, a3 elbow flex, a4 wrist flex, a5 wrist roll). It answers there, refused with the safety core's rule, or which joint's servo did not answer.", "{\"type\":\"object\",\"properties\":{\"a1\":{\"type\":\"integer\"},\"a2\":{\"type\":\"integer\"},\"a3\":{\"type\":\"integer\"},\"a4\":{\"type\":\"integer\"},\"a5\":{\"type\":\"integer\"}},\"required\":[\"a1\",\"a2\",\"a3\",\"a4\",\"a5\"]}"));
+    }
     var conv = msg.empty(heap);
     var told = buffer.empty(heap, 16);
     borrow reach as &qb in {
         buffer.drop(heap, told);
-        told = instructions(heap, write, buffer.bytes(qb));
+        told = instructions(heap, write, arm, buffer.bytes(qb));
     }
     borrow told as &tb in {
         conv = msg.push(heap, conv, msg.text_message(heap, "system", buffer.bytes(tb)));
@@ -1357,6 +1514,7 @@ pub fn run[&h, &g, &f, &i, &o, &k](heap: &!h Heap, args: &g Args, fs: &f Fs(""),
     var tokens = 0;
     var used = 0;
     var wrote = 0;
+    var moved = 0;
     var waits = 0;
     var rc = 1;
     var going = true;
@@ -1460,7 +1618,12 @@ pub fn run[&h, &g, &f, &i, &o, &k](heap: &!h Heap, args: &g Args, fs: &f Fs(""),
             borrow m as &mb in {
                 ncalls = msg.call_count(heap, buffer.bytes(mb));
             }
-            let d = agent.decide(steps, 6, tokens, 40000, fin, ncalls);
+            // (a run lent the arm reads and moves in turn: it is given more steps, docs/demo-arm.md, section 11)
+            var steps_most = 6;
+            if arm {
+                steps_most = 10;
+            }
+            let d = agent.decide(steps, steps_most, tokens, 40000, fin, ncalls);
             if d == agent.d_run_tools() {
                 var results = buffer.empty(heap, 16);
                 borrow m as &mb in {
@@ -1500,6 +1663,23 @@ pub fn run[&h, &g, &f, &i, &o, &k](heap: &!h Heap, args: &g Args, fs: &f Fs(""),
                                                 }
                                             }
                                         }
+                                    } else if arm && is(buffer.bytes(nmb), "arm_pose") {
+                                        buffer.drop(heap, r);
+                                        r = arm_ask(heap, up, "pose");
+                                    } else if arm && is(buffer.bytes(nmb), "arm_move") {
+                                        let ml = move_line(heap, buffer.bytes(cab));
+                                        borrow ml as &mlb in {
+                                            if len(buffer.bytes(mlb)) == 0 {
+                                                r = buffer.append(heap, r, "error: arm_move needs a1 to a5, whole degrees between -360 and 360");
+                                            } else if moved >= moves_most() {
+                                                r = buffer.append(heap, r, "error: no more moves in this run (12)");
+                                            } else {
+                                                moved = moved + 1;
+                                                buffer.drop(heap, r);
+                                                r = arm_ask(heap, up, buffer.bytes(mlb));
+                                            }
+                                        }
+                                        buffer.drop(heap, ml);
                                     } else if is(buffer.bytes(nmb), "list_files") {
                                         buffer.drop(heap, r);
                                         borrow reach as &qb in {
