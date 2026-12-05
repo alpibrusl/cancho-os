@@ -1316,6 +1316,35 @@ jobs:
           cat demo2.txt | cut -c1-220
           test "$(grep -c '^ok' demo2.txt)" = 19
           fsck.fat -n demo2.img
+      - name: "arm step: a servo is written to only what the safety core approved"
+        # docs/demo-arm.md, step 1, against the simulated servos, which take writes since 0.0.107. Every byte the board
+        # put on the bus is kept and read by tests/buswrites.py, which shares no code with the kernel: a refused step is
+        # no packet that writes; a made one writes goals and torque to servos 1 to 5 and no other, and the arm is there;
+        # a far one stops when the request is 300 ms old and the same line again goes on, to the end.
+        run: |
+          BUSLOG=step-refused.log SERVOS=1 SETTLE=20 ./test.sh 'arm pose' 'arm check 5 14 33 -41 44' 'arm step 500 0 0 0 0' 'arm step 60 14 33 -41 44' 'servo pos' | tr -d '\r' > step-refused.txt; cat step-refused.txt
+          grep -q "^refused: limit.joint (joint 1)$" step-refused.txt
+          grep -q "^refused: collision.tower$" step-refused.txt
+          test "$(grep -c '^cycles in which goals were written: 0$' step-refused.txt)" = 2
+          grep -q "^servo 1: position 2148$" step-refused.txt
+          python3 tests/buswrites.py step-refused.log | tee step-refused.judged
+          grep -q "^[1-9][0-9]* packets, 0 that write, 0 bytes that are no packet$" step-refused.judged
+          BUSLOG=step-made.log SERVOS=1 SETTLE=60 ./test.sh 'arm step 5 14 33 -41 44' 'servo pos' 'arm step -30 14 33 -41 44' 'arm step -30 14 33 -41 44' 'arm step -30 14 33 -41 44' 'arm step -30 14 33 -41 44' 'arm step -30 14 33 -41 44' 'servo pos' 'echo and the kernel went on' | tr -d '\r' > step-made.txt; cat step-made.txt
+          # the far line is typed five times: it stops at least once (it is more than 300 ms of motion), where it stops is
+          # the emulator's clock's to say, and it ends there
+          test "$(grep -c '^there$' step-made.txt)" -ge 2
+          grep -q "^stopped part of the way: the request was 300 ms old" step-made.txt
+          grep -q "^servo 1: position 2228$" step-made.txt
+          test "$(grep '^servo 1: position ' step-made.txt | tail -1)" = "servo 1: position 1830"
+          test "$(grep -c '^servo 6: position 2648$' step-made.txt)" = 2
+          grep -q "^and the kernel went on$" step-made.txt
+          python3 tests/buswrites.py step-made.log > step-made.judged; tail -1 step-made.judged
+          # only WRITE, only goal (42) and torque (40, on), only servos 1 to 5
+          test "$(awk '$1 != "write" && NF == 4' step-made.judged | wc -l)" = 0
+          test "$(awk '$1 == "write" && ($2 < 1 || $2 > 5 || ($3 != 40 && $3 != 42))' step-made.judged | wc -l)" = 0
+          test "$(awk '$1 == "write" && $3 == 40 && $4 != 1' step-made.judged | wc -l)" = 0
+          test "$(awk '$1 == "write" && $3 == 40' step-made.judged | wc -l)" -ge 15
+          grep -q ", 0 bytes that are no packet$" step-made.judged
       - name: "a model's write: made where it was lent, and nobody asked"
         # docs/agent-write.md, docs/independent.md: tests/model.py follows a plan of calls. Under an agent's key granted
         # the directory the write is made at once, is a line of the record, leaves a version and is undone; a file the
