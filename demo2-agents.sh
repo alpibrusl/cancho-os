@@ -61,7 +61,8 @@ if [ -n "${REC:-}" ]; then
 else
     sh -c "$CMD --fast -- $opts cancho@127.0.0.1" > $D/session.raw
 fi
-tr -d '\r' < $D/session.raw | awk '/^\$ /{n++; sub(/^\$ /, "$ " n " ")} {print}' > $D/session.txt
+# (the colours the recording has are taken out first: what is judged is the text)
+tr -d '\r' < $D/session.raw | sed -e "s/$(printf '\033')\[[0-9;?]*[A-Za-z]//g" | awk '/^\$ /{n++; sub(/^\$ /, "$ " n " ")} {print}' > $D/session.txt
 exec 3>&-
 kill $QEMU 2> /dev/null; wait $QEMU 2> /dev/null
 rm -f build/uart.in
@@ -71,7 +72,7 @@ ok=0
 check() { if [ "$2" = 0 ]; then echo "ok    $1"; else echo "FAIL  $1"; ok=1; fi; }
 has() { sed -n "/^\\$ $1 /,/^\\$ $(($1 + 1)) /p" $D/session.txt | grep -q "$2"; }
 has 1 '^kept: ' && has 2 '^kept: '; check "builder puts a tool and its row in PROGRAMS" $?
-has 3 "^this key is an agent's"; check "builder cannot say yes to what it brought" $?
+has 3 "^this key is not lent the yes"; check "builder cannot say yes to what it brought" $?
 has 4 '"rule":"loaded.not-approved"'; check "the tool does not run before anyone has said yes" $?
 has 5 '^wants: to read files under WORK$'; check "checker is shown what it wants" $?
 has 6 "^approved: SHOW.ELF $(digits v1)$"; check "checker, another agent, says yes" $?
@@ -79,7 +80,7 @@ has 7 '"ok":true,"command":"peek"' && has 7 'the pump is to be checked on Friday
 has 10 '^adds:  a connection to 10.0.0.1:9$'; check "checker is shown the connection the second row adds" $?
 has 11 "^its row wants what this key does not hold" && has 11 'a connection to 10.0.0.1:9'; check "checker's yes to it is refused: it holds no connection to lend" $?
 has 12 "^this key may write that program or its row"; check "a key that could bring a program does not approve one" $?
-has 13 "^this key is an agent's"; check "an agent does not take a yes back" $?
+has 13 "^an agent does not take a yes back"; check "an agent does not take a yes back" $?
 has 14 '"rule":"loaded.not-approved"'; check "the second tool does not run" $?
 [ "$(sed -n '/^\$ 15 /,/^\$ 16 /p' $D/session.txt | grep -c ' SHOW.ELF ')" = 1 ] && sed -n '/^\$ 15 /,/^\$ 16 /p' $D/session.txt | grep -q ' SHOW.ELF read:/WORK$'; check "one yes is kept, to reading under WORK" $?
 mcopy -o -i "$DISK" ::LOG.TXT $D/LOG.TXT 2> /dev/null && python3 tests/checklog.py $D/LOG.TXT > $D/judged.txt 2>&1 && grep -q "^[1-9][0-9]* lines, 0 that do not follow" $D/judged.txt; check "the record's chain is whole (tests/checklog.py)" $?

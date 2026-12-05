@@ -931,6 +931,20 @@ pub fn may_approve[&g, &r](gr: &g [int], line: &r [byte], n: int) -> [] bool {
     return n > 8 && is(line, 0, n, "approve ") && !is(line, 0, n, "approve --no");
 }
 
+// Which `approve` is `line`, for saying why an agent's key may not type it: 2 `approve --no`, 1 another, 0 none.
+pub fn approve_kind[&r](line: &r [byte], n: int) -> [] int {
+    if n > len(line) {
+        return 0;
+    }
+    if is(line, 0, n, "approve --no") {
+        return 2;
+    }
+    if n == 7 && is(line, 0, n, "approve") || is(line, 0, n, "approve ") {
+        return 1;
+    }
+    return 0;
+}
+
 // Does `mine` hold the grant `e` of `gr` (a program's row), so that a key with `mine` may lend it on? A path is
 // held by a grant of the same right or more on it or a directory above it; a pattern by the same pattern, a wider
 // one, or a short word on the directory it is in; a machine, a port, or anything else only by the same word.
