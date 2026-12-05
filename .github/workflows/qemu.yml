@@ -690,16 +690,35 @@ jobs:
           done
           grep -q "^8 came" usb-keys.txt
           # a keyboard is not a serial adapter, and is sent nothing
-          grep -q "^not a serial adapter: no ping is sent to it" usb-keys.txt
+          grep -q "^not a serial adapter: nothing is sent to it" usb-keys.txt
           # a serial adapter (QEMU's, whose maker's protocol puts two bytes of its own before what came): the one ping
           # goes out on its bulk endpoint and what tests/usb/peer.py answers as a servo would comes back on the other.
           # It is not of the CDC class, so it refuses the line's speed: a stall, said, and the next request is heard
-          XHCI=1 USBSERVO=1 MACHINE=virt ./test.sh pci usb 'usb ping 5 1' 'usb ping 5 7' 'usb read 5 1' > usb-ping.txt; cat usb-ping.txt
-          test "$(grep -c "^the line's speed was not set: the device refused it (a stall)" usb-ping.txt)" = 2
+          XHCI=1 USBSERVO=1 MACHINE=virt ./test.sh pci usb 'usb ping 5 1' 'usb ping 5 6' 'usb ping 5 7' 'usb read 5 1' > usb-ping.txt; cat usb-ping.txt
+          test "$(grep -c "^the line's speed was not set: the device refused it (a stall)" usb-ping.txt)" = 3
           grep -q "^sent: ff ff 01 02 01 fb" usb-ping.txt
           grep -q "^came: .*ff ff 01 02 00 fc" usb-ping.txt
-          grep -q "^came: .*ff ff 07 02 00 f6" usb-ping.txt
+          grep -q "^came: .*ff ff 06 02 00 f7" usb-ping.txt
+          grep -q "^came: nothing in 100 ms" usb-ping.txt
           grep -q "^the device has no interrupt endpoint that comes in" usb-ping.txt
+          # the arms' bus over USB (#95, docs/usb.md): a person names the adapter, and the four commands that read an arm
+          # go down it with cancho-robot's codec, calibration and kinematics, unchanged. The far end answers as servos 1 to
+          # 6 do, each at 2000 + 10 * id ticks. Before a bus is named, and after `usb bus off`, the board has none
+          XHCI=1 USBSERVO=1 MACHINE=virt ./test.sh 'servo scan' pci usb 'usb bus 6' 'usb bus 5' 'servo scan' 'servo pos' 'arm pose' 'usb bus off' 'servo pos' > usb-bus.txt; cat usb-bus.txt
+          test "$(grep -c "^this board has no second serial port" usb-bus.txt)" = 2
+          grep -q "^no device is kept at that place" usb-bus.txt
+          grep -q "^the servo bus is this adapter" usb-bus.txt
+          grep -q "^6 servos found" usb-bus.txt
+          grep -q "^servo 7: no answer" usb-bus.txt
+          grep -q "^servo 1: position 2010" usb-bus.txt
+          grep -q "^servo 6: position 2060" usb-bus.txt
+          grep -q "^joint 1: -14241 mdeg" usb-bus.txt
+          grep -q "^gripper at x 255409 y 54927 z 391940 um" usb-bus.txt
+          grep -q "^no USB adapter is the servo bus" usb-bus.txt
+          # a keyboard is not a bus
+          XHCI=1 USBDEV='-device usb-kbd' MACHINE=virt ./test.sh pci usb 'usb bus 5' 'servo scan' > usb-nobus.txt; cat usb-nobus.txt
+          grep -q "^not a serial adapter: nothing is sent to it" usb-nobus.txt
+          grep -q "^this board has no second serial port" usb-nobus.txt
           # a USB keyboard types at the console (usb_kbd.cho, console.cho, docs/keyboard.md 9.7). Off until it is turned
           # on; then keys pressed through QEMU's monitor are the shell's line: `about` and Enter is answered, and a
           # capital comes with shift. The keyboard's own account: 24 reports for the twelve presses, none lost
@@ -714,9 +733,9 @@ jobs:
           XHCI=1 USBDEV='-device usb-kbd' USBKEYS='x=1500' MACHINE=virt ./test.sh pci usb 'usb keyboard on' 'usb keyboard' > usb-rep.txt; cat usb-rep.txt
           grep -Eq "^> x{15,25}usb keyboard$" usb-rep.txt
           # the Pi 3 has no such controller, and its console's wait asks the keyboard nothing
-          ./test.sh 'usb keyboard' about > usb-pi3.txt; cat usb-pi3.txt
-          grep -q "^keyboard: off" usb-pi3.txt
-          grep -q "a kernel written in cancho (Raspberry Pi 3)" usb-pi3.txt
+          ./test.sh 'usb keyboard' about > usb-kbd-pi3.txt; cat usb-kbd-pi3.txt
+          grep -q "^keyboard: off" usb-kbd-pi3.txt
+          grep -q "a kernel written in cancho (Raspberry Pi 3)" usb-kbd-pi3.txt
           # a Pi 3 has no such controller
           ./test.sh usb > usb-pi3.txt; cat usb-pi3.txt
           grep -q "^no xHCI on this board" usb-pi3.txt
@@ -784,9 +803,9 @@ jobs:
         # 256 MB the board's `authority` is the same bytes as this machine's. Typed over SSH: the line is longer than the console's.
         run: |
           rm -rf big && mkdir big
-          cp src/base.cho src/clock.cho src/disk.cho src/fat.cho src/files.cho src/inet.cho src/keys.cho src/ksys.cho src/ledger.cho src/network.cho src/own.cho src/record.cho src/sdcard.cho src/sshd.cho src/table.cho src/timer.cho src/cyw43_link.cho src/sdhost.cho src/sdio.cho src/cyw43_frame.cho /tmp/cancho-ssh/src/*.cho big/
+          cp src/base.cho src/clock.cho src/disk.cho src/fat.cho src/files.cho src/inet.cho src/keys.cho src/ksys.cho src/ledger.cho src/network.cho src/own.cho src/record.cho src/sdcard.cho src/sshd.cho src/table.cho src/kbd_drive.cho src/timer.cho src/cyw43_link.cho src/sdhost.cho src/sdio.cho src/cyw43_frame.cho /tmp/cancho-ssh/src/*.cho big/
           printf 'edition 14;\n\nimport ksys;\n\nfn main(world: World) -> [] int {\n    release(world);\n    return 0;\n}\n' > big/main.cho
-          F="main.cho base.cho clock.cho disk.cho fat.cho files.cho inet.cho keys.cho ksys.cho ledger.cho network.cho own.cho record.cho sdcard.cho sshd.cho table.cho timer.cho cyw43_link.cho sdhost.cho sdio.cho cyw43_frame.cho auth.cho channel.cho cipher.cho kex.cho server.cho sha256.cho slot.cho wire.cho"
+          F="main.cho base.cho clock.cho disk.cho fat.cho files.cho inet.cho keys.cho ksys.cho ledger.cho network.cho own.cho record.cho sdcard.cho sshd.cho table.cho kbd_drive.cho timer.cho cyw43_link.cho sdhost.cho sdio.cho cyw43_frame.cho auth.cho channel.cho cipher.cho kex.cho server.cho sha256.cho slot.cho wire.cho"
           (cd big && /tmp/cancho-out/cancho authority --std $F) > big-want.txt 2>&1
           mkfs.fat -F 32 -s 1 -C big.img 65536 > /dev/null
           mcopy -i big.img big/* ::

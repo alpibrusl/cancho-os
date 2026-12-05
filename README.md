@@ -15,7 +15,7 @@ and one to write, so the system refuses five of its six requests, the record say
 [`docs/demo-injection.md`](docs/demo-injection.md); the typing is [`docs/demo/injection.py`](docs/demo/injection.py).
 An earlier recording shows three programs failing alone: [`docs/demo/pi4-programs.mp4`](docs/demo/pi4-programs.mp4).*
 
-## Where it stands (0.0.99, 2026-12-04)
+## Where it stands (0.0.100, 2026-12-05)
 
 **On a real Raspberry Pi 4** (one board, one card):
 
@@ -28,11 +28,11 @@ An earlier recording shows three programs failing alone: [`docs/demo/pi4-program
 - takes a new kernel over SSH and restarts into it, and has built its own kernel once;
 - runs each program in a block of memory of its own: one that traps or runs out of memory ends alone;
 - runs a model's loop that reads and writes only what its line was lent (the recording above);
-- names what is plugged into its USB sockets, through hubs, and reaches the arms through them: every servo of
-  two real SO-101 arms answers a ping sent down its own USB adapter, a real keyboard's key reports are read, and in
-  QEMU a USB keyboard types at the console after `usb keyboard on` ([`docs/keyboard.md`](docs/keyboard.md); not yet tried on a board)
-  ([`docs/usb.md`](docs/usb.md)). It cannot
-  move them, and positions are still read through a second board.
+- names what is plugged into its USB sockets, through hubs, and reads two real SO-101 arms through their own
+  USB adapters: every servo found, its position, the arm's pose, and a motion judged by the safety core with
+  nothing sent. A real keyboard's key reports are read too, and in QEMU a USB keyboard types at the console
+  after `usb keyboard on` (not yet tried on a board; [`docs/keyboard.md`](docs/keyboard.md),
+  [`docs/usb.md`](docs/usb.md)). It cannot move a servo.
 
 **In QEMU, on every change**, all of that, and:
 
@@ -53,7 +53,7 @@ An earlier recording shows three programs failing alone: [`docs/demo/pi4-program
 properties that can be failed. The injection suite holds fourteen checks of fourteen in QEMU; the comparison with
 another system has not been made.
 
-**Not yet:** moving a servo, budgets for what a key spends, one key lending to another, the arms read over USB, a USB keyboard typing on a real board, a Wi-Fi board that joins again by itself, more than one
+**Not yet:** moving a servo, budgets for what a key spends, one key lending to another, a USB keyboard typing on a real board, a pose checked against another reading of the same arm, a Wi-Fi board that joins again by itself, more than one
 core, a fallback from a kernel that arrives whole and does not
 boot, and the Pi 5, whose code is written and has never run ([`docs/pi5.md`](docs/pi5.md)). The models in the tests
 are scripts. cancho-ssh has been read by nobody but its author: for a network you trust.
@@ -124,7 +124,7 @@ board/put.sh cancho@<address> build/kernel8.img KERNEL8.IMG && ssh cancho@<addre
 The first job is the safety controller of a robot arm, the SO-101 of
 [cancho-robot](https://github.com/alpibrusl/cancho-robot): a machine where the only program that can reach the servo
 bus is the one the kernel hands it to. Today the kernel reads the bus (`servo scan`, `servo pos`), computes the arm's
-pose, and judges a motion without making it (`arm check`). It holds no packet that can move a servo, and will not
+pose, and judges a motion without making it (`arm check`), on the Pi 4 through the arms' USB adapters. It holds no packet that can move a servo, and will not
 until the safety core's side that sends exists.
 
 ## Licence

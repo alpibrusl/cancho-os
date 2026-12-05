@@ -4,8 +4,9 @@ behind QEMU's serial adapter.
 
     python3 tests/usb/peer.py keys <qmp socket> a b shift-c     press and let go each key, through QEMU's monitor
                                                                 (`a=1500` holds it 1,500 ms)
-    python3 tests/usb/peer.py servo <socket>                    answer each ping (ff ff id 02 01 sum) as a servo
-                                                                with no error would (ff ff id 02 00 sum)
+    python3 tests/usb/peer.py servo <socket>                    answer as servos 1 to 6 would: a ping
+                                                                (ff ff id 02 01 sum) with ff ff id 02 00 sum, a
+                                                                read of the position with 2000 + 10 * id ticks
 """
 import json, socket, sys, time
 
@@ -50,8 +51,18 @@ def servo(path):
         while len(got) >= 6:
             if got[0] == 0xff and got[1] == 0xff and got[3] == 2 and got[4] == 1:
                 ident = got[2]
-                s.sendall(bytes([0xff, 0xff, ident, 2, 0, 0xff & ~(ident + 2)]))
+                if ident <= 6:
+                    s.sendall(bytes([0xff, 0xff, ident, 2, 0, 0xff & ~(ident + 2)]))
                 got = got[6:]
+            elif got[0] == 0xff and got[1] == 0xff and got[3] == 4 and got[4] == 2:
+                # READ of two bytes at 56 (the present position): servo `ident` is at 2000 + 10 * ident ticks
+                if len(got) < 8:
+                    break
+                ident, ticks = got[2], 2000 + 10 * got[2]
+                if ident <= 6 and got[5] == 56 and got[6] == 2:
+                    body = [ident, 4, 0, ticks & 255, ticks >> 8]
+                    s.sendall(bytes([0xff, 0xff] + body + [0xff & ~sum(body)]))
+                got = got[8:]
             else:
                 got = got[1:]
 
