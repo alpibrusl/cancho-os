@@ -727,3 +727,37 @@ fn test_no_two_lines_have_the_same_name() -> [] int {
     }
     return 0;
 }
+
+// docs/demo-approve.md, 5.1: an agent's key may `put` where its line grants writing, and nowhere the kernel keeps.
+fn test_an_agent_may_put_where_it_may_write_and_no_name_the_kernel_keeps() -> [] int {
+    region a {
+        let gr = alloc_slice[a](keys.grant_room(), 0);
+        test.assert(keys.grant("write:PROGRAMS", 0, 14, gr));
+        let l = "put PROGRAMS/COUNT.ELF 218456 0000000000000000000000000000000000000000000000000000000000000000";
+        test.assert(keys.may_put(gr, l, len(l)));
+        test.assert(keys.may_put(gr, "put /programs/A.ROW 9 00", 24));
+        // beside it, above it, and what only reads
+        test.assert(!keys.may_put(gr, "put PROGRAMS2/A.ELF 9 00", 24));
+        test.assert(!keys.may_put(gr, "put A.ELF 9 00", 14));
+        test.assert(!keys.may_put(gr, "put WORK/A.TXT 9 00", 19));
+        // not a `put`, no name, and a line longer than its bytes: no, and no trap
+        test.assert(!keys.may_put(gr, "putt PROGRAMS/A 9 00", 20));
+        test.assert(!keys.may_put(gr, "put  9 00", 9));
+        test.assert(!keys.may_put(gr, "put", 3));
+        test.assert(!keys.may_put(gr, "put PROGRAMS/A", 99));
+        // a key granted the whole disk still puts nothing the kernel keeps or the board starts from
+        test.assert(keys.grant("write:/", 0, 7, gr));
+        test.assert(keys.may_put(gr, "put NOTE.TXT 9 00", 17));
+        test.assert(!keys.may_put(gr, "put KEYS.TXT 9 00", 17));
+        test.assert(!keys.may_put(gr, "put keys.txt 9 00", 17));
+        test.assert(!keys.may_put(gr, "put /BOOT.TXT 9 00", 18));
+        test.assert(!keys.may_put(gr, "put KERNEL8.IMG 9 00", 20));
+        test.assert(!keys.may_put(gr, "put APPROVED.TXT 9 00", 21));
+        test.assert(!keys.may_put(gr, "put OLD/00000001.V 9 00", 23));
+        test.assert(!keys.may_put(gr, "put HOSTKEY.BIN 9 00", 20));
+        // and a key with no grant, nothing
+        gr[0] = 0;
+        test.assert(!keys.may_put(gr, l, len(l)));
+    }
+    return 0;
+}

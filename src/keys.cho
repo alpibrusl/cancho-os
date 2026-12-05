@@ -678,6 +678,27 @@ pub fn grants_for[&t, &k, &g](text: &t [byte], n: int, key: &k [byte], gr: &!g [
     return gr[0];
 }
 
+// May a key with the grants `gr` give the line `put <name> <bytes> <sha256>` (docs/demo-approve.md, 5.1)? It may when
+// a `write:` of its line covers the name, and the name is not one the kernel keeps or the board starts from, in the
+// top directory or under `OLD`. It is the `write` tool's reach, with bytes in place of text. Never traps.
+pub fn may_put[&g, &r](gr: &g [int], line: &r [byte], n: int) -> [] bool {
+    if n > len(line) || !is(line, 0, n, "put ") {
+        return false;
+    }
+    var a = 4;
+    while a < n && int_of(line[a]) != 32 {
+        a = a + 1;
+    }
+    var from = 4;
+    while from < a && int_of(line[from]) == 47 {
+        from = from + 1;
+    }
+    if a == from || kept_top(line, from, a) {
+        return false;
+    }
+    return covers(gr, 2, line[from..a]);
+}
+
 // Do the grants `gr` give the right `want` (1 read, 2 write, 5 own) on `path`? One does if it is of that right or more and
 // its path is `path` or a directory above it; `own:` gives reading and writing too, and only it gives 5. Letters are compared without their case, as FAT compares names; a `/`
 // at either end of `path` is passed over.
