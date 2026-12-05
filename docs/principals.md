@@ -1,9 +1,9 @@
 # Who is on the machine, and where their things are
 
-> **Status: design only (2026-12-05). Nothing here is built.** Asked for by the owner the day a keyboard and a
+> **Status: design, its decisions made (2026-12-05). Nothing here is built.** Asked for by the owner the day a keyboard and a
 > monitor were first used on the Pi 4: "should we also consider a directory hierarchy and users (agents mostly and
 > maybe a human admin)?" Sections 1 and 2 are what there is, *read* from this repository. Section 3 is the
-> principle, 4 the proposal, 5 what it breaks, 6 an order, 7 what the owner decides, 8 what is left out.
+> principle, 4 the proposal, 5 what it breaks, 6 an order, 7 what the owner decided, 8 what is left out.
 
 ## 1. What there is
 
@@ -137,7 +137,7 @@ This is step F of docs/independent.md (#110), and this design only fixes its sha
 
 - **Every path the suites know.** `KEYS.TXT`, `BOOT.TXT`, `LOG.TXT`, `OLD/...` appear in most of the test scripts
   and in `tests/checklog.py`. Moving them is one change with all of them, or it is done by reading both places
-  for a time (section 7, decision 2).
+  for a time, which is what was decided (section 7, decision 2).
 - **Cards that exist.** One real card holds 0.0.92 with its files at the top. A kernel that looks only in `SYS`
   finds no keys there and lets nobody in over SSH.
 - **The record's lines** gain a name. Its fields are what other tools read (CLAUDE.md): the name goes in a new
@@ -159,19 +159,20 @@ Each step is useful alone and none needs the next.
 7. **Lending down** (#110).
 8. **The console's two ways in told apart.**
 
-## 7. For the owner to decide
+## 7. What the owner decided
 
-1. **Is a name wanted at all**, or is a key's digits enough and the words after the grants stay "for people"?
-   Recommended: a name. Ten agents cannot be told apart by digits.
-2. **Does `SYS` happen, and how**: at once with every test changed, or both places read for one version and the
-   old one refused after. Recommended: both for one version; a card in the field is otherwise locked out.
-3. **Does an owner hold every `use:`** without a word, as it holds every path today? Recommended: yes for
-   `usb`, `screen`, `net-join` and `servo-read`; **no for `servo-write`**, which only its one program should hold.
-4. **May an agent be lent `use:usb`**: a reset of the controller takes the keyboard and the bus from everybody.
-   Recommended: yes, it is a grant like another, and the record says who.
-5. **Whether a reader's role is still needed** once an agent with only `read:` grants exists. Recommended: keep
-   it; it reads everything, which no grant says today.
-6. **How many grants a line may hold.** Recommended: twelve.
+The six questions of this design were put to the owner on 2026-12-05, each with a recommendation, and the
+answer was yes to all six as recommended.
+
+1. **A principal has a name.** Ten agents cannot be told apart by digits.
+2. **`SYS` happens, with both places read for one version** and the old one refused after; a card in the field
+   is otherwise locked out.
+3. **An owner holds `use:usb`, `use:screen`, `use:net-join` and `use:servo-read` without a word**, as it holds
+   every path today. **It does not hold `use:servo-write`**, which only its one program holds.
+4. **An agent may be lent `use:usb`**, though a reset of the controller takes the keyboard and the bus from
+   everybody: it is a grant like another, and the record says who.
+5. **The reader's role stays**: it reads everything, which no grant says today.
+6. **A line holds twelve grants.**
 
 ## 8. Not in this design
 
