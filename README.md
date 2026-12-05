@@ -15,7 +15,7 @@ and one to write, so the system refuses five of its six requests, the record say
 [`docs/demo-injection.md`](docs/demo-injection.md); the typing is [`docs/demo/injection.py`](docs/demo/injection.py).
 An earlier recording shows three programs failing alone: [`docs/demo/pi4-programs.mp4`](docs/demo/pi4-programs.mp4).*
 
-## Where it stands (0.0.106, 2026-12-05)
+## Where it stands (0.0.107, 2026-12-05)
 
 **On a real Raspberry Pi 4** (one board, one card):
 
@@ -26,6 +26,10 @@ An earlier recording shows three programs failing alone: [`docs/demo/pi4-program
   not kept here ([`docs/wifi.md`](docs/wifi.md));
 - keeps files with their versions and a record of every change, each line chained to the one before;
 - takes a new kernel over SSH and restarts into it, and has built its own kernel once;
+- speaks the post-quantum hybrids, seen in one session: SSH's `mlkem768x25519-sha256` with OpenSSH 10, and TLS from
+  a program with X25519MLKEM768 (beside X25519), to a server that has no other group and to `www.cloudflare.com`;
+  a handshake took a median 82 ms against 46 with X25519 alone ([`docs/tls.md`](docs/tls.md), "The hybrid group").
+  The login's signatures are Ed25519 still;
 - runs each program in a block of memory of its own: one that traps or runs out of memory ends alone;
 - runs a model's loop that reads and writes only what its line was lent (the recording above);
 - names what is plugged into its USB sockets, through hubs, and reads two real SO-101 arms through their own
@@ -48,12 +52,9 @@ An earlier recording shows three programs failing alone: [`docs/demo/pi4-program
 - **an answer that is lent**: what still has to be asked (a version given up for good, another key's line put
   back) is answered by a key or by a program a person approved, and then runs at once. In the suite, five asks of
   twelve needed no person;
-- **SSH's key exchange with ML-KEM** (`mlkem768x25519-sha256`, what OpenSSH 10 prefers): a session kept today is not
-  opened by a later quantum computer. The login's signatures are Ed25519 still;
 - **program files** (`NAME.ELF`) kept apart by the processor and lent only what a row a person approved says;
 - **programs that stay** beside the shell, and programs that serve connections;
-- **TLS from a program**, with cancho's own client; a real model has been asked through it. It offers the
-  post-quantum hybrid group (X25519MLKEM768) beside X25519, and takes whichever the server does (the hybrid: QEMU only);
+- **TLS from a program**, with cancho's own client; a real model has been asked through it;
 - **seven tools** of [cancho-tools](https://github.com/alpibrusl/cancho-tools) and cancho's own `check`,
   `authority` and `build`, built in and answering the same bytes as on another machine.
 
