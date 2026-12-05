@@ -625,7 +625,7 @@ judge its length some other way (HTTP's own), which `fetch` does not.
 Not shown on the board: a request that carries anything (a `POST`, a key), which `fetch` cannot make; the record's
 lines for these connections, which were not read; a date told wrong; more than this one session.
 
-### The hybrid group (0.0.105, in QEMU)
+### The hybrid group (0.0.105 in QEMU; on the real Pi 4 on 2026-12-05)
 
 cancho's client has the post-quantum hybrid group X25519MLKEM768 (cancho `docs/mlkem.md`, `docs/tls-parity.md`
 section 7): ML-KEM-768 with X25519, so that a connection kept today is not opened by a later quantum computer that
@@ -653,12 +653,38 @@ backends).
   ClientHello (1,470 bytes: it no longer fits one TCP segment) and answer with X25519 where their OpenSSL has no
   ML-KEM.
 
-**Not shown.** No real board has run it: this is QEMU only, and the Pi 4's handshake time with the hybrid is not
-known (the four handshakes `tls.sh` times were 47, 15, 15 and 16 ms before and 52, 18, 18 and 24 ms after, as QEMU's
-clock counted them on one run each, which says little). No public host, and not the real model's machine, has been
-asked with it. OpenSSL 3.5's own server has not answered the board with the hybrid (the runner's is 3.0). A middlebox
-that mishandles a ClientHello of two segments would fail every `fetch`, and there is no way to turn the group off
-short of a build.
+**On the real Pi 4** (2026-12-05, one board, one session, 0.0.106 built by cancho's own backend, the same image that
+had passed `./tls.sh` in QEMU first, sent over the console with `board/send.py` and run from memory). The board's
+Ethernet goes to a second machine that passes its packets on to the home network, where a Mac ran the servers. The
+roots were made as `tls.sh` makes them (`tests/tls/pki.py`, for the Mac's address) and written to `ROOTS/CA.PEM` with
+`write --create --stdin` over SSH, its SHA-256 on the card the host's. The date was set with `net time` from a public
+time server. Every line was typed over SSH under the owner's key.
+
+- `tests/tls/hybrid.go` (Go 1.27.4), listening on the network (`hybrid.go <port> <cert> <key> 0.0.0.0`), with
+  X25519MLKEM768 as its only group: `fetch https://<the Mac>:<port>/x --roots ROOTS/CA.PEM` printed the chain line and
+  the server's page, `agreed on X25519MLKEM768, the only group this server has`, eleven times of eleven.
+- The bytes of every connection, each way, were kept on the Mac by `tests/tls/relay.py`, between the board and the
+  server (it passes the bytes on and writes them down; `tcpdump` needs a password on that Mac, which was not given
+  during the run), and parsed as TLS records by `tests/tls/hellos.py`: all eleven ClientHellos list 0x11EC first and carry its
+  1,216-byte share and X25519's 32 (the handshake message is 1,440 bytes: the URL was an address, so no server
+  name), and all eleven ServerHellos answer with 1,120 bytes of 0x11EC. `tls.sh`'s two byte checks hold on the same
+  bytes. The judge is those bytes and the page, not what the board printed.
+- The handshake, as the board's clock counted it, ten fetches in a row: **78, 78, 79, 81, 82, 83, 84, 95, 137 and
+  322 ms** (median 82). Against the same program held to X25519 (`hybrid.go ... 0.0.0.0 x25519`; the board's
+  ClientHello the same, the server's share X25519's 32 bytes), ten in a row: **41, 42, 43, 43, 44, 48, 50, 65, 273
+  and 273 ms** (median 46). So the hybrid cost about 35 ms a handshake here, on a path through a second machine
+  and Wi-Fi; the slow ones of each set are that path, as far as can be told from ten.
+- **A public host:** `fetch https://www.cloudflare.com/cdn-cgi/trace --roots ROOTS.PEM` (`GTS Root R4`, Google's own
+  file to the byte), three times: the chain line (handshake 148, 150 and 136 ms), then Cloudflare's own report of
+  the connection, `tls=TLSv1.3` and `kex=X25519MLKEM768`. Those frames were not captured (they leave through the
+  second machine, not the Mac): there the judge is the server's word, not a capture.
+
+**Not shown.** More than one board or one session. The real model's machine with the hybrid. OpenSSL 3.5's own
+server answering the board with the hybrid (the runner's is 3.0). A capture by `tcpdump` of the frames on the board's
+own wire: the bytes above are the TCP streams as the Mac received them. A middlebox that mishandles a ClientHello
+of two segments would still fail every `fetch`, and there is still no way to turn the group off short of a build.
+The record's line of a connection does not say which group was agreed. QEMU's times were 47, 15, 15 and 16 ms before
+the group and 52, 18, 18 and 24 ms after (measured in QEMU, one run each).
 
 ## What it needs of the tasks before it
 
@@ -686,6 +712,8 @@ short of a build.
 | `client.cho` | a client for the machine it is built on: `client <address> <port> <name> <roots.pem> <seconds> <times> <path> [quiet]` |
 | `soften.py` | the copy of the library that never asks the processor |
 | `reach.py` | what a module reaches from `main` |
+| `relay.py` | `relay.py <port> <to port> <dir>`: passes connections on to this machine's port and keeps each one's bytes both ways |
+| `hellos.py` | `hellos.py <client bytes> <server bytes>`: the key shares of a ClientHello and a ServerHello, and `tls.sh`'s two hybrid checks |
 | `certs.sh` | a root and four certificates, with OpenSSL |
 | `measure.sh` | all of the above, run: `CANCHO=... CANCHO_SRC=<a checkout of cancho> sh tests/tls/measure.sh` |
 
