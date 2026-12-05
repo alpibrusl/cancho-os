@@ -173,3 +173,32 @@ The left arm (adapter 1.1.2, with the tower's servos), folded at rest and turned
 - **The other joints were asked for whole degrees** (`0 -102 96 -94`, where they were 0.2, -101.9, 95.8, -94.2): the
   goals moved them by under 4 ticks, and none of them turned.
 - Not shown: the record's line for a step (section 9); a model's tool (step 4); the recording (step 5).
+
+## 11. A model moves the arm: step 4 (design, 2026-12-05, 0.0.112)
+
+The model's loop (`agent`, docs/agent.md) is a program, and a program reaches the kernel only by cancho's system
+calls: files, connections, the clock, its input and output. There is no call for the arm. The owner chose (2026-12-05)
+**a name the kernel answers**, over a new call in cancho's system (a change to the compiler first, its own review):
+
+- **`arm` is a connection the kernel answers itself.** A program dials the name `arm` (port 0); no packet leaves the
+  board. It sends one request and receives one answer:
+
+  | sent | answered |
+  |---|---|
+  | `pose` | `pose a1 a2 a3 a4 a5`: the five joints, in degrees with one decimal, read from the servos |
+  | `move a1 a2 a3 a4 a5` (whole degrees) | `there`, `stopped part of the way` (the request grew 300 ms old), `refused: <rule>`, or which joint's servo did not answer: what `arm step` says at the console |
+
+- **It is `arm step` and nothing more.** The request goes through the same function the console's line does: read the
+  arm, ask `safety.approve`, write the goals it wrote, to servos 1 to 5, with the same low acceleration and torque
+  limit. A program cannot name a register, a servo or a packet.
+- **Lent by the line, at the console only.** `agent --arm ...` lends the run the arm, as `--in` and `--out` lend
+  paths (a grant on the run's entry). A line typed over SSH cannot lend it: the arm is the console's (docs/principals.md,
+  section 1), until `use:servo-write` is built. A program not lent it that dials `arm` is refused (`arm.not-lent`).
+- **Served by the shell's loop.** The call that receives the answer waits; the loop, which holds the servo bus, does the
+  step before it enters the program again. So the system calls are not given the USB controller.
+- **Recorded.** Every request is a line of the record: `arm-move` with the five numbers and what the core said.
+- **The model is given two tools** when its run is lent the arm: `arm_pose` and `arm_move`, and is told that a safety
+  core judges every move, that a far one is slowed and must be asked again, and that a refusal names its rule. At most
+  12 moves in a run.
+- **First a scripted model** (as in demonstrations 1 and 2), in QEMU against the simulated servos and on the real arm;
+  then a real model.
