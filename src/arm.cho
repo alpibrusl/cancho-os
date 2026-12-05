@@ -406,8 +406,8 @@ pub fn arm_step[&mwl, &mxh, &f, &mc, &mu, &s, &l, &nv, &nd, &nn, &na, &nb, &nw, 
         let scale = alloc_slice[r](1, 0.0);
         let joint = alloc_slice[r](1, 0);
         let other = alloc_slice[r](0, 0.0);
-        // the left arm's mount on the robot (cancho-robot tests/safety_driver.cho)
-        let mount = safety.Mount { x: -0.135, y: 0.133, z: 0.76, yaw_deg: 0.0 };
+        // the left arm's mount, as measured (as in `arm check`: what a check approves, a step does)
+        let mount = safety.Mount { x: -0.135, y: 0.123, z: 0.76, yaw_deg: 0.0 };
         let began = base.now_us(cpu);
         var cycles = 0;
         var rule = 0;
