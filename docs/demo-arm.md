@@ -1,7 +1,8 @@
 # Demonstration 3: any model moves the arm
 
 > **Status: steps 1 to 3 of section 5 built; steps 2 and 3 run on the real left arm (2026-12-05, 0.0.111, section
-> 10): a hold that moved nothing, and the wrist rolled about 2 degrees and back. Steps 4 and 5 are not built.** The third of #120's demonstrations
+> 10): a hold that moved nothing, and the wrist rolled 1.6 degrees and back (too small to see) and then 12 degrees and
+> back, which the owner saw. Steps 4 and 5 are not built.** The third of #120's demonstrations
 > (epic #105, task #118). The owner said on 2026-12-05 that the servos may now be written to; until that day the rule
 > was that no packet that writes could be made at all. Sections 1 to 7 are the design, written before the code;
 > section 8 is what was built and measured, and where it differs.
@@ -159,8 +160,13 @@ The left arm (adapter 1.1.2, with the tower's servos), folded at rest and turned
 | `arm step 0 -102 96 -94 11` | approved; one cycle | 2147 to **2165** (goal 2173) | not a tick |
 | `arm step 0 -102 96 -94 9` | approved; one cycle | 2165 to **2155** (goal 2150) | not a tick |
 | `arm rest` | | 2155: it stayed | not a tick |
+| `arm step 0 -102 96 -94 22` (13 degrees; 20 in one line is `ik.jump`, the core's 15 degree bound) | approved; one cycle | 2155 to **2289** (goal 2298) | not a tick |
+| `arm step 0 -102 96 -94 9` | approved; one cycle | 2289 to **2155** (goal 2150) | not a tick |
+| `arm rest` | | 2155 | not a tick |
 
-- **The first motion of a real servo by this kernel**: +18 ticks (about 1.6 degrees) and back to within 5 ticks.
+- **The first motion of a real servo by this kernel**: +18 ticks (about 1.6 degrees) and back to within 5 ticks,
+  which the encoder saw and the owner did not: about a millimetre at the gripper. Then +134 ticks (about 12
+  degrees) and back to the same tick, which the owner saw.
 - **It stops short of the goal** by 5 to 8 ticks. A guess: at 30 % torque the servo's own deadband, or the
   friction of a joint at rest, is more than what is left; not measured. The core judged the goal; what the motor
   did is the motor's.

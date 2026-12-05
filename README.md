@@ -39,8 +39,8 @@ An earlier recording shows three programs failing alone: [`docs/demo/pi4-program
   USB adapters: every servo found, its position, the arm's pose, and a motion judged by the safety core with
   nothing sent; the positions are the ones a second machine reads. A keyboard's key reports are read too
   ([`docs/usb.md`](docs/usb.md));
-- has moved a real servo once, by what the safety core approved: the left arm's wrist rolled about 2 degrees and
-  back at a 30 % torque limit, with every other servo still to the tick ([`docs/demo-arm.md`](docs/demo-arm.md));
+- has moved a real servo, by what the safety core approved: the left arm's wrist rolled about 12 degrees and
+  back to the same tick, at a 30 % torque limit, with every other servo still ([`docs/demo-arm.md`](docs/demo-arm.md));
 - shows what the console says on a monitor (`screen on`), on a 1024 by 600 panel
   ([`docs/screen.md`](docs/screen.md)). `BOOT.TXT` can turn it on at the start, with the USB devices and the
   servo bus ([`docs/boot.md`](docs/boot.md)): that is run in QEMU only.
