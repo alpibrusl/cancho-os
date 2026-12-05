@@ -7,7 +7,9 @@
 > by every servo of both arms through their own adapters, and a real keyboard's reports read** (0.0.99; see
 > "Endpoints, as built"). **Both arms are read through their adapters by the commands that read an arm** (0.0.100;
 > see "#95, as built"): servos found, positions, the pose, and a motion judged. **The positions are the ones a second
-> reader gets** (see "The positions, checked" at the end); the pose is not checked. No key is decoded (PR 170). Nothing that moves a servo exists here.
+> reader gets** (see "The positions, checked"); the pose is not checked. **The scan reaches the wheels** (0.0.102, QEMU only;
+> see "The whole robot on its two buses"). **Each arm's ranges are read from its own servos** (0.0.103, QEMU only; see
+> "An arm brings its own ranges" at the end). No key is decoded (PR 170). Nothing that moves a servo exists here.
 > Every fact here says where it came
 > from: **measured** (a run of QEMU 8.2.2 in this session), **read** (a file of QEMU 8.2.2's source, or a
 > file of this repository), or **from memory** (not yet checked against a document). The owner's decisions
@@ -1009,3 +1011,100 @@ the xHCI path add and lose nothing for this register.
   Each arm needs its own table, and then a pose measured another way.
 - The script was tested without hardware for its two packets and its framing, and then against these twelve
   servos; nothing else.
+
+## The whole robot on its two buses (2026-12-05; designed, then built as 0.0.102, QEMU only)
+
+### What the second reader found
+
+The same day, the same script's packets asked ids 1 to 20 on each adapter from the Pi 5 for the model (register
+3), the mode (33), the position (56) and the speed (58). Reads only.
+
+| adapter | ids that answer | mode | what they are |
+|---|---|---|---|
+| the one at 1.1.2 on the Pi 4 | 1 to 6 | 0, goes to a place | the **left** arm: its owner moved it and these six changed |
+| | 7 and 8 | 0 | the tower's two |
+| the one at 1.1.4 | 1 to 6 | 0 | the right arm |
+| | 9 and 10 | 1, turns at a speed | the two wheels; torque off, the speed asked for 0 |
+
+All eighteen are model 777. `servo scan` stopped at id 8, so this kernel had never seen a wheel; `servo pos`
+stopped at 6, so it had never read the tower's two.
+
+### The design
+
+- **`servo scan` asks ids 1 to 12.** For each one present it reads the mode, one byte at register 33, and says
+  `present, a wheel` when it is 1. A servo whose mode is 0, or that does not answer that read, is `present` as
+  before. The mode is the servo's own word: nothing in the kernel says which id is a wheel.
+- **`servo pos` asks 1 to 12.** 1 to 6 are an arm and are printed whether they answer or not, as before; 7 to 12
+  are printed only when they answer.
+- **Nothing else changes.** `arm pose` and `arm check` read 1 to 6. No new packet: a ping and a read are what
+  `feetech.cho` has, and `board/busbridge.py` already passes both. Twelve and not 253, because each id that is
+  silent costs its 20 ms and the bridge's.
+- **A wheel has no pose.** Its position is a place in a turn, not an angle of the robot; what is useful of a wheel
+  (its speed, and that it stops) belongs with the safety core's side that sends, which does not exist.
+
+### As built
+
+`servo_scan` and `servo_pos` became one function of `src/kernel.cho`, `servo_list`, which left the file at 1,984
+lines. In QEMU, both backends: `tests/usb/peer.py` now answers as 1 to 6 and as two wheels at 9 and 10. The scan
+says `8 servos found`, `servo 9: present, a wheel`, and `servo pos` adds `servo 9: position 2090` and
+`servo 10: position 2100`; 7, 8, 11 and 12 are `no answer` in the scan and absent from the positions. The second
+serial port's six simulated servos and the bridge's six made-up ones give what they gave, with four more
+`no answer` lines.
+
+**Not done.** Not run on the board: the adapters were on the Pi 5 when this was built. The speed of a wheel is
+not read. Which adapter is which arm is known to a person and to this page, not to the kernel: `arm pose` still
+uses the left arm's spans for both.
+
+## An arm brings its own ranges (2026-12-05; designed, then built as 0.0.103, QEMU only)
+
+### What was found
+
+`arm pose` turns ticks into degrees with the middle of each joint's range, and `arm check` takes the ends of the
+ranges as the joints' limits. The ranges were a table in `src/kernel.cho`, copied from cancho-robot's
+`tests/fixtures/calibration/xle_left.json`, and used for whichever adapter was the bus.
+
+The second reader asked both arms for registers 9 to 12, where a calibration leaves the lowest and highest tick
+a servo may go to. Reads only.
+
+| joint | the adapter with the tower's two | the adapter with the wheels | the kernel's table |
+|---|---|---|---|
+| 1 | 771 to 3065 | 884 to 3460 | 884 to 3460 |
+| 2 | 428 to 2752 | 1056 to 3116 | 1056 to 3116 |
+| 3 | 836 to 3053 | 885 to 3057 | 885 to 3057 |
+| 4 | 896 to 3206 | 2060 to 3773 | 2060 to 3773 |
+| 5 | 448 to 3648 | 0 to 4095 | 0 to 4095 |
+
+So the table was one arm's, number for number, and that arm is the one on the wheels' adapter. Its owner moved
+the other arm as "the left". Either the file's name or the word is the other way round; this page does not say
+which. What it shows is that every pose printed for the adapter at 1.1.2 used the other arm's ranges.
+
+### The design
+
+- **`read_joints` asks each servo for its range before its position**: one read of four bytes at register 9, then
+  the two bytes at 56 as before. The degrees are computed from that servo's own range. Ten exchanges for a pose
+  where there were five.
+- **`arm pose` says the range beside each angle**, so what was believed can be read off the console.
+- **`arm check` takes its limits from the same ranges**, as it took them from the table.
+- **A range that is empty, backwards or past tick 4095 is refused**: the joint is named, and no pose and no
+  verdict is computed. A range that is wrong and plausible is believed: the kernel cannot tell.
+- **The table leaves the kernel.** Nothing in it knows which arm an adapter is.
+- No new packet: a read. `board/busbridge.py` passes it as it is.
+
+**What this decides and what it leaves.** For a pose that is only printed, the servo's word is enough. Whether
+limits that guard a motion may come from a register that anything able to write the bus could change is a
+question for the safety core's side that sends, in cancho-robot, and is not answered here. Nothing moves today.
+`arm check` still uses one mount, the one the table's arm has in cancho-robot's tests, for both adapters.
+
+### As built
+
+`span_min` and `span_max` are gone and `arm_pose` goes through `read_joints`, as `arm_check` did:
+`src/kernel.cho` is at 1,964 lines. The three far ends the tests have (`sim/servos.cho` on the second serial
+port, `board/busbridge.py --fake`, `tests/usb/peer.py`) now hold the old table's numbers in registers 9 to 12, so
+every pose and every verdict CI compares is the number it was: the sixteen lines `build/expect` computes on the
+host, the pose over the bridge, `joint 1: -14241 mdeg` and the gripper's place over USB. New in CI: the range
+said beside the angle, and `USBSERVO=bad`, a far end whose servo 3 holds 3057 to 885: joints 1 and 2 are said,
+`joint 3: the range the servo holds is not usable`, and nothing after it, for `arm pose` and for `arm check`.
+
+**Not done.** Not run on the board. A real arm's pose is still not measured another way. The gripper, servo 6,
+is not part of a pose and its range is not read. How long ten exchanges take was not timed.
+

@@ -25,6 +25,7 @@
 #   XHCI=1 USBSERVO=1 MACHINE=virt ./test.sh pci usb 'usb ping 5 1'
 #                                        a serial adapter on the controller, and behind it something that answers
 #                                        a ping as a servo does (tests/usb/peer.py)
+#   XHCI=1 USBSERVO=bad MACHINE=virt ... the same, and servo 3 holds a range that is backwards
 #   PCAP=file MACHINE=virt ... ./test.sh ...   every frame of the virt machine's card kept in `file` (QEMU's filter-dump)
 #   SERVOS=1 ./test.sh 'servo scan'      with six simulated servos on the board's second serial
 #                                        port (build/servos, from sim/servos.cho: see build.sh)
@@ -65,7 +66,7 @@ qemu-system-aarch64 -M $MACHINE -kernel $KERNEL -serial stdio $BUS ${SD:+-drive 
 QEMU=$!
 exec 3> build/uart.in
 PEER=
-if [ -n "${USBSERVO:-}" ]; then python3 tests/usb/peer.py servo build/servo.sock & PEER=$!; fi
+if [ -n "${USBSERVO:-}" ]; then python3 tests/usb/peer.py servo build/servo.sock $([ "$USBSERVO" = bad ] && echo bad) & PEER=$!; fi
 sleep 2
 first=1
 typed=0
