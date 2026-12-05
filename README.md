@@ -120,7 +120,7 @@ board/put.sh cancho@<address> build/kernel8.img KERNEL8.IMG && ssh cancho@<addre
 | A person lends and is not asked; what comes next | [independent.md](docs/independent.md) |
 | What a run did, a run put back, an answer that is lent | [runs.md](docs/runs.md), [undo.md](docs/undo.md), [refused.md](docs/refused.md), [answers.md](docs/answers.md) |
 | A model's loop, what it reads and where it writes | [agent.md](docs/agent.md), [reach.md](docs/reach.md), [agent-write.md](docs/agent-write.md) |
-| Keys, grants, versions, the record | [permissions.md](docs/permissions.md), [asks.md](docs/asks.md), [lending.md](docs/lending.md) (its first two steps built) |
+| Keys, grants, versions, the record | [permissions.md](docs/permissions.md), [asks.md](docs/asks.md), [lending.md](docs/lending.md) (its first two steps built); designed, not built: [principals.md](docs/principals.md) |
 | Programs: blocks, ones that stay, files of the card, their rows | [programs.md](docs/programs.md), [loaded-programs.md](docs/loaded-programs.md), [manifest.md](docs/manifest.md) |
 | The tools and the compiler on the board | [tools.md](docs/tools.md), [compile.md](docs/compile.md), [build.md](docs/build.md) |
 | Storage and the SD card | [storage.md](docs/storage.md), [sdcard.md](docs/sdcard.md), [own-files.md](docs/own-files.md) |
