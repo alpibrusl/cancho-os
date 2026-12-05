@@ -51,9 +51,12 @@ An earlier recording shows three programs failing alone: [`docs/demo/pi4-program
 - **an answer that is lent**: what still has to be asked (a version given up for good, another key's line put
   back) is answered by a key or by a program a person approved, and then runs at once. In the suite, five asks of
   twelve needed no person;
+- **SSH's key exchange with ML-KEM** (`mlkem768x25519-sha256`, what OpenSSH 10 prefers): a session kept today is not
+  opened by a later quantum computer. The login's signatures are Ed25519 still;
 - **program files** (`NAME.ELF`) kept apart by the processor and lent only what a row a person approved says;
 - **programs that stay** beside the shell, and programs that serve connections;
-- **TLS from a program**, with cancho's own client; a real model has been asked through it;
+- **TLS from a program**, with cancho's own client; a real model has been asked through it. It offers the
+  post-quantum hybrid group (X25519MLKEM768) beside X25519, and takes whichever the server does (the hybrid: QEMU only);
 - **seven tools** of [cancho-tools](https://github.com/alpibrusl/cancho-tools) and cancho's own `check`,
   `authority` and `build`, built in and answering the same bytes as on another machine.
 

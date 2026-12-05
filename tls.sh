@@ -32,6 +32,9 @@
 #   (agent.tls-refused, tls.x509-expired); no roots (tls.no-roots), no key given (agent.no-key) and a path that is
 #   neither API's (agent.usage), each with no connection asked of port+9; the agent's key, granted port+8; and neither
 #   key in anything the board said, the record, the frames or the card.
+# The hybrid group (docs/tls.md, "The hybrid group"): tests/tls/hybrid.go, Go's crypto/tls (1.24 or later), on port+11,
+# has X25519MLKEM768 and no other group. The page from it; and in the frames, the board's ClientHello to it carries a
+# 1,216-byte share of group 0x11EC and the server's ServerHello answers with 1,120 bytes of the same group.
 # Prints `ok` or `FAILS` a check, and the handshakes' times as the board's clock counted them (QEMU's, not a board's).
 # Exit 0 if every check held.
 set -u
@@ -76,9 +79,15 @@ serve "$PORT" good; serve $((PORT + 1)) ended; serve $((PORT + 2)) othername; se
 serve $((PORT + 4)) good; serve $((PORT + 5)) good
 python3 tests/sntp.py "$SNTP" now > /dev/null 2>&1 & SERVERS="$SERVERS $!"
 python3 tests/tls/echo.py $((PORT + 6)) "$W/pki/good.pem" "$W/pki/good.key" "$W/got" > "$W/echo.log" 2>&1 & SERVERS="$SERVERS $!"
+if ! go build -o "$W/hybrid" tests/tls/hybrid.go > "$W/hybrid-build.log" 2>&1; then
+    echo "FAILS tests/tls/hybrid.go was not built (Go 1.24 or later is needed): $(cat "$W/hybrid-build.log")"
+    kill $SERVERS 2>/dev/null
+    exit 1
+fi
+"$W/hybrid" $((PORT + 11)) "$W/pki/good.pem" "$W/pki/good.key" > "$W/s_server-$((PORT + 11)).log" 2>&1 & SERVERS="$SERVERS $!"
 python3 tests/tls/claude.py $((PORT + 8)) "$W/pki/good.pem" "$W/pki/good.key" "$W/got" "$W/apikey" "$W/hello-file.txt" > "$W/claude.log" 2>&1 & SERVERS="$SERVERS $!"
 # every server listening before the board is started, or the test says which did not and why
-for p in $PORT $((PORT + 1)) $((PORT + 2)) $((PORT + 3)) $((PORT + 4)) $((PORT + 5)) $((PORT + 6)) $((PORT + 8)); do
+for p in $PORT $((PORT + 1)) $((PORT + 2)) $((PORT + 3)) $((PORT + 4)) $((PORT + 5)) $((PORT + 6)) $((PORT + 8)) $((PORT + 11)); do
     n=0
     until python3 -I -c "import socket,sys; socket.create_connection(('127.0.0.1', int(sys.argv[1])), 1).close()" "$p" 2>/dev/null; do
         n=$((n + 1))
@@ -121,6 +130,7 @@ say "net time 10.0.0.1 $SNTP" 2
 as "$OWNER" noroots fetch "$(url $((PORT + 5)) hello.txt)" --roots ROOTS/NONE.PEM
 as "$OWNER" hello fetch "$(url "$PORT" hello.txt)" --roots ROOTS/CA.PEM
 as "$OWNER" page fetch "$(url "$PORT" page.txt)" --roots ROOTS/CA.PEM
+as "$OWNER" hybrid fetch "$(url $((PORT + 11)) x)" --roots ROOTS/CA.PEM
 as "$OWNER" ended fetch "$(url $((PORT + 1)) hello.txt)" --roots ROOTS/CA.PEM
 as "$OWNER" othername fetch "$(url $((PORT + 2)) hello.txt)" --roots ROOTS/CA.PEM
 as "$OWNER" unknown fetch "$(url $((PORT + 3)) hello.txt)" --roots ROOTS/CA.PEM
@@ -208,6 +218,30 @@ while at + 16 <= len(data):
         syns[p] = syns.get(p, 0) + 1
 held('the capture: no connection asked of port %d (no date) or %d (no roots); some of %d, %d, %d, %d' % (port + 4, port + 5, port, port + 1, port + 2, port + 3),
      syns.get(port + 4, 0) == 0 and syns.get(port + 5, 0) == 0 and all(syns.get(port + i, 0) >= 1 for i in range(4)), syns)
+# The hybrid group: a server with no other group answered, and the frames show both shares of it.
+body, st = out('hybrid')
+line, _, rest = body.partition(b'\n')
+held('hybrid: the page of a server whose only group is X25519MLKEM768 (Go\'s crypto/tls), after the claim',
+     st == 0 and line.startswith(b'tls: 10.0.0.1 showed a chain to a root of ROOTS/CA.PEM') and rest.endswith(b'agreed on X25519MLKEM768, the only group this server has\r\n'), body)
+asked = answered = 0
+at = 24
+while at + 16 <= len(data):
+    n = struct.unpack('<I', data[at + 8:at + 12])[0]
+    f = data[at + 16:at + 16 + n]
+    at += 16 + n
+    if len(f) < 54 or f[12:14] != b'\x08\x00' or f[23] != 6:
+        continue
+    t = f[14 + (f[14] & 15) * 4:]
+    payload = t[(t[12] >> 4) * 4:]
+    src, dst = struct.unpack('>HH', t[0:4])
+    # a ClientHello's key_share entry: the group, then 1,216 as a length; a ServerHello's whole extension: 51, its
+    # length 1,124, the group, 1,120
+    if f[26:30] == bytes([10, 0, 0, 2]) and dst == port + 11 and payload[:2] == b'\x16\x03' and payload[5:6] == b'\x01' and b'\x11\xec\x04\xc0' in payload:
+        asked += 1
+    if f[26:30] == bytes([10, 0, 0, 1]) and src == port + 11 and payload[:2] == b'\x16\x03' and payload[5:6] == b'\x02' and b'\x00\x33\x04\x64\x11\xec\x04\x60' in payload:
+        answered += 1
+held('the capture: the board\'s ClientHello to port %d has a 1,216-byte share of group 0x11EC, and the ServerHello answers with 1,120 bytes of it' % (port + 11),
+     asked == 1 and answered == 1, (asked, answered))
 log, _ = out('log')
 log = log.decode()
 held('the record: the owner\'s connection for the page, with bytes both ways', re.search(r' key:[0-9a-f]+ owner net 10\.0\.0\.1:%d - \d+ \d+ - ' % port, log) is not None, log[-600:])
