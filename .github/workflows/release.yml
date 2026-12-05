@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   CANCHO_REF: main
-  SSH_REF: 77a4019c4924306d81a041b4ff509c8237c0e352
+  SSH_REF: 6357f224429e130ab51f75c217ff5a13abc88ee4
   TOOLS_REF: 658b86353d0403945eb5b50984c612633d2cddb0
   AGENT_REF: 66ff2c494f4991eaf9ca9b365afdaa2ed0e5df68
   # cancho-oci (alpibrusl/cancho-oci) at one commit; it is built with the compiler its own cancho.toml pins
