@@ -397,6 +397,20 @@ fn grant_word[&t, &g](text: &t [byte], at: int, end: int, gr: &!g [int], e: int)
         // a directory whose files a program changes in place (docs/own-files.md): kept as kind 5
         kind = 5;
         from = at + 4;
+    } else if is(text, at, end, "list:") {
+        // one thing that may be done, and to what (docs/lending.md, section 3): kinds 21 to 24, which `covers` does not
+        // read. Their path is one name, or ends in `*` and is every name that begins so.
+        kind = 21;
+        from = at + 5;
+    } else if is(text, at, end, "create:") {
+        kind = 22;
+        from = at + 7;
+    } else if is(text, at, end, "replace:") {
+        kind = 23;
+        from = at + 8;
+    } else if is(text, at, end, "rename:") {
+        kind = 24;
+        from = at + 7;
     } else if is(text, at, end, "undo:") {
         // what other keys' runs changed under a directory may be put back (docs/runs.md): kind 8, which `covers` does
         // not read, so it lends no reading and no writing
@@ -416,10 +430,14 @@ fn grant_word[&t, &g](text: &t [byte], at: int, end: int, gr: &!g [int], e: int)
         return false;
     }
     var to = end;
+    if kind <= 2 && to - from >= 2 && int_of(text[to - 1]) == 42 && int_of(text[to - 2]) == 47 {
+        // `read:WORK/*` is `read:WORK`: a directory and everything under it
+        to = to - 2;
+    }
     while from < to && int_of(text[from]) == 47 {
         from = from + 1;
     }
-    while to > from && int_of(text[to - 1]) == 47 {
+    while to > from && int_of(text[to - 1]) == 47 && kind < 21 {
         to = to - 1;
     }
     if from == at + 5 && kind == 1 && from == end || from == at + 6 && kind == 2 && from == end {
@@ -436,11 +454,26 @@ fn grant_word[&t, &g](text: &t [byte], at: int, end: int, gr: &!g [int], e: int)
         // never the top of the disk, `OLD`, or a name the kernel keeps
         return false;
     }
+    if kind >= 21 && (to == from || kind != 21 && kept_top(text, from, to) || int_of(text[to - 1]) == 47) {
+        return false;
+    }
     var i = from;
     var start = true;
+    var parts = 1;
     while i < to {
         let c = int_of(text[i]);
         if start && (c == 47 || c == 46) {
+            return false;
+        }
+        if c == 47 {
+            parts = parts + 1;
+        }
+        if c == 42 && parts == 1 && kind != 21 {
+            // every name of the top that begins so could be one the kernel keeps
+            return false;
+        }
+        if c == 42 && (kind < 21 || i != to - 1) {
+            // a `*` is the end of a pattern, and nowhere else
             return false;
         }
         start = c == 47;
@@ -732,6 +765,132 @@ pub fn covers[&g, &p](gr: &g [int], want: int, path: &p [byte]) -> [] bool {
         e = e + 1;
     }
     return false;
+}
+
+// ---- one thing that may be done (docs/lending.md, section 3) -----------------------------------------------------
+// What the kernel asks of a name: 0 to pass through it or ask what it is, 1 to read a file, 2 to write one (made or
+// written over: which is not known yet), 21 to list a directory, 22 to make a file that is not there, 23 to write over
+// one that is, 24 to change a name. `read:`, `write:` and `own:` are short for several of these; `list:`, `create:`,
+// `replace:` and `rename:` each give one.
+
+pub fn to_list() -> [] int {
+    return 21;
+}
+
+pub fn to_create() -> [] int {
+    return 22;
+}
+
+pub fn to_replace() -> [] int {
+    return 23;
+}
+
+pub fn to_rename() -> [] int {
+    return 24;
+}
+
+// What `want` is to a part that knows only reading (1) and writing (2): the record's refusals, a model's reach.
+pub fn coarse(want: int) -> [] int {
+    if want == 21 {
+        return 1;
+    }
+    if want >= 22 {
+        return 2;
+    }
+    return want;
+}
+
+// Is there a grant of `kind` (21 to 24; 0 for any of them) whose pattern is `path`? `above`: is `path` instead a
+// directory above what a pattern names, which may be passed through on the way there?
+fn fine[&g, &p](gr: &g [int], kind: int, path: &p [byte], above: bool) -> [] bool {
+    if len(gr) < 1 {
+        return false;
+    }
+    var from = 0;
+    var to = len(path);
+    while from < to && int_of(path[from]) == 47 {
+        from = from + 1;
+    }
+    while to > from && int_of(path[to - 1]) == 47 {
+        to = to - 1;
+    }
+    let m = to - from;
+    var e = 0;
+    while e < gr[0] && 1 + (e + 1) * 64 <= len(gr) {
+        let base = 1 + e * 64;
+        var n = gr[base + 1];
+        if (gr[base] == kind || kind == 0 && gr[base] >= 21 && gr[base] <= 24) && n >= 1 && n <= 62 {
+            let star = gr[base + 1 + n] == 42;
+            if star {
+                n = n - 1;
+            }
+            var same = !above && (n == m || star && n <= m) || above && n > m && (m == 0 || gr[base + 2 + m] == 47);
+            var i = 0;
+            while same && i < n && i < m {
+                same = lower(gr[base + 2 + i]) == lower(int_of(path[from + i]));
+                i = i + 1;
+            }
+            if same {
+                return true;
+            }
+        }
+        e = e + 1;
+    }
+    return false;
+}
+
+// Do the grants `gr` let `path` be `want`ed (the numbers above)? Never traps.
+pub fn allows[&g, &p](gr: &g [int], want: int, path: &p [byte]) -> [] bool {
+    if want == 0 {
+        return covers(gr, 1, path) || reaches(gr, path) || fine(gr, 0, path, false) || fine(gr, 0, path, true);
+    }
+    if want == 2 {
+        return covers(gr, 2, path) || fine(gr, 22, path, false) || fine(gr, 23, path, false);
+    }
+    if want >= 21 && want <= 24 {
+        return covers(gr, coarse(want), path) || fine(gr, want, path, false);
+    }
+    return covers(gr, want, path);
+}
+
+// A tool writes NAME by a draft `.NAME.<hash>.cancho-tmp` beside it, under a lock `.NAME.cancho-lock`: what may be
+// done to either is what may be done to NAME. `full[0..n]` is a path; if its last part is a draft or a lock it is
+// made NAME's in place, and the new length is answered; otherwise `n`.
+pub fn plain_name[&f](full: &!f [byte], n: int) -> [] int {
+    if n < 0 || n > len(full) {
+        return n;
+    }
+    var ls = 0;
+    var i = 0;
+    while i < n {
+        if int_of(full[i]) == 47 {
+            ls = i + 1;
+        }
+        i = i + 1;
+    }
+    var m = n;
+    if n - ls >= 12 && is(full, n - 12, n, ".cancho-lock") {
+        m = n - 12;
+    } else if n - ls >= 11 && is(full, n - 11, n, ".cancho-tmp") {
+        // `.NAME.<hash>.cancho-tmp`: the hash goes too
+        m = n - 11;
+        while m > ls && int_of(full[m - 1]) != 46 {
+            m = m - 1;
+        }
+        m = m - 1;
+    }
+    if m > ls + 1 && m < n && int_of(full[ls]) == 46 {
+        i = ls;
+        while i + 1 < m {
+            full[i] = full[i + 1];
+            i = i + 1;
+        }
+        m = m - 1;
+    }
+    if m < ls {
+        return n;
+    }
+    return m;
 }
 
 // Do the grants give `undo:` on `path` or on a directory above it (docs/runs.md, section 5)?
