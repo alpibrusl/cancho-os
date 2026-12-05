@@ -13,7 +13,7 @@ env:
   # cancho's bare-metal target (`--target aarch64-none-elf`, alpibrusl/cancho#826) is on its main branch
   CANCHO_REF: main
   # cancho-ssh (docs/ssh.md) is taken at one commit: a newer one is a change to try, not to drift into
-  SSH_REF: 99a44adb0e419e8112dc17bafcefc9bf5f00c8e6
+  SSH_REF: ab5bd6630b70ee1c24bc347513e9a46e84e66d8b
   # cancho-tools (docs/tools.md), the same way
   TOOLS_REF: 658b86353d0403945eb5b50984c612633d2cddb0
   # cancho-agent (docs/agent.md), the same way
@@ -36,7 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: tools
-        run: sudo apt-get update && sudo apt-get install -y clang lld llvm qemu-system-arm net-tools netcat-openbsd iputils-ping dnsmasq-base openssh-client dosfstools mtools fdisk openssl curl python3-cryptography
+        run: sudo apt-get update && sudo apt-get install -y clang lld llvm qemu-system-arm net-tools netcat-openbsd iputils-ping dnsmasq-base openssh-client dosfstools mtools fdisk openssl curl python3-cryptography python3-venv
       - name: cancho, built from its seed by itself
         # The bare-metal target (cancho docs/freestanding.md) is newer than the committed seed, so the
         # compiler is built from source: the seed builds stage 1, which builds the cancho used here.
@@ -951,6 +951,14 @@ jobs:
           cp fat32.img s-fat32.img
           python3 tests/sessions.py /tmp/sshkey /tmp/readerkey s-fat32.img
           fsck.fat -n s-fat32.img
+      - name: the hybrid key exchange, with a client whose ML-KEM is not cancho's
+        # docs/ssh.md, "The hybrid key exchange": asyncssh (OpenSSL's ML-KEM) offers only mlkem768x25519-sha256, logs in,
+        # and asks for new keys inside a session; then only curve25519-sha256, and gets the same bytes. In an
+        # environment of its own, since the runner's python3-cryptography has no ML-KEM and the other tests use that one.
+        run: |
+          python3 -m venv /tmp/hybrid-venv
+          /tmp/hybrid-venv/bin/pip install -q asyncssh cryptography
+          /tmp/hybrid-venv/bin/python tests/hybrid.py /tmp/sshkey
       - name: an agent's key, and what it is granted
         # docs/permissions.md, slice 5, with OpenSSH's client and a key made here. KEYS.TXT gives it DOCS to read and
         # WORK/OUT to write. What it is granted works; twelve other things the tools could do are refused, and so is
