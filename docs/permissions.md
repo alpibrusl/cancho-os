@@ -63,7 +63,7 @@ what is running.
 
 | file | what |
 |---|---|
-| `KEYS.TXT` | a line a key: `owner` or `reader`, then the key as `ssh-keygen` writes it. Read when SSH is turned on. The key built into the image stays as the first owner, so that a card with no file is not a locked door |
+| `KEYS.TXT` | a line a key: `owner` or `reader`, then the key as `ssh-keygen` writes it. Since 0.0.105 a line may name its key in one word before it ("A key's name", below). Read when SSH is turned on. The key built into the image stays as the first owner, so that a card with no file is not a locked door |
 | `HOSTKEY.BIN` | the SSH host key's 32 bytes, written once, so that the kernel is the same host after a restart |
 | `LOG.TXT` | the record, in text, a line an action |
 | `OLD/` | the versions: what a file held before each write or delete, under a number the record names |
@@ -262,6 +262,37 @@ What this part is not:
   for all the memory traps. Grants bound what an agent can read and change, not whether the board stays up.
 - Eight keys in all, and a `KEYS.TXT` of 2,048 bytes at most, as before.
 - Not tried on a real board.
+
+## What is built: a key's name (0.0.105)
+
+The first step of [`principals.md`](principals.md). A line of `KEYS.TXT` may say who its key is, in one word
+between the role and the key:
+
+```
+owner  admin    ssh-ed25519 AAAA...
+agent  builder  ssh-ed25519 AAAA...  read:DOCS write:WORK/OUT
+reader ssh-ed25519 AAAA...           (a line with no name is what it always was)
+```
+
+- **A name** is letters, digits and `-`, twelve characters at most, with one space on each side. Anything else
+  there makes the line not a key, as any other damage does.
+- **No two lines have the same name**, letters compared without their case: the first has it, and a later line
+  with it is not a key (it is counted with the lines that are not keys, and what it grants is not granted).
+- **`who`** says who a session is: `builder, an agent's key (key:7709...)`, `an owner's key with no name
+  (key:...)`, and at the console `the console: nobody's key, and it may do everything`. Every role may ask. The
+  name is read from the file as it is now.
+- **The name is a label and the key is who**: nothing is granted to a name, and the record still writes the
+  key's digits.
+
+| measured (QEMU's virt machine, OpenSSH's client, keys made for the test) | |
+|---|---|
+| a reader's line with a name: the key logs in, and `who` | `looker, a reader's key (key:<16 digits>)` |
+| the key built into the image: `who` | `an owner's key with no name (key:<16 digits>)` |
+| `who` at the console | `the console: nobody's key, and it may do everything` |
+| an agent's line with a name, through all of `agents.sh` | every grant held and every refusal was made, as without a name |
+
+**Not built**: the name in the record's lines, and in what `runs`, `asks` and `programs` print (they still say
+the digits). Not run on the real board.
 
 ## The slices
 
