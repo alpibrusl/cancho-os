@@ -65,3 +65,44 @@ print("slot, full speed at 1.2.1  ", words(slot_context(0x12, 1, 0, 0, 0, 1, 2, 
 print("slot, super speed, route   ", words(slot_context(0x54321, 4, 0, 0, 0, 2, 0, 0)))
 print("endpoint 0, 8 bytes        ", words(endpoint0(8, 0x41028000, 1)))
 print("endpoint 0, 512, high ring ", words(endpoint0(512, 0x141028000, 1)))
+
+
+# ---- endpoints (docs/usb.md, "Endpoints, and a controller that stays") ----
+
+def normal(buffer, length, cycle):
+    return [buffer & 0xffffffff, buffer >> 32, length, cycle | 1 << 2 | 1 << 5 | 1 << 10]
+
+
+def endpoint_command(kind, slot, endpoint, cycle, pointer=0, ring_cycle=0):
+    return [(pointer & 0xfffffff0) | ring_cycle, pointer >> 32, 0, cycle | kind << 10 | endpoint << 16 | slot << 24]
+
+
+def endpoint(kind, packet, interval, ring, cycle):
+    last = packet | (packet << 16 if kind & 3 == 3 else 0)
+    return [field(interval, 16, 8), field(3, 1, 2) | field(kind, 3, 3) | field(packet, 16, 16),
+            (ring & 0xfffffff0) | cycle, ring >> 32, last]
+
+
+def interval_of(speed, attributes, said):
+    if attributes & 3 != 3:
+        return 0
+    if speed >= 3:
+        return max(0, min(said, 16) - 1) if said >= 1 else 0
+    # the largest power of two of 125 us that is no longer than `said` milliseconds, between 3 and 10
+    best = 3
+    for e in range(3, 11):
+        if 125 * 2 ** e <= said * 1000:
+            best = e
+    return best
+
+
+print("normal, 8 bytes            ", words(normal(0x41027800, 8, 1)))
+print("normal, 64 bytes, high     ", words(normal(0x141027c00, 64, 0)))
+print("reset endpoint 3 of slot 4 ", words(endpoint_command(14, 4, 3, 1)))
+print("set dequeue                ", words(endpoint_command(16, 4, 1, 0, 0x41029030, 1)))
+print("endpoint, interrupt in     ", words(endpoint(7, 8, 6, 0x4102a000, 1)))
+print("endpoint, bulk in, 512     ", words(endpoint(6, 512, 0, 0x4102b000, 1)))
+print("endpoint, bulk out, 64     ", words(endpoint(2, 64, 0, 0x14102c000, 1)))
+print("intervals full 1,2,8,10,32,255:", [interval_of(1, 3, s) for s in (1, 2, 8, 10, 32, 255)])
+print("intervals high 1,4,7,16,40:    ", [interval_of(3, 3, s) for s in (1, 4, 7, 16, 40)])
+print("with entries 3 of 0x8300000:", hex((0x8300000 & 0x07ffffff) | 3 << 27))

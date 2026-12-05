@@ -20,6 +20,11 @@
 #                                        (after the second line given here), and what it answered
 #   XHCI=1 MACHINE=virt ./test.sh pci    with a USB host controller (qemu-xhci) on the PCI bus (pci.cho, docs/usb.md)
 #   XHCI=1 USBDEV='-device usb-kbd' MACHINE=virt ./test.sh pci usb    and with those devices plugged into it
+#   XHCI=1 USBDEV='-device usb-kbd' USBKEYS='a b' MACHINE=virt ./test.sh pci usb 'usb read 6 3'
+#                                        those keys pressed on QEMU's keyboard half a second after each `usb read`
+#   XHCI=1 USBSERVO=1 MACHINE=virt ./test.sh pci usb 'usb ping 5 1'
+#                                        a serial adapter on the controller, and behind it something that answers
+#                                        a ping as a servo does (tests/usb/peer.py)
 #   PCAP=file MACHINE=virt ... ./test.sh ...   every frame of the virt machine's card kept in `file` (QEMU's filter-dump)
 #   SERVOS=1 ./test.sh 'servo scan'      with six simulated servos on the board's second serial
 #                                        port (build/servos, from sim/servos.cho: see build.sh)
@@ -51,7 +56,7 @@ if [ "$MACHINE" = virt ]; then
     # QEMU's own board: one serial port (no servo bus), RAM at 1 GB. A Cortex-A57 is how the kernel knows it.
     # A network card on QEMU's own user-mode network: the host is 10.0.0.1, the kernel 10.0.0.2, and a
     # datagram sent to this machine's port 5507 reaches the kernel's port 7, and so does a connection.
-    MACHINE="virt -cpu cortex-a57 -m 3G -global virtio-mmio.force-legacy=false -netdev user,id=n0,net=10.0.0.0/24,host=10.0.0.1,hostfwd=udp:127.0.0.1:5507-10.0.0.2:7,hostfwd=tcp:127.0.0.1:5507-10.0.0.2:7,hostfwd=tcp:127.0.0.1:5522-10.0.0.2:22 -device virtio-net-device,netdev=n0 ${PCAP:+-object filter-dump,id=f0,netdev=n0,file=$PCAP} ${NORNG:--device virtio-rng-device} ${DISK:+-drive file=$DISK,format=raw,if=none,id=d0,readonly=on -device virtio-blk-device,drive=d0} ${DISKRW:+-drive file=$DISKRW,format=raw,if=none,id=d0 -device virtio-blk-device,drive=d0} ${DUMP:+-object filter-dump,id=f0,netdev=n0,file=$DUMP} ${XHCI:+-device qemu-xhci,id=xhci ${USBDEV:-}}"
+    MACHINE="virt -cpu cortex-a57 -m 3G -global virtio-mmio.force-legacy=false -netdev user,id=n0,net=10.0.0.0/24,host=10.0.0.1,hostfwd=udp:127.0.0.1:5507-10.0.0.2:7,hostfwd=tcp:127.0.0.1:5507-10.0.0.2:7,hostfwd=tcp:127.0.0.1:5522-10.0.0.2:22 -device virtio-net-device,netdev=n0 ${PCAP:+-object filter-dump,id=f0,netdev=n0,file=$PCAP} ${NORNG:--device virtio-rng-device} ${DISK:+-drive file=$DISK,format=raw,if=none,id=d0,readonly=on -device virtio-blk-device,drive=d0} ${DISKRW:+-drive file=$DISKRW,format=raw,if=none,id=d0 -device virtio-blk-device,drive=d0} ${DUMP:+-object filter-dump,id=f0,netdev=n0,file=$DUMP} ${XHCI:+-device qemu-xhci,id=xhci ${USBDEV:-}} ${USBKEYS:+-qmp unix:build/qmp.sock,server=on,wait=off} ${USBSERVO:+-device usb-serial,chardev=servo -chardev socket,id=servo,path=build/servo.sock,server=on,wait=off}"
     KERNEL=build/kernel-virt.elf
     BUS=
 fi
@@ -59,12 +64,15 @@ qemu-system-aarch64 -M $MACHINE -kernel $KERNEL -serial stdio $BUS ${SD:+-drive 
     < build/uart.in > build/uart.out 2>&1 &
 QEMU=$!
 exec 3> build/uart.in
+PEER=
+if [ -n "${USBSERVO:-}" ]; then python3 tests/usb/peer.py servo build/servo.sock & PEER=$!; fi
 sleep 2
 first=1
 typed=0
 for line in "$@"; do
     # (`^D` is the key that ends what is typed to a program that reads its input)
     if [ "$line" = "^D" ]; then printf '\004' >&3; else printf '%s\r' "$line" >&3; fi
+    case "$line" in "usb read"*) [ -n "${USBKEYS:-}" ] && { sleep 0.5; python3 tests/usb/peer.py keys build/qmp.sock $USBKEYS; } ;; esac
     sleep 1
     typed=$((typed + 1))
     if [ "$typed" = 2 ] && [ -n "${SSHKEY:-}" ]; then
@@ -121,6 +129,7 @@ exec 3>&-
 kill $QEMU 2>/dev/null
 wait $QEMU 2>/dev/null
 [ -n "$SIM" ] && { kill $SIM 2>/dev/null; wait $SIM 2>/dev/null; }
+[ -n "$PEER" ] && { kill $PEER 2>/dev/null; wait $PEER 2>/dev/null; }
 rm -f build/uart.in build/bus.in build/bus.out
 tr -d '\r' < build/uart.out
 if [ -f build/peer.txt ]; then cat build/peer.txt; fi

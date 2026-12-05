@@ -71,6 +71,7 @@ jobs:
           /tmp/cancho-out/cancho test tests/xhci_trb_test.cho src/xhci_trb.cho --std
           /tmp/cancho-out/cancho test tests/xhci_ring_test.cho src/xhci_ring.cho --std
           /tmp/cancho-out/cancho test tests/xhci_ctx_test.cho src/xhci_ctx.cho --std
+          /tmp/cancho-out/cancho test tests/usb_cfg_test.cho src/usb_cfg.cho --std
           # Wi-Fi's numbers (docs/wifi.md, steps 1 to 4): each module against the test its builder wrote and against vectors
           # it never saw, both made by tests/cyw43/oracle.py, a second implementation
           for t in sdio_test sdio_held_test; do /tmp/cancho-out/cancho test tests/$t.cho src/sdio.cho --std; done
@@ -674,6 +675,27 @@ jobs:
           XHCI=1 USBDEV='-device usb-kbd' MACHINE=virt ./test.sh pci 'usb trace' > usb-trace.txt; cat usb-trace.txt
           test "$(grep -c " ms: 3 1 " usb-trace.txt)" = 2
           test "$(grep -c " ms: 3 " usb-trace.txt)" = 2
+          # a device used (usb_dev.cho, docs/usb.md "Endpoints, and a controller that stays"). Before any `usb` nothing
+          # is kept. After it: a keyboard configured, its interrupt endpoint opened, and three keys pressed through
+          # QEMU's monitor (a, b, shift and c) come as the eight reports a boot keyboard sends for them
+          XHCI=1 USBDEV='-device usb-kbd' USBKEYS='a b shift-c' MACHINE=virt ./test.sh pci 'usb read 5 1' usb 'usb read 5 3' 'usb ping 5 1' > usb-keys.txt; cat usb-keys.txt
+          grep -q "^no device is kept at that place" usb-keys.txt
+          grep -q "^endpoint 81, 8 bytes a packet" usb-keys.txt
+          for report in "00 00 04 00 00 00 00 00" "00 00 05 00 00 00 00 00" "02 00 06 00 00 00 00 00" "02 00 00 00 00 00 00 00"; do
+              grep -q "^  $report" usb-keys.txt
+          done
+          grep -q "^8 came" usb-keys.txt
+          # a keyboard is not a serial adapter, and is sent nothing
+          grep -q "^not a serial adapter: no ping is sent to it" usb-keys.txt
+          # a serial adapter (QEMU's, whose maker's protocol puts two bytes of its own before what came): the one ping
+          # goes out on its bulk endpoint and what tests/usb/peer.py answers as a servo would comes back on the other.
+          # It is not of the CDC class, so it refuses the line's speed: a stall, said, and the next request is heard
+          XHCI=1 USBSERVO=1 MACHINE=virt ./test.sh pci usb 'usb ping 5 1' 'usb ping 5 7' 'usb read 5 1' > usb-ping.txt; cat usb-ping.txt
+          test "$(grep -c "^the line's speed was not set: the device refused it (a stall)" usb-ping.txt)" = 2
+          grep -q "^sent: ff ff 01 02 01 fb" usb-ping.txt
+          grep -q "^came: .*ff ff 01 02 00 fc" usb-ping.txt
+          grep -q "^came: .*ff ff 07 02 00 f6" usb-ping.txt
+          grep -q "^the device has no interrupt endpoint that comes in" usb-ping.txt
           # a Pi 3 has no such controller
           ./test.sh usb > usb-pi3.txt; cat usb-pi3.txt
           grep -q "^no xHCI on this board" usb-pi3.txt
@@ -1279,7 +1301,7 @@ jobs:
           diff many-want.txt many-got.txt
           test "$(wc -l < many-got.txt)" -ge 5001
       - name: a kernel loaded over the serial console
-        # the running kernel takes another (this build, renamed 0.0.99) and starts it: a wrong checksum
+        # the running kernel takes another (this build, every digit of its version a 9) and starts it: a wrong checksum
         # must forget it, the right one must run it, and the fault report must still work afterwards
         run: |
           # (as a Pi 3 and on virt: this runner's QEMU has no Pi 4)

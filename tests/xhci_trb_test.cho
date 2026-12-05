@@ -143,3 +143,20 @@ fn test_context_commands() -> [] int {
     }
     return 0;
 }
+
+// A buffer of an interrupt or bulk endpoint, and the two commands that put a stalled endpoint right
+// (tests/usb/oracle.py).
+fn test_normal_and_recovery() -> [] int {
+    region r {
+        let o = alloc_slice[r](4, 0);
+        xhci_trb.normal(o, 0x41027800, 8, 1);
+        if !same(o, 0x41027800, 0x0, 0x8, 0x425) { return 1; }
+        xhci_trb.normal(o, 0x141027c00, 64, 0);
+        if !same(o, 0x41027c00, 0x1, 0x40, 0x424) { return 1; }
+        xhci_trb.reset_endpoint(o, 4, 3, 1);
+        if !same(o, 0x0, 0x0, 0x0, 0x4033801) { return 1; }
+        xhci_trb.set_dequeue(o, 0x41029030, 1, 4, 1, 0);
+        if !same(o, 0x41029031, 0x0, 0x0, 0x4014000) { return 1; }
+    }
+    return 0;
+}
