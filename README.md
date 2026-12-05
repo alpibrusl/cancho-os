@@ -48,6 +48,8 @@ An earlier recording shows three programs failing alone: [`docs/demo/pi4-program
 - **an answer that is lent**: what still has to be asked (a version given up for good, another key's line put
   back) is answered by a key or by a program a person approved, and then runs at once. In the suite, five asks of
   twelve needed no person;
+- **SSH's key exchange with ML-KEM** (`mlkem768x25519-sha256`, what OpenSSH 10 prefers): a session kept today is not
+  opened by a later quantum computer. The login's signatures are Ed25519 still;
 - **program files** (`NAME.ELF`) kept apart by the processor and lent only what a row a person approved says;
 - **programs that stay** beside the shell, and programs that serve connections;
 - **TLS from a program**, with cancho's own client; a real model has been asked through it;
@@ -114,7 +116,7 @@ board/put.sh cancho@<address> build/kernel8.img KERNEL8.IMG && ssh cancho@<addre
 | A person lends and is not asked; what comes next | [independent.md](docs/independent.md) |
 | What a run did, a run put back, an answer that is lent | [runs.md](docs/runs.md), [undo.md](docs/undo.md), [refused.md](docs/refused.md), [answers.md](docs/answers.md) |
 | A model's loop, what it reads and where it writes | [agent.md](docs/agent.md), [reach.md](docs/reach.md), [agent-write.md](docs/agent-write.md) |
-| Keys, grants, versions, the record | [permissions.md](docs/permissions.md), [asks.md](docs/asks.md) |
+| Keys, grants, versions, the record | [permissions.md](docs/permissions.md), [asks.md](docs/asks.md); designed, not built: [principals.md](docs/principals.md) |
 | Programs: blocks, ones that stay, files of the card, their rows | [programs.md](docs/programs.md), [loaded-programs.md](docs/loaded-programs.md), [manifest.md](docs/manifest.md) |
 | The tools and the compiler on the board | [tools.md](docs/tools.md), [compile.md](docs/compile.md), [build.md](docs/build.md) |
 | Storage and the SD card | [storage.md](docs/storage.md), [sdcard.md](docs/sdcard.md), [own-files.md](docs/own-files.md) |
