@@ -206,7 +206,7 @@ nothing waits for a yes</pre></div>
 
 <section id="today">
   <h2>What it does today</h2>
-  <p class="sub">Version 0.0.104. On a real Raspberry Pi 4 since 2026-11-26; everything is also measured in QEMU on every change, and what has only been seen there says so.</p>
+  <p class="sub">Version 0.0.105. On a real Raspberry Pi 4 since 2026-11-26; everything is also measured in QEMU on every change, and what has only been seen there says so.</p>
   <div class="cols">
     <div><h3>On the board</h3><ul>
       <li>Boots from its own SD card; Ethernet, DHCP, DNS; SSH as the only way in, for several sessions at once</li>
@@ -219,7 +219,7 @@ nothing waits for a yes</pre></div>
       <li>What the console says, on a monitor (<code>screen on</code>): seen once, on one panel, with 0.0.95</li>
     </ul></div>
     <div><h3>In QEMU so far</h3><ul>
-      <li>Keys for agents: what a key may read, write, connect to and put back, by directory, until a day</li>
+      <li>Keys for agents: what a key may read, write, connect to and put back, by directory, until a day, and a name for each key</li>
       <li><code>runs</code> and <code>undo run</code>: what each run did, and a whole run put back with nobody asked</li>
       <li>What must still be asked is answered by a key, or by a program a person approved, and then runs at once</li>
       <li>SSH's key exchange with ML-KEM (<code>mlkem768x25519-sha256</code>, what OpenSSH 10 prefers); the login's signatures are Ed25519 still</li>
