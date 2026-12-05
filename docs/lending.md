@@ -1,11 +1,11 @@
 # What may be done, lent on, and answered by an agent
 
-> **Status: design only (2026-12-05). Nothing here is built.** Asked for by the owner: agents that approve other
+> **Status: design, its decisions made (2026-12-05). Nothing here is built.** Asked for by the owner: agents that approve other
 > agents' requests, keys that are temporary and limited as cancho-db's tokens are, and grants that say **what may be
 > done**, not only under which directory. It is #110 (authority passed on narrower) and #59 (one token for the board
 > and the database), and step 7 of docs/principals.md. Sections 1 and 2 are what there is, *read* from this
 > repository and from cancho-db's `docs/spec/token.md`; 3 to 6 the proposal; 7 what it breaks; 8 an order; 9 what
-> the owner decides; 10 what is left out.
+> the owner decided; 10 what is left out.
 
 ## 1. What there is
 
@@ -144,7 +144,10 @@ The board takes cancho-db's token as it is, with its own effects in it.
 6. **The record's field**, and the board's record checked against its tokens by another tool.
 7. **`use:`** (docs/principals.md, step 3) is the same table and can come at any point after 1.
 
-## 9. For the owner to decide
+## 9. What the owner decided
+
+The six questions were put to the owner on 2026-12-05, each with a recommendation, and the answer was yes to
+all six as recommended ("accepted, build it"). They are kept as they were asked.
 
 1. **The table of effects**: is it the right cut? `create` apart from `replace` is the one that matters most;
    `list` apart from `read`, and `mkdir` apart from `create`, could be folded. Recommended: as the table has it.
