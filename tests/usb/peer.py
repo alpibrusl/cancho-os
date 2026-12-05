@@ -3,6 +3,7 @@
 behind QEMU's serial adapter.
 
     python3 tests/usb/peer.py keys <qmp socket> a b shift-c     press and let go each key, through QEMU's monitor
+                                                                (`a=1500` holds it 1,500 ms)
     python3 tests/usb/peer.py servo <socket>                    answer each ping (ff ff id 02 01 sum) as a servo
                                                                 with no error would (ff ff id 02 00 sum)
 """
@@ -28,11 +29,14 @@ def keys(path, names):
     f.flush()
     f.readline()
     for name in names:
+        # `a=1500` holds the key for 1,500 ms (for the keys that repeat); 60 ms when no time is given
+        name, _, held = name.partition("=")
+        hold = int(held) if held else 60
         chord = [{"type": "qcode", "data": k} for k in name.split("-")]
-        f.write(json.dumps({"execute": "send-key", "arguments": {"keys": chord, "hold-time": 60}}) + "\n")
+        f.write(json.dumps({"execute": "send-key", "arguments": {"keys": chord, "hold-time": hold}}) + "\n")
         f.flush()
         f.readline()
-        time.sleep(0.25)
+        time.sleep(0.19 + hold / 1000)
 
 
 def servo(path):

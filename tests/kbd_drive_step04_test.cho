@@ -1,0 +1,136 @@
+edition 12;
+
+import std.test;
+import kbd_drive;
+
+// True when the two arrays hold the same numbers: every word is read after a call, not only the answer.
+fn same[&a, &b](a: &a [int], b: &b [int]) -> [] bool {
+    if len(a) != len(b) {
+        return false;
+    }
+    var i = 0;
+    while i < len(a) {
+        if a[i] != b[i] {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn test_next() -> [] int {
+    region r {
+        let d = alloc_slice[r](22, 7);
+        let e = alloc_slice[r](22, 7);
+        kbd_drive.begin(d, 3);
+        kbd_drive.begin(e, 3);
+        test.assert(kbd_drive.next(d, 3) == 0);
+        d[3] = 1;
+        test.assert(kbd_drive.next(d, 3) == 0);
+        d[3] = 2;
+        test.assert(kbd_drive.next(d, 3) == 1);
+        d[3] = 3;
+        test.assert(kbd_drive.next(d, 3) == 2);
+        d[3] = 4;
+        test.assert(kbd_drive.next(d, 3) == 3);
+        d[3] = 5;
+        test.assert(kbd_drive.next(d, 3) == 4);
+        d[3] = 6;
+        test.assert(kbd_drive.next(d, 3) == 0);
+        d[3] = 7;
+        test.assert(kbd_drive.next(d, 3) == 0);
+        d[3] = 0 - 9223372036854775807;
+        test.assert(kbd_drive.next(d, 3) == 0);
+        test.assert(kbd_drive.next(d, 7) == 0 - 1);
+        test.assert(kbd_drive.next(d, 0 - 1) == 0 - 1);
+        e[3] = 0 - 9223372036854775807;
+        test.assert(same(d, e));
+    }
+    return 0;
+}
+
+fn test_due() -> [] int {
+    region r {
+        let d = alloc_slice[r](22, 7);
+        let e = alloc_slice[r](22, 7);
+        let top = 4611686018427387904;
+        kbd_drive.begin(d, 3);
+        kbd_drive.begin(e, 3);
+        // not reading: never due, nothing kept
+        d[3] = 4;
+        e[3] = 4;
+        test.assert(kbd_drive.due(d, 3, 10) == 0);
+        test.assert(same(d, e));
+        // reading; the test writes the state, and word 9 as reaching state 5 leaves it (-1)
+        d[3] = 5;
+        d[12] = 0 - 1;
+        e[3] = 5;
+        e[12] = 0 - 1;
+        test.assert(kbd_drive.due(d, 3, 0) == 1);
+        e[12] = 0;
+        test.assert(same(d, e));
+        test.assert(kbd_drive.due(d, 3, 0) == 0);
+        test.assert(kbd_drive.due(d, 3, 1) == 1);
+        test.assert(kbd_drive.due(d, 3, 1) == 0);
+        e[12] = 1;
+        test.assert(same(d, e));
+        // the clock gone back is another millisecond: due
+        test.assert(kbd_drive.due(d, 3, 0) == 1);
+        test.assert(kbd_drive.due(d, 3, top) == 1);
+        e[12] = top;
+        test.assert(same(d, e));
+        test.assert(kbd_drive.due(d, 3, top + 1) == 0);
+        test.assert(kbd_drive.due(d, 3, 0 - 1) == 0);
+        test.assert(kbd_drive.due(d, 3, 9223372036854775807) == 0);
+        test.assert(kbd_drive.due(d, 7, 5) == 0 - 1);
+        test.assert(same(d, e));
+    }
+    return 0;
+}
+
+fn test_lamps() -> [] int {
+    region r {
+        let d = alloc_slice[r](22, 7);
+        let e = alloc_slice[r](22, 7);
+        kbd_drive.begin(d, 3);
+        kbd_drive.begin(e, 3);
+        // not reading: 0, and no flag is set
+        d[3] = 4;
+        e[3] = 4;
+        test.assert(kbd_drive.lamps(d, 3, 1) == 0);
+        test.assert(same(d, e));
+        d[3] = 5;
+        e[3] = 5;
+        test.assert(kbd_drive.lamps(d, 3, 0) == 0);
+        test.assert(kbd_drive.lamps(d, 3, 2) == 0);
+        test.assert(same(d, e));
+        test.assert(kbd_drive.lamps(d, 3, 1) == 1);
+        e[10] = 1;
+        test.assert(same(d, e));
+        test.assert(kbd_drive.lamps(d, 3, 0) == 1);
+        test.assert(kbd_drive.lamps(d, 3, 1) == 1);
+        test.assert(same(d, e));
+        // the other flags stay: 4 and 8 with a change become 13
+        d[10] = 12;
+        test.assert(kbd_drive.lamps(d, 3, 1) == 1);
+        e[10] = 13;
+        test.assert(same(d, e));
+        // flag 2 (the lamps were refused): never due again
+        d[10] = 2;
+        e[10] = 2;
+        test.assert(kbd_drive.lamps(d, 3, 1) == 0);
+        test.assert(same(d, e));
+        // flags 1 and 2 both, written by the test: still answered 1
+        d[10] = 3;
+        e[10] = 3;
+        test.assert(kbd_drive.lamps(d, 3, 1) == 1);
+        // flag 1 set, the state no longer 5
+        d[3] = 1;
+        e[3] = 1;
+        test.assert(kbd_drive.lamps(d, 3, 0) == 0);
+        test.assert(same(d, e));
+        test.assert(kbd_drive.lamps(d, 7, 1) == 0 - 1);
+        test.assert(same(d, e));
+    }
+    return 0;
+}

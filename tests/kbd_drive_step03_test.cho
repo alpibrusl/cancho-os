@@ -1,0 +1,103 @@
+edition 12;
+
+import std.test;
+import kbd_drive;
+
+// True when the two arrays hold the same numbers: every word is read after a call, not only the answer.
+fn same[&a, &b](a: &a [int], b: &b [int]) -> [] bool {
+    if len(a) != len(b) {
+        return false;
+    }
+    var i = 0;
+    while i < len(a) {
+        if a[i] != b[i] {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn test_found() -> [] int {
+    region r {
+        let d = alloc_slice[r](22, 7);
+        let e = alloc_slice[r](22, 7);
+        let m = alloc_slice[r](5, 0);
+        let short = alloc_slice[r](4, 0);
+        kbd_drive.begin(d, 3);
+        kbd_drive.begin(e, 3);
+        m[0] = 1;
+        m[1] = 0;
+        m[2] = 129;
+        m[3] = 8;
+        m[4] = 10;
+        // not looking: -2, whatever else is wrong
+        test.assert(kbd_drive.found(d, 3, 0, 0 - 1, 1, short) == 0 - 2);
+        d[3] = 1;
+        e[3] = 1;
+        test.assert(kbd_drive.found(d, 3, 0, 0 - 1, 1, short) == 0 - 3);
+        test.assert(kbd_drive.found(d, 3, 64, 34, 1, m) == 0 - 3);
+        test.assert(same(d, e));
+        // the slot holds nothing, or is not a keyboard: the next slot
+        test.assert(kbd_drive.found(d, 3, 1, 0 - 2, 1, short) == 0);
+        test.assert(kbd_drive.found(d, 3, 1, 0 - 14, 1, m) == 0);
+        test.assert(kbd_drive.found(d, 3, 1, 34, 0 - 3, short) == 0);
+        test.assert(kbd_drive.found(d, 3, 1, 34, 1, short) == 0 - 4);
+        test.assert(same(d, e));
+        // each of the five numbers out of its range: the next slot
+        m[0] = 256;
+        test.assert(kbd_drive.found(d, 3, 1, 34, 1, m) == 0);
+        m[0] = 1;
+        m[1] = 0 - 1;
+        test.assert(kbd_drive.found(d, 3, 1, 34, 1, m) == 0);
+        m[1] = 0;
+        m[2] = 128;
+        test.assert(kbd_drive.found(d, 3, 1, 34, 1, m) == 0);
+        m[2] = 144;
+        test.assert(kbd_drive.found(d, 3, 1, 34, 1, m) == 0);
+        m[2] = 129;
+        m[3] = 0;
+        test.assert(kbd_drive.found(d, 3, 1, 34, 1, m) == 0);
+        m[3] = 1025;
+        test.assert(kbd_drive.found(d, 3, 1, 34, 1, m) == 0);
+        m[3] = 8;
+        m[4] = 256;
+        test.assert(kbd_drive.found(d, 3, 1, 34, 1, m) == 0);
+        m[4] = 10;
+        test.assert(same(d, e));
+        // the controller was started over: word 10, and stop asking
+        test.assert(kbd_drive.found(d, 3, 63, 0 - 1, 1, short) == 2);
+        e[13] = 0 - 1;
+        test.assert(same(d, e));
+        test.assert(kbd_drive.found(d, 7, 1, 34, 1, m) == 0 - 1);
+        test.assert(same(d, e));
+        // taken
+        test.assert(kbd_drive.found(d, 3, 5, 34, 1, m) == 1);
+        e[3] = 2;
+        e[4] = 5;
+        e[5] = 1;
+        e[6] = 0;
+        e[7] = 129;
+        e[8] = 8;
+        e[9] = 10;
+        test.assert(same(d, e));
+        test.assert(kbd_drive.found(d, 3, 6, 34, 1, m) == 0 - 2);
+        test.assert(same(d, e));
+        // the ends of the ranges are taken; kb and n of 0 are not refusals
+        d[3] = 1;
+        m[0] = 255;
+        m[1] = 255;
+        m[2] = 143;
+        m[3] = 1024;
+        m[4] = 0;
+        test.assert(kbd_drive.found(d, 3, 63, 0, 0, m) == 1);
+        e[4] = 63;
+        e[5] = 255;
+        e[6] = 255;
+        e[7] = 143;
+        e[8] = 1024;
+        e[9] = 0;
+        test.assert(same(d, e));
+    }
+    return 0;
+}

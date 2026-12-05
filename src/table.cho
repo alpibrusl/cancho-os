@@ -4,6 +4,7 @@ module table;
 
 import disk;
 import inet;
+import kbd_drive;
 import keys;
 import network;
 import sshd;
@@ -172,7 +173,7 @@ pub fn asks_at() -> [] int {
 }
 
 pub fn table_room() -> [] int {
-    return entries() * entry_size() + 8 + 16 + keys.grant_room() + asks_room() + disk.cut_room() + timer.room() + disk.cache_room() + network.listen_room() + sshd.store_room() + splice_room();
+    return entries() * entry_size() + 8 + 16 + keys.grant_room() + asks_room() + disk.cut_room() + timer.room() + disk.cache_room() + network.listen_room() + sshd.store_room() + splice_room() + kbd_drive.room();
 }
 
 // The words of the file a line's `@NAME` named (docs/build.md, 3b): one program's at a time. At `splice_at`: the number of

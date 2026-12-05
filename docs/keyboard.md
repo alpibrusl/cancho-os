@@ -1,6 +1,6 @@
 # A keyboard: a USB keyboard types at the console
 
-**Status (2026-12-05): the driver and its join are designed against the USB layer as built (section 9) and not built. Before that (2026-12-04): the host part is built and is in this repository, in no kernel build. The 13 host items of section 5 were cut into 19 steps, and all 19 were built by a small-model builder and pass tests it never saw: four pure modules (`usb_desc`, `hid_kbd`, `keymap`, `typed`), 1,388 lines of cancho. The first run built 15 of 19 (one step not built, three built on it not judged); a second run of those four built them all (cancho-forge `docs/feature-pipeline.md`, sections 16 to 20). The modules are in `src/` and their tests in `tests/` (the builder's, `*_stepNN_test.cho`, and the held-out ones, `*_heldNN_test.cho`, made by `tests/keyboard/oracle.py`; 38 files, run in CI on any machine); `build.sh` does not name them. Nothing is joined to the controller, and nothing was run in QEMU or on a board.** Every fact
+**Status (2026-12-05, later): a USB keyboard types at the console in QEMU (section 9.7): `usb`, then `usb keyboard on`. On a real board it is not tried. Earlier the same day: the driver and its join were designed against the USB layer as built (section 9). Before that (2026-12-04): the host part is built and is in this repository, in no kernel build. The 13 host items of section 5 were cut into 19 steps, and all 19 were built by a small-model builder and pass tests it never saw: four pure modules (`usb_desc`, `hid_kbd`, `keymap`, `typed`), 1,388 lines of cancho. The first run built 15 of 19 (one step not built, three built on it not judged); a second run of those four built them all (cancho-forge `docs/feature-pipeline.md`, sections 16 to 20). The modules are in `src/` and their tests in `tests/` (the builder's, `*_stepNN_test.cho`, and the held-out ones, `*_heldNN_test.cho`, made by `tests/keyboard/oracle.py`; 38 files, run in CI on any machine); `build.sh` does not name them. Nothing is joined to the controller, and nothing was run in QEMU or on a board.** Every fact
 below is *read*: from this repository (file:line), or from the research of this run (`research.md`, cited as
 R and its section, with the source it names). This is the third feature taken through the pipeline of
 cancho-forge's `docs/feature-pipeline.md`, after Wi-Fi ([`wifi.md`](wifi.md)) and the screen.
@@ -813,3 +813,60 @@ feels. One board, one session, said so.
 8. **Two ways to an interval**: `xhci_ctx.interval_of` is used, `usb_desc.interval` (H3) by nobody. One goes.
 9. **`receive`'s "nothing came"**: 0 by the code; -10 was also said. K8 takes both; the document of the layer
    should say which.
+
+### 9.7 As built (2026-12-05; QEMU `virt` only, nothing on a board)
+
+**The pure part** is `src/kbd_drive.cho`, 421 lines: K1 to K14, cut into seven steps, each built by the
+small-model builder from its request and judged by a test it never saw (`tests/kbd_drive_stepNN_test.cho` and
+`tests/kbd_drive_heldNN_test.cho`; cancho-forge `docs/feature-pipeline.md` sections 24 and 25). **The machine
+part** was written by the session from 9.3 and 9.4, not by the builder: `src/usb_kbd.cho` (227 lines) and
+`src/console.cho` (29). It decides nothing; every `if` in it asks `kbd_drive`, `hid_kbd` or `typed`.
+
+**What 9.3 and 9.4 said, and what building found.**
+
+* `kernel.cho`: the four lines changed as the table says, line 170 gone, and one `import` more (`usb_dev`'s
+  became `usb_kbd` and `console`): 1,995 lines, as before. `getc` takes its 21st region parameter; the compiler
+  accepts it.
+* `./authority.sh`: `docs/authority.txt` is unchanged, as read.
+* The files of both editions build together (`kbd_drive`, `typed`, `hid_kbd`, `keymap`, `usb_desc` are edition
+  12; the kernel's are 14).
+* The block: `table.table_room()` gained `kbd_drive.room()`, and the 118 words are at
+  `table.splice_at(k) - kbd_drive.room()`. Against PR 166's tree (the screen's words) this is still **not
+  checked**.
+* `test.sh` presses the keys after `usb keyboard on` as it did after `usb read`; `tests/usb/peer.py` takes
+  `a=1500` to hold a key 1,500 ms.
+
+**Shown in QEMU** (`XHCI=1 USBDEV='-device usb-kbd' USBKEYS='...' MACHINE=virt ./test.sh pci usb 'usb keyboard on' ...`;
+the same lines are CI's):
+
+```
+> usb keyboard on
+keyboard: read, slot 1, endpoint 129, layout us, reports 0, bytes lost 0, short 0, rollover 0, flags 0, why 0
+> about
+cancho-os 0.0.99: a kernel written in cancho (QEMU virt)
+> Help
+unknown command
+> usb keyboard
+keyboard: read, slot 1, endpoint 129, layout us, reports 24, bytes lost 0, short 0, rollover 0, flags 0, why 0
+```
+
+* `about` and Enter, pressed through QEMU's monitor, are the shell's line and are answered; shift gives the
+  capital. Twelve presses, 24 reports, no byte lost.
+* A key held 1,500 ms types 21 of itself: one, then after 500 ms one every 50 ms.
+* `usb keyboard layout es`, `off`, a line that is none of them (the usage), and `usb` typed again while the
+  keyboard is on (it is found and read again) answer as 9.3 says.
+* The Pi 3 in QEMU (no controller): `usb keyboard on` answers `on, none found` with why -1, and the console
+  works as before.
+
+**Not shown, said plainly.**
+
+* **Any real board.** The real keyboard needs both requests before it sends anything (usb.md), and the driver
+  sends both, but no kernel with this driver has run on a Pi 4. What the wait costs there, with a poll every
+  millisecond through the board's hub, is not measured.
+* The lamps (M5): the request is made and sent when a lock changes; nothing looked at what QEMU's keyboard got.
+* The Spanish layout through the whole path (only the setting was changed; the tables are judged on the host).
+* A keyboard unplugged while it is read (M7), and `usb read` on the keyboard's device while the driver has it.
+* BOOT.TXT: `usb keyboard on` is not on `boot.allowed`, so a board needs it typed at the serial console or
+  over SSH first. That is the decision 9.3 left to the owner.
+* A program's input, the passphrase, the key that stops BOOT.TXT: serial only, as designed for this round.
+* The LLVM backend: built and run here with cancho's own backend only; CI builds both.

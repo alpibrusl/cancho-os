@@ -81,6 +81,8 @@ jobs:
           for t in step10 step11 held10 held11; do /tmp/cancho-out/cancho test tests/cyw43_join_${t}_test.cho src/cyw43_join.cho --std; done
           # a USB keyboard's pure half (docs/keyboard.md): the builder's tests and the held-out ones, made by tests/keyboard/oracle.py
           for t in tests/usb_desc_*_test.cho tests/hid_kbd_*_test.cho tests/keymap_*_test.cho tests/typed_*_test.cho; do /tmp/cancho-out/cancho test $t src/usb_desc.cho src/hid_kbd.cho src/keymap.cho src/typed.cho --std; done
+          # the driver's decisions (docs/keyboard.md 9.2): pure, each step's test and the test its builder never saw
+          for t in tests/kbd_drive_*_test.cho; do /tmp/cancho-out/cancho test $t src/kbd_drive.cho --std; done
           /tmp/cancho-out/cancho test tests/manifest_test.cho src/manifest.cho src/keys.cho src/clock.cho --std
           # who may log in: lines of a keys file, with keys ssh-keygen made
           /tmp/cancho-out/cancho test tests/keys_test.cho src/keys.cho src/clock.cho --std
@@ -698,6 +700,23 @@ jobs:
           grep -q "^came: .*ff ff 01 02 00 fc" usb-ping.txt
           grep -q "^came: .*ff ff 07 02 00 f6" usb-ping.txt
           grep -q "^the device has no interrupt endpoint that comes in" usb-ping.txt
+          # a USB keyboard types at the console (usb_kbd.cho, console.cho, docs/keyboard.md 9.7). Off until it is turned
+          # on; then keys pressed through QEMU's monitor are the shell's line: `about` and Enter is answered, and a
+          # capital comes with shift. The keyboard's own account: 24 reports for the twelve presses, none lost
+          XHCI=1 USBDEV='-device usb-kbd' USBKEYS='a b o u t ret shift-h e l p ret' MACHINE=virt ./test.sh pci usb 'usb keyboard' 'usb keyboard on' 'usb keyboard' 'usb keyboard off' > usb-kbd.txt; cat usb-kbd.txt
+          grep -q "^keyboard: off, layout us, reports 0," usb-kbd.txt
+          grep -q "^keyboard: read, slot 1, endpoint 129, layout us, reports 0," usb-kbd.txt
+          grep -q "^> about$" usb-kbd.txt
+          test "$(grep -c "^cancho-os .*: a kernel written in cancho (QEMU virt)" usb-kbd.txt)" = 1
+          grep -q "^> Help$" usb-kbd.txt
+          grep -q "^keyboard: read, slot 1, endpoint 129, layout us, reports 24, bytes lost 0, short 0, rollover 0, flags 0, why 0" usb-kbd.txt
+          # a key held a second and a half repeats: after half a second, every 50 ms, so twenty-one of it
+          XHCI=1 USBDEV='-device usb-kbd' USBKEYS='x=1500' MACHINE=virt ./test.sh pci usb 'usb keyboard on' 'usb keyboard' > usb-rep.txt; cat usb-rep.txt
+          grep -Eq "^> x{15,25}usb keyboard$" usb-rep.txt
+          # the Pi 3 has no such controller, and its console's wait asks the keyboard nothing
+          ./test.sh 'usb keyboard' about > usb-pi3.txt; cat usb-pi3.txt
+          grep -q "^keyboard: off" usb-pi3.txt
+          grep -q "a kernel written in cancho (Raspberry Pi 3)" usb-pi3.txt
           # a Pi 3 has no such controller
           ./test.sh usb > usb-pi3.txt; cat usb-pi3.txt
           grep -q "^no xHCI on this board" usb-pi3.txt

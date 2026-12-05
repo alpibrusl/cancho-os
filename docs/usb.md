@@ -5,7 +5,7 @@
 > #94's controller stopped in QEMU. **What is plugged in is named, through hubs, in QEMU and on that Pi 4**
 > (0.0.97; see "A device named, as built"). **A device is used: endpoints opened, and on that Pi 4 a ping answered
 > by every servo of both arms through their own adapters, and a real keyboard's reports read** (0.0.99; see
-> "Endpoints, as built" at the end). No key is decoded (PR 170) and `servo scan` does not go over USB yet (#95).
+> "Endpoints, as built" at the end). A keyboard types at the console in QEMU, by the driver on top of this layer ([`keyboard.md`](keyboard.md) 9.7); on a board that is not tried. And `servo scan` does not go over USB yet (#95).
 > Every fact here says where it came
 > from: **measured** (a run of QEMU 8.2.2 in this session), **read** (a file of QEMU 8.2.2's source, or a
 > file of this repository), or **from memory** (not yet checked against a document). The owner's decisions

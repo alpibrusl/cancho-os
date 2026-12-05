@@ -29,7 +29,8 @@ An earlier recording shows three programs failing alone: [`docs/demo/pi4-program
 - runs each program in a block of memory of its own: one that traps or runs out of memory ends alone;
 - runs a model's loop that reads and writes only what its line was lent (the recording above);
 - names what is plugged into its USB sockets, through hubs, and reaches the arms through them: every servo of
-  two real SO-101 arms answers a ping sent down its own USB adapter, and a keyboard's key reports are read
+  two real SO-101 arms answers a ping sent down its own USB adapter, a real keyboard's key reports are read, and in
+  QEMU a USB keyboard types at the console after `usb keyboard on` ([`docs/keyboard.md`](docs/keyboard.md); not yet tried on a board)
   ([`docs/usb.md`](docs/usb.md)). It cannot
   move them, and positions are still read through a second board.
 
@@ -52,7 +53,7 @@ An earlier recording shows three programs failing alone: [`docs/demo/pi4-program
 properties that can be failed. The injection suite holds fourteen checks of fourteen in QEMU; the comparison with
 another system has not been made.
 
-**Not yet:** moving a servo, budgets for what a key spends, one key lending to another, the arms read over USB, a USB keyboard that types, a Wi-Fi board that joins again by itself, more than one
+**Not yet:** moving a servo, budgets for what a key spends, one key lending to another, the arms read over USB, a USB keyboard typing on a real board, a Wi-Fi board that joins again by itself, more than one
 core, a fallback from a kernel that arrives whole and does not
 boot, and the Pi 5, whose code is written and has never run ([`docs/pi5.md`](docs/pi5.md)). The models in the tests
 are scripts. cancho-ssh has been read by nobody but its author: for a network you trust.
