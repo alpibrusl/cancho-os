@@ -56,6 +56,8 @@
 3. The safety core as the only holder of the bus; a motion request that goes through it or not at all.
    - ✅ Judging: `arm check` runs `safety.approve`, unchanged from cancho-robot, on the pose read from the
      bus, and sends nothing. Four verdicts held to the host in CI.
+   - ✅ The bus on the real board: the Pi 4 reads both arms through their own USB adapters (0.0.100,
+     docs/usb.md), with no second board between.
    - Sending: waits for cancho-robot's actuation core (its PR 27), so that the write path here is the one
      reviewed there, and for a simulator that moves.
    - ✅ "The only holder" is something the compiler shows (2026-11-25, issue 02): the bus is an `Mmio`
