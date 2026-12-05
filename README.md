@@ -50,8 +50,6 @@ An earlier recording shows three programs failing alone: [`docs/demo/pi4-program
   directory, and may give the key a name (`who` says it);
 - **a key lent one thing to do**: `create:WORK/OUT/*` makes files there and changes none, `replace:WORK/PLAN.TXT`
   edits one file, `list:DOCS` gives names and no bytes ([`docs/lending.md`](docs/lending.md));
-- **a tool approved by another agent**: one agent brings it, another lent `answer:approve:` says yes, and
-  only to what it holds itself and could not have brought (`demo2-agents.sh`);
 - **a tool an agent brought**: an agent's key puts a program file and its row in `PROGRAMS`; it runs only once an
   owner's key has said yes to one line of what the row lends, and a second version that asks for more does not run
   until someone says yes to the difference ([`docs/demo-approve.md`](docs/demo-approve.md), in QEMU);
@@ -60,8 +58,6 @@ An earlier recording shows three programs failing alone: [`docs/demo/pi4-program
 - **an answer that is lent**: what still has to be asked (a version given up for good, another key's line put
   back) is answered by a key or by a program a person approved, and then runs at once. In the suite, five asks of
   twelve needed no person;
-- **SSH's key exchange with ML-KEM** (`mlkem768x25519-sha256`, what OpenSSH 10 prefers): a session kept today is not
-  opened by a later quantum computer. The login's signatures are Ed25519 still;
 - **programs that stay** beside the shell, and programs that serve connections;
 - **TLS from a program**, with cancho's own client; a real model has been asked through it;
 - **seven tools** of [cancho-tools](https://github.com/alpibrusl/cancho-tools) and cancho's own `check`,
