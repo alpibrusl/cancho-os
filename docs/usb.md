@@ -3,7 +3,10 @@
 > **Status: design accepted (2026-12-02, the owner chose the proposals); #93 built** (see "#93, as built" at the end);
 > **#97's first half built and run on one Pi 4** (0.0.96; see "#97, as built"), which also found why
 > #94's controller stopped in QEMU. **What is plugged in is named, through hubs, in QEMU and on that Pi 4**
-> (0.0.97; see "A device named, as built" at the end). No device is used for anything yet: no serial line (#95).
+> (0.0.97; see "A device named, as built"). **A device is used: endpoints opened, and on that Pi 4 a ping answered
+> by every servo of both arms through their own adapters, and a real keyboard's reports read** (0.0.99; see
+> "Endpoints, as built"). **Both arms are read through their adapters by the commands that read an arm** (0.0.100;
+> see "#95, as built" at the end): servos found, positions, the pose, and a motion judged. No key is decoded (PR 170). Nothing that moves a servo exists here.
 > Every fact here says where it came
 > from: **measured** (a run of QEMU 8.2.2 in this session), **read** (a file of QEMU 8.2.2's source, or a
 > file of this repository), or **from memory** (not yet checked against a document). The owner's decisions
@@ -689,3 +692,281 @@ nothing plugged in, eight ports that say `empty`. The host tests are `tests/xhci
 - The LLVM backend was run in QEMU; the board ran the native one.
 - QEMU's Pi 4 has no bridge: `usb` there faults, as `net eth` does.
 
+
+## Endpoints, and a controller that stays: the design before the code (2026-12-04)
+
+> Nothing here is built. It is what the arms' serial line (#95) and the keyboard ([`keyboard.md`](keyboard.md),
+> PR 170) both stand on, and neither of them: no key is decoded here and no servo packet is made here. The
+> keyboard design asks for it as requests S0 to S5 (its section 4); this section answers them, and its two
+> questions. Facts are marked as before: **header** (Linux 6.6's `xhci.h`, read as a description), **measured**,
+> **from memory**.
+
+### What is missing today
+
+`usb` resets the controller, names what is plugged in, and forgets: nothing is kept, no device but a hub is
+configured, and endpoint 0 is the only endpoint. A keyboard's reports come on an interrupt endpoint; a serial
+adapter's bytes go and come on two bulk endpoints.
+
+### What is built here
+
+1. **The controller is left running and what `usb` found is kept** (S0). The state of a run (the rings' places,
+   each slot's device) is written into two pages of the region the controller already has, so no word of the
+   kernel's own state is needed and `kernel.cho` grows by no line. A later command reads it back. `usb` itself
+   still starts over: reset, name, keep.
+2. **A device's configuration, whole** (S1): 9 bytes for the length, then all of it, copied into the caller's
+   slice (1,024 bytes at most).
+3. **Configure and open** (S2), one request: `SET_CONFIGURATION`, then Configure Endpoint (command 12) with one
+   endpoint coming in (interrupt or bulk) and, when asked, one bulk endpoint going out. An endpoint's context:
+   its type in bits 5:3 of the second word (2 bulk out, 6 bulk in, 7 interrupt in), three tries, its packet
+   size, its ring, and for an interrupt endpoint its interval in bits 23:16 of the first word (**header**). The
+   interval is a power of two of 125 µs: a high-speed descriptor's value less one; a full- or low-speed one's
+   milliseconds turned to that scale, between 3 and 10 (**from memory**, xHCI 6.2.3.6; the keyboard design's H3
+   says the same and one of the two will go). The slot's context is given the highest endpoint's number.
+4. **A control request with no data, or with up to 8 bytes out** (S3). Their first question: a data stage going
+   out does not exist today; it is built here (the bytes are put in the data page before the three TRBs).
+   A stall is an answer and is said; the endpoint is then put right (Reset Endpoint, command 14, and Set TR
+   Dequeue Pointer, command 16) so the next request is heard (**header**; **from memory** that a control
+   endpoint needs both).
+5. **What came in, if anything did** (S4): never waits. One transfer (a Normal TRB, type 1, with "interrupt on
+   short packet") is kept asked on the endpoint's ring; when its event has come the bytes are copied to the
+   caller's slice, the count is what was asked less what the event says was left, and another is asked.
+6. **Bytes out** on the bulk endpoint, waited for a stated time, and **bytes in waited for** a stated time (the
+   same as 5 with a wait): what a serial line needs.
+7. **Every event goes to its own box.** Today an event that is not the one waited for is dropped. With two
+   devices asked at once that loses a report. Each transfer event is put in the box of its slot and endpoint
+   (endpoint 0, in, out); whoever waits looks in its box.
+
+Their second question: `usb.cho` walks no descriptor (a hub's port count is one byte at a fixed place), so
+`usb_desc` repeats nothing and stays. The serial side needs one small walk of its own (the first bulk endpoint
+each way), in `src/usb_cfg.cho`, pure.
+
+**Gone** (S5) is not built: a device unplugged behind a hub answers with the controller's error (a transaction
+error), not with "gone". A `usb` says what is there now.
+
+### Two commands to show it, neither a feature
+
+- **`usb read <place> [seconds]`**: the device at `<place>` (as `usb` prints it: `1.4`) is configured, its first
+  interrupt endpoint coming in is opened, and each thing that comes is printed as bytes for that long (5 s
+  unless said). A keyboard prints 8 bytes a key change. It decodes nothing.
+- **`usb ping <place> <id>`**: for a serial adapter (class 02, CDC): its line set to 1,000,000 bits a second, 8
+  bits, no parity (`SET_LINE_CODING`, **from memory**, CDC PSTN 6.3.10), its two bulk endpoints opened, **one ping
+  packet** for that servo sent (`feetech.ping`, the six bytes `servo scan` already sends on the other bus), and
+  what comes back in 100 ms printed as bytes. **A ping moves nothing and writes nothing to a servo.** No other
+  packet can be typed: the command takes an id, not bytes.
+
+### Memory
+
+Of the region's 64 pages the controller's own take 5 and the Pi 4's scratchpad 31. Of the 28 left: 2 for the
+kept state, 1 input context, 1 data page; then pages are handed out as asked: 2 a device (its context,
+endpoint 0's ring) and 1 for each further endpoint's ring. The board today: 8 devices (16), a keyboard's
+endpoint (1), two adapters' two each (4): 21 of 24. **Twelve devices** at most now, not thirteen. When the pages
+are out it is said and the device or endpoint is not opened.
+
+### What changes in this repository
+
+- `src/xhci_ctx.cho`, `src/xhci_trb.cho`: an endpoint's context, its number and interval; the Normal TRB and
+  the two commands that put a stalled endpoint right. `src/usb_cfg.cho` (new, pure): the first endpoint of a
+  kind in a configuration. Host tests against `tests/usb/oracle.py`.
+- `src/usb.cho`: the kept state, the boxes, the data stage out.
+- `src/usb_dev.cho` (new): the requests above as functions a class driver calls, and the two commands.
+- `src/kernel.cho`: one line changed (the `usb` line passes the rest of what was typed), none added.
+- Authority: nothing new.
+
+### Shown in QEMU before the board
+
+A keyboard's reports, with keys pressed through QEMU's monitor; a serial device's bytes out, into a file QEMU
+writes. The board then: the keyboard's reports with a person pressing keys, and a ping down each adapter.
+
+### Not in it
+
+A key decoded or typed at the console (PR 170); `servo scan` over USB (#95: it needs the bus's timing and the
+echo of a half-duplex line looked at); isochronous anything (a camera); interrupts; unplugging seen as it
+happens; two endpoints coming in on one device; streams.
+
+### For the owner
+
+1. **A ping is sent down a real adapter** by `usb ping`. It is the packet `servo scan` sends today and it cannot
+   move a servo; nothing else can be sent from the console.
+2. **Twelve devices**, and pages for about eight endpoints, is what the region holds. More needs the region to
+   grow again.
+
+## Endpoints, as built (2026-12-04, 0.0.99; QEMU on every change, and one Pi 4, the kernel run from memory, the card untouched)
+
+What the design above says is built as it says, with the changes listed under "What building it changed".
+
+**For a class driver** (`src/usb_dev.cho`; every one takes the controller's piece and the kernel's state, and
+answers 0 or more, or a refusal: -1 nothing is kept, -2 no such device or endpoint, -3 no room, -10 no answer in
+time, -14 an error on the wire, -16 a stall):
+
+| | |
+|---|---|
+| `slot_at(root, depth, route)`, `what(slot, which)` | the device at a place; its speed, class, vendor and product |
+| `configuration(slot, out, room)` | its configuration, whole, copied out (S1) |
+| `open(slot, value, address, attributes, packet, said, out_address, out_packet)` | configured, one endpoint in and, when asked, one bulk endpoint out (S2) |
+| `request(slot, kind, what, value, index, data, n)` | a control request, with bytes going out when `n` is not 0 (S3) |
+| `receive(slot, out, room, us)` | what came on the endpoint in; `us` 0 never waits (S4) |
+| `send(slot, data, n, us)` | bytes out |
+
+The keyboard design's two questions: a data stage going out exists (`request`); and `usb_desc.cho` repeats nothing
+of `usb.cho`, which walks no configuration (`usb_cfg.cho` finds one endpoint of a kind and no more).
+
+**Two commands**, which are the proof and not the drivers: `usb read <place> [seconds] [hid]` opens a device's first
+interrupt endpoint and prints each report as bytes; `usb ping <place> <id>` sets a serial adapter's line, sends one
+ping (the packet `servo scan` sends: it reads, it moves nothing) and prints what comes back in 100 ms. Nothing
+else can be sent from the console.
+
+### In QEMU (CI, both backends)
+
+- A keyboard, keys pressed through QEMU's monitor: `a`, `b` and shift with `c` come as eight reports of 8 bytes,
+  the press and the release of each.
+- A serial device with a script on its far end that answers a ping as a servo does: the ping goes out and the
+  answer comes back, behind the two status bytes QEMU's device puts first. That device refuses the request that
+  sets the line (a stall); the endpoint is put right and the next request is answered.
+- `usb read` before `usb`: "no device is kept at that place". The Pi 3 and QEMU's Pi 4: as before.
+
+### On the Pi 4
+
+`usb` names the same nine devices as 0.0.97 did, twice in a row, and the controller is left running between
+commands.
+
+```
+> usb ping 1.1.2 1
+the line: 1000000 bits a second, 8 bits, no parity
+sent: ff ff 01 02 01 fb
+came: ff ff 01 02 00 fc
+```
+
+- **Every servo answered, first try**: ids 1 to 7 on the adapter at 1.1.2 and ids 1 to 6 on the one at 1.1.4,
+  each with its own id, no error bit and a right checksum. Id 7 on the second: "nothing in 100 ms", which is what
+  an id nobody holds should give. Thirteen pings, thirteen answers.
+- **The adapter does not give back what was sent**: only the servo's six bytes came. `servo scan` over USB (#95)
+  has no echo to drop on these adapters.
+- **The keyboard** (1.4, three interfaces; the first is a boot keyboard, endpoint 81, 8 bytes, every 1 ms).
+  Opened and read as it is: **0 reports in 10 s with keys pressed**, the endpoint running and no error. Asked
+  first for no idle reports and for the boot protocol (`usb read 1.4 10 hid`: the HID class's SET_IDLE 0 and
+  SET_PROTOCOL 0, both taken): **187 reports of 8 bytes in 10 s**, up to four keys held in one, each release
+  seen. So this keyboard says nothing on its first interface until asked, and **a keyboard driver must send
+  both requests** (which of the two it needed was not separated). QEMU's keyboard answers without them.
+- Interrupt transfers to a full-speed device behind the board's own hub work, as bulk and control did.
+- `usb read` now prints the device's configuration and, at the end, the endpoint's context and the
+  controller's status: that is how the silence was told apart from an endpoint that had stopped.
+- A camera asked for a ping is refused before anything is sent: its configuration is longer than 1,024 bytes.
+  (0.0.99 on the board said "no room" for that; the sentence was made plain after the run.)
+
+### What building it changed
+
+- **A device takes one endpoint in and one out**, opened once: a second `open` of the same device gives the
+  endpoints already there. A device with two interfaces to read (a keyboard with a second report) is not served.
+- **The trace is not kept between commands**: it is `usb trace`'s own run.
+- **The line is set with the CDC class's requests** only. An adapter of another maker's own protocol (FTDI,
+  CP210x, CH340 without CDC) would open and stay at its own speed; the arms' adapters are CDC.
+
+### Not done, and said so
+
+- Anything unplugged while the controller runs (it is seen at the next `usb`).
+- `servo scan`, `servo pos` and `arm` still go through the mini UART or the second board: #95 puts them on these
+  two functions. Timing of an answer was not measured: the 100 ms is a wait, not a result.
+- One board, one hub, two adapters of one kind. The card still holds 0.0.92.
+
+## #95, the arms' bus over USB: the design before the code (2026-12-05)
+
+> Nothing here is built. It joins what cancho-robot gave this kernel (the codec, calibration, kinematics and the
+> safety core's judgement, vendored unchanged) to the adapters the Pi 4 now reaches. It reads; it sends nothing
+> that moves a servo, and `feetech_write.cho` is still not in this repository.
+
+### What there is
+
+`servo scan`, `servo pos`, `arm pose` and `arm check` end in one function, `transact`: a packet out, the servo's
+status packet in, decoded by `feetech.decode`. It has two ways to the bus: the mini UART (which on a Pi 4 is the
+console's pins, so no arm is there) and another machine over the network (`net bus`, docs/netbus.md). The arms on
+the owner's bench are read through that second machine. Since 0.0.99 a ping goes down each arm's own USB adapter.
+
+### What is built here
+
+1. **A third way to the bus, chosen by a person**: `usb bus <place>` checks that the device there is a serial
+   adapter, sets its line (1,000,000 bits a second, 8 bits, no parity), opens its two endpoints and keeps its
+   slot as the servo bus. `usb bus off` forgets it. `usb` (which resets the controller) forgets it too, and
+   says nothing: the place may hold another device afterwards.
+2. **`transact` asks the USB driver first.** When a bus is kept, the packet goes out on the adapter's endpoint
+   and what comes back is given to `feetech.decode` as it comes, until it answers or the time is up. Nothing
+   else of the four commands changes: the same packets, the same calibration, the same judgement.
+3. **One bus at a time.** The two arms are two adapters; the commands read the one chosen. Which arm an adapter
+   holds is told by the servos' own registers and not by the place (cancho-robot's rule); the kernel's table of
+   spans is still the left arm's.
+
+### Where it is kept
+
+The slot is one word of the state the USB driver already keeps in the controller's region: no word of the
+kernel's own state. `kernel.cho` gains the controller's piece in the signatures of the five functions and of the
+function that runs a command, and three lines in `transact`; two blank lines go, so it stays under 2,000.
+
+### What a packet is, still
+
+Only what `feetech.cho` builds: PING, READ, SYNC READ. `usb_dev.exchange` takes bytes, so the guarantee is the
+one the UART path has: the kernel links no function that builds a packet that writes.
+
+### Shown in QEMU before the board
+
+QEMU's serial device with the script that answers as servos do, extended to answer READ of the position
+register: `usb bus 5`, then `servo scan`, `servo pos`, `arm pose`. The two status bytes QEMU's device puts first
+are dropped by `feetech.decode`'s search for the header, or the test says they are not.
+
+Then the board: `usb bus 1.1.2`, `servo scan`, `servo pos`, `arm pose`, `arm check`; the same for `1.1.4`.
+
+### Not in it
+
+Both arms at once; the arm told from its registers; a timing measurement worth the name; anything that writes.
+
+## #95, as built (2026-12-05, 0.0.100; QEMU on every change, and one Pi 4, the kernel run from memory, the card untouched)
+
+Built as designed above. `usb bus <place>` names an adapter as the servo bus; `transact` asks the USB driver
+first; `usb bus off` and `usb` forget it. `kernel.cho` is 1,997 lines.
+
+### In QEMU (CI, both backends)
+
+QEMU's serial device, its far end answering as servos 1 to 6 (`tests/usb/peer.py`): `servo scan` finds six and
+gets no answer from 7 and 8; `servo pos` reads the six positions the script holds; `arm pose` computes from them
+the pose the UART path computes from the same ticks. A keyboard named as a bus is refused. Before a bus is named
+and after `usb bus off` the commands say what they said before. The mini UART's simulated bus (`SERVOS=1`) still
+answers as it did.
+
+### On the Pi 4, two real SO-101 arms
+
+```
+> usb bus 1.1.4
+the line: 1000000 bits a second, 8 bits, no parity
+the servo bus is this adapter: servo scan, servo pos, arm pose and arm check read it
+> servo scan
+servo 1: present
+  ...
+servo 6: present
+servo 7: no answer
+servo 8: no answer
+6 servos found
+> arm pose
+joint 1: -27164 mdeg
+  ...
+gripper at x 128280 y 53383 z 287876 um
+> arm check 0 0 0 0 0
+approved, slowed to 9 per mille of the step
+goals: -26918 -89901 94605 -73741 -117821 mdeg
+nothing was sent
+```
+
+- **The adapter at 1.1.4**: servos 1 to 6, none at 7 and 8. **The adapter at 1.1.2**: servos 1 to 8 (an arm and
+  the two servos of the tower). All six positions read on each, first try; a pose and a judgement from each.
+- **Every command, both arms, no failed read**: 16 pings, 12 position reads for `servo pos`, 12 for `arm pose`,
+  12 for `arm check`. That is 52 exchanges, not a measurement of reliability.
+- So the Pi 4 reads the arms with no second board between: `net bus` and the Pi 5's bridge are no longer the
+  only way.
+
+### What this does not show
+
+- **The poses are not checked against anything.** The kernel's table of spans is the left arm's calibration, used
+  for both adapters; which adapter holds which arm was not told from the servos' registers, and no other program
+  read the same arms at the same moment to compare. The ticks are the servos'; the degrees and the gripper's
+  place are right only for the arm whose calibration that is.
+- **No timing.** An exchange was given 20 ms and never ran out of it; how long one takes was not measured.
+- **Nothing moves.** The kernel links no function that builds a packet that writes. `arm check` judges and says
+  "nothing was sent".
+- One bus at a time; one board; the card still holds 0.0.92.

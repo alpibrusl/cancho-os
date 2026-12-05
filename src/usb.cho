@@ -20,22 +20,35 @@ import xhci_ctx;
 //
 // Authority: `xh` is the controller's registers and the 256 KB the layout keeps for it; `cpu` is the clock.
 //
-// The state, `st`, for the one run:
+// The state, `st`. Its first 960 words are kept between commands, in the last two pages of the region (`keep`,
+// `recall`), so that the controller can be left running and a later command find the devices again:
 //   st[0], st[1]   the command ring: the next TRB's index, the cycle bit it carries
 //   st[2], st[3]   the event ring: the next event's index, the cycle bit a new one carries
-//   st[4]          devices that have their two pages;  st[12] how many there is room for
+//   st[4]          devices that have a slot
 //   st[5]          the size of a context, 32 or 64
 //   st[6]          the region's first byte;  st[7] the registers';  st[8], st[9], st[10] the operational, runtime
 //                  and doorbell registers' offsets
-//   st[11]         the first page after the controller's own: the input context; the page after it is a transfer's
-//                  data; then two a device, its context and endpoint 0's ring
-//   st[13], st[14] the slot and the completion code of the last event waited for (0: none came)
+//   st[13], st[14] the slot and the completion code of the last answer waited for (0: none came)
 //   st[15]         1 when a device was not addressed for want of room
 //   st[16]         which step of addressing failed: 1 Enable Slot, 2 Address Device
 //   st[17]         how long a command's answer is waited for, in microseconds
-//   st[100 + slot], st[200 + slot], st[300 + slot]   endpoint 0's ring of that slot: where, index, cycle
+//   st[18], st[19] the trace: its lines so far, and when the run began
+//   st[21], st[22] pages are handed out from st[21] up to st[22]: two a device (its context, endpoint 0's ring),
+//                  one for each further endpoint (its ring in the low half, its bytes in the high half)
+//   st[23]         a mark that says the state is a kept one
+//   st[24], st[25] the input context's page, and the page of a control transfer's data
+//   Sixty-four words a list, one word a slot, list `i` from 128 + 64 * i:
+//     0, 1, 2      endpoint 0's ring: where, the next TRB's index, the cycle bit
+//     3            root port | hubs before it << 8 | speed << 16 | class << 24 | configured << 32
+//     4            its route;   5   vendor | product << 16
+//     6, 7         the endpoint that comes in: its ring; index | cycle << 16 | its number << 24 | asked << 32
+//                  (1 while a transfer waits) | bytes asked << 40
+//     8, 9         the endpoint that goes out: its ring; index | cycle << 16 | its number << 24
+//     10, 11, 12   the boxes: the last transfer event of endpoint 0, of the one in, of the one out, as
+//                  1 << 40 | completion code << 24 | bytes left; 0 when empty
+//   From 1024 on: the trace's lines (not kept).
 
-fn wait[&f](cpu: &!f Cpu, us: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0")] int {
+pub fn wait[&f](cpu: &!f Cpu, us: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0")] int {
     let t = base.now_us(cpu);
     var turns = 0;
     while base.now_us(cpu) - t < us && turns < 100000000 {
@@ -45,17 +58,18 @@ fn wait[&f](cpu: &!f Cpu, us: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0")] int
 }
 
 // One line of the trace (`usb trace`): what happened, when (milliseconds since the run began), and four numbers.
-// Kept in `st` from 400 on, six words a line, 500 lines at most; `list` prints them at the end.
+// Kept in `st` from 1024 on, six words a line, 500 lines at most; `list` prints them at the end.
 //   1 an event taken: its type, completion code, slot, the low 16 bits of the TRB it names
 //   2 a command put on its ring: its type, its slot, its index on the ring;   3 its answer: the code (0: none came)
 //   4 a control transfer: its slot, the request's first two bytes, wValue, wIndex and wLength
 //   5 its answer: the code (0: none), the controller's status, the slot's state and address, endpoint 0's state
 //   6 a port of the controller reset: the port, its status after
-fn note[&f, &s](cpu: &!f Cpu, st: &!s [int], what: int, a: int, b: int, c: int, d: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0")] int {
-    if st[18] >= 500 {
+pub fn note[&f, &s](cpu: &!f Cpu, st: &!s [int], what: int, a: int, b: int, c: int, d: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0")] int {
+    // a command that only reads the kept state has no room for a trace, and keeps none
+    if st[18] >= 500 || len(st) < 4024 {
         return 0;
     }
-    let at = 400 + st[18] * 6;
+    let at = 1024 + st[18] * 6;
     st[at] = what;
     st[at + 1] = (base.now_us(cpu) - st[19]) / 1000;
     st[at + 2] = a;
@@ -66,9 +80,9 @@ fn note[&f, &s](cpu: &!f Cpu, st: &!s [int], what: int, a: int, b: int, c: int, 
     return 0;
 }
 
-// The next event of type `want` (and, for a transfer's, of `slot`), into `e`: 1, or 0 when none came in `us`.
-// Every event on the way is taken: the ports' "something changed" ones are not what is waited for here.
-fn event[&f, &mx, &s, &a](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), st: &!s [int], e: &!a [int], want: int, slot: int, us: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
+// The next event of type `want` (any, when `want` is 0), into `e`: 1, or 0 when none came in `us`. Every event
+// on the way is taken: a transfer's goes to its box, and the ports' "something changed" ones are dropped.
+pub fn event[&f, &mx, &s, &a](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), st: &!s [int], e: &!a [int], want: int, slot: int, us: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
     let ev = st[6] + 0x2000;
     let t = base.now_us(cpu);
     var turns = 0;
@@ -87,7 +101,19 @@ fn event[&f, &mx, &s, &a](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x1060000,0x10
             xhci.write32(xh, st[7] + st[9] + 0x38, ((ev + st[2] * 16) & 0xffffffff) | 8);
             xhci.write32(xh, st[7] + st[9] + 0x3c, 0);
             note(cpu, st, 1, xhci_trb.trb_type(e), xhci_trb.completion_code(e), xhci_trb.slot_of(e), e[0] & 0xffff);
-            if xhci_trb.trb_type(e) == want && (want != 32 || xhci_trb.slot_of(e) == slot) {
+            if xhci_trb.trb_type(e) == 32 {
+                // a transfer's event goes to the box of its slot and endpoint, whoever is waiting for whatever
+                let s = xhci_trb.slot_of(e) & 63;
+                let d = xhci_trb.endpoint_of(e);
+                var box = 896 + s;
+                if d == 1 {
+                    box = 768 + s;
+                } else if d == ((st[576 + s] >> 24) & 255) {
+                    box = 832 + s;
+                }
+                st[box] = (1 << 40) | (xhci_trb.completion_code(e) << 24) | xhci_trb.residual(e);
+            }
+            if xhci_trb.trb_type(e) == want || want == 0 {
                 return 1;
             }
         }
@@ -96,10 +122,29 @@ fn event[&f, &mx, &s, &a](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x1060000,0x10
     return 0;
 }
 
+// What is in box `box` (a word of `st`), waited for `us` at most: the box is emptied and its word answered, or 0.
+// With `us` 0 the events that are there now are taken and nothing is waited for.
+pub fn boxed[&f, &mx, &s, &a](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), st: &!s [int], e: &!a [int], box: int, us: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
+    let t = base.now_us(cpu);
+    var more = 1;
+    while st[box] == 0 && more == 1 {
+        let left = us - (base.now_us(cpu) - t);
+        if left > 0 {
+            more = event(cpu, xh, st, e, 0, 0, left);
+        } else {
+            // one look, with no wait: the least `event` can be asked for
+            more = event(cpu, xh, st, e, 0, 0, 20);
+        }
+    }
+    let v = st[box];
+    st[box] = 0;
+    return v;
+}
+
 // One command, built in `o` with the cycle bit st[1]: put on the command ring, the doorbell rung, its answer
 // waited for st[17] microseconds. Answers the completion code (1 is success), or 0 when no answer came; st[13] is the slot
 // the answer names.
-fn command[&f, &mx, &s, &a](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), st: &!s [int], o: &!a [int]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
+pub fn command[&f, &mx, &s, &a](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), st: &!s [int], o: &!a [int]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
     let cmd = st[6] + 0x1000;
     let mine = cmd + st[0] * 16;
     xhci.put_trb(xh, mine, o);
@@ -135,55 +180,63 @@ fn command[&f, &mx, &s, &a](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x1060000,0x
 }
 
 // One TRB onto endpoint 0's ring of `slot`.
-fn push[&mx, &s, &a](xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), st: &!s [int], slot: int, o: &!a [int]) -> [mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
-    let ring = st[100 + slot];
-    xhci.put_trb(xh, ring + st[200 + slot] * 16, o);
-    st[200 + slot] = st[200 + slot] + 1;
-    if st[200 + slot] == 255 {
-        xhci_trb.link(o, ring, 1, st[300 + slot]);
+pub fn push[&mx, &s, &a](xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), st: &!s [int], slot: int, o: &!a [int]) -> [mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
+    let ring = st[128 + slot];
+    xhci.put_trb(xh, ring + st[192 + slot] * 16, o);
+    st[192 + slot] = st[192 + slot] + 1;
+    if st[192 + slot] == 255 {
+        xhci_trb.link(o, ring, 1, st[256 + slot]);
         xhci.put_trb(xh, ring + 255 * 16, o);
-        st[200 + slot] = 0;
-        st[300 + slot] = 1 - st[300 + slot];
+        st[192 + slot] = 0;
+        st[256 + slot] = 1 - st[256 + slot];
     }
     return 0;
 }
 
 // One control transfer on endpoint 0 of `slot`: the request's five fields (USB 2.0, chapter 9), its data, when it
 // has any, in the data page. 1 when the device answered, else 0 with the completion code in st[14] (0: nothing
-// came in a second).
-fn control[&f, &mx, &s](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), st: &!s [int], slot: int, kind: int, request: int, value: int, index: int, length: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
-    let page = st[11] + 0x1000;
+// came in a second). A request whose data goes out has it in the data page (st[25]) before this is called.
+pub fn control[&f, &mx, &s](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), st: &!s [int], slot: int, kind: int, request: int, value: int, index: int, length: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
+    let page = st[25];
     let comes_in = (kind >> 7) & 1;
     var w = 0;
-    while w < 32 {
+    while w < 32 && (comes_in == 1 || length == 0) {
         xhci.write32(xh, page + w, 0);
         w = w + 4;
     }
     st[14] = 0;
+    st[768 + slot] = 0;
     note(cpu, st, 4, slot, kind | (request << 8), value, index | (length << 16));
     region r {
         let o = alloc_slice[r](4, 0);
-        xhci_trb.setup(o, kind, request, value, index, length, st[300 + slot]);
+        xhci_trb.setup(o, kind, request, value, index, length, st[256 + slot]);
         push(xh, st, slot, o);
         var back = 1;
         if length > 0 {
-            xhci_trb.data(o, page, length, comes_in, st[300 + slot]);
+            xhci_trb.data(o, page, length, comes_in, st[256 + slot]);
             push(xh, st, slot, o);
             back = 1 - comes_in;
         }
-        xhci_trb.status(o, back, st[300 + slot]);
+        xhci_trb.status(o, back, st[256 + slot]);
         push(xh, st, slot, o);
         // the slot's doorbell, with 1: endpoint 0
         xhci.write32(xh, st[7] + st[10] + slot * 4, 1);
-        if event(cpu, xh, st, o, 32, slot, 1000000) != 0 {
-            st[14] = xhci_trb.completion_code(o);
-            if st[14] == 13 {
-                // fewer bytes than asked for is an answer: the status stage has its own event
-                st[14] = 0;
-                if event(cpu, xh, st, o, 32, slot, 1000000) != 0 {
-                    st[14] = xhci_trb.completion_code(o);
-                }
-            }
+        var v = boxed(cpu, xh, st, o, 768 + slot, 1000000);
+        st[14] = (v >> 24) & 255;
+        if st[14] == 13 {
+            // fewer bytes than asked for is an answer: the status stage has its own event
+            v = boxed(cpu, xh, st, o, 768 + slot, 1000000);
+            st[14] = (v >> 24) & 255;
+        }
+        if st[14] != 1 && st[14] != 0 {
+            // a stall or an error halts the endpoint: it is reset, and told to read its ring from where the next
+            // request will be put (commands 14 and 16), so that the next one is heard
+            let said = st[14];
+            xhci_trb.reset_endpoint(o, slot, 1, st[1]);
+            command(cpu, xh, st, o);
+            xhci_trb.set_dequeue(o, st[128 + slot] + st[192 + slot] * 16, st[256 + slot], slot, 1, st[1]);
+            command(cpu, xh, st, o);
+            st[14] = said;
         }
     }
     // for the trace: what the controller holds of the slot (its state and address) and of endpoint 0 (its state)
@@ -196,11 +249,11 @@ fn control[&f, &mx, &s](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x1060000,0x1000
 }
 
 // byte `i` of the last transfer's data
-fn byte[&mx, &s](xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), st: &!s [int], i: int) -> [mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
-    return (xhci.read32(xh, st[11] + 0x1000 + (i & 0xfffc)) >> ((i & 3) * 8)) & 255;
+pub fn byte[&mx, &s](xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), st: &!s [int], i: int) -> [mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
+    return (xhci.read32(xh, st[25] + (i & 0xfffc)) >> ((i & 3) * 8)) & 255;
 }
 
-fn zero[&mx](xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), at: int) -> [mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
+pub fn zero[&mx](xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), at: int) -> [mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
     var w = 0;
     while w < 0x1000 {
         xhci.write32(xh, at + w, 0);
@@ -210,7 +263,7 @@ fn zero[&mx](xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x410200
 }
 
 // the five words of a context, where the controller reads them
-fn context[&mx, &a](xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), at: int, o: &a [int]) -> [mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
+pub fn context[&mx, &a](xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), at: int, o: &a [int]) -> [mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
     xhci.write32(xh, at, o[0]);
     xhci.write32(xh, at + 4, o[1]);
     xhci.write32(xh, at + 8, o[2]);
@@ -225,12 +278,12 @@ fn address_device[&f, &mx, &s](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x1060000
     var said = 0;
     region r {
         let o = alloc_slice[r](5, 0);
-        let input = st[11];
+        let input = st[24];
         zero(xh, input);
         xhci.write32(xh, input + 4, xhci_ctx.add_flags(1, 1));
         xhci_ctx.slot(o, route, speed, 0, 0, 0, root, tt_slot, tt_port);
         context(xh, input + st[5], o);
-        xhci_ctx.endpoint0(o, packet, st[100 + slot] + st[200 + slot] * 16, st[300 + slot]);
+        xhci_ctx.endpoint0(o, packet, st[128 + slot] + st[192 + slot] * 16, st[256 + slot]);
         context(xh, input + st[5] * 2, o);
         xhci_trb.address_device(o, input, slot, hold, st[1]);
         st[17] = 5000000;
@@ -246,7 +299,7 @@ fn address_device[&f, &mx, &s](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x1060000
 fn address[&f, &mx, &s](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), st: &!s [int], hold: int, route: int, speed: int, root: int, tt_slot: int, tt_port: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
     st[15] = 0;
     st[16] = 0;
-    if st[4] >= st[12] {
+    if st[21] + 0x2000 > st[22] {
         st[15] = 1;
         return 0;
     }
@@ -259,15 +312,15 @@ fn address[&f, &mx, &s](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x1060000,0x1000
             return 0;
         }
         slot = st[13];
-        if slot < 1 || slot > 99 {
+        if slot < 1 || slot > 63 {
             return 0;
         }
-        let ctx = st[11] + 0x2000 + st[4] * 0x2000;
+        let ctx = st[21];
         zero(xh, ctx);
         zero(xh, ctx + 0x1000);
-        st[100 + slot] = ctx + 0x1000;
-        st[200 + slot] = 0;
-        st[300 + slot] = 1;
+        st[128 + slot] = ctx + 0x1000;
+        st[192 + slot] = 0;
+        st[256 + slot] = 1;
         // the array's entry of the slot is its context
         xhci.write32(xh, st[6] + slot * 8, ctx & 0xffffffff);
         xhci.write32(xh, st[6] + slot * 8 + 4, 0);
@@ -280,6 +333,7 @@ fn address[&f, &mx, &s](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x1060000,0x1000
         }
         st[16] = 0;
         st[4] = st[4] + 1;
+        st[21] = st[21] + 0x2000;
     }
     return slot;
 }
@@ -351,7 +405,7 @@ fn again[&f, &mx, &s](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x1060000,0x100000
     return 0;
 }
 
-fn hex[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], v: int, digits: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+pub fn hex[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], v: int, digits: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
     var i = digits - 1;
     while i >= 0 {
         base.put_digit(con, k, (v >> (i * 4)) & 15);
@@ -361,7 +415,7 @@ fn hex[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe
 }
 
 // "    port 1.2.1": two spaces a hub deep, the controller's port, then the port at each hub
-fn place[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], root: int, route: int, depth: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+pub fn place[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], root: int, route: int, depth: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
     var i = 0;
     while i < depth {
         base.puts(con, k, "  ");
@@ -378,7 +432,7 @@ fn place[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0x
     return base.puts(con, k, ": ");
 }
 
-fn speed_name[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], speed: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+pub fn speed_name[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], speed: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
     if speed == 1 {
         return base.puts(con, k, "full speed");
     }
@@ -431,7 +485,7 @@ fn hub[&f, &mc, &mx, &s, &t](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,
     var took = 0;
     region r {
         let o = alloc_slice[r](5, 0);
-        let input = st[11];
+        let input = st[24];
         zero(xh, input);
         xhci.write32(xh, input + 4, xhci_ctx.add_flags(1, 0));
         xhci_ctx.slot(o, route, speed, 1, ports, think, root, tt_slot, tt_port);
@@ -538,6 +592,7 @@ fn device[&f, &mc, &mx, &s, &t](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x90000
             if said != 1 {
                 give_back(cpu, xh, st, slot);
                 st[4] = st[4] - 1;
+                st[21] = st[21] - 0x2000;
                 st[14] = said;
                 slot = 0;
             }
@@ -572,10 +627,10 @@ fn device[&f, &mc, &mx, &s, &t](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x90000
             if packet == 16 || packet == 32 || packet == 64 {
                 region r {
                     let o = alloc_slice[r](5, 0);
-                    let input = st[11];
+                    let input = st[24];
                     zero(xh, input);
                     xhci.write32(xh, input + 4, xhci_ctx.add_flags(0, 1));
-                    xhci_ctx.endpoint0(o, packet, st[100 + slot], 1);
+                    xhci_ctx.endpoint0(o, packet, st[128 + slot], 1);
                     context(xh, input + st[5] * 2, o);
                     xhci_trb.evaluate_context(o, input, slot, st[1]);
                     if command(cpu, xh, st, o) != 1 {
@@ -595,6 +650,9 @@ fn device[&f, &mc, &mx, &s, &t](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x90000
         return base.puts(con, k, "\r\n");
     }
     let class = byte(xh, st, 4);
+    st[320 + slot] = root | (depth << 8) | (speed << 16) | (class << 24);
+    st[384 + slot] = route;
+    st[448 + slot] = byte(xh, st, 8) | (byte(xh, st, 9) << 8) | (byte(xh, st, 10) << 16) | (byte(xh, st, 11) << 24);
     hex(con, k, byte(xh, st, 8) | (byte(xh, st, 9) << 8), 4);
     base.puts(con, k, ":");
     hex(con, k, byte(xh, st, 10) | (byte(xh, st, 11) << 8), 4);
@@ -617,6 +675,34 @@ fn device[&f, &mc, &mx, &s, &t](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x90000
     return base.puts(con, k, "\r\n");
 }
 
+// The state kept: its first 960 words, 8 bytes each, in the region's last two pages, with a mark. The controller
+// is left running; `recall` gives the state back to a later command. 1 when there is one to give.
+pub fn keep[&mx, &s](xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), st: &!s [int]) -> [mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
+    st[23] = 0x63686f75;
+    var i = 0;
+    while i < 960 {
+        xhci.write32(xh, st[6] + 0x3e000 + i * 8, st[i] & 0xffffffff);
+        xhci.write32(xh, st[6] + 0x3e000 + i * 8 + 4, (st[i] >> 32) & 0xffffffff);
+        i = i + 1;
+    }
+    return 0;
+}
+
+pub fn recall[&mx, &s](xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), st: &!s [int], region_at: int) -> [mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
+    if xhci.read32(xh, region_at + 0x3e000 + 23 * 8) != 0x63686f75 {
+        return 0;
+    }
+    var i = 0;
+    while i < 960 {
+        st[i] = xhci.read32(xh, region_at + 0x3e000 + i * 8) | (xhci.read32(xh, region_at + 0x3e000 + i * 8 + 4) << 32);
+        i = i + 1;
+    }
+    if st[6] != region_at {
+        return 0;
+    }
+    return 1;
+}
+
 // `usb`: the controller reset and started (xhci.cho), then each of its ports. `usb trace` (`trace` not 0) then
 // prints what was said to the controller and what it answered, line by line.
 pub fn list[&f, &mc, &mx, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), k: &!s [int], b: int, trace: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
@@ -628,7 +714,7 @@ pub fn list[&f, &mc, &mx, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048
     let p2 = xhci.read32(xh, b + 8);
     let pads = (((p2 >> 21) & 31) << 5) | ((p2 >> 27) & 31);
     region r {
-        let st = alloc_slice[r](3400, 0);
+        let st = alloc_slice[r](4100, 0);
         st[19] = base.now_us(cpu);
         st[1] = 1;
         st[3] = 1;
@@ -638,8 +724,10 @@ pub fn list[&f, &mc, &mx, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048
         st[8] = caplen;
         st[9] = xhci.read32(xh, b + 0x18) & 0xffffffe0;
         st[10] = xhci.read32(xh, b + 0x14) & 0xfffffffc;
-        st[11] = st[6] + 0x5000 + pads * 0x1000;
-        st[12] = (64 - 5 - pads - 2) / 2;
+        st[24] = st[6] + 0x5000 + pads * 0x1000;
+        st[25] = st[24] + 0x1000;
+        st[21] = st[24] + 0x2000;
+        st[22] = st[6] + 0x3e000;
         st[17] = 2000000;
         // what is plugged in is seen a moment after the controller runs
         wait(cpu, 200000);
@@ -672,18 +760,19 @@ pub fn list[&f, &mc, &mx, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048
             }
             p = p + 1;
         }
+        keep(xh, st);
         if trace != 0 {
             // `usb trace`: every line of the run, in order (what each is, is said where `note` is)
             var i = 0;
             while i < st[18] {
                 base.puts(con, k, "  ");
-                base.put_dec(con, k, st[401 + i * 6]);
+                base.put_dec(con, k, st[1025 + i * 6]);
                 base.puts(con, k, " ms: ");
-                base.put_dec(con, k, st[400 + i * 6]);
+                base.put_dec(con, k, st[1024 + i * 6]);
                 var j = 2;
                 while j < 6 {
                     base.puts(con, k, " ");
-                    base.put_hex(con, k, st[400 + i * 6 + j]);
+                    base.put_hex(con, k, st[1024 + i * 6 + j]);
                     j = j + 1;
                 }
                 base.puts(con, k, "\r\n");

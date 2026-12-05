@@ -1,0 +1,62 @@
+edition 14;
+
+module usb_cfg;
+
+// usb_cfg.cho -- one question of a device's configuration, as its bytes (USB 2.0, 9.6.3 to 9.6.6): where the
+// first endpoint of a kind is. Pure: the bytes are a slice the caller owns (docs/usb.md, "Endpoints, and a
+// controller that stays"). A keyboard's own reading of a configuration is hid_kbd's and usb_desc's (docs/keyboard.md);
+// this is what a serial line needs and no more.
+//
+// A configuration is descriptors one after another, each beginning with its length and its type. An endpoint's
+// (type 5, 7 bytes at least) has its address in byte 2 (bit 7: it comes in), its kind in the low two bits of
+// byte 3 (2 bulk, 3 interrupt), its packet size in bytes 4 and 5, its interval in byte 6.
+
+// The offset of the first endpoint descriptor in the first `n` bytes of `cfg` whose kind is `kind` (2 or 3) and
+// which comes in (`comes_in` 1) or goes out (0); or -1. A descriptor whose length is under 2, or that runs past
+// `n`, ends the walk: what is after it is not read.
+pub fn find[&c](cfg: &c [byte], n: int, kind: int, comes_in: int) -> [] int {
+    var at = 0;
+    var count = n;
+    if count > len(cfg) {
+        count = len(cfg);
+    }
+    while at + 2 <= count {
+        let length = int_of(cfg[at]);
+        if length < 2 || at + length > count {
+            return 0 - 1;
+        }
+        if int_of(cfg[at + 1]) == 5 && length >= 7 {
+            if (int_of(cfg[at + 3]) & 3) == kind && ((int_of(cfg[at + 2]) >> 7) & 1) == comes_in {
+                return at;
+            }
+        }
+        at = at + length;
+    }
+    return 0 - 1;
+}
+
+// The whole length a configuration says it has (bytes 2 and 3 of its first 9), or 0 when those 9 are not a
+// configuration descriptor.
+pub fn total[&c](cfg: &c [byte], n: int) -> [] int {
+    if n < 9 || len(cfg) < 9 || int_of(cfg[1]) != 2 {
+        return 0;
+    }
+    return int_of(cfg[2]) | (int_of(cfg[3]) << 8);
+}
+
+// Of the endpoint descriptor at `at`: its address, its attributes, its packet size (11 bits), its interval.
+pub fn address[&c](cfg: &c [byte], at: int) -> [] int {
+    return int_of(cfg[at + 2]);
+}
+
+pub fn attributes[&c](cfg: &c [byte], at: int) -> [] int {
+    return int_of(cfg[at + 3]);
+}
+
+pub fn packet[&c](cfg: &c [byte], at: int) -> [] int {
+    return (int_of(cfg[at + 4]) | (int_of(cfg[at + 5]) << 8)) & 0x7ff;
+}
+
+pub fn interval[&c](cfg: &c [byte], at: int) -> [] int {
+    return int_of(cfg[at + 6]);
+}

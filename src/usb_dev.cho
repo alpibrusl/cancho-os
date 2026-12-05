@@ -1,0 +1,768 @@
+edition 14;
+
+module usb_dev;
+
+import base;
+import xhci;
+import xhci_trb;
+import xhci_ctx;
+import usb;
+import usb_cfg;
+import feetech;
+
+// usb_dev.cho -- a device used, after `usb` has named it (docs/usb.md, "Endpoints, and a controller that
+// stays"). What a class driver asks of the controller, as functions: a device's configuration, whole; the device
+// configured and its endpoints opened; a control request; what came in, if anything did; bytes out. They are the
+// requests S1 to S4 of docs/keyboard.md, and what a serial line needs. No class is known here: no key is decoded
+// and no servo packet is made, but for the one ping `usb ping` sends.
+//
+// A device is its slot, the number `usb` gave it; `slot_at` finds it from where it is plugged in. Every function
+// reads the kept state (usb.recall), does one thing, and keeps the state again: nothing is held in between.
+// Nothing waits longer than the time it is given, or a second for a control request.
+//
+// What they answer, when it is not a count: 0 done or nothing yet; -1 nothing is kept (`usb` was not run, or the
+// controller was reset since); -2 no such device, or it has no such endpoint open; -3 no room (pages, or the
+// caller's slice); and -10 less the controller's completion code when a transfer failed: -10 no answer in time,
+// -14 a transaction error (what an unplugged device gives), -16 a stall.
+
+// where the region is, from the kernel's state (k[14] is where RAM starts)
+fn region_at[&s](k: &!s [int]) -> [] int {
+    return k[14] + 0x1020000;
+}
+
+fn failed[&s](st: &!s [int]) -> [] int {
+    return 0 - 10 - st[14];
+}
+
+// ---- with the state in hand ----
+
+// The configuration (the first one) of `slot`, whole, into `out`: 9 bytes for its length, then all of it.
+fn configuration_in[&f, &mx, &s, &o](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), st: &!s [int], slot: int, out: &!o [byte], room: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
+    if usb.control(cpu, xh, st, slot, 0x80, 6, 0x0200, 0, 9) == 0 {
+        return failed(st);
+    }
+    let total = usb.byte(xh, st, 2) | (usb.byte(xh, st, 3) << 8);
+    if total < 9 || total > room || total > len(out) || total > 1024 {
+        return 0 - 3;
+    }
+    if usb.control(cpu, xh, st, slot, 0x80, 6, 0x0200, 0, total) == 0 {
+        return failed(st);
+    }
+    var i = 0;
+    while i < total {
+        out[i] = byte_of(usb.byte(xh, st, i));
+        i = i + 1;
+    }
+    return total;
+}
+
+// One Normal TRB onto the ring of an endpoint that is not endpoint 0: `ring` is the ring's page, `at` the word of
+// `st` with its index and cycle bit. The ring is 128 TRBs, the last a link back; the page's other half is its bytes.
+fn push_at[&mx, &s](xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), st: &!s [int], ring: int, at: int, length: int) -> [mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
+    var index = st[at] & 0xffff;
+    var cycle = (st[at] >> 16) & 1;
+    region r {
+        let o = alloc_slice[r](4, 0);
+        xhci_trb.normal(o, ring + 0x800, length, cycle);
+        xhci.put_trb(xh, ring + index * 16, o);
+        index = index + 1;
+        if index == 127 {
+            xhci_trb.link(o, ring, 1, cycle);
+            xhci.put_trb(xh, ring + 127 * 16, o);
+            index = 0;
+            cycle = 1 - cycle;
+        }
+    }
+    st[at] = (st[at] & (0 - 1 - 0x1ffff)) | index | (cycle << 16);
+    return 0;
+}
+
+// A transfer asked on the endpoint that comes in, unless one already waits.
+fn ask[&mx, &s](xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), st: &!s [int], slot: int) -> [mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
+    if ((st[576 + slot] >> 32) & 1) == 1 {
+        return 0;
+    }
+    push_at(xh, st, st[512 + slot], 576 + slot, (st[576 + slot] >> 40) & 0xffff);
+    st[576 + slot] = st[576 + slot] | (1 << 32);
+    return xhci.write32(xh, st[7] + st[10] + slot * 4, (st[576 + slot] >> 24) & 255);
+}
+
+// An endpoint that halted (a stall, an error) made ready: reset, and told to read its ring from where the next
+// TRB will be put.
+fn mend[&f, &mx, &s](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), st: &!s [int], slot: int, ring: int, at: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
+    let number = (st[at] >> 24) & 255;
+    region r {
+        let o = alloc_slice[r](4, 0);
+        xhci_trb.reset_endpoint(o, slot, number, st[1]);
+        usb.command(cpu, xh, st, o);
+        xhci_trb.set_dequeue(o, ring + (st[at] & 0xffff) * 16, (st[at] >> 16) & 1, slot, number, st[1]);
+        usb.command(cpu, xh, st, o);
+    }
+    return 0;
+}
+
+// Configure and open: configuration `value` set, then the controller given one endpoint that comes in (its
+// descriptor's address, attributes, packet size and interval) and, when `out_address` is not 0, one bulk endpoint
+// that goes out. A device already opened answers 0 and is left as it is.
+fn open_in[&f, &mx, &s](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), st: &!s [int], slot: int, value: int, address: int, attributes: int, packet: int, said: int, out_address: int, out_packet: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
+    if ((st[320 + slot] >> 32) & 1) == 1 {
+        return 0;
+    }
+    var pages = 1;
+    if out_address != 0 {
+        pages = 2;
+    }
+    if st[21] + pages * 0x1000 > st[22] || packet < 1 || packet > 1024 {
+        return 0 - 3;
+    }
+    if usb.control(cpu, xh, st, slot, 0x00, 9, value, 0, 0) == 0 {
+        return failed(st);
+    }
+    let speed = (st[320 + slot] >> 16) & 15;
+    let number = xhci_ctx.index_of(address);
+    let ring = st[21];
+    usb.zero(xh, ring);
+    var last = number;
+    var said_code = 0;
+    region r {
+        let o = alloc_slice[r](5, 0);
+        let input = st[24];
+        usb.zero(xh, input);
+        var flags = 1 | (1 << number);
+        xhci_ctx.endpoint(o, xhci_ctx.kind_of(attributes, address), packet, xhci_ctx.interval_of(speed, attributes, said), ring, 1);
+        usb.context(xh, input + st[5] * (number + 1), o);
+        if out_address != 0 {
+            let out_number = xhci_ctx.index_of(out_address);
+            usb.zero(xh, ring + 0x1000);
+            xhci_ctx.endpoint(o, xhci_ctx.kind_of(2, out_address), out_packet, 0, ring + 0x1000, 1);
+            usb.context(xh, input + st[5] * (out_number + 1), o);
+            flags = flags | (1 << out_number);
+            if out_number > last {
+                last = out_number;
+            }
+        }
+        xhci.write32(xh, input + 4, flags);
+        // the slot's context as the controller holds it, with the number of its last endpoint
+        let ctx = xhci.read32(xh, st[6] + slot * 8);
+        o[0] = xhci_ctx.with_entries(xhci.read32(xh, ctx), last);
+        o[1] = xhci.read32(xh, ctx + 4);
+        o[2] = xhci.read32(xh, ctx + 8);
+        o[3] = 0;
+        o[4] = 0;
+        usb.context(xh, input + st[5], o);
+        xhci_trb.configure_endpoint(o, input, slot, st[1]);
+        said_code = usb.command(cpu, xh, st, o);
+    }
+    if said_code != 1 {
+        return failed(st);
+    }
+    // how much one transfer asks for: a packet of an interrupt endpoint; of a bulk one, as many whole packets as 512 bytes hold
+    var asks = packet;
+    if (attributes & 3) == 2 && packet < 512 {
+        asks = (512 / packet) * packet;
+    }
+    st[512 + slot] = ring;
+    st[576 + slot] = (1 << 16) | (number << 24) | (asks << 40);
+    st[21] = st[21] + 0x1000;
+    if out_address != 0 {
+        st[640 + slot] = ring + 0x1000;
+        st[704 + slot] = (1 << 16) | (xhci_ctx.index_of(out_address) << 24);
+        st[21] = st[21] + 0x1000;
+    }
+    st[320 + slot] = st[320 + slot] | (1 << 32);
+    return 0;
+}
+
+// What came in on `slot`'s endpoint, into `out`: the count of bytes, or 0 when nothing has come in `us` (0: no
+// wait at all). One transfer is kept asked; when its bytes are handed up another is asked.
+fn came_in[&f, &mx, &s, &o](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), st: &!s [int], slot: int, out: &!o [byte], room: int, us: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
+    if st[512 + slot] == 0 {
+        return 0 - 2;
+    }
+    ask(xh, st, slot);
+    var v = 0;
+    region r {
+        let e = alloc_slice[r](4, 0);
+        v = usb.boxed(cpu, xh, st, e, 832 + slot, us);
+    }
+    if v == 0 {
+        return 0;
+    }
+    st[576 + slot] = st[576 + slot] & (0 - 1 - (1 << 32));
+    let code = (v >> 24) & 255;
+    if code != 1 && code != 13 {
+        mend(cpu, xh, st, slot, st[512 + slot], 576 + slot);
+        return 0 - 10 - code;
+    }
+    var n = ((st[576 + slot] >> 40) & 0xffff) - (v & 0xffffff);
+    if n < 0 {
+        n = 0;
+    }
+    var i = 0;
+    while i < n && i < room && i < len(out) {
+        out[i] = byte_of((xhci.read32(xh, st[512 + slot] + 0x800 + (i & 0xfffc)) >> ((i & 3) * 8)) & 255);
+        i = i + 1;
+    }
+    ask(xh, st, slot);
+    return i;
+}
+
+// `n` bytes of `data` out on `slot`'s bulk endpoint, waited for `us`.
+fn send_in[&f, &mx, &s, &d](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), st: &!s [int], slot: int, data: &d [byte], n: int, us: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
+    let ring = st[640 + slot];
+    if ring == 0 {
+        return 0 - 2;
+    }
+    if n < 1 || n > 1024 || n > len(data) {
+        return 0 - 3;
+    }
+    var i = 0;
+    while i < n {
+        var w = 0;
+        var j = 0;
+        while j < 4 && i + j < n {
+            w = w | (int_of(data[i + j]) << (j * 8));
+            j = j + 1;
+        }
+        xhci.write32(xh, ring + 0x800 + i, w);
+        i = i + 4;
+    }
+    st[896 + slot] = 0;
+    push_at(xh, st, ring, 704 + slot, n);
+    xhci.write32(xh, st[7] + st[10] + slot * 4, (st[704 + slot] >> 24) & 255);
+    var v = 0;
+    region r {
+        let e = alloc_slice[r](4, 0);
+        v = usb.boxed(cpu, xh, st, e, 896 + slot, us);
+    }
+    let code = (v >> 24) & 255;
+    if code == 1 {
+        return 0;
+    }
+    if code != 0 {
+        mend(cpu, xh, st, slot, ring, 704 + slot);
+    }
+    return 0 - 10 - code;
+}
+
+// A control request of a class: its five fields, and `n` bytes of `data` going out with it (8 at most; 0 for none).
+fn request_in[&f, &mx, &s, &d](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), st: &!s [int], slot: int, kind: int, request: int, value: int, index: int, data: &d [byte], n: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
+    if n < 0 || n > 8 || n > len(data) || ((kind & 128) != 0 && n > 0) {
+        return 0 - 3;
+    }
+    var w0 = 0;
+    var w1 = 0;
+    var i = 0;
+    while i < n {
+        if i < 4 {
+            w0 = w0 | (int_of(data[i]) << (i * 8));
+        } else {
+            w1 = w1 | (int_of(data[i]) << ((i - 4) * 8));
+        }
+        i = i + 1;
+    }
+    xhci.write32(xh, st[25], w0);
+    xhci.write32(xh, st[25] + 4, w1);
+    if usb.control(cpu, xh, st, slot, kind, request, value, index, n) == 0 {
+        return failed(st);
+    }
+    return 0;
+}
+
+// The slot of the device at a place (the controller's port, how many hubs before it, its route), or 0.
+fn slot_in[&s](st: &!s [int], root: int, depth: int, route: int) -> [] int {
+    var slot = 1;
+    while slot < 64 {
+        if st[128 + slot] != 0 && (st[320 + slot] & 0xffff) == (root | (depth << 8)) && st[384 + slot] == route && st[448 + slot] != 0 {
+            return slot;
+        }
+        slot = slot + 1;
+    }
+    return 0;
+}
+
+// ---- what a class driver calls: each reads the kept state and keeps it again ----
+
+// S1 (docs/keyboard.md): the device's configuration, whole, copied into `out`. Its count of bytes.
+pub fn configuration[&f, &mx, &s, &o](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), k: &!s [int], slot: int, out: &!o [byte], room: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
+    var answer = 0 - 1;
+    region r {
+        let st = alloc_slice[r](1024, 0);
+        if usb.recall(xh, st, region_at(k)) == 1 {
+            answer = 0 - 2;
+            if slot > 0 && slot < 64 && st[128 + slot] != 0 {
+                answer = configuration_in(cpu, xh, st, slot, out, room);
+            }
+            usb.keep(xh, st);
+        }
+    }
+    return answer;
+}
+
+// S2: configuration `value` set and the endpoint that comes in opened (as its descriptor says it), and a bulk
+// endpoint that goes out when `out_address` is not 0.
+pub fn open[&f, &mx, &s](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), k: &!s [int], slot: int, value: int, address: int, attributes: int, packet: int, said: int, out_address: int, out_packet: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
+    var answer = 0 - 1;
+    region r {
+        let st = alloc_slice[r](1024, 0);
+        if usb.recall(xh, st, region_at(k)) == 1 {
+            answer = 0 - 2;
+            if slot > 0 && slot < 64 && st[128 + slot] != 0 {
+                answer = open_in(cpu, xh, st, slot, value, address, attributes, packet, said, out_address, out_packet);
+            }
+            usb.keep(xh, st);
+        }
+    }
+    return answer;
+}
+
+// S3: a control request with no data, or with up to 8 bytes going out.
+pub fn request[&f, &mx, &s, &d](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), k: &!s [int], slot: int, kind: int, what: int, value: int, index: int, data: &d [byte], n: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
+    var answer = 0 - 1;
+    region r {
+        let st = alloc_slice[r](1024, 0);
+        if usb.recall(xh, st, region_at(k)) == 1 {
+            answer = 0 - 2;
+            if slot > 0 && slot < 64 && st[128 + slot] != 0 {
+                answer = request_in(cpu, xh, st, slot, kind, what, value, index, data, n);
+            }
+            usb.keep(xh, st);
+        }
+    }
+    return answer;
+}
+
+// S4: what came in, if anything did, waited for `us` at most (0: never waits). The count of bytes copied.
+pub fn receive[&f, &mx, &s, &o](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), k: &!s [int], slot: int, out: &!o [byte], room: int, us: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
+    var answer = 0 - 1;
+    region r {
+        let st = alloc_slice[r](1024, 0);
+        if usb.recall(xh, st, region_at(k)) == 1 {
+            answer = 0 - 2;
+            if slot > 0 && slot < 64 {
+                answer = came_in(cpu, xh, st, slot, out, room, us);
+            }
+            usb.keep(xh, st);
+        }
+    }
+    return answer;
+}
+
+// Bytes out on the device's bulk endpoint, waited for `us`.
+pub fn send[&f, &mx, &s, &d](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), k: &!s [int], slot: int, data: &d [byte], n: int, us: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
+    var answer = 0 - 1;
+    region r {
+        let st = alloc_slice[r](1024, 0);
+        if usb.recall(xh, st, region_at(k)) == 1 {
+            answer = 0 - 2;
+            if slot > 0 && slot < 64 {
+                answer = send_in(cpu, xh, st, slot, data, n, us);
+            }
+            usb.keep(xh, st);
+        }
+    }
+    return answer;
+}
+
+// The slot of the device at a place, or 0; and of a slot: its speed (1 full, 2 low, 3 high, 4 super), its class,
+// its vendor and product in one number (the vendor low).
+pub fn slot_at[&mx, &s](xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), k: &!s [int], root: int, depth: int, route: int) -> [mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
+    var answer = 0;
+    region r {
+        let st = alloc_slice[r](1024, 0);
+        if usb.recall(xh, st, region_at(k)) == 1 {
+            answer = slot_in(st, root, depth, route);
+        }
+    }
+    return answer;
+}
+
+pub fn what[&mx, &s](xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), k: &!s [int], slot: int, which: int) -> [mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
+    var answer = 0;
+    region r {
+        let st = alloc_slice[r](1024, 0);
+        if usb.recall(xh, st, region_at(k)) == 1 && slot > 0 && slot < 64 {
+            if which == 0 {
+                answer = (st[320 + slot] >> 16) & 15;
+            } else if which == 1 {
+                answer = (st[320 + slot] >> 24) & 255;
+            } else if which == 2 {
+                answer = st[448 + slot];
+            } else if which == 3 {
+                // the first word of the context the controller keeps for the endpoint that comes in: its state
+                // in the low three bits (1 running, 2 halted, 3 stopped, 4 error)
+                let ctx = xhci.read32(xh, st[6] + slot * 8);
+                answer = xhci.read32(xh, ctx + ((st[576 + slot] >> 24) & 255) * st[5]);
+            } else {
+                answer = xhci.read32(xh, st[7] + st[8] + 4);
+            }
+        }
+    }
+    return answer;
+}
+
+// The adapter that is the servo bus (`usb bus <place>`): its slot, or 0. One word of the kept state, so `usb`,
+// which starts over, forgets it.
+pub fn bus[&mx, &s](xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), k: &!s [int]) -> [mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
+    var answer = 0;
+    region r {
+        let st = alloc_slice[r](1024, 0);
+        if usb.recall(xh, st, region_at(k)) == 1 {
+            answer = st[11];
+        }
+    }
+    return answer;
+}
+
+fn set_bus[&mx, &s](xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), k: &!s [int], slot: int) -> [mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
+    region r {
+        let st = alloc_slice[r](1024, 0);
+        if usb.recall(xh, st, region_at(k)) == 1 {
+            st[11] = slot;
+            usb.keep(xh, st);
+        }
+    }
+    return 0;
+}
+
+// One packet out on the servo bus's adapter and the status packet of servo `id` in: what was waiting is dropped,
+// `pkt[0..n]` sent, and what comes is given to `feetech.decode` as it comes until it answers (the end of the
+// packet with `table` filled, or one of its errors) or `us` have passed (-90, the kernel's `bus_timeout`; -91
+// when more came than `reply` holds). The bytes are the caller's: this file builds no packet.
+pub fn exchange[&f, &mx, &s, &p, &r, &t](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), k: &!s [int], slot: int, pkt: &p [byte], n: int, reply: &!r [byte], id: int, table: &!t [int], us: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
+    var result = feetech.need_more();
+    region a {
+        let part = alloc_slice[a](64, byte_of(0));
+        while receive(cpu, xh, k, slot, part, 64, 0) > 0 {
+        }
+        if send(cpu, xh, k, slot, pkt, n, us) < 0 {
+            return 0 - 90;
+        }
+        let start = base.now_us(cpu);
+        var have = 0;
+        var turns = 0;
+        while result == feetech.need_more() && turns < 1000000 {
+            let got = receive(cpu, xh, k, slot, part, 64, 500);
+            var i = 0;
+            while i < got && result == feetech.need_more() {
+                if have >= len(reply) {
+                    result = 0 - 91;
+                } else {
+                    reply[have] = part[i];
+                    have = have + 1;
+                    result = feetech.decode(reply[0..have], id, table);
+                }
+                i = i + 1;
+            }
+            if result == feetech.need_more() && (got < 0 || base.now_us(cpu) - start > us) {
+                result = 0 - 90;
+            }
+            turns = turns + 1;
+        }
+    }
+    return result;
+}
+
+// ---- the commands ----
+
+fn refusal[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], code: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+    if code == 0 - 1 {
+        return base.puts(con, k, "nothing is kept: run usb first\r\n");
+    }
+    if code == 0 - 2 {
+        return base.puts(con, k, "no such device, or no such endpoint open\r\n");
+    }
+    if code == 0 - 3 {
+        return base.puts(con, k, "no room\r\n");
+    }
+    if code == 0 - 10 {
+        return base.puts(con, k, "no answer in time\r\n");
+    }
+    if code == 0 - 16 {
+        return base.puts(con, k, "the device refused it (a stall)\r\n");
+    }
+    base.puts(con, k, "the controller said ");
+    base.put_dec(con, k, 0 - 10 - code);
+    return base.puts(con, k, "\r\n");
+}
+
+// a number typed at `line[at]`: its value in out[0], where it ends in out[1]; -1 when there is no digit
+fn number[&r, &o](line: &r [byte], n: int, at: int, out: &!o [int]) -> [] int {
+    var i = at;
+    var v = 0;
+    while i < n && int_of(line[i]) >= 48 && int_of(line[i]) <= 57 && v < 100000 {
+        v = v * 10 + int_of(line[i]) - 48;
+        i = i + 1;
+    }
+    out[0] = v;
+    out[1] = i;
+    if i == at {
+        out[0] = 0 - 1;
+    }
+    return 0;
+}
+
+// A place as `usb` prints it ("1.1.2") at `line[at]`: the controller's port in out[0], the hubs before the device
+// in out[2], its route in out[3], where the place ends in out[1]. out[0] is -1 when it is not one.
+fn place_typed[&r, &o](line: &r [byte], n: int, at: int, out: &!o [int]) -> [] int {
+    number(line, n, at, out);
+    let root = out[0];
+    var depth = 0;
+    var route = 0;
+    var i = out[1];
+    while root > 0 && i < n && int_of(line[i]) == 46 && depth < 5 {
+        number(line, n, i + 1, out);
+        if out[0] < 1 || out[0] > 15 {
+            out[0] = 0 - 1;
+            return 0;
+        }
+        route = route | (out[0] << (depth * 4));
+        depth = depth + 1;
+        i = out[1];
+    }
+    out[0] = root;
+    if root < 1 {
+        out[0] = 0 - 1;
+    }
+    out[1] = i;
+    out[2] = depth;
+    out[3] = route;
+    return 0;
+}
+
+fn bytes_out[&mc, &s, &b](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], b: &b [byte], n: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+    var i = 0;
+    while i < n {
+        if i > 0 {
+            base.puts(con, k, " ");
+        }
+        usb.hex(con, k, int_of(b[i]), 2);
+        i = i + 1;
+    }
+    return 0;
+}
+
+// `usb read <place> [seconds]`: the device configured, its first interrupt endpoint that comes in opened, and what
+// comes printed as bytes for that long. Decodes nothing.
+fn read[&f, &mc, &mx, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), k: &!s [int], slot: int, seconds: int, hid: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
+    region r {
+        let cfg = alloc_slice[r](1024, byte_of(0));
+        let n = configuration(cpu, xh, k, slot, cfg, 1024);
+        if n < 0 {
+            return refusal(con, k, n);
+        }
+        base.puts(con, k, "its configuration, ");
+        base.put_dec(con, k, n);
+        base.puts(con, k, " bytes:");
+        var j = 0;
+        while j < n && j < 160 {
+            if (j & 15) == 0 {
+                base.puts(con, k, "\r\n  ");
+            } else {
+                base.puts(con, k, " ");
+            }
+            usb.hex(con, k, int_of(cfg[j]), 2);
+            j = j + 1;
+        }
+        base.puts(con, k, "\r\n");
+        let at = usb_cfg.find(cfg, n, 3, 1);
+        if at < 0 {
+            return base.puts(con, k, "the device has no interrupt endpoint that comes in\r\n");
+        }
+        let opened = open(cpu, xh, k, slot, int_of(cfg[5]), usb_cfg.address(cfg, at), usb_cfg.attributes(cfg, at), usb_cfg.packet(cfg, at), usb_cfg.interval(cfg, at), 0, 0);
+        if opened < 0 {
+            return refusal(con, k, opened);
+        }
+        if hid == 1 {
+            // the HID class's two requests to interface 0: SET_IDLE 0 (a report only when something changes) and
+            // SET_PROTOCOL 0 (the boot protocol's 8 bytes)
+            let idle = request(cpu, xh, k, slot, 0x21, 0x0a, 0, 0, cfg, 0);
+            let boot = request(cpu, xh, k, slot, 0x21, 0x0b, 0, 0, cfg, 0);
+            base.puts(con, k, "idle asked: ");
+            base.put_dec(con, k, 0 - idle);
+            base.puts(con, k, ", boot protocol asked: ");
+            base.put_dec(con, k, 0 - boot);
+            base.puts(con, k, " (0 is taken)\r\n");
+        }
+        base.puts(con, k, "endpoint ");
+        usb.hex(con, k, usb_cfg.address(cfg, at), 2);
+        base.puts(con, k, ", ");
+        base.put_dec(con, k, usb_cfg.packet(cfg, at));
+        base.puts(con, k, " bytes a packet, read for ");
+        base.put_dec(con, k, seconds);
+        base.puts(con, k, " s\r\n");
+        let t = base.now_us(cpu);
+        var count = 0;
+        var turns = 0;
+        while base.now_us(cpu) - t < seconds * 1000000 && turns < 100000000 {
+            let got = receive(cpu, xh, k, slot, cfg, 64, 10000);
+            if got > 0 {
+                base.puts(con, k, "  ");
+                bytes_out(con, k, cfg, got);
+                base.puts(con, k, "\r\n");
+                count = count + 1;
+            } else if got < 0 {
+                return refusal(con, k, got);
+            }
+            turns = turns + 1;
+        }
+        base.put_dec(con, k, count);
+        base.puts(con, k, " came; the endpoint's context ");
+        usb.hex(con, k, what(xh, k, slot, 3), 8);
+        base.puts(con, k, ", the controller's status ");
+        usb.hex(con, k, what(xh, k, slot, 4), 8);
+        base.puts(con, k, "\r\n");
+    }
+    return 0;
+}
+
+// `usb ping <place> <id>`: a serial adapter's line set to 1,000,000 bits a second, 8 bits, no parity (the CDC
+// class's SET_LINE_CODING, and its two control lines up), its bulk endpoints opened, ONE ping packet for servo `id`
+// sent (feetech.ping: it reads, it moves nothing), and what comes back in 100 ms printed as bytes.
+fn ping[&f, &mc, &mx, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), k: &!s [int], slot: int, id: int, only: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
+    region r {
+        let cfg = alloc_slice[r](1024, byte_of(0));
+        let n = configuration(cpu, xh, k, slot, cfg, 1024);
+        if n == 0 - 3 {
+            return base.puts(con, k, "its configuration is longer than 1024 bytes: not a serial adapter, nothing is sent to it\r\n");
+        }
+        if n < 0 {
+            return refusal(con, k, n);
+        }
+        let to = usb_cfg.find(cfg, n, 2, 0);
+        let from = usb_cfg.find(cfg, n, 2, 1);
+        // a serial adapter: the device's class is 2 (CDC), or its first interface's is 2 or 0xff (a maker's own)
+        let class = what(xh, k, slot, 1);
+        if to < 0 || from < 0 || n < 18 || (class != 2 && int_of(cfg[14]) != 2 && int_of(cfg[14]) != 255) {
+            return base.puts(con, k, "not a serial adapter: nothing is sent to it\r\n");
+        }
+        let opened = open(cpu, xh, k, slot, int_of(cfg[5]), usb_cfg.address(cfg, from), usb_cfg.attributes(cfg, from), usb_cfg.packet(cfg, from), 0, usb_cfg.address(cfg, to), usb_cfg.packet(cfg, to));
+        if opened < 0 {
+            return refusal(con, k, opened);
+        }
+        let pkt = alloc_slice[r](16, byte_of(0));
+        // 1,000,000 as four bytes, low first; one stop bit; no parity; 8 bits
+        pkt[0] = byte_of(0x40);
+        pkt[1] = byte_of(0x42);
+        pkt[2] = byte_of(0x0f);
+        pkt[3] = byte_of(0);
+        pkt[4] = byte_of(0);
+        pkt[5] = byte_of(0);
+        pkt[6] = byte_of(8);
+        let coded = request(cpu, xh, k, slot, 0x21, 0x20, 0, 0, pkt, 7);
+        if coded < 0 {
+            base.puts(con, k, "the line's speed was not set: ");
+            refusal(con, k, coded);
+        } else {
+            request(cpu, xh, k, slot, 0x21, 0x22, 3, 0, pkt, 0);
+            base.puts(con, k, "the line: 1000000 bits a second, 8 bits, no parity\r\n");
+        }
+        // what was waiting on the line is not an answer to this ping
+        while receive(cpu, xh, k, slot, cfg, 512, 0) > 0 {
+        }
+        if only == 1 {
+            set_bus(xh, k, slot);
+            return base.puts(con, k, "the servo bus is this adapter: servo scan, servo pos, arm pose and arm check read it\r\n");
+        }
+        let length = feetech.ping(pkt, id);
+        if length < 1 {
+            return base.puts(con, k, "not a servo's id\r\n");
+        }
+        base.puts(con, k, "sent: ");
+        bytes_out(con, k, pkt, length);
+        base.puts(con, k, "\r\n");
+        let sent = send(cpu, xh, k, slot, pkt, length, 500000);
+        if sent < 0 {
+            base.puts(con, k, "it did not go out: ");
+            return refusal(con, k, sent);
+        }
+        let t = base.now_us(cpu);
+        var count = 0;
+        var turns = 0;
+        base.puts(con, k, "came:");
+        while base.now_us(cpu) - t < 100000 && turns < 100000000 {
+            let got = receive(cpu, xh, k, slot, cfg, 512, 5000);
+            if got > 0 {
+                base.puts(con, k, " ");
+                bytes_out(con, k, cfg, got);
+                count = count + got;
+            } else if got < 0 {
+                base.puts(con, k, " ");
+                return refusal(con, k, got);
+            }
+            turns = turns + 1;
+        }
+        if count == 0 {
+            base.puts(con, k, " nothing in 100 ms");
+        }
+        base.puts(con, k, "\r\n");
+    }
+    return 0;
+}
+
+// What was typed after `usb`: nothing or `trace` (the controller reset and what is plugged in named: usb.cho),
+// `read <place> [seconds] [hid]`, `ping <place> <id>`, `bus <place>` and `bus off`.
+pub fn typed[&f, &mc, &mx, &s, &r](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), k: &!s [int], b: int, line: &r [byte], typed_n: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
+    var n = typed_n;
+    if n == 3 {
+        return usb.list(cpu, con, xh, k, b, 0);
+    }
+    if n == 9 && int_of(line[4]) == 116 && int_of(line[8]) == 101 {
+        return usb.list(cpu, con, xh, k, b, 1);
+    }
+    var is_read = 0;
+    if n > 9 && int_of(line[4]) == 114 && int_of(line[5]) == 101 && int_of(line[6]) == 97 && int_of(line[7]) == 100 && int_of(line[8]) == 32 {
+        is_read = 1;
+    }
+    var is_ping = 0;
+    if n > 9 && int_of(line[4]) == 112 && int_of(line[5]) == 105 && int_of(line[6]) == 110 && int_of(line[7]) == 103 && int_of(line[8]) == 32 {
+        is_ping = 1;
+    }
+    var at = 9;
+    var is_bus = 0;
+    if n > 8 && int_of(line[4]) == 98 && int_of(line[5]) == 117 && int_of(line[6]) == 115 && int_of(line[7]) == 32 {
+        is_bus = 1;
+        at = 8;
+        if n == 11 && int_of(line[8]) == 111 && int_of(line[9]) == 102 && int_of(line[10]) == 102 {
+            set_bus(xh, k, 0);
+            return base.puts(con, k, "no USB adapter is the servo bus\r\n");
+        }
+    }
+    if is_read == 0 && is_ping == 0 && is_bus == 0 {
+        return base.puts(con, k, "usb, usb trace, usb read <place> [seconds] [hid], usb ping <place> <servo's id>, usb bus <place>, usb bus off\r\n");
+    }
+    var hid = 0;
+    if n > 13 && int_of(line[n - 4]) == 32 && int_of(line[n - 3]) == 104 && int_of(line[n - 2]) == 105 && int_of(line[n - 1]) == 100 {
+        hid = 1;
+        n = n - 4;
+    }
+    region a {
+        let o = alloc_slice[a](4, 0);
+        place_typed(line, n, at, o);
+        if o[0] < 0 {
+            return base.puts(con, k, "a place is written as usb prints it: 1.4\r\n");
+        }
+        let slot = slot_at(xh, k, o[0], o[2], o[3]);
+        if slot == 0 {
+            return base.puts(con, k, "no device is kept at that place: run usb, and see where it is\r\n");
+        }
+        var value = 0 - 1;
+        if o[1] < n && int_of(line[o[1]]) == 32 {
+            number(line, n, o[1] + 1, o);
+            value = o[0];
+        }
+        if is_bus == 1 {
+            return ping(cpu, con, xh, k, slot, 0, 1);
+        }
+        if is_read == 1 {
+            if value < 1 || value > 60 {
+                value = 5;
+            }
+            return read(cpu, con, xh, k, slot, value, hid);
+        }
+        if value < 0 {
+            return base.puts(con, k, "usb ping <place> <servo's id>\r\n");
+        }
+        return ping(cpu, con, xh, k, slot, value, 0);
+    }
+}
