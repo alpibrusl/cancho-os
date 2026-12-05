@@ -25,8 +25,10 @@ Rules of the road
 - QEMU 8.x has only raspi3b; raspi4b needs QEMU ≥ 9. One kernel8.img serves both: the kernel reads
   MIDR_EL1 (`detect` in kernel.cho). A new board is a new branch there, from its datasheet.
 - Direction and the robot steps are in docs/ROADMAP.md ("Direction"). `src/feetech.cho`, `calibration.cho`,
-  `kinematics.cho`, `so101.cho` and `safety.cho` are vendored from cancho-robot: change them there. The kernel must stay unable to move a servo until the safety core
-  exists: do not vendor `feetech_write.cho` before then.
+  `kinematics.cho`, `so101.cho` and `safety.cho` are vendored from cancho-robot: change them there. Since 0.0.107 the kernel can write to a servo
+  (the owner's decision, 2026-12-05; docs/demo-arm.md): `feetech_write.cho` has one importer, `src/arm.cho`, and there one
+  caller, `write_one`, used by `arm_step` alone, which sends the goals `safety.approve` wrote and never the request. Keep it so:
+  no second function that builds a packet that writes, no id outside 1 to 5, and CI's `tests/buswrites.py` is the judge of the wire.
 - `SERVOS=1 ./test.sh 'servo scan'` attaches `sim/servos.cho` (built for the host by build.sh).
 - The network (docs/network.md): `src/inet.cho` is pure and must stay so (no capability, no trap on any
   bytes); its packets are checked against vectors a second implementation built, never against itself.
