@@ -29,6 +29,13 @@ version kept, and the SSH host key was the same after the kernel was started aga
 in 4 s. [docs/sdcard.md](docs/sdcard.md), and Linux's `fsck.fat` on another machine then found nothing wrong with it.
 The board now boots this kernel from that card by itself, with the same host key after a power cycle.
 
+**And it speaks the post-quantum hybrids.** On 2026-12-05 (one board, one session, 0.0.106 sent with `load`):
+`fetch` agreed on X25519MLKEM768 with a server that has no other group, eleven times of eleven, the 1,216-byte and
+1,120-byte shares seen in the bytes the server's machine received; handshakes of 78 to 322 ms (median 82) against 41
+to 273 (median 46) with X25519 alone. `www.cloudflare.com` said `kex=X25519MLKEM768` of the board's connection. And
+OpenSSH 10 logged in by `mlkem768x25519-sha256`. [docs/tls.md](tls.md) ("The hybrid group") and
+[docs/ssh.md](ssh.md) ("The hybrid key exchange").
+
 You need a Raspberry Pi 4, a microSD card and a USB-serial cable with **3.3 V** levels (a
 5 V one damages the pins).
 

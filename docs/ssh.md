@@ -89,9 +89,15 @@ second exchange the hybrid again; a client offering only `curve25519-sha256` get
 QEMU, on both builds: a login takes the client 0.06 to 0.09 s by the hybrid and 0.02 to 0.04 s by the other, on an
 emulated processor; `./keys.sh` and `tests/sessions.py`, whose client is OpenSSH, pass as before.
 
-**Not seen:** OpenSSH's own hybrid against the kernel (CI's runner has OpenSSH 9.6, which has none; cancho-ssh's
-own gate tries OpenSSH 10 against the same code on Linux), and anything of this on the real Pi 4. Whether a login
-there is slower by an amount a person notices is not measured: ML-KEM's part is one encapsulation.
+**On the real Pi 4** (2026-12-05, one board, one session, 0.0.106): OpenSSH 10.0p2 on a Mac,
+`ssh -v -o KexAlgorithms=mlkem768x25519-sha256`, reached the board through a second machine (`ProxyCommand`), and its
+`-v` output said `kex: algorithm: mlkem768x25519-sha256`, the host key matched the one the console printed, the key
+logged in and `about` answered. With no `-o`, OpenSSH 10 chose the same exchange by itself.
+
+**Not seen:** OpenSSH's own hybrid against the kernel in CI (the runner has OpenSSH 9.6, which has none; cancho-ssh's
+own gate tries OpenSSH 10 against the same code on Linux). The second exchange of a session (a rekey) on the board,
+and more than one session there. Whether a login on the board is slower by an amount a person notices is not
+measured: ML-KEM's part is one encapsulation.
 
 ## What it does not do
 

@@ -26,6 +26,10 @@ An earlier recording shows three programs failing alone: [`docs/demo/pi4-program
   not kept here ([`docs/wifi.md`](docs/wifi.md));
 - keeps files with their versions and a record of every change, each line chained to the one before;
 - takes a new kernel over SSH and restarts into it, and has built its own kernel once;
+- speaks the post-quantum hybrids, seen in one session: SSH's `mlkem768x25519-sha256` with OpenSSH 10, and TLS from
+  a program with X25519MLKEM768 (beside X25519), to a server that has no other group and to `www.cloudflare.com`;
+  a handshake took a median 82 ms against 46 with X25519 alone ([`docs/tls.md`](docs/tls.md), "The hybrid group").
+  The login's signatures are Ed25519 still;
 - runs each program in a block of memory of its own: one that traps or runs out of memory ends alone;
 - runs a model's loop that reads and writes only what its line was lent (the recording above);
 - runs a program file kept apart by the processor, which nobody approved by hand: one agent brought cancho-tools'
@@ -46,6 +50,8 @@ An earlier recording shows three programs failing alone: [`docs/demo/pi4-program
   directory, and may give the key a name (`who` says it);
 - **a key lent one thing to do**: `create:WORK/OUT/*` makes files there and changes none, `replace:WORK/PLAN.TXT`
   edits one file, `list:DOCS` gives names and no bytes ([`docs/lending.md`](docs/lending.md));
+- **a tool approved by another agent**: one agent brings it, another lent `answer:approve:` says yes, and
+  only to what it holds itself and could not have brought (`demo2-agents.sh`);
 - **a tool an agent brought**: an agent's key puts a program file and its row in `PROGRAMS`; it runs only once an
   owner's key has said yes to one line of what the row lends, and a second version that asks for more does not run
   until someone says yes to the difference ([`docs/demo-approve.md`](docs/demo-approve.md), in QEMU);
@@ -57,8 +63,7 @@ An earlier recording shows three programs failing alone: [`docs/demo/pi4-program
 - **SSH's key exchange with ML-KEM** (`mlkem768x25519-sha256`, what OpenSSH 10 prefers): a session kept today is not
   opened by a later quantum computer. The login's signatures are Ed25519 still;
 - **programs that stay** beside the shell, and programs that serve connections;
-- **TLS from a program**, with cancho's own client; a real model has been asked through it. It offers the
-  post-quantum hybrid group (X25519MLKEM768) beside X25519, and takes whichever the server does (the hybrid: QEMU only);
+- **TLS from a program**, with cancho's own client; a real model has been asked through it;
 - **seven tools** of [cancho-tools](https://github.com/alpibrusl/cancho-tools) and cancho's own `check`,
   `authority` and `build`, built in and answering the same bytes as on another machine.
 
