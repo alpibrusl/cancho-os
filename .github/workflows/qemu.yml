@@ -132,7 +132,9 @@ jobs:
           # approved but slowed, a joint limit, a collision), are what the same sources say on this machine
           SERVOS=1 ./test.sh 'arm pose' 'arm check -2 14 33 -41 44' 'arm check 5 14 33 -41 44' \
               'arm check -2 14 33 -41 400' 'arm check 60 14 33 -41 44' > arm.txt; cat arm.txt
-          grep -E "^(joint|gripper|approved|refused|goals|nothing)" arm.txt > arm-kernel.txt
+          # each joint's line also says the range its servo holds (0.0.103); the angles are what is compared
+          grep -q "^joint 1: -2109 mdeg, its range 884 to 3460" arm.txt
+          grep -E "^(joint|gripper|approved|refused|goals|nothing)" arm.txt | sed 's/ mdeg, its range .*/ mdeg/' > arm-kernel.txt
           ./build/expect > expect.txt
           test "$(wc -l < arm-kernel.txt)" -eq 16 && diff arm-kernel.txt expect.txt
           grep -q "^refused: limit.joint (joint 5)" arm-kernel.txt
@@ -699,18 +701,33 @@ jobs:
           grep -q "^the device has no interrupt endpoint that comes in" usb-ping.txt
           # the arms' bus over USB (#95, docs/usb.md): a person names the adapter, and the four commands that read an arm
           # go down it with cancho-robot's codec, calibration and kinematics, unchanged. The far end answers as servos 1 to
-          # 6 do, each at 2000 + 10 * id ticks. Before a bus is named, and after `usb bus off`, the board has none
+          # 6 and 9 and 10 do, each at 2000 + 10 * id ticks. Before a bus is named, and after `usb bus off`, the board has none
           XHCI=1 USBSERVO=1 MACHINE=virt ./test.sh 'servo scan' pci usb 'usb bus 6' 'usb bus 5' 'servo scan' 'servo pos' 'arm pose' 'usb bus off' 'servo pos' > usb-bus.txt; cat usb-bus.txt
           test "$(grep -c "^this board has no second serial port" usb-bus.txt)" = 2
           grep -q "^no device is kept at that place" usb-bus.txt
           grep -q "^the servo bus is this adapter" usb-bus.txt
-          grep -q "^6 servos found" usb-bus.txt
+          # the far end is an arm's six and two wheels at 9 and 10, as the real robot's second adapter is
+          grep -q "^8 servos found" usb-bus.txt
           grep -q "^servo 7: no answer" usb-bus.txt
+          grep -q "^servo 6: present$" usb-bus.txt
+          grep -q "^servo 9: present, a wheel" usb-bus.txt
+          grep -q "^servo 10: position 2100" usb-bus.txt
+          # a servo past the arm's six that does not answer is a line of the scan and no line of the positions
+          test "$(grep -c "^servo 11: " usb-bus.txt)" = 1
+          if grep -q "^servo 7: position" usb-bus.txt; then exit 1; fi
           grep -q "^servo 1: position 2010" usb-bus.txt
           grep -q "^servo 6: position 2060" usb-bus.txt
-          grep -q "^joint 1: -14241 mdeg" usb-bus.txt
+          # each joint's range is the servo's own (registers 9 to 12), not a table of the kernel's
+          grep -q "^joint 1: -14241 mdeg, its range 884 to 3460" usb-bus.txt
+          grep -q "^joint 5: 219 mdeg, its range 0 to 4095" usb-bus.txt
           grep -q "^gripper at x 255409 y 54927 z 391940 um" usb-bus.txt
           grep -q "^no USB adapter is the servo bus" usb-bus.txt
+          # a servo whose range is backwards: the joints before it are said, that one is refused, and no pose and no
+          # verdict is computed
+          XHCI=1 USBSERVO=bad MACHINE=virt ./test.sh pci usb 'usb bus 5' 'arm pose' 'arm check 0 0 0 0 0' > usb-range.txt; cat usb-range.txt
+          grep -q "^joint 2: -5802 mdeg" usb-range.txt
+          test "$(grep -c "^joint 3: the range the servo holds is not usable" usb-range.txt)" = 2
+          if grep -q "^joint 4\|^gripper at\|^approved\|^refused" usb-range.txt; then exit 1; fi
           # a keyboard is not a bus
           XHCI=1 USBDEV='-device usb-kbd' MACHINE=virt ./test.sh pci usb 'usb bus 5' 'servo scan' > usb-nobus.txt; cat usb-nobus.txt
           grep -q "^not a serial adapter: nothing is sent to it" usb-nobus.txt

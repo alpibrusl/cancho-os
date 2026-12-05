@@ -15,7 +15,7 @@ and one to write, so the system refuses five of its six requests, the record say
 [`docs/demo-injection.md`](docs/demo-injection.md); the typing is [`docs/demo/injection.py`](docs/demo/injection.py).
 An earlier recording shows three programs failing alone: [`docs/demo/pi4-programs.mp4`](docs/demo/pi4-programs.mp4).*
 
-## Where it stands (0.0.101, 2026-12-05)
+## Where it stands (0.0.103, 2026-12-05)
 
 **On a real Raspberry Pi 4** (one board, one card):
 
@@ -54,7 +54,7 @@ An earlier recording shows three programs failing alone: [`docs/demo/pi4-program
 properties that can be failed. The injection suite holds fourteen checks of fourteen in QEMU; the comparison with
 another system has not been made.
 
-**Not yet:** moving a servo, budgets for what a key spends, one key lending to another, a USB keyboard that types, a calibration for each arm and a pose measured another way, a Wi-Fi board that joins again by itself, more than one
+**Not yet:** moving a servo, budgets for what a key spends, one key lending to another, a USB keyboard that types, an arm's pose measured another way, a Wi-Fi board that joins again by itself, more than one
 core, a fallback from a kernel that arrives whole and does not
 boot, and the Pi 5, whose code is written and has never run ([`docs/pi5.md`](docs/pi5.md)). The models in the tests
 are scripts. cancho-ssh has been read by nobody but its author: for a network you trust.
@@ -125,7 +125,9 @@ board/put.sh cancho@<address> build/kernel8.img KERNEL8.IMG && ssh cancho@<addre
 The first job is the safety controller of a robot arm, the SO-101 of
 [cancho-robot](https://github.com/alpibrusl/cancho-robot): a machine where the only program that can reach the servo
 bus is the one the kernel hands it to. Today the kernel reads the bus (`servo scan`, `servo pos`), computes the arm's
-pose, and judges a motion without making it (`arm check`), on the Pi 4 through the arms' USB adapters. It holds no packet that can move a servo, and will not
+pose, and judges a motion without making it (`arm check`), on the Pi 4 through the arms' USB adapters. In QEMU the
+scan also finds the robot's two wheels, and each joint's range is read from its own servo. It holds no packet
+that can move a servo, and will not
 until the safety core's side that sends exists.
 
 ## Licence
