@@ -144,7 +144,10 @@ pub fn handshake[&c, &i, &b, &w, &a, &s, &h, &r](conn: &!c Conn, ints: &!i [int]
     at[1] = 0;
     at[2] = 0;
     at[3] = 0;
-    let code = tls_client.start(ints, bytes, host, random, now);
+    // The post-quantum hybrid group, offered (cancho docs/mlkem.md, section 7.4): a share of X25519MLKEM768 beside
+    // X25519's, and whichever the server takes. `tls_client.start` alone is the ClientHello of before the group.
+    let none = host[0..0];
+    let code = tls_client.start_pq(ints, bytes, host, random, now, none, none, 0, 0, 0, false, none, 1);
     if code != 0 {
         return code;
     }

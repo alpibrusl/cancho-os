@@ -625,6 +625,41 @@ judge its length some other way (HTTP's own), which `fetch` does not.
 Not shown on the board: a request that carries anything (a `POST`, a key), which `fetch` cannot make; the record's
 lines for these connections, which were not read; a date told wrong; more than this one session.
 
+### The hybrid group (0.0.105, in QEMU)
+
+cancho's client has the post-quantum hybrid group X25519MLKEM768 (cancho `docs/mlkem.md`, `docs/tls-parity.md`
+section 7): ML-KEM-768 with X25519, so that a connection kept today is not opened by a later quantum computer that
+breaks X25519 alone. The certificate's signature and the handshake's are as they were; nothing here is about those.
+
+**What was found first.** When cancho's change was merged, this kernel's client did not send the group, and nothing
+said so. `tlsconn.handshake` called `tls_client.start`, and the setting's default of "offer" is the default of
+cancho's *engine* (`tls.Engine`), which this kernel does not use: `tls_client.start` is the ClientHello of before
+the group, to the byte. It was found by the check below, written before the change: a server with no other group
+answered `tls.tls-alert`.
+
+**What was built.** One call: `tls_client.start_pq(..., 1)`, "offer". The ClientHello lists the hybrid first and
+carries two shares, the hybrid's 1,216 bytes and X25519's 32; the server takes one. A server without ML-KEM is
+answered as before. There is no word on `fetch` or `agent` to turn it off or to require it, and the record's line of
+a connection does not say which group was agreed: neither is built.
+
+**How it is shown** (`./tls.sh`, two checks of its forty-five, in QEMU's virt machine, counted in CI on both
+backends).
+
+- `tests/tls/hybrid.go` is Go's `crypto/tls` (1.24 or later) with X25519MLKEM768 as its only group. `fetch` gets
+  its page: there was nothing else to agree on.
+- The capture of every frame holds the board's ClientHello to that server with a 1,216-byte share of group 0x11EC,
+  and the server's ServerHello with 1,120 bytes of the same group. The judge is the frames, not what the board said.
+- The other forty-three checks pass unchanged, against OpenSSL's `s_server` and Python's `ssl`, which see the larger
+  ClientHello (1,470 bytes: it no longer fits one TCP segment) and answer with X25519 where their OpenSSL has no
+  ML-KEM.
+
+**Not shown.** No real board has run it: this is QEMU only, and the Pi 4's handshake time with the hybrid is not
+known (the four handshakes `tls.sh` times were 47, 15, 15 and 16 ms before and 52, 18, 18 and 24 ms after, as QEMU's
+clock counted them on one run each, which says little). No public host, and not the real model's machine, has been
+asked with it. OpenSSL 3.5's own server has not answered the board with the hybrid (the runner's is 3.0). A middlebox
+that mishandles a ClientHello of two segments would fail every `fetch`, and there is no way to turn the group off
+short of a build.
+
 ## What it needs of the tasks before it
 
 (As the spike wrote it. #49, #50 and #51 are done: "The order of work".)

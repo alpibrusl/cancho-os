@@ -49,7 +49,8 @@ An earlier recording shows three programs failing alone: [`docs/demo/pi4-program
   opened by a later quantum computer. The login's signatures are Ed25519 still;
 - **program files** (`NAME.ELF`) kept apart by the processor and lent only what a row a person approved says;
 - **programs that stay** beside the shell, and programs that serve connections;
-- **TLS from a program**, with cancho's own client; a real model has been asked through it;
+- **TLS from a program**, with cancho's own client; a real model has been asked through it. It offers the
+  post-quantum hybrid group (X25519MLKEM768) beside X25519, and takes whichever the server does (the hybrid: QEMU only);
 - **seven tools** of [cancho-tools](https://github.com/alpibrusl/cancho-tools) and cancho's own `check`,
   `authority` and `build`, built in and answering the same bytes as on another machine.
 
