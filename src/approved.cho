@@ -300,12 +300,68 @@ fn shown[&mc, &s, &x](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f20104
     return base.puts(con, k, hex[0..16]);
 }
 
+// May the agent's key of this session say yes to `name`, whose row is `gr`? It must be lent the yes to the file
+// where it is; it may not write the file or its row, so that it never approves what it brought or could bring; and
+// it must hold every grant the row asks for, so that a yes never lends more than the one who said it holds. What is
+// refused is said, and then the first grant it does not hold.
+fn lent_yes[&mc, &mv, &md, &s, &m, &g](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], name: &m [byte], gr: &g [int]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0x810000..0x820000,0x40810000..0x40820000")] bool {
+    let mine = k[4280..4280 + keys.grant_room()];
+    var yes = false;
+    region r {
+        let path = alloc_slice[r](80, byte_of(0));
+        let row = alloc_slice[r](80, byte_of(0));
+        var p = 0;
+        if files.program_dir(vio, dma, k, name) > 0 {
+            let top = "PROGRAMS/";
+            while p < len(top) {
+                path[p] = top[p];
+                p = p + 1;
+            }
+        }
+        var i = 0;
+        while i < len(name) && p + i < 76 {
+            path[p + i] = name[i];
+            row[p + i] = name[i];
+            i = i + 1;
+        }
+        let m = p + i;
+        i = 0;
+        while i < p {
+            row[i] = path[i];
+            i = i + 1;
+        }
+        // NAME.ELF's row is NAME.ROW
+        row[m - 3] = byte_of('R');
+        row[m - 2] = byte_of('O');
+        row[m - 1] = byte_of('W');
+        var e = 0;
+        while e < gr[0] && keys.holds(mine, gr, e) {
+            e = e + 1;
+        }
+        if !keys.approves(mine, path[0..m]) {
+            base.puts(con, k, "this key is not lent the yes to ");
+            base.puts(con, k, path[0..m]);
+            base.puts(con, k, ". Nothing was approved\r\n");
+        } else if keys.allows(mine, 2, path[0..m]) || keys.allows(mine, 2, row[0..m]) {
+            base.puts(con, k, "this key may write that program or its row: it does not approve what it brought or could bring. Nothing was approved\r\n");
+        } else if e < gr[0] {
+            base.puts(con, k, "its row wants what this key does not hold, so this key cannot lend it. Nothing was approved. Not held: ");
+            say(con, k, gr, e);
+        } else {
+            yes = true;
+        }
+    }
+    return yes;
+}
+
 // `approve`, `approve NAME.ELF`, `approve NAME.ELF <digits>`, `approve --no NAME.ELF` (docs/manifest.md, section 5).
 // An owner's key or the console: the shell gives a reader's key and an agent's no command that is not a program's,
 // and it is asked again here.
 pub fn command[&mc, &mv, &md, &mg, &s, &r](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), stage: &!mg Mmio("0x820000..0x1020000,0x40820000..0x41020000"), k: &!s [int], line: &r [byte], n: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
-    if k[26] != 0 && k[4153] == 1 && k[4179] != keys.owner() {
-        base.puts(con, k, "approve is an owner's, or the console's: a program is not what approves a program\r\n");
+    // an agent's key lent `answer:approve:` says yes too, held to two rules (docs/lending.md, section 5)
+    let lent = k[26] != 0 && k[4153] == 1 && k[4179] == 3 && len(k) >= 4280 + keys.grant_room() && keys.may_approve(k[4280..4280 + keys.grant_room()], line, n);
+    if k[26] != 0 && k[4153] == 1 && k[4179] != keys.owner() && !lent {
+        base.puts(con, k, "approve is an owner's, the console's, or a key's lent `answer:approve:`; a program is not what approves a program\r\n");
         return 1;
     }
     var done = 1;
@@ -473,6 +529,8 @@ pub fn command[&mc, &mv, &md, &mg, &s, &r](con: &!mc Mmio("0x9000000..0x9000048,
                 } else if state == 1 {
                     base.puts(con, k, "already approved, as it is\r\n");
                     done = 0;
+                } else if lent {
+                    writes = lent_yes(con, vio, dma, k, name, gr);
                 } else {
                     writes = true;
                 }

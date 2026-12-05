@@ -1316,6 +1316,18 @@ jobs:
           cat demo2.txt | cut -c1-220
           test "$(grep -c '^ok' demo2.txt)" = 19
           fsck.fat -n demo2.img
+      - name: "demonstration 2 with no person: one agent brings a tool, another says yes"
+        # docs/lending.md, section 12. builder brings a tool and may not say yes to it; checker, lent the yes and reading
+        # under WORK, says yes and the tool runs; to a second tool that asks for a connection checker's yes is refused,
+        # and so is the yes of a key that holds the connection but may write PROGRAMS. Judged as demonstration 2 is.
+        run: |
+          ssh-keygen -q -t ed25519 -N "" -C "builder" -f /tmp/d2builder
+          ssh-keygen -q -t ed25519 -N "" -C "checker" -f /tmp/d2checker
+          ssh-keygen -q -t ed25519 -N "" -C "wide" -f /tmp/d2wide
+          mkfs.fat -F 16 -C d2a.img 16384 > /dev/null
+          CANCHO=/tmp/cancho-out/cancho TOOLS=/tmp/cancho-tools ./demo2-agents.sh d2a.img /tmp/sshkey /tmp/d2builder /tmp/d2checker /tmp/d2wide > demo2a.txt 2>&1 || { cat demo2a.txt | cut -c1-220; exit 1; }
+          grep -v "ssh-ed25519" demo2a.txt | cut -c1-220
+          test "$(grep -c '^ok' demo2a.txt)" = 15
       - name: "a key is lent one thing to do: create, replace, list"
         # docs/lending.md, sections 3 and 11. Two agents' keys made here: one may make files under WORK/OUT and is
         # refused when it writes over, edits or renames the one it made; the other may write over one file and list

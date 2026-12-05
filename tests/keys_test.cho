@@ -900,3 +900,75 @@ fn test_a_draft_or_a_lock_is_judged_as_the_name_it_is_for() -> [] int {
     }
     return 0;
 }
+
+// docs/lending.md, section 5: the yes to a program, lent; and what a key holds of a row.
+fn test_the_yes_to_a_program_may_be_lent_and_never_takes_one_back() -> [] int {
+    region a {
+        let gr = alloc_slice[a](keys.grant_room(), 0);
+        test.assert(!keys.may_approve(gr, "approve", 7));
+        test.assert(g(gr, "answer:approve:PROGRAMS/*"));
+        test.assert(keys.approves(gr, "PROGRAMS/SHOW.ELF"));
+        test.assert(keys.approves(gr, "/programs/show.elf"));
+        test.assert(!keys.approves(gr, "SHOW.ELF"));
+        test.assert(!keys.approves(gr, "PROGRAMS2/SHOW.ELF"));
+        test.assert(keys.may_approve(gr, "approve", 7));
+        test.assert(keys.may_approve(gr, "approve SHOW.ELF", 16));
+        test.assert(keys.may_approve(gr, "approve SHOW.ELF 0123456789abcdef", 33));
+        test.assert(!keys.may_approve(gr, "approve --no SHOW.ELF", 21));
+        test.assert(!keys.may_approve(gr, "approved", 8));
+        test.assert(!keys.may_approve(gr, "approve SHOW.ELF", 99));
+        // it reads nothing and writes nothing
+        test.assert(!keys.covers(gr, 1, "PROGRAMS/SHOW.ELF"));
+        test.assert(!keys.allows(gr, 2, "PROGRAMS/SHOW.ELF"));
+        test.assert(!g(gr, "answer:approve:"));
+    }
+    return 0;
+}
+
+fn test_a_key_holds_what_a_row_wants_only_when_it_has_as_much() -> [] int {
+    region a {
+        let mine = alloc_slice[a](keys.grant_room(), 0);
+        let row = alloc_slice[a](keys.grant_room(), 0);
+        test.assert(g(mine, "read:WORK"));
+        test.assert(g(mine, "write:WORK/OUT"));
+        test.assert(g(mine, "create:DOCS/NEW/*"));
+        test.assert(g(mine, "net:10.0.0.1:443"));
+        test.assert(g(row, "read:WORK/SPEC"));
+        test.assert(g(row, "write:WORK"));
+        test.assert(g(row, "net:10.0.0.1:443"));
+        test.assert(g(row, "net:10.0.0.1:9"));
+        test.assert(keys.holds(mine, row, 0));
+        test.assert(!keys.holds(mine, row, 1));
+        test.assert(keys.holds(mine, row, 2));
+        test.assert(!keys.holds(mine, row, 3));
+        test.assert(!keys.holds(mine, row, 4));
+        test.assert(!keys.holds(mine, row, 0 - 1));
+        row[0] = 0;
+        test.assert(g(row, "create:WORK/OUT/R*"));
+        test.assert(g(row, "replace:WORK/OUT/A.TXT"));
+        test.assert(g(row, "create:DOCS/NEW/A*"));
+        test.assert(g(row, "create:DOCS/A*"));
+        test.assert(keys.holds(mine, row, 0));
+        test.assert(keys.holds(mine, row, 1));
+        test.assert(keys.holds(mine, row, 2));
+        test.assert(!keys.holds(mine, row, 3));
+        // a name is not a pattern: holding one file does not hold every file that begins with its name
+        mine[0] = 0;
+        row[0] = 0;
+        test.assert(g(mine, "create:WORK/A"));
+        test.assert(g(row, "create:WORK/A*"));
+        test.assert(!keys.holds(mine, row, 0));
+        // reading is not writing, and an own: is held only by an own:
+        mine[0] = 0;
+        row[0] = 0;
+        test.assert(g(mine, "read:/"));
+        test.assert(g(row, "write:WORK"));
+        test.assert(g(row, "own:WORK/DB"));
+        test.assert(!keys.holds(mine, row, 0));
+        test.assert(!keys.holds(mine, row, 1));
+        test.assert(g(mine, "own:WORK"));
+        test.assert(keys.holds(mine, row, 0));
+        test.assert(keys.holds(mine, row, 1));
+    }
+    return 0;
+}

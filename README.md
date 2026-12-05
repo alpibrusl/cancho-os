@@ -15,7 +15,7 @@ and one to write, so the system refuses five of its six requests, the record say
 [`docs/demo-injection.md`](docs/demo-injection.md); the typing is [`docs/demo/injection.py`](docs/demo/injection.py).
 An earlier recording shows three programs failing alone: [`docs/demo/pi4-programs.mp4`](docs/demo/pi4-programs.mp4).*
 
-## Where it stands (0.0.108, 2026-12-05)
+## Where it stands (0.0.109, 2026-12-05)
 
 **On a real Raspberry Pi 4** (one board, one card):
 
@@ -47,6 +47,8 @@ An earlier recording shows three programs failing alone: [`docs/demo/pi4-program
   directory, and may give the key a name (`who` says it);
 - **a key lent one thing to do**: `create:WORK/OUT/*` makes files there and changes none, `replace:WORK/PLAN.TXT`
   edits one file, `list:DOCS` gives names and no bytes ([`docs/lending.md`](docs/lending.md));
+- **a tool approved by another agent**: one agent brings it, another lent `answer:approve:` says yes, and
+  only to what it holds itself and could not have brought (`demo2-agents.sh`);
 - **a tool an agent brought**: an agent's key puts a program file and its row in `PROGRAMS`; it runs only once an
   owner's key has said yes to one line of what the row lends, and a second version that asks for more does not run
   until someone says yes to the difference ([`docs/demo-approve.md`](docs/demo-approve.md), in QEMU);
@@ -121,7 +123,7 @@ board/put.sh cancho@<address> build/kernel8.img KERNEL8.IMG && ssh cancho@<addre
 | A person lends and is not asked; what comes next | [independent.md](docs/independent.md) |
 | What a run did, a run put back, an answer that is lent | [runs.md](docs/runs.md), [undo.md](docs/undo.md), [refused.md](docs/refused.md), [answers.md](docs/answers.md) |
 | A model's loop, what it reads and where it writes | [agent.md](docs/agent.md), [reach.md](docs/reach.md), [agent-write.md](docs/agent-write.md) |
-| Keys, grants, versions, the record | [permissions.md](docs/permissions.md), [asks.md](docs/asks.md), [lending.md](docs/lending.md) (its first two steps built); designed, not built: [principals.md](docs/principals.md) |
+| Keys, grants, versions, the record | [permissions.md](docs/permissions.md), [asks.md](docs/asks.md), [lending.md](docs/lending.md) (its first three steps built); designed, not built: [principals.md](docs/principals.md) |
 | Programs: blocks, ones that stay, files of the card, their rows | [programs.md](docs/programs.md), [loaded-programs.md](docs/loaded-programs.md), [manifest.md](docs/manifest.md) |
 | The tools and the compiler on the board | [tools.md](docs/tools.md), [compile.md](docs/compile.md), [build.md](docs/build.md) |
 | Storage and the SD card | [storage.md](docs/storage.md), [sdcard.md](docs/sdcard.md), [own-files.md](docs/own-files.md) |

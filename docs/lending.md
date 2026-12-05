@@ -1,12 +1,12 @@
 # What may be done, lent on, and answered by an agent
 
-> **Status: design, its decisions made (2026-12-05). Steps 1 and 2 of section 8 are built and run in QEMU (0.0.108,
-> section 11); nothing of them has run on the board. The rest is not built.** Asked for by the owner: agents that approve other
+> **Status: design, its decisions made (2026-12-05). Steps 1 to 3 of section 8 are built and run in QEMU (0.0.108 and
+> 0.0.109, sections 11 and 12); nothing of them has run on the board. The rest is not built.** Asked for by the owner: agents that approve other
 > agents' requests, keys that are temporary and limited as cancho-db's tokens are, and grants that say **what may be
 > done**, not only under which directory. It is #110 (authority passed on narrower) and #59 (one token for the board
 > and the database), and step 7 of docs/principals.md. Sections 1 and 2 are what there is, *read* from this
 > repository and from cancho-db's `docs/spec/token.md`; 3 to 6 the proposal; 7 what it breaks; 8 an order; 9 what
-> the owner decided; 10 what is left out; 11 what is built.
+> the owner decided; 10 what is left out; 11 and 12 what is built.
 
 ## 1. What there is
 
@@ -203,3 +203,23 @@ all six as recommended ("accepted, build it"). They are kept as they were asked.
   is lent, which may be.
 - **`put` is still `write:`'s.** A key with `create:PROGRAMS/*` and no `write:` cannot `put` a file.
 - **Four grants a line still** (twelve was decided in docs/principals.md and is not built).
+
+## 12. As built (0.0.109): step 3, an agent says yes to a tool
+
+- **`answer:approve:<path>`** in a line of `KEYS.TXT` lends the yes to the program files under `path`
+  (`answer:approve:PROGRAMS/*`). The key may then type `approve`, `approve NAME.ELF` and the yes with its digits.
+- **Three things are asked before the yes is written**, in this order, and each refusal says which:
+  1. the key is lent the yes to that file where it is (`PROGRAMS/NAME.ELF`, or the top directory);
+  2. **it may not write the file or its row.** This is stricter than "not the key that put it" (section 5): a
+     key that could put the file is never the one that approves it, so no record has to be read to decide, and
+     a key that may write `PROGRAMS` cannot say yes to anything there;
+  3. **it holds every grant the row asks for** (`keys.holds`): the same right or more on the same path or one
+     above it, the same machine and port, the same listening port. The refusal names the first it does not hold.
+- **An agent does not take a yes back**: `approve --no` stays an owner's or the console's.
+- **The record has the yes under the agent's key**, as it has an owner's.
+- **Run in QEMU** (`demo2-agents.sh`, 15 checks, both backends in CI): `builder` brings a tool and cannot say yes
+  to it; `checker`, lent `answer:approve:PROGRAMS/* read:WORK`, says yes and the tool runs; builder's second tool
+  asks for a connection too, and checker's yes is refused because it holds no connection; `wide`, which holds
+  the connection but may also write `PROGRAMS`, is refused as well. No person's key does anything but read.
+- **Not built**: a supervisor program that answers (a `program NAME.ELF` line with `answer:approve:` is read, and
+  nothing yet asks it); lending the yes on (step 5).
