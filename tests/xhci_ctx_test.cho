@@ -1,0 +1,107 @@
+import std.test;
+import xhci_ctx;
+
+// The words are tests/usb/oracle.py's, a second implementation written from the bit positions; the module is judged
+// against those, never against its own output.
+
+fn same[&a](o: &a [int], w0: int, w1: int, w2: int, w3: int, w4: int) -> [] bool {
+    return o[0] == w0 && o[1] == w1 && o[2] == w2 && o[3] == w3 && o[4] == w4;
+}
+
+fn test_slot() -> [] int {
+    region r {
+        let o = alloc_slice[r](5, 7);
+        xhci_ctx.slot(o, 0, 3, 0, 0, 0, 1, 0, 0);
+        if !same(o, 0x8300000, 0x10000, 0x0, 0x0, 0x0) { return 1; }
+        xhci_ctx.slot(o, 0, 3, 1, 4, 1, 1, 0, 0);
+        if !same(o, 0xc300000, 0x4010000, 0x10000, 0x0, 0x0) { return 1; }
+        xhci_ctx.slot(o, 0x12, 1, 0, 0, 0, 1, 2, 1);
+        if !same(o, 0x8100012, 0x10000, 0x102, 0x0, 0x0) { return 1; }
+        xhci_ctx.slot(o, 0x54321, 4, 0, 0, 0, 2, 0, 0);
+        if !same(o, 0x8454321, 0x20000, 0x0, 0x0, 0x0) { return 1; }
+    }
+    return 0;
+}
+
+fn test_endpoint0() -> [] int {
+    region r {
+        let o = alloc_slice[r](5, 7);
+        xhci_ctx.endpoint0(o, 8, 0x41028000, 1);
+        if !same(o, 0x0, 0x80026, 0x41028001, 0x0, 0x8) { return 1; }
+        xhci_ctx.endpoint0(o, 512, 0x141028000, 1);
+        if !same(o, 0x0, 0x2000026, 0x41028001, 0x1, 0x8) { return 1; }
+    }
+    return 0;
+}
+
+fn test_size_and_flags() -> [] int {
+    if xhci_ctx.size(0x0140f5ff) != 64 || xhci_ctx.size(0x002841eb) != 32 { return 1; }
+    if xhci_ctx.add_flags(1, 1) != 3 || xhci_ctx.add_flags(1, 0) != 1 || xhci_ctx.add_flags(0, 1) != 2 { return 1; }
+    return 0;
+}
+
+fn test_packets() -> [] int {
+    if xhci_ctx.first_packet(1) != 8 || xhci_ctx.first_packet(2) != 8 { return 1; }
+    if xhci_ctx.first_packet(3) != 64 || xhci_ctx.first_packet(4) != 512 { return 1; }
+    if xhci_ctx.said_packet(1, 64) != 64 || xhci_ctx.said_packet(1, 8) != 8 { return 1; }
+    if xhci_ctx.said_packet(4, 9) != 512 || xhci_ctx.said_packet(4, 200) != 512 { return 1; }
+    return 0;
+}
+
+// port 2 of a hub on the controller's port is route 0x2; port 1 of the hub there is 0x12; a port above 15 is 15
+fn test_route() -> [] int {
+    if xhci_ctx.route_of(0, 0, 2) != 0x2 { return 1; }
+    if xhci_ctx.route_of(0x2, 1, 1) != 0x12 { return 1; }
+    if xhci_ctx.route_of(0x12, 2, 20) != 0xf12 { return 1; }
+    if xhci_ctx.route_of(0x54321, 5, 3) != 0x54321 { return 1; }
+    return 0;
+}
+
+fn test_hub_port_speed() -> [] int {
+    if xhci_ctx.hub_port_speed(3, 0x0103) != 1 { return 1; }
+    if xhci_ctx.hub_port_speed(3, 0x0303) != 2 { return 1; }
+    if xhci_ctx.hub_port_speed(3, 0x0503) != 3 { return 1; }
+    if xhci_ctx.hub_port_speed(4, 0x0203) != 4 { return 1; }
+    return 0;
+}
+
+// a full-speed device on a high-speed hub names that hub; behind a full-speed hub it names what that hub names;
+// a high-speed device names nothing
+fn test_translator() -> [] int {
+    if xhci_ctx.translator(1, 3, 2, 0) != 2 { return 1; }
+    if xhci_ctx.translator(2, 1, 5, 2) != 2 { return 1; }
+    if xhci_ctx.translator(3, 3, 2, 0) != 0 { return 1; }
+    if xhci_ctx.translator(1, 4, 2, 0) != 0 { return 1; }
+    return 0;
+}
+
+// Endpoints that are not endpoint 0 (tests/usb/oracle.py).
+fn test_endpoint() -> [] int {
+    region r {
+        let o = alloc_slice[r](5, 7);
+        xhci_ctx.endpoint(o, 7, 8, 6, 0x4102a000, 1);
+        if !same(o, 0x60000, 0x8003e, 0x4102a001, 0x0, 0x80008) { return 1; }
+        xhci_ctx.endpoint(o, 6, 512, 0, 0x4102b000, 1);
+        if !same(o, 0x0, 0x2000036, 0x4102b001, 0x0, 0x200) { return 1; }
+        xhci_ctx.endpoint(o, 2, 64, 0, 0x14102c000, 1);
+        if !same(o, 0x0, 0x400016, 0x4102c001, 0x1, 0x40) { return 1; }
+    }
+    return 0;
+}
+
+// 0x81 is endpoint 1 coming in: index 3, and an interrupt one is kind 7; 0x02 going out, bulk: index 4, kind 2
+fn test_index_and_kind() -> [] int {
+    if xhci_ctx.index_of(0x81) != 3 || xhci_ctx.index_of(0x02) != 4 || xhci_ctx.index_of(0x83) != 7 { return 1; }
+    if xhci_ctx.kind_of(3, 0x81) != 7 || xhci_ctx.kind_of(2, 0x02) != 2 || xhci_ctx.kind_of(2, 0x82) != 6 { return 1; }
+    if xhci_ctx.with_entries(0x8300000, 3) != 0x18300000 { return 1; }
+    return 0;
+}
+
+fn test_interval() -> [] int {
+    if xhci_ctx.interval_of(1, 3, 1) != 3 || xhci_ctx.interval_of(1, 3, 2) != 4 || xhci_ctx.interval_of(1, 3, 8) != 6 { return 1; }
+    if xhci_ctx.interval_of(2, 3, 10) != 6 || xhci_ctx.interval_of(1, 3, 32) != 8 || xhci_ctx.interval_of(1, 3, 255) != 10 { return 1; }
+    if xhci_ctx.interval_of(3, 3, 1) != 0 || xhci_ctx.interval_of(3, 3, 4) != 3 || xhci_ctx.interval_of(3, 3, 7) != 6 { return 1; }
+    if xhci_ctx.interval_of(3, 3, 16) != 15 || xhci_ctx.interval_of(4, 3, 40) != 15 { return 1; }
+    if xhci_ctx.interval_of(1, 2, 10) != 0 { return 1; }
+    return 0;
+}

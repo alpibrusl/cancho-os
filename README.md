@@ -15,17 +15,23 @@ and one to write, so the system refuses five of its six requests, the record say
 [`docs/demo-injection.md`](docs/demo-injection.md); the typing is [`docs/demo/injection.py`](docs/demo/injection.py).
 An earlier recording shows three programs failing alone: [`docs/demo/pi4-programs.mp4`](docs/demo/pi4-programs.mp4).*
 
-## Where it stands (0.0.90, 2026-12-04)
+## Where it stands (0.0.100, 2026-12-05)
 
 **On a real Raspberry Pi 4** (one board, one card):
 
 - boots from its own SD card, joins a network through its own Ethernet card, and gives its shell over SSH to several
   sessions at once;
+- joins a WPA2 network through the board's Wi-Fi chip instead (`wifi join <name>`, typed at the console with the
+  passphrase, which is kept nowhere): an hour of traffic held once. The chip's firmware is closed and is fetched,
+  not kept here ([`docs/wifi.md`](docs/wifi.md));
 - keeps files with their versions and a record of every change, each line chained to the one before;
 - takes a new kernel over SSH and restarts into it, and has built its own kernel once;
 - runs each program in a block of memory of its own: one that traps or runs out of memory ends alone;
 - runs a model's loop that reads and writes only what its line was lent (the recording above);
-- reads two real SO-101 arms through a second board. It cannot move them.
+- names what is plugged into its USB sockets, through hubs, and reaches the arms through them: every servo of
+  two real SO-101 arms answers a ping sent down its own USB adapter, and a keyboard's key reports are read
+  ([`docs/usb.md`](docs/usb.md)). It cannot
+  move them, and positions are still read through a second board.
 
 **In QEMU, on every change**, all of that, and:
 
@@ -48,7 +54,7 @@ An earlier recording shows three programs failing alone: [`docs/demo/pi4-program
 properties that can be failed. The injection suite holds fourteen checks of fourteen in QEMU; the comparison with
 another system has not been made.
 
-**Not yet:** moving a servo, budgets for what a key spends, one key lending to another, USB, Wi-Fi, more than one
+**Not yet:** moving a servo, budgets for what a key spends, one key lending to another, the arms read over USB, a USB keyboard that types, a Wi-Fi board that joins again by itself, more than one
 core, a fallback from a kernel that arrives whole and does not
 boot, and the Pi 5, whose code is written and has never run ([`docs/pi5.md`](docs/pi5.md)). The models in the tests
 are scripts. cancho-ssh has been read by nobody but its author: for a network you trust.
@@ -108,9 +114,9 @@ board/put.sh cancho@<address> build/kernel8.img KERNEL8.IMG && ssh cancho@<addre
 | Programs: blocks, ones that stay, files of the card, their rows | [programs.md](docs/programs.md), [loaded-programs.md](docs/loaded-programs.md), [manifest.md](docs/manifest.md) |
 | The tools and the compiler on the board | [tools.md](docs/tools.md), [compile.md](docs/compile.md), [build.md](docs/build.md) |
 | Storage and the SD card | [storage.md](docs/storage.md), [sdcard.md](docs/sdcard.md), [own-files.md](docs/own-files.md) |
-| The network, SSH, TLS | [network.md](docs/network.md), [genet.md](docs/genet.md), [ssh.md](docs/ssh.md), [sessions.md](docs/sessions.md), [tls.md](docs/tls.md) |
+| The network, SSH, TLS | [network.md](docs/network.md), [genet.md](docs/genet.md), [wifi.md](docs/wifi.md), [ssh.md](docs/ssh.md), [sessions.md](docs/sessions.md), [tls.md](docs/tls.md) |
 | Updating and restarting a board | [update.md](docs/update.md), [restart.md](docs/restart.md), [boot.md](docs/boot.md) |
-| The boards | [pi4.md](docs/pi4.md), [pi5.md](docs/pi5.md), [drivers.md](docs/drivers.md), [memory.md](docs/memory.md) |
+| The boards | [pi4.md](docs/pi4.md), [pi5.md](docs/pi5.md), [drivers.md](docs/drivers.md), [usb.md](docs/usb.md), [memory.md](docs/memory.md) |
 | The arms, read through another machine | [netbus.md](docs/netbus.md) |
 | Decisions and order | [ROADMAP.md](docs/ROADMAP.md) |
 

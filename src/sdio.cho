@@ -1,0 +1,68 @@
+edition 7;
+
+module sdio;
+
+// sdio.cho -- the 32-bit arguments of the two SDIO commands, CMD52 (one byte) and CMD53 (many), and what a
+// card's answer means. Numbers in, numbers out: no capability, no import. No function traps on any input; an
+// argument outside its range is answered with -1.
+
+// 2 to the power k, for k from 0 to 31.
+fn pow2(k: int) -> [] int {
+    var p = 1;
+    var i = 0;
+    while i < k {
+        p = p * 2;
+        i = i + 1;
+    }
+    return p;
+}
+
+// Bit k of x, for x from 0 to 255.
+fn bit(x: int, k: int) -> [] int {
+    return x / pow2(k) % 2;
+}
+
+// The argument of CMD52: bit 31 write, bits 30 to 28 the function, bits 25 to 9 the address, bits 7 to 0 the byte.
+pub fn cmd52(write: bool, func: int, addr: int, data: int) -> [] int {
+    if func < 0 || func > 7 || addr < 0 || addr > 131071 || data < 0 || data > 255 {
+        return 0 - 1;
+    }
+    var w = 0;
+    if write {
+        w = 1;
+    }
+    return w * pow2(31) + func * pow2(28) + addr * pow2(9) + data;
+}
+
+// The argument of CMD53: bit 31 write, bits 30 to 28 the function, bit 27 block, bit 26 incr, bits 25 to 9 the
+// address, bits 8 to 0 the count.
+pub fn cmd53(write: bool, func: int, block: bool, incr: bool, addr: int, count: int) -> [] int {
+    if func < 0 || func > 7 || addr < 0 || addr > 131071 || count < 0 || count > 511 {
+        return 0 - 1;
+    }
+    var w = 0;
+    if write {
+        w = 1;
+    }
+    var b = 0;
+    if block {
+        b = 1;
+    }
+    var c = 0;
+    if incr {
+        c = 1;
+    }
+    return w * pow2(31) + func * pow2(28) + b * pow2(27) + c * pow2(26) + addr * pow2(9) + count;
+}
+
+// The card's answer to either command: -1 if any of the bits 0xcf00 is set, otherwise the low byte.
+// The answer is first reduced to 16 bits, so no input traps and a negative answer is read in two's complement.
+pub fn r5_data(resp: int) -> [] int {
+    let r = (resp % 65536 + 65536) % 65536;
+    let hi = r / 256;
+    let low = r % 256;
+    if bit(hi, 0) + bit(hi, 1) + bit(hi, 2) + bit(hi, 3) + bit(hi, 6) + bit(hi, 7) > 0 {
+        return 0 - 1;
+    }
+    return low;
+}

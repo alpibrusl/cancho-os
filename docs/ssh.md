@@ -79,7 +79,7 @@ post-quantum:** the host key and the people's keys are Ed25519.
 
 The kernel's side did not change: `src/sshd.cho` is as it was, and the exchange draws its 32 more bytes from the
 generator SSH already refuses to start without. While an exchange runs cancho-ssh takes a region of about 20 KB.
-The image grows by 16,400 bytes built by cancho's own backend (5,415,872 to 5,432,272) and by 12,576 through LLVM.
+The image grows by 16,400 bytes built by cancho's own backend (5,546,944 to 5,563,344) and by 12,576 through LLVM.
 `./authority.sh` says "as recorded".
 
 `tests/hybrid.py` is the judge, in QEMU (`virt`), with asyncssh as the client, whose ML-KEM is OpenSSL's: a client

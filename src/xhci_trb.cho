@@ -120,3 +120,99 @@ pub fn endpoint_of[&o](o: &!o [int]) -> [] int {
 pub fn port_of[&o](o: &!o [int]) -> [] int {
     return (o[0] >> 24) & 255;
 }
+
+// The three TRBs of a control transfer on endpoint 0's ring (sections 6.4.1.2.1 to 6.4.1.2.3), and three more commands.
+
+// Setup Stage: the request's 8 bytes are in the TRB itself (Immediate Data, bit 6), so its length is 8. `kind` is
+// bmRequestType, `request` bRequest, then wValue, wIndex and wLength. Transfer Type (bits 17:16): 0 with no data
+// stage, 3 when data comes in, 2 when it goes out; the direction is bit 7 of `kind`.
+pub fn setup[&o](o: &!o [int], kind: int, request: int, value: int, index: int, length: int, cycle: int) -> [] int {
+    var trt = 0;
+    if length > 0 {
+        trt = 2;
+        if (kind & 128) != 0 {
+            trt = 3;
+        }
+    }
+    o[0] = (kind & 255) | ((request & 255) << 8) | ((value & 0xffff) << 16);
+    o[1] = (index & 0xffff) | ((length & 0xffff) << 16);
+    o[2] = 8;
+    o[3] = (trt << 16) | (2 << 10) | (1 << 6) | (cycle & 1);
+    return 0;
+}
+
+// Data Stage: the buffer and how many bytes; bit 16 of the control dword when the data comes in.
+pub fn data[&o](o: &!o [int], buffer: int, length: int, comes_in: int, cycle: int) -> [] int {
+    o[0] = buffer & 0xffffffff;
+    o[1] = (buffer >> 32) & 0xffffffff;
+    o[2] = length & 0x1ffff;
+    o[3] = ((comes_in & 1) << 16) | (3 << 10) | (cycle & 1);
+    return 0;
+}
+
+// Status Stage: the other way from the data (in, when there was none or it went out), and the one TRB of the three
+// that asks for an event (Interrupt On Completion, bit 5).
+pub fn status[&o](o: &!o [int], comes_in: int, cycle: int) -> [] int {
+    o[0] = 0;
+    o[1] = 0;
+    o[2] = 0;
+    o[3] = ((comes_in & 1) << 16) | (4 << 10) | (1 << 5) | (cycle & 1);
+    return 0;
+}
+
+// Configure Endpoint (12) and Evaluate Context (13) (sections 6.4.3.5 and 6.4.3.6): the input context's address
+// and the slot, as Address Device has them.
+pub fn configure_endpoint[&o](o: &!o [int], input: int, slot: int, cycle: int) -> [] int {
+    o[0] = input & 0xffffffff;
+    o[1] = (input >> 32) & 0xffffffff;
+    o[2] = 0;
+    o[3] = ((slot & 255) << 24) | (12 << 10) | (cycle & 1);
+    return 0;
+}
+
+pub fn evaluate_context[&o](o: &!o [int], input: int, slot: int, cycle: int) -> [] int {
+    o[0] = input & 0xffffffff;
+    o[1] = (input >> 32) & 0xffffffff;
+    o[2] = 0;
+    o[3] = ((slot & 255) << 24) | (13 << 10) | (cycle & 1);
+    return 0;
+}
+
+// Disable Slot (10, section 6.4.3.3): the slot given back.
+pub fn disable_slot[&o](o: &!o [int], slot: int, cycle: int) -> [] int {
+    o[0] = 0;
+    o[1] = 0;
+    o[2] = 0;
+    o[3] = ((slot & 255) << 24) | (10 << 10) | (cycle & 1);
+    return 0;
+}
+
+// Normal TRB (section 6.4.1.1): one buffer of an interrupt or a bulk endpoint, either way. It asks for an event
+// when it is done (bit 5) and when fewer bytes came than it has room for (Interrupt on Short Packet, bit 2).
+pub fn normal[&o](o: &!o [int], buffer: int, length: int, cycle: int) -> [] int {
+    o[0] = buffer & 0xffffffff;
+    o[1] = (buffer >> 32) & 0xffffffff;
+    o[2] = length & 0x1ffff;
+    o[3] = (1 << 10) | (1 << 5) | (1 << 2) | (cycle & 1);
+    return 0;
+}
+
+// Reset Endpoint (14, section 6.4.3.7): a halted endpoint (after a stall or an error) made ready again. The
+// endpoint's number (its context's index) is bits 20:16.
+pub fn reset_endpoint[&o](o: &!o [int], slot: int, endpoint: int, cycle: int) -> [] int {
+    o[0] = 0;
+    o[1] = 0;
+    o[2] = 0;
+    o[3] = ((slot & 255) << 24) | ((endpoint & 31) << 16) | (14 << 10) | (cycle & 1);
+    return 0;
+}
+
+// Set TR Dequeue Pointer (16, section 6.4.3.9): where the controller reads the endpoint's ring from next, with
+// the cycle bit the TRB there will carry in bit 0.
+pub fn set_dequeue[&o](o: &!o [int], pointer: int, ring_cycle: int, slot: int, endpoint: int, cycle: int) -> [] int {
+    o[0] = (pointer & 0xfffffff0) | (ring_cycle & 1);
+    o[1] = (pointer >> 32) & 0xffffffff;
+    o[2] = 0;
+    o[3] = ((slot & 255) << 24) | ((endpoint & 31) << 16) | (16 << 10) | (cycle & 1);
+    return 0;
+}
