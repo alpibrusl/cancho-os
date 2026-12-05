@@ -1,0 +1,80 @@
+edition 12;
+
+import std.test;
+import kbd_drive;
+
+// True when the two arrays hold the same numbers: every word is read after a call, not only the answer.
+fn same[&a, &b](a: &a [int], b: &b [int]) -> [] bool {
+    if len(a) != len(b) {
+        return false;
+    }
+    var i = 0;
+    while i < len(a) {
+        if a[i] != b[i] {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn test_the_two_numbers() -> [] int {
+    test.assert(kbd_drive.room() == 118);
+    test.assert(kbd_drive.most() == 4);
+    return 0;
+}
+
+fn test_begin_writes_its_sixteen_words_and_no_other() -> [] int {
+    region r {
+        let d = alloc_slice[r](22, 7);
+        let e = alloc_slice[r](22, 7);
+        test.assert(kbd_drive.begin(d, 3) == 0);
+        var i = 3;
+        while i < 15 {
+            e[i] = 0;
+            i = i + 1;
+        }
+        e[15] = 1;
+        e[16] = 0;
+        e[17] = 500;
+        e[18] = 50;
+        test.assert(same(d, e));
+        test.assert(kbd_drive.word(d, 3, 0) == 0);
+        test.assert(kbd_drive.word(d, 3, 12) == 1);
+        test.assert(kbd_drive.word(d, 3, 14) == 500);
+        test.assert(kbd_drive.word(d, 3, 15) == 50);
+        test.assert(kbd_drive.word(d, 3, 16) == 0);
+        test.assert(kbd_drive.word(d, 3, 0 - 1) == 0);
+        test.assert(kbd_drive.word(d, 2, 0) == 7);
+        test.assert(kbd_drive.word(d, 6, 15) == 7);
+        test.assert(kbd_drive.begin(d, 6) == 0);
+        test.assert(kbd_drive.word(d, 6, 15) == 50);
+        test.assert(kbd_drive.begin(d, 0) == 0);
+        test.assert(kbd_drive.word(d, 0, 14) == 500);
+    }
+    return 0;
+}
+
+fn test_a_block_not_inside_the_slice() -> [] int {
+    region r {
+        let d = alloc_slice[r](22, 7);
+        let e = alloc_slice[r](22, 7);
+        let s = alloc_slice[r](15, 7);
+        let t = alloc_slice[r](15, 7);
+        let big = 9223372036854775807;
+        test.assert(kbd_drive.begin(d, 7) == 0 - 1);
+        test.assert(kbd_drive.begin(d, 0 - 1) == 0 - 1);
+        test.assert(kbd_drive.begin(d, big) == 0 - 1);
+        test.assert(kbd_drive.begin(d, 0 - big) == 0 - 1);
+        test.assert(kbd_drive.begin(s, 0) == 0 - 1);
+        test.assert(same(d, e));
+        test.assert(same(s, t));
+        test.assert(kbd_drive.word(d, 7, 0) == 0);
+        test.assert(kbd_drive.word(d, 0 - 1, 1) == 0);
+        test.assert(kbd_drive.word(d, big, 0) == 0);
+        test.assert(kbd_drive.word(s, 0, 0) == 0);
+        test.assert(kbd_drive.word(d, 3, big) == 0);
+        test.assert(kbd_drive.word(d, 3, 0 - big) == 0);
+    }
+    return 0;
+}

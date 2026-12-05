@@ -6,7 +6,7 @@
 > (0.0.97; see "A device named, as built"). **A device is used: endpoints opened, and on that Pi 4 a ping answered
 > by every servo of both arms through their own adapters, and a real keyboard's reports read** (0.0.99; see
 > "Endpoints, as built"). **Both arms are read through their adapters by the commands that read an arm** (0.0.100;
-> see "#95, as built" at the end): servos found, positions, the pose, and a motion judged. No key is decoded (PR 170). Nothing that moves a servo exists here.
+> see "#95, as built" at the end): servos found, positions, the pose, and a motion judged. A keyboard types at the console in QEMU, by the driver on top of this layer ([`keyboard.md`](keyboard.md) 9.7); on a board that is not tried. Nothing that moves a servo exists here.
 > Every fact here says where it came
 > from: **measured** (a run of QEMU 8.2.2 in this session), **read** (a file of QEMU 8.2.2's source, or a
 > file of this repository), or **from memory** (not yet checked against a document). The owner's decisions
