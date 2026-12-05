@@ -309,8 +309,9 @@ pub fn arm_check[&mwl, &mxh, &f, &mc, &mu, &s, &l, &nv, &nd, &nn, &na, &nb, &nw,
         let scale = alloc_slice[r](1, 0.0);
         let joint = alloc_slice[r](1, 0);
         let other = alloc_slice[r](0, 0.0);
-        // the left arm's mount on the robot (cancho-robot tests/safety_driver.cho)
-        let mount = safety.Mount { x: -0.135, y: 0.133, z: 0.76, yaw_deg: 0.0 };
+        // the left arm's mount on the robot: 12.3 cm to the side of the tower, in its row (measured on this robot from
+        // two photographs with a tape, 2026-12-05, docs/demo-arm.md section 9; cancho-robot's estimate was 13.3 cm)
+        let mount = safety.Mount { x: -0.135, y: 0.123, z: 0.76, yaw_deg: 0.0 };
         var rule = 0;
         borrow mount as &m in {
             rule = safety.approve(request, current, limits, m, other, 0, 10, goals, scale, joint);
@@ -349,8 +350,19 @@ fn cycle_ms() -> [] int {
     return 50;
 }
 
+// The servo's own acceleration (register 41, in 100 steps/s^2: 20 is about 180 degrees/s^2) and torque limit (48, in
+// tenths of a percent: 300 is 30 %) written before torque is turned on (docs/demo-arm.md, sections 3 and 9).
+fn soft_acceleration() -> [] int {
+    return 20;
+}
+
+fn soft_torque() -> [] int {
+    return 300;
+}
+
 // One WRITE of `count` bytes (1 or 2, low byte first) of `value` at `address` of servo `id`, which must say it took
-// them. The ONLY place a packet that writes is built (docs/demo-arm.md, 3), and its one caller is `arm_step`.
+// them. The ONLY place a packet that writes is built (docs/demo-arm.md, 3). Its callers are `arm_step`, which writes
+// what the safety core approved, and `arm_rest`, which turns torque off and writes no goal.
 fn write_one[&mwl, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &nt, &ng, &nh](cpu: &!f Cpu, bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), xh: &!mxh Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), k: &!s [int], id: int, address: int, value: int, count: int, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!nv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!nd Mmio("0x810000..0x820000,0x40810000..0x40820000"), ns: &!nn [int], nframe: &!na [byte], nreply: &!nb [byte], nwire: &!nw [byte], ntcp: &!nt [int], nbufs: &!ng [byte], ninbox: &!nh [byte]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
     var got = 0;
     region r {
@@ -376,14 +388,14 @@ fn write_one[&mwl, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &nt, &n
 // `approve` wrote, never the request, to servos 1 to 5 and no others. A refusal writes nothing and ends the step; so
 // does the core's own rule for a request that has grown old (300 ms). The first cycle's goals are written before
 // torque is turned on, so that turning it on is that one small step and not a jump to an old goal.
-pub fn arm_step[&mwl, &mxh, &f, &mc, &mu, &s, &l, &nv, &nd, &nn, &na, &nb, &nw, &nt, &ng, &nh](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), xh: &!mxh Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), k: &!s [int], line: &l [byte], from: int, n: int, vio: &!nv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!nd Mmio("0x810000..0x820000,0x40810000..0x40820000"), ns: &!nn [int], nframe: &!na [byte], nreply: &!nb [byte], nwire: &!nw [byte], ntcp: &!nt [int], nbufs: &!ng [byte], ninbox: &!nh [byte]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
+pub fn arm_step[&mwl, &mxh, &f, &mc, &mu, &s, &l, &nv, &nd, &nn, &na, &nb, &nw, &nt, &ng, &nh](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), xh: &!mxh Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), k: &!s [int], line: &l [byte], from: int, n: int, vio: &!nv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!nd Mmio("0x810000..0x820000,0x40810000..0x40820000"), ns: &!nn [int], nframe: &!na [byte], nreply: &!nb [byte], nwire: &!nw [byte], ntcp: &!nt [int], nbufs: &!ng [byte], ninbox: &!nh [byte], hold: bool) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
     if k[4262] != 0 {
         return base.puts(con, k, "not through another machine: a servo is written to down the board's own port or adapter\r\n");
     }
     region r {
         let wanted = alloc_slice[r](5, 0);
-        if numbers(line, from, n, wanted) != 5 {
-            return base.puts(con, k, "usage: arm step a1 a2 a3 a4 a5 (whole degrees)\r\n");
+        if !hold && numbers(line, from, n, wanted) != 5 {
+            return base.puts(con, k, "usage: arm step a1 a2 a3 a4 a5 (whole degrees), or arm hold\r\n");
         }
         let current = alloc_slice[r](5, 0.0);
         let at = alloc_slice[r](1, 0);
@@ -410,6 +422,10 @@ pub fn arm_step[&mwl, &mxh, &f, &mc, &mu, &s, &l, &nv, &nd, &nn, &na, &nb, &nw, 
                 var j = 0;
                 while j < 5 {
                     request[j] = float_of(wanted[j]);
+                    if hold {
+                        // `arm hold`: the request is where the arm is, read this cycle, so the goals are where it is
+                        request[j] = current[j];
+                    }
                     limits[j * 2] = calibration.degrees(spans[j * 2], spans[j * 2], spans[j * 2 + 1]);
                     limits[j * 2 + 1] = calibration.degrees(spans[j * 2 + 1], spans[j * 2], spans[j * 2 + 1]);
                     j = j + 1;
@@ -423,6 +439,21 @@ pub fn arm_step[&mwl, &mxh, &f, &mc, &mu, &s, &l, &nv, &nd, &nn, &na, &nb, &nw, 
                     j = 0;
                     while j < 5 && failed == 0 {
                         let got = write_one(cpu, bus, wl,xh, k, j + 1, 42, calibration.ticks_of_degrees(goals[j], spans[j * 2], spans[j * 2 + 1]), 2, con, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox);
+                        if got <= 0 {
+                            failed = got;
+                            if got == 0 { failed = feetech.error_bad_length(); }
+                            at[0] = j;
+                        }
+                        j = j + 1;
+                    }
+                    // before torque: the servo's own acceleration and torque limit set low (docs/demo-arm.md, 3), so
+                    // that the first motions of a real arm are slow and weak whatever the goals are
+                    j = 0;
+                    while cycles == 0 && j < 5 && failed == 0 {
+                        var got = write_one(cpu, bus, wl,xh, k, j + 1, 41, soft_acceleration(), 1, con, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox);
+                        if got > 0 {
+                            got = write_one(cpu, bus, wl,xh, k, j + 1, 48, soft_torque(), 2, con, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox);
+                        }
                         if got <= 0 {
                             failed = got;
                             if got == 0 { failed = feetech.error_bad_length(); }
@@ -475,6 +506,33 @@ pub fn arm_step[&mwl, &mxh, &f, &mc, &mu, &s, &l, &nv, &nd, &nn, &na, &nb, &nw, 
         base.puts(con, k, "cycles in which goals were written: ");
         base.put_dec(con, k, cycles);
         base.puts(con, k, "\r\n");
+    }
+    return 0;
+}
+
+// `arm rest` (docs/demo-arm.md, section 4): torque off on servos 1 to 5, and nothing else written. Typed, never
+// automatic: an arm that goes limp falls as far as its own weight takes it.
+pub fn arm_rest[&mwl, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &nt, &ng, &nh](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), xh: &!mxh Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), k: &!s [int], vio: &!nv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!nd Mmio("0x810000..0x820000,0x40810000..0x40820000"), ns: &!nn [int], nframe: &!na [byte], nreply: &!nb [byte], nwire: &!nw [byte], ntcp: &!nt [int], nbufs: &!ng [byte], ninbox: &!nh [byte]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
+    if k[4262] != 0 {
+        return base.puts(con, k, "not through another machine: a servo is written to down the board's own port or adapter\r\n");
+    }
+    var j = 0;
+    var failed = 0;
+    while j < 5 {
+        let got = write_one(cpu, bus, wl,xh, k, j + 1, 40, 0, 1, con, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox);
+        if got <= 0 && failed == 0 {
+            failed = got;
+            if got == 0 { failed = feetech.error_bad_length(); }
+            base.puts(con, k, "joint ");
+            base.put_dec(con, k, j + 1);
+            base.puts(con, k, ": ");
+            put_bus_error(con, k, failed);
+            base.puts(con, k, "\r\n");
+        }
+        j = j + 1;
+    }
+    if failed == 0 {
+        base.puts(con, k, "torque off on servos 1 to 5\r\n");
     }
     return 0;
 }

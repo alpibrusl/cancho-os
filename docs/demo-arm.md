@@ -120,3 +120,29 @@ and a recording made from that script.
 | the bus, over the made steps | every packet that writes is a WRITE of register 42 or 40, to ids 1 to 5 |
 
 The simulated servo is at its goal at once and has no weight: nothing here says how a real arm moves.
+
+## 9. Before the real arm (0.0.111): the robot measured, and the first motion's limits
+
+- **The core refused every motion from the left arm's rest.** Read on the Pi 4 (2026-12-05, nothing written): the
+  folded arm turned 72 degrees was outside the workspace box (x 4.6 cm, the box starts at 5 cm); turned to face
+  forward by hand it was inside, and every request that stayed folded, a hold or a 2 degree roll, was
+  `collision.tower`. The core's own capsules gave the upper arm and the forearm 0 to 5 mm to the tower, under its
+  10 mm margin.
+- **Measured on this robot**, from two photographs with a tape (front and back): the arm bases are 24.6 cm apart
+  (cancho-robot's estimate 26.6), the tower is a pole about 6 cm across in the same row as the bases and midway
+  between them (estimate: 4.3 cm behind, 12 cm across), on a foot 13.7 cm wide and 5.5 cm tall. The folded
+  gripper is about 29 cm over the plate, over its base, where the core put it (29.8 cm): the arm's model was right
+  and the tower was not. In `src/safety.cho` the tower is now x -0.135, radius 0.04 (a centimetre over the pole,
+  for the reading), from the plate up; the foot is not in it. The left mount's y is 0.123 (`src/arm.cho`). With
+  them the same capsules give 10 to 15 mm, and the hold and the roll are approved; the pose CI refuses for the
+  tower is still refused. The real gap is about 4.6 cm: the arm's capsules (5 to 6.5 cm radius) are wider than
+  the arm, which is cancho-robot's estimate still. **cancho-robot's own copy is not changed here**: that is the
+  owner's.
+- **Before torque**, every `arm step` line's first cycle writes the servo's acceleration (41) to 20 (about 180
+  degrees/s^2) and its torque limit (48) to 300 (30 %) on servos 1 to 5. Both are the servo's RAM: a power cycle
+  puts back its own.
+- **`arm hold`** is `arm step` with the request read from the arm in the same cycle: the core is asked, the goals are
+  where the arm is, then torque. It is section 5's step 2 with the core still in the path.
+- **`arm rest`** writes torque off (40 = 0) to servos 1 to 5 and nothing else. `write_one` now has two callers;
+  `arm_rest` writes no goal.
+- **Still not built**: the record's line for a step, and the bound in `./authority.sh` (section 8).
