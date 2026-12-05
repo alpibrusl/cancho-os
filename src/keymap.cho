@@ -1,0 +1,516 @@
+edition 12;
+
+module keymap;
+
+// The rows of layout 2 (Spanish) follow the table `ukbd_keydesc_es` of OpenBSD's sys/dev/usb/ukbdmap.c (generated from
+// sys/dev/pckbc/wskbdmap_mfii.c, from NetBSD), whose notice is kept here as it asks (docs/drivers.md, "Licences"):
+//
+// Copyright (c) 1997 The NetBSD Foundation, Inc.
+// All rights reserved.
+//
+// This code is derived from software contributed to The NetBSD Foundation
+// by Juergen Hannken-Illjes.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions
+// are met:
+// 1. Redistributions of source code must retain the above copyright
+//    notice, this list of conditions and the following disclaimer.
+// 2. Redistributions in binary form must reproduce the above copyright
+//    notice, this list of conditions and the following disclaimer in the
+//    documentation and/or other materials provided with the distribution.
+//
+// THIS SOFTWARE IS PROVIDED BY THE NETBSD FOUNDATION, INC. AND CONTRIBUTORS
+// ``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+// TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+// PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE FOUNDATION OR CONTRIBUTORS
+// BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+// CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+// INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+// CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+// ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+// POSSIBILITY OF SUCH DAMAGE.
+
+// keymap.cho -- which character each key position types, under a layout (keyboard step 09).
+//
+// A keyboard sends a usage (the number of a key's position). A layout says which place that usage types in each
+// column: 0 plain, 1 with Shift, 2 with AltGr. Layout 1 is US, the only one there is today. Nothing here traps on
+// any numbers: every input is judged before it is used to count or to index, and every answer is 0 or a character
+// from 32 to 126.
+
+// The place typed by the key `usage` of the layout `layout` in the column `col`: 0 types nothing, otherwise the
+// character code (32 to 126), or a dead key on layout 2 (128 grave, 129 circumflex, 130 acute, 131 diaeresis).
+pub fn place(layout: int, usage: int, col: int) -> [] int {
+    if layout == 2 {
+        if col < 0 || col > 2 {
+            return 0;
+        }
+        if usage < 4 || usage > 100 {
+            return 0;
+        }
+        let row = spanish_row(usage, col);
+        if row >= 0 {
+            return row;
+        }
+        if col == 2 {
+            return 0;
+        }
+        return place(1, usage, col);
+    }
+    if layout != 1 {
+        return 0;
+    }
+    if col < 0 || col > 2 {
+        return 0;
+    }
+    if usage < 4 || usage > 100 {
+        return 0;
+    }
+    if col == 2 {
+        return 0;
+    }
+    // the letters, 4 to 29
+    if usage <= 29 {
+        if col == 0 {
+            return 97 + usage - 4;
+        }
+        return 65 + usage - 4;
+    }
+    // the space bar
+    if usage == 44 {
+        return 32;
+    }
+    // the digit keys, 30 to 39
+    if usage >= 30 && usage <= 39 {
+        if col == 0 {
+            if usage == 39 {
+                return 48;
+            }
+            return 49 + usage - 30;
+        }
+        if usage == 30 {
+            return 33;
+        }
+        if usage == 31 {
+            return 64;
+        }
+        if usage == 32 {
+            return 35;
+        }
+        if usage == 33 {
+            return 36;
+        }
+        if usage == 34 {
+            return 37;
+        }
+        if usage == 35 {
+            return 94;
+        }
+        if usage == 36 {
+            return 38;
+        }
+        if usage == 37 {
+            return 42;
+        }
+        if usage == 38 {
+            return 40;
+        }
+        return 41;
+    }
+    // the punctuation keys: 50 and 100 are as 49
+    var u = usage;
+    if u == 50 || u == 100 {
+        u = 49;
+    }
+    if u < 45 || u > 56 || u == 50 {
+        return 0;
+    }
+    // the position in the run of eleven keys 45, 46, 47, 48, 49, 51, ..., 56
+    var k = 0;
+    if u <= 49 {
+        k = u - 45;
+    } else {
+        k = u - 46;
+    }
+    if col == 0 {
+        if k == 0 {
+            return 45;
+        }
+        if k == 1 {
+            return 61;
+        }
+        if k == 2 {
+            return 91;
+        }
+        if k == 3 {
+            return 93;
+        }
+        if k == 4 {
+            return 92;
+        }
+        if k == 5 {
+            return 59;
+        }
+        if k == 6 {
+            return 39;
+        }
+        if k == 7 {
+            return 96;
+        }
+        if k == 8 {
+            return 44;
+        }
+        if k == 9 {
+            return 46;
+        }
+        return 47;
+    }
+    if k == 0 {
+        return 95;
+    }
+    if k == 1 {
+        return 43;
+    }
+    if k == 2 {
+        return 123;
+    }
+    if k == 3 {
+        return 125;
+    }
+    if k == 4 {
+        return 124;
+    }
+    if k == 5 {
+        return 58;
+    }
+    if k == 6 {
+        return 34;
+    }
+    if k == 7 {
+        return 126;
+    }
+    if k == 8 {
+        return 60;
+    }
+    if k == 9 {
+        return 62;
+    }
+    return 63;
+}
+
+// fixed(usage): the byte a fixed key types (Enter, the keypad's Enter, Escape, Backspace, Tab), or 0 for any other usage.
+pub fn fixed(usage: int) -> [] int {
+    if usage == 40 || usage == 88 {
+        return 13;
+    }
+    if usage == 41 {
+        return 27;
+    }
+    if usage == 42 {
+        return 127;
+    }
+    if usage == 43 {
+        return 9;
+    }
+    return 0;
+}
+
+// sequence(usage, out): writes the bytes of a sequence key at the start of out and answers how many: 3 for the
+// arrows, 4 for Home, Insert, Delete, End, PageUp and PageDown, 0 for any other usage (nothing written), and -1
+// when out is shorter than 4 (nothing written).
+pub fn sequence[&o](usage: int, out: &!o [byte]) -> [] int {
+    if len(out) < 4 {
+        return 0 - 1;
+    }
+    var letter = 0;
+    if usage == 82 {
+        letter = 65;
+    }
+    if usage == 81 {
+        letter = 66;
+    }
+    if usage == 79 {
+        letter = 67;
+    }
+    if usage == 80 {
+        letter = 68;
+    }
+    if letter > 0 {
+        out[0] = byte_of(27);
+        out[1] = byte_of(91);
+        out[2] = byte_of(letter);
+        return 3;
+    }
+    var digit = 0;
+    if usage == 74 {
+        digit = 49;
+    }
+    if usage == 73 {
+        digit = 50;
+    }
+    if usage == 76 {
+        digit = 51;
+    }
+    if usage == 77 {
+        digit = 52;
+    }
+    if usage == 75 {
+        digit = 53;
+    }
+    if usage == 78 {
+        digit = 54;
+    }
+    if digit > 0 {
+        out[0] = byte_of(27);
+        out[1] = byte_of(91);
+        out[2] = byte_of(digit);
+        out[3] = byte_of(126);
+        return 4;
+    }
+    return 0;
+}
+
+pub fn keypad_char(usage: int, num: bool) -> [] int {
+    if usage == 84 {
+        return 47;
+    }
+    if usage == 85 {
+        return 42;
+    }
+    if usage == 86 {
+        return 45;
+    }
+    if usage == 87 {
+        return 43;
+    }
+    if usage >= 89 && usage <= 97 {
+        if num {
+            return 49 + usage - 89;
+        }
+        return 0;
+    }
+    if usage == 98 {
+        if num {
+            return 48;
+        }
+        return 0;
+    }
+    if usage == 99 {
+        if num {
+            return 46;
+        }
+        return 0;
+    }
+    return 0;
+}
+
+pub fn keypad_key(usage: int) -> [] int {
+    if usage == 89 {
+        return 77;
+    }
+    if usage == 90 {
+        return 81;
+    }
+    if usage == 91 {
+        return 78;
+    }
+    if usage == 92 {
+        return 80;
+    }
+    if usage == 94 {
+        return 79;
+    }
+    if usage == 95 {
+        return 74;
+    }
+    if usage == 96 {
+        return 82;
+    }
+    if usage == 97 {
+        return 75;
+    }
+    if usage == 98 {
+        return 73;
+    }
+    if usage == 99 {
+        return 76;
+    }
+    return 0;
+}
+
+pub fn row_char(usage: int, mods: int, locks: int, layout: int) -> [] int {
+    var m = mods;
+    if m < 0 || m > 255 {
+        m = 0;
+    }
+    var l = locks;
+    if l < 0 || l > 7 {
+        l = 0;
+    }
+    var column = 0;
+    if m / 64 % 2 == 1 {
+        column = 2;
+    } else if m / 2 % 2 == 1 || m / 32 % 2 == 1 {
+        column = 1;
+    }
+    if l / 2 % 2 == 1 {
+        let plain = place(layout, usage, 0);
+        if plain >= 97 && plain <= 122 {
+            if column == 0 {
+                column = 1;
+            } else if column == 1 {
+                column = 0;
+            }
+        }
+    }
+    let p = place(layout, usage, column);
+    if p >= 32 && p <= 126 {
+        return p;
+    }
+    return 0;
+}
+
+pub fn ctrl(c: int) -> [] int {
+    if c >= 64 && c <= 95 || c >= 97 && c <= 122 {
+        return c % 32;
+    }
+    if c == 32 {
+        return 0;
+    }
+    return 0 - 1;
+}
+
+pub fn key_bytes[&o](usage: int, mods: int, locks: int, layout: int, mode: int, out: &!o [byte]) -> [] int {
+    if len(out) < 4 {
+        return 0 - 1;
+    }
+    var m = mods;
+    if m < 0 || m > 255 {
+        m = 0;
+    }
+    var l = locks;
+    if l < 0 || l > 7 {
+        l = 0;
+    }
+    let fx = fixed(usage);
+    if fx != 0 {
+        out[0] = byte_of(fx);
+        return 1;
+    }
+    if usage >= 73 && usage <= 82 {
+        if mode == 1 {
+            return sequence(usage, out);
+        }
+        return 0;
+    }
+    let num = l % 2 == 1;
+    let kc = keypad_char(usage, num);
+    if kc != 0 {
+        out[0] = byte_of(kc);
+        return 1;
+    }
+    if usage >= 89 && usage <= 99 {
+        let k = keypad_key(usage);
+        if k == 0 || mode != 1 {
+            return 0;
+        }
+        return sequence(k, out);
+    }
+    let c = row_char(usage, m, l, layout);
+    if c == 0 {
+        return 0;
+    }
+    if m % 2 == 1 || m / 16 % 2 == 1 {
+        let x = ctrl(c);
+        if x == 0 - 1 {
+            return 0;
+        }
+        out[0] = byte_of(x);
+        return 1;
+    }
+    out[0] = byte_of(c);
+    return 1;
+}
+
+// The Spanish row of a usage, for the column col (0 to 2): the number the table gives, or -1 when the usage has no row.
+fn spanish_row(usage: int, col: int) -> [] int {
+    if usage == 30 {
+        return pick_col(col, 49, 33, 124);
+    }
+    if usage == 31 {
+        return pick_col(col, 50, 34, 64);
+    }
+    if usage == 32 {
+        return pick_col(col, 51, 0, 35);
+    }
+    if usage == 33 {
+        return pick_col(col, 52, 36, 126);
+    }
+    if usage == 35 {
+        return pick_col(col, 54, 38, 0);
+    }
+    if usage == 36 {
+        return pick_col(col, 55, 47, 0);
+    }
+    if usage == 37 {
+        return pick_col(col, 56, 40, 0);
+    }
+    if usage == 38 {
+        return pick_col(col, 57, 41, 0);
+    }
+    if usage == 39 {
+        return pick_col(col, 48, 61, 0);
+    }
+    if usage == 45 {
+        return pick_col(col, 39, 63, 0);
+    }
+    if usage == 46 {
+        return pick_col(col, 0, 0, 0);
+    }
+    if usage == 47 {
+        return pick_col(col, 128, 129, 91);
+    }
+    if usage == 48 {
+        return pick_col(col, 43, 42, 93);
+    }
+    if usage == 49 {
+        return pick_col(col, 0, 0, 125);
+    }
+    if usage == 50 {
+        return pick_col(col, 0, 0, 125);
+    }
+    if usage == 51 {
+        return pick_col(col, 0, 0, 0);
+    }
+    if usage == 52 {
+        return pick_col(col, 130, 131, 123);
+    }
+    if usage == 53 {
+        return pick_col(col, 0, 0, 92);
+    }
+    if usage == 54 {
+        return pick_col(col, 44, 59, 0);
+    }
+    if usage == 55 {
+        return pick_col(col, 46, 58, 0);
+    }
+    if usage == 56 {
+        return pick_col(col, 45, 95, 0);
+    }
+    if usage == 100 {
+        return pick_col(col, 60, 62, 0);
+    }
+    return 0 - 1;
+}
+
+// the entry of a Spanish row for the column col: plain, Shift or AltGr
+fn pick_col(col: int, plain: int, shift: int, altgr: int) -> [] int {
+    if col == 0 {
+        return plain;
+    }
+    if col == 1 {
+        return shift;
+    }
+    return altgr;
+}
