@@ -263,6 +263,20 @@ What this part is not:
 - Eight keys in all, and a `KEYS.TXT` of 2,048 bytes at most, as before.
 - Not tried on a real board.
 
+## What is built: what may be done, not only where (0.0.108)
+
+Beside `read:`, `write:` and `own:`, a line may lend one thing at a time ([`lending.md`](lending.md), sections 3
+and 11):
+
+```
+agent  adder   ssh-ed25519 AAAA...  read:WORK create:WORK/OUT/*
+agent  editor  ssh-ed25519 AAAA...  read:WORK replace:WORK/PLAN.TXT list:DOCS
+```
+
+`create:` makes a file that is not there and writes over none; `replace:` writes over one that is and makes
+none; `rename:` changes a name; `list:` gives a directory's names and no file's bytes. A path is one name, or
+ends in `*`. In QEMU only.
+
 ## What is built: a key's name (0.0.105)
 
 The first step of [`principals.md`](principals.md). A line of `KEYS.TXT` may say who its key is, in one word
