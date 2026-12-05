@@ -426,11 +426,15 @@ fn grant_word[&t, &g](text: &t [byte], at: int, end: int, gr: &!g [int], e: int)
     } else if is(text, at, end, "answer:install:") {
         kind = 11;
         from = at + 15;
+    } else if is(text, at, end, "answer:approve:") {
+        // the yes to a program file's row (docs/lending.md, section 5): kind 12, which `covers` does not read
+        kind = 12;
+        from = at + 15;
     } else {
         return false;
     }
     var to = end;
-    if kind <= 2 && to - from >= 2 && int_of(text[to - 1]) == 42 && int_of(text[to - 2]) == 47 {
+    if (kind <= 2 || kind >= 8 && kind <= 12) && to - from >= 2 && int_of(text[to - 1]) == 42 && int_of(text[to - 2]) == 47 {
         // `read:WORK/*` is `read:WORK`: a directory and everything under it
         to = to - 2;
     }
@@ -908,6 +912,110 @@ pub fn answers[&g, &p](gr: &g [int], ask: int, path: &p [byte]) -> [] bool {
         return lent(gr, 9, path);
     }
     return ask == 3 && lent(gr, 11, path);
+}
+
+// Do the grants lend the yes to the program file `path` (`answer:approve:`, docs/lending.md, section 5)?
+pub fn approves[&g, &p](gr: &g [int], path: &p [byte]) -> [] bool {
+    return lent(gr, 12, path);
+}
+
+// Is `line` an `approve` a key lent `answer:approve:` may type: the list, what a file wants, or the yes, never
+// `--no`? Which file it may say yes to is asked by `approve` itself, which knows where the file is.
+pub fn may_approve[&g, &r](gr: &g [int], line: &r [byte], n: int) -> [] bool {
+    if n > len(line) || !has_reach(gr, 12) {
+        return false;
+    }
+    if n == 7 && is(line, 0, n, "approve") {
+        return true;
+    }
+    return n > 8 && is(line, 0, n, "approve ") && !is(line, 0, n, "approve --no");
+}
+
+// Does `mine` hold the grant `e` of `gr` (a program's row), so that a key with `mine` may lend it on? A path is
+// held by a grant of the same right or more on it or a directory above it; a pattern by the same pattern, a wider
+// one, or a short word on the directory it is in; a machine, a port, or anything else only by the same word.
+pub fn holds[&m, &g](mine: &m [int], gr: &g [int], e: int) -> [] bool {
+    if e < 0 || e >= gr[0] || 1 + (e + 1) * 64 > len(gr) {
+        return false;
+    }
+    let base = 1 + e * 64;
+    let kind = gr[base];
+    let n = gr[base + 1];
+    if n < 0 || n > 62 {
+        return false;
+    }
+    var exact = false;
+    var f = 0;
+    while !exact && f < mine[0] && 1 + (f + 1) * 64 <= len(mine) {
+        let at = 1 + f * 64;
+        var same = mine[at] == kind && mine[at + 1] == n;
+        var i = 0;
+        while same && i < n {
+            same = lower(mine[at + 2 + i]) == lower(gr[base + 2 + i]);
+            i = i + 1;
+        }
+        exact = same;
+        f = f + 1;
+    }
+    if exact {
+        return true;
+    }
+    var path = 0;
+    region r {
+        let p = alloc_slice[r](62, byte_of(0));
+        var i = 0;
+        while i < n {
+            p[i] = byte_of(gr[base + 2 + i]);
+            i = i + 1;
+        }
+        if kind == 1 || kind == 2 || kind == 5 {
+            if covers(mine, kind, p[0..n]) {
+                path = 1;
+            }
+        } else if kind >= 8 && kind <= 12 {
+            if lent(mine, kind, p[0..n]) {
+                path = 1;
+            }
+        } else if kind >= 21 && kind <= 24 && n >= 1 {
+            if gr[base + 1 + n] != 42 {
+                if allows(mine, kind, p[0..n]) {
+                    path = 1;
+                }
+            } else {
+                // a pattern: the directory it is in, by a short word, or a wider pattern of the same thing
+                var d = n - 1;
+                while d > 0 && int_of(p[d - 1]) != 47 {
+                    d = d - 1;
+                }
+                if d > 0 && covers(mine, coarse(kind), p[0..d - 1]) || wider(mine, kind, p[0..n - 1]) {
+                    path = 1;
+                }
+            }
+        }
+    }
+    return path == 1;
+}
+
+// Is there a pattern of `kind` in `gr` that ends in `*` and whose bytes before it begin `prefix`?
+fn wider[&g, &p](gr: &g [int], kind: int, prefix: &p [byte]) -> [] bool {
+    var e = 0;
+    while e < gr[0] && 1 + (e + 1) * 64 <= len(gr) {
+        let base = 1 + e * 64;
+        let n = gr[base + 1];
+        if gr[base] == kind && n >= 1 && n <= 62 && gr[base + 1 + n] == 42 && n - 1 <= len(prefix) {
+            var same = true;
+            var i = 0;
+            while same && i < n - 1 {
+                same = lower(gr[base + 2 + i]) == lower(int_of(prefix[i]));
+                i = i + 1;
+            }
+            if same {
+                return true;
+            }
+        }
+        e = e + 1;
+    }
+    return false;
 }
 
 // Do the grants lend any answer at all?
