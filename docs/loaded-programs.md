@@ -3,7 +3,7 @@
 > **Status: built in QEMU (0.0.72): a program file runs at EL0 as a program of the table (sections 10 and 11), is
 > answered every call (section 12), and is lent what its row says once a person has approved it (section 13,
 > docs/manifest.md, which replaces the signatures of sections 4 and 6); what building changed in this design, section 9.
-> Not built: a real board.**
+> On the real Pi 4 since 0.0.110 (section 14).**
 
 Written 2026-11-30, before any code for it. The second of the three basic needs the owner named that day (several SSH
 sessions: docs/sessions.md; this; programs on the other cores: docs/cores.md). The owner's decision for it: **both** —
@@ -341,3 +341,21 @@ So section 12's decision is ended as it said it would be. A file with an approve
 (`./approve.sh`: the first write by a program file); one whose row names a machine connects to it. And it is narrower
 than section 12 where nothing was said: a file with no row is lent nothing of the disk, and no longer reads what the
 key that ran it may read. `./loaded.sh` gives its four tools their rows and approves them (35 checks).
+
+## 14. On the real Pi 4: an error the bus kept (2026-12-05, 0.0.110)
+
+The first program file run on a real board (demonstration 2, docs/lending.md) was approved and then ended at its first
+instruction, as a fault. The answer now says what the processor said (`syndrome`, ESR_EL1's low 32 bits) and where it
+was reaching (`address`, FAR_EL1), and on the Pi 4 it said `0xbf000002`, address 0: class 0x2f, an **SError**, an
+error the bus reports later than the access that caused it. Not the program's: it had run one instruction.
+
+- **Where it came from.** The kernel ran with every exception masked (board/boot.S, `0x3c5`), so an SError raised by
+  something the kernel did waited, pending, and a program's level, which runs unmasked, was the first place it could be
+  taken. On the Pi 4 a read through the PCIe bridge of what is not there gives one; QEMU's machine never does, which is
+  why every suite passed.
+- **What is changed.** The kernel unmasks SErrors once it has its stack and its note, and its own SError vector is a
+  stub that counts the error, keeps its syndrome in the note (`__fault_note` + 8 and + 16) and returns to where the
+  kernel was. So a program is ended only for what it did.
+- **What it does not do.** It does not find which access raised it, and it does not stop one: an SError is reported
+  too late to say. A kernel that goes on after one trusts that the access it came from was a probe; a write lost to a
+  device would be lost the same way it was before.

@@ -5,7 +5,8 @@
 // Nothing here is called by cancho: the kernel has no foreign function. What it needs from the link
 // it reads as memory, at two addresses fixed here and named in its capabilities:
 //   image + 0x10   two words, the end of the code and the end of the constants (inside `code`)
-//   __fault_note   one word (8 MB + 32 KB above where RAM starts, docs/memory.md), the vector of the fault being reported, -1 for none (`fault`)
+//   __fault_note   one word (8 MB + 32 KB above where RAM starts, docs/memory.md), the vector of the fault being reported, -1 for none (`fault`);
+//                  then how many errors of the bus the kernel took and went on (`serror`), and the syndrome of the last
 .section .text.boot, "ax"
 .global _start
 _start:
@@ -94,6 +95,10 @@ at_el1:
 2:  ldr     x0, =__fault_note         // no fault is being reported
     mov     x1, #-1
     str     x1, [x0]
+    str     xzr, [x0, #8]             // and no error of the bus has been taken
+    str     xzr, [x0, #16]
+    mov     x1, #0x2c0                // which may now be taken (`serror`), and not kept for a program to be blamed for:
+    msr     daif, x1                  // debug, interrupts and fast interrupts stay masked, the bus's errors do not
     mov     x0, #0
     mov     x1, #0
     bl      main
@@ -174,6 +179,28 @@ copier_end:
     b       cancho_el0_left
 .endm
 
+// An error the bus reports later than the access that caused it (an SError). On the Pi 4 a read through the PCIe
+// bridge of what is not there gives one, long after the kernel has gone on. With it masked, as everything was, it
+// waited until the processor went down to a program and was taken there: the program was ended for it, at its first
+// instruction. Now the kernel takes it: counted, its syndrome kept, and the kernel goes on where it was. Nothing is
+// written but two words of the note, and x0 and x1 are given back.
+.macro serror
+    .balign 0x80
+    sub     sp, sp, #16
+    str     x0, [sp]
+    str     x1, [sp, #8]
+    ldr     x0, =__fault_note
+    ldr     x1, [x0, #8]
+    add     x1, x1, #1
+    str     x1, [x0, #8]
+    mrs     x1, esr_el1
+    str     x1, [x0, #16]
+    ldr     x0, [sp]
+    ldr     x1, [sp, #8]
+    add     sp, sp, #16
+    eret
+.endm
+
 .section .text.vectors, "ax"
 .balign 0x800
 vectors:
@@ -184,7 +211,7 @@ vectors:
     fault 4                       // current EL, SPx
     fault 5
     fault 6
-    fault 7
+    serror                        // an error of the bus, taken by the kernel and counted (docs/loaded-programs.md, section 14)
     left 0                        // a program (EL0, AArch64): it asked, or it faulted
     left 1                        // its time is over, or a device wants the kernel (irq)
     left 2                        // fiq

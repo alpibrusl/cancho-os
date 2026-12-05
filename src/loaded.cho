@@ -578,7 +578,7 @@ pub fn turn[&mwl, &cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &c
                 }
                 mmio_write64(progs, at + 8, cause);
                 mmio_write64(progs, at + 16, regs[32]);
-                mmio_write64(progs, at + 24, regs[34] >> 26 & 63);
+                mmio_write64(progs, at + 24, regs[34] & 0xffffffff);
                 mmio_write64(progs, at + 32, regs[35]);
                 state = 3;
             }
