@@ -121,7 +121,7 @@ This is step F of docs/independent.md (#110), and this design only fixes its sha
 - A key that holds something writes a line for another key with **less**: fewer paths, fewer parts, a day it
   ends (`until:`). The line says who lent it (`from:<name>`).
 - **Taking back takes the whole branch**: a lender's line removed, or ended, ends every line lent from it.
-- So the tree of principals is: the consoles, the agents owners lent to, the agents those lent to. Nobody
+- So the tree of principals is: the console, owners, the agents owners lent to, the agents those lent to. Nobody
   is asked on the way down; the record has the chain.
 
 ### 4.5 One console, and who is at it
