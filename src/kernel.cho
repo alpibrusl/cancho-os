@@ -1436,8 +1436,18 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                 } else if same(line, n, "heap") {
                     heap_try(con, k, heap);
                 } else if n > 8 && same(line, 8, "usb cam ") {
-                    // the camera's descriptors, and its probe and commit (uvc.cho, docs/uvc.md): console and owner only
-                    uvc.typed(cpu, con, xh, k, line, n);
+                    // the camera's descriptors, its probe and commit, its stream, a picture (uvc.cho, docs/uvc.md): console
+                    // and owner only. A picture is built, and the last whole one kept, in memory boxed for this line alone (a
+                    // region's chunk is 64 KiB)
+                    var pic = box_slice(heap, uvc.picture_room(), byte_of(0));
+                    var kept = box_slice(heap, uvc.picture_room(), byte_of(0));
+                    borrow mut pic as &!pw in {
+                        borrow mut kept as &!kw in {
+                            uvc.typed(cpu, con, xh, k, line, n, contents(pw), contents(kw));
+                        }
+                    }
+                    unbox_slice(heap, kept);
+                    unbox_slice(heap, pic);
                 } else if n >= 3 && same(line, 3, "usb") && (n == 3 || int_of(line[3]) == 32) {
                     // the xHCI controller reset, and what is plugged in named (usb.cho, docs/usb.md): console and owner only
                     usb_dev.typed(cpu, con, xh, k, pci.place(pc, k), line, n);

@@ -17,6 +17,7 @@ bench, one on each Pi.
 |---|---|---|---|
 | `usb cam <place>` | #196 | GET_DESCRIPTOR only | the camera named, the descriptors' length and SHA-256, the streaming interface and its alternates, the formats |
 | `usb cam <place> probe` | #197 | SET_CONFIGURATION, SET_INTERFACE 0, the probe three times, the commit | each step and its answer, the probe's judgement, the alternate the answer needs |
+| `usb cam <place> picture [count]` | #199 | as `stream`, until `count` pictures (1 to 30, 1 when none is typed) were delivered whole and judged | each picture's size and CRC-32 or why it was refused, the drops by reason; for the last whole one its SHA-256 and its bytes as hex (section 9) |
 | `usb cam <place> stream [seconds]` | #198 | the probe's six steps, then SET_INTERFACE 2, the stream for 1 to 30 seconds (1 when none is typed), SET_INTERFACE 0 | the probe's lines, then the stream's counts (docs/usb-isoch.md, "As built") |
 
 `<place>` is written as `usb` prints it (`1.1.3`). The two words fit docs/usb-isoch.md's M8, `usb cam <place>
@@ -166,3 +167,66 @@ module's, both corrected before the run above. For Forge: a seam that loses bits
 webcam case's design.
 
 **Not shown**: anything streaming; the camera's answer when it is asked a format it lacks (section 7's last point).
+
+## 9. The first picture (#199)
+
+**Designed 2026-12-06, before the code.** The stream of #198, each interval also handed to Forge's `uvc_pay.take`
+(steps 12 to 14: `uvc_frame.header`, `decide`, `append`), until a picture is delivered and `uvc_check.judge` passes it.
+
+- **Where the picture is built.** A region's chunk is 64 KiB and the camera's largest picture at 320 x 240 is 154,189
+  bytes (its probe answer): the kernel boxes two buffers of 256 KiB on its heap for the `usb cam` line alone and frees
+  them after (`uvc.picture_room`): one the picture is built in, one each picture that passed `judge` is copied to (the
+  next is built over the first). Nothing else uses them, and a heap that has no 512 KiB left is a trap, as for any box.
+- **Which picture.** The stream is joined in the middle of a picture: the first one `decide` delivers has no start,
+  and `judge` (expected size 0: MJPEG, so the markers FF D8 and FF D9 are what is judged) refuses it. It is counted,
+  not shown. The loop goes on until `count` pictures passed `judge`, or `3 + 2 * count` seconds (the first second is
+  headers only, docs/usb-isoch.md section 13), and ends the stream.
+- **What is printed.** One line a picture delivered: its bytes and CRC-32, or `judge`'s refusal. The drops by
+  `uvc_frame`'s reason (word 4 of the state block), and how many intervals `take` refused: so every picture is
+  delivered or dropped with a reason, and none is lost without a count.
+- **How it leaves the board.** The last picture that passed `judge` (the buffer holds it): its SHA-256, then `picture begins: N bytes`, its bytes as hex,
+  32 a line (`jpeg <offset> <hex>`), and `picture ends`. The console's other end keeps it: a viewer outside the kernel
+  rebuilds the file and checks the offsets, the size, the SHA-256 and the markers. **The picture shows the home: it is
+  printed only at the console or to the owner's SSH session (the command is the owner's), never written to the card,
+  never sent anywhere by the kernel, never committed.** Writing it to a file of the card (`files.store_as`) is left out
+  on purpose: the card is the one the board starts from, and a person can keep the bytes from the console.
+- **Judged by another system:** the size and the SHA-256 the kernel printed against the file rebuilt, and the
+  markers. The owner, not the agent, looks at the picture.
+
+### As built, on the board (2026-12-06; the same Pi 4 and session as section 8, the camera at 1.1.3)
+
+`usb cam 1.1.3 picture 10`: 75 pictures delivered by `uvc_frame`, 10 passed `uvc_check.judge` and 65 were refused
+(-43: the last two bytes are not FF D9), 1 dropped (reason 7, the picture held when the stream was joined), no
+interval `uvc_pay.take` refused, none missed. The last that passed, picture 75, was printed: 2,384 bytes, CRC-32
+`9d461013`, SHA-256 `a1216d91537bb4d73071fe885c526bb1e6f4d83062ec7161a1cc11c9154977dd`. On the Pi 5 the console's
+hex was turned back into a file: the offsets run on, the size and the SHA-256 are the kernel's, it starts FF D8 and
+ends FF D9, Python's `zlib.crc32` gives `9d461013`, and Pillow decodes it whole as a 320 x 240 JPEG. The owner was
+sent the file; it is in no repository.
+
+What the board taught, and Linux confirmed (the same model of camera on the Pi 5, `v4l2-ctl` at MJPEG 320 x 240, 5 a
+second, 40 frames):
+
+- **The camera pads its pictures.** Every Linux frame's length is a multiple of 8, and only 6 of 40 end exactly with
+  FF D9: the rest have FF D9 and then zeros. The kernel's pictures are the same (every length a multiple of 8; 10 of
+  75, 26 of 193 in a longer run, end exactly with FF D9). `uvc_check.markers` (Forge's, held-out tested) asks for FF D9
+  as the last two bytes, so it refuses most of this camera's whole pictures. That is a correction for Forge, not for
+  the kernel: the rule should be FF D9 followed by nothing but zeros.
+- **The room was dark.** Every picture of the evening was 2.1 to 2.4 KB, and its mean brightness 0.5 to 1.1 out of 255;
+  Linux's frames on the other camera, 0.4. The pictures are whole and right; there was nothing to see.
+  With the light on, the same command: 81 delivered, 10 passed, 71 refused (-43), 1 dropped (reason 7), none missed;
+  picture 81 printed, 10,864 bytes, CRC-32 `7a72e6fc`, SHA-256
+  `f12496d8c179482d0228747fb992b7c5df053a77b4f162ec244e658b547665dd`, and on the Pi 5 the same checks all held, Pillow
+  decoding it with a mean brightness of 125.8 and a spread of 65.1: a picture of the room, which the owner was sent.
+- **A bug, found and fixed before this run:** at first the hex printed was the buffer as the stream left it, which
+  can be a picture half built after the last that passed: its hash was right for what was printed, and its "whole"
+  was not. Each picture that passes is now copied apart, and that copy is what is printed.
+- The loop's turns were capped at 200,000,000, which ended a run at 39.5 s before its time; the cap is now ten times
+  that, and the time is what ends a run. In that 39.5-second run "most events in a row" was 56 once (the loop fell
+  behind by 56 intervals and caught up; nothing was missed).
+
+**Three cameras** (the owner plugged two more in, the same model): at 1.1.1 and 1.1.3 behind the owner's hub and at
+1.3 on the VL805's own hub. Each, one after another: the same descriptors (1,155 bytes, the Linux capture's SHA-256),
+probe and commit taken, a 3-second stream (23,987 to 23,994 intervals, none missed, no ring-empty event, every header
+read, 9 pictures ended), and `picture 3` (2, 3 and 3 passed `judge`; 1.1.1 ran out of its 9 seconds at 2). Each
+printed picture was rebuilt on the Pi 5: size, SHA-256, CRC-32 and markers equal, decoded as 320 x 240 (mean brightness
+108.5, 118.0 and 47.3). One camera streams at a time: two at once is not in this design (docs/usb-isoch.md section 11).
