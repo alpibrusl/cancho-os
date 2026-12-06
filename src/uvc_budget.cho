@@ -1,0 +1,130 @@
+edition 12;
+
+module uvc_budget;
+
+// uvc_budget.cho -- the bus arithmetic of the video class: a frame's rate and bytes a second.
+
+// Writes m[0] the bytes a second and m[1] the frames a second for one frame, and answers 0. Width and height are
+// in pixels, interval is in 100 ns units, bpp is the bytes a pixel (0 for MJPEG, where max_frame is the frame's
+// dwMaxVideoFrameBufferSize and is used as the size of a picture). Answers -7 when m is shorter than 2, -1 when
+// interval is 0 or under, -2 when width or height is 0 or under, -3 when bpp is under 0, -5 when bpp is 0 and
+// max_frame is 0 or under, and -4 when the frame's size or the bytes a second is over 2^31. Nothing is written
+// when it refuses.
+pub fn rate[&m](width: int, height: int, interval: int, bpp: int, max_frame: int, m: &!m [int]) -> [] int {
+    if len(m) < 2 {
+        return 0 - 7;
+    }
+    if interval <= 0 {
+        return 0 - 1;
+    }
+    if width <= 0 || height <= 0 {
+        return 0 - 2;
+    }
+    if bpp < 0 {
+        return 0 - 3;
+    }
+    if bpp == 0 && max_frame <= 0 {
+        return 0 - 5;
+    }
+    let limit = 2147483648;
+    var frame = 0;
+    if bpp > 0 {
+        if width > limit || height > limit || bpp > limit {
+            return 0 - 4;
+        }
+        let area = width * height;
+        if area > limit {
+            return 0 - 4;
+        }
+        frame = area * bpp;
+        if frame > limit {
+            return 0 - 4;
+        }
+    } else {
+        if max_frame > limit {
+            return 0 - 4;
+        }
+        frame = max_frame;
+    }
+    let fps = 10000000 / interval;
+    let bps = frame * fps;
+    if bps > limit {
+        return 0 - 4;
+    }
+    m[0] = bps;
+    m[1] = fps;
+    return 0;
+}
+
+pub fn microframe_bytes(alt: int, packet: int, trans: int) -> [] int {
+    if packet < 0 || packet > 1024 {
+        return 0 - 1;
+    }
+    if trans < 1 || trans > 3 {
+        return 0 - 2;
+    }
+    if alt == 0 {
+        return 0;
+    }
+    if packet == 0 {
+        return 0 - 3;
+    }
+    return packet * trans;
+}
+
+pub fn one_camera[&c](c: &c [int], n: int, bus: int) -> [] int {
+    if n < 1 || len(c) < 6 * n {
+        return 0 - 1;
+    }
+    if bus < 0 {
+        return 0 - 2;
+    }
+    var best = 0 - 1;
+    var bestM = 0;
+    var bestAlt = 0;
+    var bestFmt = 0;
+    var bestFrame = 0;
+    var k = 0;
+    while k < n {
+        let base = 6 * k;
+        let mean = c[base];
+        let reserve = c[base + 1];
+        let alt = c[base + 2];
+        let fmt = c[base + 3];
+        let frm = c[base + 4];
+        let interval = c[base + 5];
+        var usable = true;
+        if alt < 1 || interval < 1 || reserve < 1 || mean < 0 {
+            usable = false;
+        }
+        if reserve > bus || mean > reserve {
+            usable = false;
+        }
+        var better = false;
+        if usable {
+            if best < 0 {
+                better = true;
+            } else if mean > bestM {
+                better = true;
+            } else if mean == bestM && alt < bestAlt {
+                better = true;
+            } else if mean == bestM && alt == bestAlt && fmt < bestFmt {
+                better = true;
+            } else if mean == bestM && alt == bestAlt && fmt == bestFmt && frm < bestFrame {
+                better = true;
+            }
+        }
+        if better {
+            best = k;
+            bestM = mean;
+            bestAlt = alt;
+            bestFmt = fmt;
+            bestFrame = frm;
+        }
+        k = k + 1;
+    }
+    if best < 0 {
+        return 0 - 3;
+    }
+    return best;
+}

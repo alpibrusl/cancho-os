@@ -42,7 +42,7 @@ fn configuration_in[&f, &mx, &s, &o](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x1
         return failed(st);
     }
     let total = usb.byte(xh, st, 2) | (usb.byte(xh, st, 3) << 8);
-    if total < 9 || total > room || total > len(out) || total > 1024 {
+    if total < 9 || total > room || total > len(out) || total > 4096 {
         return 0 - 3;
     }
     if usb.control(cpu, xh, st, slot, 0x80, 6, 0x0200, 0, total) == 0 {
@@ -245,28 +245,47 @@ fn send_in[&f, &mx, &s, &d](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x1060000,0x
     return 0 - 10 - code;
 }
 
-// A control request of a class: its five fields, and `n` bytes of `data` going out with it (8 at most; 0 for none).
+// A control request of a class: its five fields, and `n` bytes of `data` going out with it (64 at most; 0 for none).
 fn request_in[&f, &mx, &s, &d](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), st: &!s [int], slot: int, kind: int, request: int, value: int, index: int, data: &d [byte], n: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
-    if n < 0 || n > 8 || n > len(data) || ((kind & 128) != 0 && n > 0) {
+    if n < 0 || n > 64 || n > len(data) || ((kind & 128) != 0 && n > 0) {
         return 0 - 3;
     }
-    var w0 = 0;
-    var w1 = 0;
     var i = 0;
     while i < n {
-        if i < 4 {
-            w0 = w0 | (int_of(data[i]) << (i * 8));
-        } else {
-            w1 = w1 | (int_of(data[i]) << ((i - 4) * 8));
+        var w = 0;
+        var j = 0;
+        while j < 4 && i + j < n {
+            w = w | (int_of(data[i + j]) << (j * 8));
+            j = j + 1;
         }
-        i = i + 1;
+        xhci.write32(xh, st[25] + i, w);
+        i = i + 4;
     }
-    xhci.write32(xh, st[25], w0);
-    xhci.write32(xh, st[25] + 4, w1);
     if usb.control(cpu, xh, st, slot, kind, request, value, index, n) == 0 {
         return failed(st);
     }
     return 0;
+}
+
+// A control request whose data comes in: `n` bytes asked (1 to 4,096, the data page), what came copied into `out`.
+// Answers the count that came (fewer than `n` when the device sent less: usb.control keeps it in st[20]).
+fn answer_in[&f, &mx, &s, &o](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), st: &!s [int], slot: int, kind: int, request: int, value: int, index: int, out: &!o [byte], n: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
+    if n < 1 || n > 4096 || n > len(out) || (kind & 128) == 0 {
+        return 0 - 3;
+    }
+    if usb.control(cpu, xh, st, slot, kind, request, value, index, n) == 0 {
+        return failed(st);
+    }
+    var came = st[20];
+    if came > n {
+        came = n;
+    }
+    var i = 0;
+    while i < came {
+        out[i] = byte_of(usb.byte(xh, st, i));
+        i = i + 1;
+    }
+    return came;
 }
 
 // The slot of the device at a place (the controller's port, how many hubs before it, its route), or 0.
@@ -316,7 +335,7 @@ pub fn open[&f, &mx, &s](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x1060000,0x100
     return answer;
 }
 
-// S3: a control request with no data, or with up to 8 bytes going out.
+// S3: a control request with no data, or with up to 64 bytes going out.
 pub fn request[&f, &mx, &s, &d](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), k: &!s [int], slot: int, kind: int, what: int, value: int, index: int, data: &d [byte], n: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
     var answer = 0 - 1;
     region r {
@@ -325,6 +344,22 @@ pub fn request[&f, &mx, &s, &d](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x106000
             answer = 0 - 2;
             if slot > 0 && slot < 64 && st[128 + slot] != 0 {
                 answer = request_in(cpu, xh, st, slot, kind, what, value, index, data, n);
+            }
+            usb.keep(xh, st);
+        }
+    }
+    return answer;
+}
+
+// S3, with data that comes in: `n` bytes asked into `out`, the count that came answered.
+pub fn answer[&f, &mx, &s, &o](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000"), k: &!s [int], slot: int, kind: int, what: int, value: int, index: int, out: &!o [byte], n: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x1020000..0x1060000,0x10000000..0x10004000,0x41020000..0x41060000,0x600000000..0x600001000")] int {
+    var answer = 0 - 1;
+    region r {
+        let st = alloc_slice[r](1024, 0);
+        if usb.recall(xh, st, region_at(k)) == 1 {
+            answer = 0 - 2;
+            if slot > 0 && slot < 64 && st[128 + slot] != 0 {
+                answer = answer_in(cpu, xh, st, slot, kind, what, value, index, out, n);
             }
             usb.keep(xh, st);
         }
@@ -469,7 +504,7 @@ pub fn exchange[&f, &mx, &s, &p, &r, &t](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000.
 
 // ---- the commands ----
 
-fn refusal[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], code: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+pub fn refusal[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], code: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
     if code == 0 - 1 {
         return base.puts(con, k, "nothing is kept: run usb first\r\n");
     }
@@ -491,7 +526,7 @@ fn refusal[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,
 }
 
 // a number typed at `line[at]`: its value in out[0], where it ends in out[1]; -1 when there is no digit
-fn number[&r, &o](line: &r [byte], n: int, at: int, out: &!o [int]) -> [] int {
+pub fn number[&r, &o](line: &r [byte], n: int, at: int, out: &!o [int]) -> [] int {
     var i = at;
     var v = 0;
     while i < n && int_of(line[i]) >= 48 && int_of(line[i]) <= 57 && v < 100000 {
@@ -508,7 +543,7 @@ fn number[&r, &o](line: &r [byte], n: int, at: int, out: &!o [int]) -> [] int {
 
 // A place as `usb` prints it ("1.1.2") at `line[at]`: the controller's port in out[0], the hubs before the device
 // in out[2], its route in out[3], where the place ends in out[1]. out[0] is -1 when it is not one.
-fn place_typed[&r, &o](line: &r [byte], n: int, at: int, out: &!o [int]) -> [] int {
+pub fn place_typed[&r, &o](line: &r [byte], n: int, at: int, out: &!o [int]) -> [] int {
     number(line, n, at, out);
     let root = out[0];
     var depth = 0;

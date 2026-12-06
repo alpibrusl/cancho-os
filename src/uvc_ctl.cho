@@ -1,0 +1,100 @@
+edition 12;
+
+module uvc_ctl;
+
+// uvc_ctl.cho -- what the layer's answer to a control request means, and the rule for a control-in buffer.
+
+// Judges the layer's answer to a control request that asked for `want` bytes. Answers 0 when the answer is the count asked for,
+// 1 when it is a count under `want` (short), 2 when the answer is -16 (stalled), 3 when it is -10 (no answer in time), and 4 for
+// any other value (gone or failed, including a count over `want`). Nothing is written.
+pub fn answer_meaning(answer: int, want: int) -> [] int {
+    if answer == want {
+        return 0;
+    }
+    if answer >= 0 && answer < want {
+        return 1;
+    }
+    if answer == 0 - 16 {
+        return 2;
+    }
+    if answer == 0 - 10 {
+        return 3;
+    }
+    return 4;
+}
+
+// Judges a control-in request for `n` bytes against the count `count` the layer answered. Answers -1 when n is under 26 or
+// over 34 (count is then ignored), 0 when count equals n, 1 when count is under n (including negative counts), and 2 when
+// count is over n. Nothing is written.
+pub fn buffer_rule(n: int, count: int) -> [] int {
+    if n < 26 || n > 34 {
+        return 0 - 1;
+    }
+    if count == n {
+        return 0;
+    }
+    if count < n {
+        return 1;
+    }
+    return 2;
+}
+
+// Writes the eight setup bytes of control request `kind` (0 to 4) for `interface`, `alt` and `length` into out[0] to out[7], and answers 0.
+// Answers -5 when out is shorter than 8, -1 when kind is not 0 to 4, -2 when interface is not 0 to 255, -3 when kind is 0, 1 or 2 and length
+// is not 26 to 34, and -4 when kind is 3 and alt is not 0 to 255. Nothing is written when it refuses. Multi-byte fields are low byte first.
+pub fn setup[&o](kind: int, interface: int, alt: int, length: int, out: &!o [byte]) -> [] int {
+    if len(out) < 8 {
+        return 0 - 5;
+    }
+    if kind < 0 || kind > 4 {
+        return 0 - 1;
+    }
+    if interface < 0 || interface > 255 {
+        return 0 - 2;
+    }
+    if kind <= 2 && (length < 26 || length > 34) {
+        return 0 - 3;
+    }
+    if kind == 3 && (alt < 0 || alt > 255) {
+        return 0 - 4;
+    }
+    var rtype = 0;
+    var request = 0;
+    var value = 0;
+    var ln = 0;
+    if kind == 0 {
+        rtype = 33;
+        request = 1;
+        value = 256;
+        ln = length;
+    } else if kind == 1 {
+        rtype = 161;
+        request = 129;
+        value = 256;
+        ln = length;
+    } else if kind == 2 {
+        rtype = 33;
+        request = 1;
+        value = 512;
+        ln = length;
+    } else if kind == 3 {
+        rtype = 1;
+        request = 11;
+        value = alt;
+        ln = 0;
+    } else {
+        rtype = 1;
+        request = 11;
+        value = 0;
+        ln = 0;
+    }
+    out[0] = byte_of(rtype);
+    out[1] = byte_of(request);
+    out[2] = byte_of(value % 256);
+    out[3] = byte_of(value / 256 % 256);
+    out[4] = byte_of(interface % 256);
+    out[5] = byte_of(interface / 256 % 256);
+    out[6] = byte_of(ln % 256);
+    out[7] = byte_of(ln / 256 % 256);
+    return 0;
+}
