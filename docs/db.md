@@ -40,23 +40,29 @@ compiler these images use (alpibrusl/cancho at `7f95567`):
 
 - **For the host it builds**: 1,529,912 bytes.
 - **With `--target aarch64-none-elf --program` it stops at the first call the target does not lend**:
-  `listener_nonblocking`, `proxy/engine.cho` line 166. The compiler stops at the first such call, so the list below was
-  found by reading the sources (the server's own and the `std` modules it imports), not by building. It may be short.
+  `listener_nonblocking`, `proxy/engine.cho` line 166. The whole list was then found by building it with a compiler
+  changed, on this machine only, to go on past that refusal: the `; needs-system` lines of what it wrote name every
+  call the engine and its TLS make that this target does not lend. There are three (corrected 2026-12-06: reading the
+  sources had found five; `conn_nodelay` and `conn_connect_status` are not reached).
 
 ### 3a. In the compiler (alpibrusl/cancho; not this repository)
 
-Five calls lent on the program target, each answered by the kernel through `svc`:
+Three calls lent on the program target, each answered by the kernel through `svc`:
 
 | call | used by | what the kernel answers |
 |---|---|---|
-| `listener_nonblocking` | `proxy/engine.cho` | 0. Every wait here already answers "later", never blocks |
-| `conn_nonblocking` | `std.conns` | 0, for the same reason |
-| `conn_nodelay` | `std.conns` | 0. The kernel sends a segment when it is written; there is no delay to turn off |
+| `listener_nonblocking` | `proxy/engine.cho` | marks the listener: `tcp_accept` on it then answers "later" (-11) when nobody is waiting, instead of parking the program |
+| `conn_nonblocking` | `std.conns` | the same for a connection: `conn_read` answers "later" when nothing has come |
 | `conn_peer` | `std.conns` | the other end's address and port, which the connection's place in `tcp` already holds |
-| `conn_connect_status` | `std.conns` | whether a connection out has been made. The engine does not connect out; lent for the others (section 8) |
+
+Not "0, and no call" as first written: the engine accepts and reads until it is told "later" (cancho-db
+`src/serve.cho`, `accept_all`), and a program the kernel parks in `tcp_accept` would stop after its first client until a
+second came, the first never answered. The compiler side: alpibrusl/cancho, `docs/bare-system.md` 11j (operations 35
+`peer` and 36 `nonblocking`); this kernel's side: section 3b, item 5.
 
 And one call that is new on every target: **randomness** (`random_bytes`, or the name the compiler's owner chooses). The
-engine reads 32 bytes of `/dev/urandom` to seed its TLS (`proxy/engine.cho`, `random`). A board has no such file, and
+engine reads 32 bytes of `/dev/urandom` to seed its TLS (`proxy/engine.cho`, `random`). That is a file read, which the
+program target lends, so the build is not refused for it: on the board it would fail when run, the file not being there. A board has no such file, and
 answering a path with the generator would be Linux's shape, which this system does not take. On the board the call is
 answered from the RNG200 (docs/random.md), and refused when the generator has not started.
 
@@ -73,6 +79,8 @@ answered from the RNG200 (docs/random.md), and refused when the generator has no
    console's, so the engine may change `DB/` in place if `KEYS.TXT` has `own:DB` on some line. Shown so far only for the
    built-in `pages`. Shown for `DB.ELF` before anything else is said of it.
 4. **Randomness answered** (3a): the call, held to the generator's state.
+5. **Operations 35 and 36** (3a): `peer`, from the connection's entry of `tcp`; `nonblocking`, a mark on the handle, after
+   which `take`, `conn_read` and `conn_write` answer -11 for it where they would wait.
 
 ### 3c. In how it is built (cancho-db is read-only from here)
 
@@ -137,7 +145,7 @@ A is proposed because a narrowed engine is worth having on every machine, not on
    labels the engine's has): `approve` shows "wants: to answer on port 7000", and the yes lends `listen:7000`. The row
    less its port is refused with "uses connections but names no port it answers on" (`manifest.read`'s -5;
    tests/manifest_test.cho). The engine's own row waits for slice 4.
-3. **The five calls lent, and randomness** (cancho; then here, the `svc` numbers). *Shows:* the engine built
+3. **The three calls lent, and randomness** (cancho; then here, operations 35 and 36). *Shows:* the engine built
    `--program` with no error; `RANDOM.ELF` draws twice, differently, and is refused before `net eth` starts the
    generator.
 4. **The narrowed engine** (cancho-db, A; or here, B). *Shows:* `cancho authority` gives the row of section 3c.
