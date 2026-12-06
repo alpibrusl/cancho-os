@@ -17,7 +17,7 @@ Demonstration 2, on the same board on 2026-12-05: one agent brings a tool, anoth
 touch, and a version that wants more is refused by every key that might lend it, with no person in it
 ([`docs/demo/approve-board.mp4`](docs/demo/approve-board.mp4); the typing is [`docs/demo/approve.py`](docs/demo/approve.py)).*
 
-## Where it stands (0.0.111, 2026-12-05)
+## Where it stands (0.0.112, 2026-12-05)
 
 **On a real Raspberry Pi 4** (one board, one card):
 
@@ -61,6 +61,9 @@ touch, and a version that wants more is refused by every key that might lend it,
 - **an answer that is lent**: what still has to be asked (a version given up for good, another key's line put
   back) is answered by a key or by a program a person approved, and then runs at once. In the suite, five asks of
   twelve needed no person;
+- **a model moves the arm**: `agent --arm`, typed at the console, gives the model `arm_pose` and `arm_move`, and
+  each move is the console's `arm step`, judged by the safety core, against simulated servos
+  ([`docs/demo-arm.md`](docs/demo-arm.md), section 11);
 - **programs that stay** beside the shell, and programs that serve connections;
 - **TLS from a program**, with cancho's own client; a real model has been asked through it;
 - **seven tools** of [cancho-tools](https://github.com/alpibrusl/cancho-tools) and cancho's own `check`,
@@ -70,7 +73,7 @@ touch, and a version that wants more is refused by every key that might lend it,
 properties that can be failed. The injection suite holds fourteen checks of fourteen in QEMU; the comparison with
 another system has not been made.
 
-**Not yet:** moving a servo, budgets for what a key spends, one key lending to another, a USB keyboard that types, an arm's pose measured another way, a Wi-Fi board that joins again by itself, more than one
+**Not yet:** a real model moving the real arm, budgets for what a key spends, one key lending to another, a USB keyboard that types, an arm's pose measured another way, a Wi-Fi board that joins again by itself, more than one
 core, a fallback from a kernel that arrives whole and does not
 boot, and the Pi 5, whose code is written and has never run ([`docs/pi5.md`](docs/pi5.md)). The models in the tests
 are scripts. cancho-ssh has been read by nobody but its author: for a network you trust.

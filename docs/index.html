@@ -214,7 +214,7 @@ nothing waits for a yes</pre></div>
 
 <section id="today">
   <h2>What it does today</h2>
-  <p class="sub">Version 0.0.111. On a real Raspberry Pi 4 since 2026-11-26; everything is also measured in QEMU on every change, and what has only been seen there says so.</p>
+  <p class="sub">Version 0.0.112. On a real Raspberry Pi 4 since 2026-11-26; everything is also measured in QEMU on every change, and what has only been seen there says so.</p>
   <div class="cols">
     <div><h3>On the board</h3><ul>
       <li>Boots from its own SD card; Ethernet, DHCP, DNS; SSH as the only way in, for several sessions at once</li>
@@ -233,12 +233,13 @@ nothing waits for a yes</pre></div>
       <li>Keys for agents: what a key may read, write, connect to and put back, by directory, until a day, and a name for each key</li>
       <li><code>runs</code> and <code>undo run</code>: what each run did, and a whole run put back with nobody asked</li>
       <li>What must still be asked is answered by a key, or by a program a person approved, and then runs at once</li>
+      <li>A model that moves the arm: <code>agent --arm</code> at the console lends it two tools, and every move is judged by the safety core, against simulated servos</li>
       <li>Programs that stay beside the shell, and programs that serve connections</li>
       <li>TLS from a program with cancho's own client; a real model asked through it</li>
       <li>Seven of <a href="https://github.com/alpibrusl/cancho-tools">cancho-tools</a> and the compiler's <code>check</code>, <code>authority</code> and <code>build</code>, answering the same bytes as on another machine</li>
     </ul></div>
     <div class="no"><h3>Not built</h3><ul>
-      <li>An arm moved by a model, and an arm moved more than one joint at a time on the board</li>
+      <li>The real arm moved by a real model (a scripted one has rolled its wrist), and more than one joint at a time</li>
       <li>Budgets for what a key spends; one key lending to another</li>
       <li>A USB keyboard that types; more than one core; a Wi-Fi board that joins again with nobody at the console</li>
       <li>Falling back from a kernel that arrives whole and does not boot</li>

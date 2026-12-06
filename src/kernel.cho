@@ -7,6 +7,7 @@ import safety;
 import inet;
 import approved;
 import arm;
+import armserve;
 import answers;
 import asks;
 import runs;
@@ -510,7 +511,7 @@ fn run[&mwl, &mxh, &f, &mc, &mu, &mt, &mx, &mz, &s, &r, &nv, &nd, &nn, &na, &nb,
         }
         base.puts(con, k, "\r\n(* changes a file: not for a key that may only read)\r\n");
     } else if same(line, n, "about") {
-        base.puts(con, k, "cancho-os 0.0.111: a kernel written in cancho (");
+        base.puts(con, k, "cancho-os 0.0.112: a kernel written in cancho (");
         if k[1] >= 3 {
             base.puts(con, k, "Raspberry Pi ");
             base.put_dec(con, k, k[1]);
@@ -1239,6 +1240,8 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                 restart(pm, k);
                 base.puts(con, k, "\r\nthe board did not restart\r\n> ");
             } else if c == -8 {
+                // what a model asked of the arm is done first, here, where the servo bus is (docs/demo-arm.md, 11)
+                armserve.serve(cpu, con, bus, wl, xh, k, vio, dma, ns, frame, reply, wire, tcp, bufs, inbox);
                 if run.go_on(con, vio, dma, stage, pm, cpu, k, cmd, hd, io, args, fs, heap, clk, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, up, progs) == 3 {
                     // a line's program that may have changed files has ended
                     load_keys(vio, dma, k, sx);

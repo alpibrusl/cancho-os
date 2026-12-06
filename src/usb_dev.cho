@@ -441,6 +441,9 @@ pub fn exchange[&f, &mx, &s, &p, &r, &t](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000.
         let start = base.now_us(cpu);
         var have = 0;
         var turns = 0;
+        // past the time only after a look made once it had passed: a processor that was not running (an emulator on a
+        // busy machine) does not give up on an answer that came while it was away
+        var late = false;
         while result == feetech.need_more() && turns < 1000000 {
             let got = receive(cpu, xh, k, slot, part, 64, 500);
             var i = 0;
@@ -454,9 +457,10 @@ pub fn exchange[&f, &mx, &s, &p, &r, &t](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000.
                 }
                 i = i + 1;
             }
-            if result == feetech.need_more() && (got < 0 || base.now_us(cpu) - start > us) {
+            if result == feetech.need_more() && (got < 0 || late) {
                 result = 0 - 90;
             }
+            late = base.now_us(cpu) - start > us;
             turns = turns + 1;
         }
     }
