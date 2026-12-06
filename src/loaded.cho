@@ -8,6 +8,7 @@ import approved;
 import fat;
 import files;
 import keys;
+import knet;
 import ksys;
 import table;
 import user;
@@ -376,7 +377,7 @@ pub fn turn[&mwl, &cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &c
                 var pr = 0 - 1;
                 if op == 1 || op == 2 || op == 6 || op == 8 || op == 24 {
                     pr = 0;
-                } else if op == 5 || op == 7 || op == 9 || op == 14 || op == 16 || op == 17 || op == 20 || op == 21 || op == 25 || op == 26 || op == 30 {
+                } else if op == 5 || op == 7 || op == 9 || op == 14 || op == 16 || op == 17 || op == 20 || op == 21 || op == 25 || op == 26 || op == 30 || op == 35 {
                     pr = 1;
                 } else if op == 10 || op == 33 {
                     pr = 2;
@@ -444,6 +445,9 @@ pub fn turn[&mwl, &cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &c
                     answer = ksys.unwatch(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], regs[1]);
                 } else if op == 32 {
                     answer = ksys.take(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0]);
+                } else if op == 36 {
+                    // a connection or a listener made not to wait (docs/db.md, 3b item 5)
+                    answer = knet.nonblocking(h, regs[0]);
                 } else if op == 34 {
                     answer = ksys.cut(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], regs[1]);
                 } else if op == 30 {
@@ -453,9 +457,15 @@ pub fn turn[&mwl, &cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &c
                         mmio_write64(progs, memory(at) + from + j * 8, pairs[j]);
                         j = j + 1;
                     }
-                } else if op == 5 || op == 9 || op == 10 || op == 14 || op == 25 {
+                } else if op == 5 || op == 9 || op == 10 || op == 14 || op == 25 || op == 35 {
                     // bytes for the program
-                    if op == 5 {
+                    if op == 35 {
+                        // the other end of a connection: 19 bytes, all of them or none
+                        answer = knet.peer(h, tcp, regs[0], buf[0..n]);
+                        if answer == 0 {
+                            answer = 19;
+                        }
+                    } else if op == 5 {
                         answer = ksys.argument(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], buf[0..n]);
                     } else if op == 9 {
                         answer = ksys.read(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], buf[0..n]);

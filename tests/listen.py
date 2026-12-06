@@ -113,6 +113,12 @@ def main():
         result["listen_shown"] = ("approve LISTEN.ELF " + digits) in got
         got = typed("approve LISTEN.ELF " + digits, "LISTEN.ELF", 20)
         time.sleep(1)
+        aelf = os.path.join(os.path.dirname(disk), "AGAIN.ELF")
+        arow = os.path.join(os.path.dirname(disk), "AGAIN.ROW")
+        again_digits = hashlib.sha256(hashlib.sha256(open(aelf, "rb").read()).hexdigest().encode() + b"\n" + open(arow, "rb").read()).hexdigest()[:16]
+        typed("approve AGAIN.ELF", "to say yes", 20)
+        typed("approve AGAIN.ELF " + again_digits, "AGAIN.ELF", 20)
+        time.sleep(1)
         got = typed("approve", "listen:7000", 20) or ""
         result["listen_lent"] = "LISTEN.ELF listen:7000" in got
         ssh = subprocess.Popen(
@@ -194,6 +200,70 @@ def main():
         ssh.stdin.write(b"said %d\n" % program)
         words = lines.until(lambda l: "not listening" in l, 30)
         result["no_row"] = {"state": line.get("state"), "value": line.get("value"), "said": words, "answered": answered(HERE)}
+        # the engine's shape: made not to wait, it answers its first client with nobody else coming, then twenty at once
+        ssh.stdin.write(b"start AGAIN.ELF 7000\n")
+        program = json.loads(lines.until(lambda l: '"command":"start"' in l, 30))["data"]["program"]
+        first = None
+        deadline = time.monotonic() + 20
+        while first is None and time.monotonic() < deadline:
+            try:
+                first = socket.create_connection(("127.0.0.1", HERE), timeout=10)
+            except OSError:
+                time.sleep(0.5)
+        alone = os.urandom(1024)
+        back = b""
+        try:
+            first.sendall(alone)
+            first.settimeout(10)
+            while len(back) < len(alone):
+                more = first.recv(4096)
+                if not more:
+                    break
+                back += more
+        except OSError:
+            pass
+        result["again_first_alone"] = back == alone
+        more_clients = [socket.create_connection(("127.0.0.1", HERE), timeout=30) for _ in range(20)]
+        bytes_out = [os.urandom(1024) for _ in more_clients]
+        bytes_in = [b""] * len(more_clients)
+
+        def again_talk(i):
+            data = b""
+            try:
+                more_clients[i].settimeout(30)
+                more_clients[i].sendall(bytes_out[i])
+                while len(data) < len(bytes_out[i]):
+                    chunk = more_clients[i].recv(4096)
+                    if not chunk:
+                        break
+                    data += chunk
+            except OSError:
+                pass
+            bytes_in[i] = data
+
+        threads = [threading.Thread(target=again_talk, args=(i,)) for i in range(len(more_clients))]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(60)
+        result["again_twenty_echoed"] = sum(1 for i in range(len(more_clients)) if bytes_in[i] == bytes_out[i])
+        ssh.stdin.write(b"end %d\n" % program)
+        lines.until(lambda l: '"command":"end"' in l, 30)
+        for c in [first] + more_clients:
+            c.close()
+        finished(ssh, lines, program)
+        ssh.stdin.write(b"said %d\n" % program)
+        peers = []
+        try:
+            while len(peers) < 21:
+                l = lines.next(10)
+                if l.startswith("peer ") or l.startswith("again: "):
+                    peers.append(l)
+        except SystemExit:
+            pass
+        result["again_peers"] = len([p for p in peers if p.startswith("peer 10.0.0.")])
+        result["again_waits"] = [p for p in peers if p.startswith("again: ")]
+        result["again_peer_sample"] = peers[:2]
         ssh.stdin.write(b"exit\n")
         ssh.stdin.close()
         ssh.wait(10)
@@ -213,6 +283,8 @@ def main():
     ok = ok and result.get("noport_refused") and result.get("listen_shown") and result.get("listen_lent") \
         and result.get("twenty_echoed") == 20 and result.get("end_changed") and result.get("ends_seen") == 20 \
         and result.get("other_port") == {"state": "failed", "why": "trap", "answered": False} \
+        and result.get("again_first_alone") and result.get("again_twenty_echoed") == 20 and result.get("again_peers") == 21 \
+        and result.get("again_waits") == [] \
         and result.get("no_row") == {"state": "ended", "value": 1, "said": "listen: not listening: not granted (net.not-granted)", "answered": False}
     sys.exit(0 if ok else 1)
 
