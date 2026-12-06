@@ -134,7 +134,9 @@ Worked (the judge checks it its own way): buffer `0x1048000`, length 800, packet
   3,072: −1. (128 → 128, 800 → 1,024, 1,600 → 2,048, 3,072 → 4,096.) A power of two of 4,096 or less never
   crosses 64 KB when the buffers start on a page.
 - **How many TDs** a ring holds with `room` bytes of buffers: `min(255, room / slot)`; under 2: −2 (one TD would
-  leave the controller nothing while software puts the first back). `room` under 0: −1.
+  leave the controller nothing while software puts the first back). `room` under 0: −1. *(Corrected 2026-12-06: the
+  design gave no answer for `slot` under 1, which divides by zero. Checked after `room`, before the count: −3. Forge's
+  run found it; cancho-forge `docs/feature-pipeline.md` section 62.)*
 - **Where TD `i`'s buffer is**: `buffers + i * slot`; `i` not 0 to `tds − 1`: −1.
 
 ### H4: one transfer event, as the intervals it says
@@ -161,6 +163,9 @@ only when the answer is not negative): `w[0]` how many TDs from `expect` on were
 | 1 Success, 13 Short Packet | the TD is done | 0 | `w[2]` = `asked − r`, `w[3]` 0 |
 | 3 Babble, 4 USB Transaction Error, 6 Stall, 18 Bandwidth Overrun, 31 Isoch Buffer Overrun, 36 Split Transaction Error | the TD is done in error | 0 | `w[2]` 0, `w[3]` 2 |
 | any other | not one this design expects | −5 | nothing written |
+
+*(Order, added 2026-12-06, which the design did not say; Forge section 62: the code is classified first, so a code of
+no row is −5 whatever its pointer; then the TD check below.)*
 
 For answers 0 and 3, the TD is named: `q` must be `ring + 16 * i` with `i` in 0 to `tds − 1`, else **−3**
 (an event that is not about this ring, or a Link TRB). Then `w[1]` = `i`, `w[0]` = `(i − expect)` mod `tds`, and for
@@ -269,7 +274,7 @@ the home: it is never sent anywhere by the kernel, and never committed.**
 | H3 | **host** | slot size, TDs a ring holds, a TD's buffer (section 6) | nothing |
 | H4 | **host** | one transfer event as intervals for `uvc_pay` (section 6) | nothing |
 | H5 | **host** | Stop Endpoint command TRB (15; slot 31:24, endpoint 20:16, Suspend bit 23 = 0, cycle bit 0), in `xhci_trb`'s shape; refusals: `o` under 4 −1, slot not 1 to 255 −2, endpoint not 1 to 31 −3, cycle not 0 or 1 −4 | nothing |
-| H6 | **host** | an input context's first two words for one endpoint: drop flags (word 0) `1 << dci` when `drop` is 1, else 0; add flags (word 1) `1 \| (1 << dci)`; refusals: `dci` not 2 to 31 −1, `drop` not 0 or 1 −2 | nothing |
+| H6 | **host** | an input context's first two words for one endpoint: drop flags (word 0) `1 << dci` when `drop` is 1, else 0; add flags (word 1) `1 \| (1 << dci)`; refusals: `dci` not 2 to 31 −1, `drop` not 0 or 1 −2, then `o` shorter than 2 −3 *(the −3 added 2026-12-06: the design had none; Forge section 62)* | nothing |
 | M1 | machine | the stream's memory (D1) | the decision |
 | M2 | machine | opening: Configure Endpoint, `SET_INTERFACE` | H1, H6, #197, the board |
 | M3 | machine | the events read by the loop alone | the board |
