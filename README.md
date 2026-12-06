@@ -76,7 +76,7 @@ touch, and a version that wants more is refused by every key that might lend it,
 properties that can be failed. The injection suite holds fourteen checks of fourteen in QEMU; the comparison with
 another system has not been made.
 
-**Not yet:** a real model moving the real arm, budgets for what a key spends, one key lending to another, a USB keyboard that types, an arm's pose measured another way, a Wi-Fi board that joins again by itself, more than one
+**Not yet:** budgets for what a key spends, one key lending to another, a USB keyboard that types, an arm's pose measured another way, a Wi-Fi board that joins again by itself, more than one
 core, a fallback from a kernel that arrives whole and does not
 boot, and the Pi 5, whose code is written and has never run ([`docs/pi5.md`](docs/pi5.md)). The models in the tests
 are scripts. cancho-ssh has been read by nobody but its author: for a network you trust.
