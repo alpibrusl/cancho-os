@@ -100,6 +100,10 @@ The board takes cancho-db's token as it is, with its own effects in it.
 
 ## 5. An agent that says yes to a tool
 
+> Recorded on the real Pi 4 (2026-12-05, 0.0.110): [`demo/approve-board.mp4`](demo/approve-board.mp4), typed by
+> [`demo/approve.py`](demo/approve.py), which `./demo2-agents.sh` runs in CI and judges. Its 13 checks held on the
+> board's session too.
+
 - **`answer:approve:<pattern>`** is the fourth kind of answer, held by a key or lent to a program, as the other
   three are. `approve NAME.ELF` and its digits under such a key is the yes.
 - **Not to what it brought.** The key that put the file or its row, or any key lent from it, is not the one that
@@ -215,11 +219,21 @@ all six as recommended ("accepted, build it"). They are kept as they were asked.
      a key that may write `PROGRAMS` cannot say yes to anything there;
   3. **it holds every grant the row asks for** (`keys.holds`): the same right or more on the same path or one
      above it, the same machine and port, the same listening port. The refusal names the first it does not hold.
-- **An agent does not take a yes back**: `approve --no` stays an owner's or the console's.
+- **An agent does not take a yes back**: `approve --no` stays an owner's or the console's. The reason is what
+  APPROVED.TXT holds: the number, the file and what was lent, not whose yes it was, so a key that could take back
+  its own yes could take back an owner's too. The refusal says so, as of demonstration 2's second recording.
 - **The record has the yes under the agent's key**, as it has an owner's.
 - **Run in QEMU** (`demo2-agents.sh`, 15 checks, both backends in CI): `builder` brings a tool and cannot say yes
   to it; `checker`, lent `answer:approve:PROGRAMS/* read:WORK`, says yes and the tool runs; builder's second tool
   asks for a connection too, and checker's yes is refused because it holds no connection; `wide`, which holds
   the connection but may also write `PROGRAMS`, is refused as well. No person's key does anything but read.
 - **Not built**: a supervisor program that answers (a `program NAME.ELF` line with `answer:approve:` is read, and
-  nothing yet asks it); lending the yes on (step 5).
+  nothing yet asks it); lending the yes on (step 5). Raised by two viewers of the recording, and not built:
+  - **a yes that names who gave it**, so that it ends when that key loses the yes or what it lent, and its
+    giver may take it back;
+  - **refusals kept somewhere**: the record holds what changed on the card, so an agent trying for more than it
+    holds leaves no line;
+  - **tries meant to break it**, judged as the demonstrations are: a file or row changed after the yes, a yes
+    replayed, a path that climbs out of what was lent.
+  - What a yes means, said exactly: the program may act within its row, and every call is held to it. It is not a
+    finding that the program's code is safe.
