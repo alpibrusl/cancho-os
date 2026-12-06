@@ -17,7 +17,7 @@ Demonstration 2, on the same board on 2026-12-05: one agent brings a tool, anoth
 touch, and a version that wants more is refused by every key that might lend it, with no person in it
 ([`docs/demo/approve-board.mp4`](docs/demo/approve-board.mp4); the typing is [`docs/demo/approve.py`](docs/demo/approve.py)).*
 
-## Where it stands (0.0.114, 2026-12-06)
+## Where it stands (0.0.115, 2026-12-06)
 
 **On a real Raspberry Pi 4** (one board, one card):
 
@@ -57,8 +57,9 @@ touch, and a version that wants more is refused by every key that might lend it,
 - **a tool an agent brought**: an agent's key puts a program file and its row in `PROGRAMS`; it runs only once an
   owner's key has said yes to one line of what the row lends, and a second version that asks for more does not run
   until someone says yes to the difference ([`docs/demo-approve.md`](docs/demo-approve.md), in QEMU);
-- **a program file that listens**: approved for one port, it answers twenty connections at once; with no row the
-  kernel refuses it the port. The first step to cancho-db on the board ([`docs/db.md`](docs/db.md));
+- **a program file that listens**: approved for one port, it answers twenty connections at once, and one built as
+  cancho-db's engine is (not waiting, told "not yet") answers its first client alone; with no row the kernel refuses it
+  the port. The first steps to cancho-db on the board ([`docs/db.md`](docs/db.md));
 - **a run in the record**: every line a program causes names its run; `runs` reports what each run did and
   `undo run <n>` puts a whole run back, by the agent itself or by a supervisor's key, with nobody asked;
 - **an answer that is lent**: what still has to be asked (a version given up for good, another key's line put

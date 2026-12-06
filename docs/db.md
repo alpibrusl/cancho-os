@@ -1,6 +1,7 @@
 # cancho-db on the board, as a program installed after boot
 
-> **Status: slices 1 and 2 shown (2026-12-06, QEMU `virt`, `./listen.sh`); 3 to 6 not begun.** The first sibling to run
+> **Status: slices 1 and 2 shown (2026-12-06, QEMU `virt`, `./listen.sh`); 3 begun: this kernel's operations 35 and 36
+> (3b, item 5), with alpibrusl/cancho#983; 4 to 6 not begun.** The first sibling to run
 > on cancho-os; the others (cancho-web, cancho-gateway, cancho-hooks) follow the same path and are listed at the end.
 
 ## 1. The answer to "is it in the kernel?"
@@ -80,7 +81,11 @@ answered from the RNG200 (docs/random.md), and refused when the generator has no
    built-in `pages`. Shown for `DB.ELF` before anything else is said of it.
 4. **Randomness answered** (3a): the call, held to the generator's state.
 5. **Operations 35 and 36** (3a): `peer`, from the connection's entry of `tcp`; `nonblocking`, a mark on the handle, after
-   which `take`, `conn_read` and `conn_write` answer -11 for it where they would wait.
+   which `take`, `conn_read` and `conn_write` answer -11 for it where they would wait. **Done** (`src/knet.cho`; the mark is
+   the sixth word of the handle, free for a connection and a listener). Shown by `AGAIN.ELF` (tests/loaded/again.cho), the
+   echo in the engine's shape, in `./listen.sh`: alone, its first client is answered; then twenty at once; and it names the
+   other end of all 21 (`10.0.0.1`, QEMU's side, and each client's own port). With `take` still making a marked listener
+   wait, its first client is never answered and none of the twenty is: the test fails, as it should.
 
 ### 3c. In how it is built (cancho-db is read-only from here)
 
