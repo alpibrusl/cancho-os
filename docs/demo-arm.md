@@ -180,7 +180,8 @@ The left arm (adapter 1.1.2, with the tower's servos), folded at rest and turned
 The model's loop (`agent`, docs/agent.md) is a program, and a program reaches the kernel only by cancho's system
 calls: files, connections, the clock, its input and output. There is no call for the arm. The owner chose (2026-12-05)
 **a name the kernel answers**, over a new call in cancho's system (a change to the compiler first, its own review).
-Built in `src/armline.cho`:
+Built in `src/armline.cho` (the handle, which a program's calls reach through `ksys`) and `src/armserve.cho` (the
+move, done by the kernel before the program is entered; apart so that `ksys` does not bring the arm's driver):
 
 - **`arm` is a connection the kernel answers itself.** A program dials the name `arm` (port 0); no packet leaves the
   board. It sends one request and receives one answer:
