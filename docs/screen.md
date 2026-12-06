@@ -212,3 +212,49 @@ looks at the board sees what it is.
 * **What.** Plain ASCII, 53 columns, so that it fits the panel's 128 and an 80-column terminal on the serial line:
   the name drawn with figlet's `slant` font, then "an operating system built for agents, written in cancho" and
   "authority is lent, not given. type `help`.".
+
+## 13. The screen must not cost the console its characters *(designed and built 2026-12-06, 0.0.116; shown on one Pi 4)*
+
+**What the board showed.** With `screen on` in `BOOT.TXT`, a line of 250 characters typed at once on the serial
+console (as the console's script on the other machine types every line) arrived with the first 60 or so whole and then
+about every other character gone. The same line typed two characters every 50 ms arrived whole (docs/demo-arm.md,
+section 12). That makes the first try at a model's question an unknown model's name and a scrambled question: no
+harm, by chance. A line that lost the right characters is another command, and the line-too-long rule of 0.0.113
+cannot see it, since the line is shorter, not longer.
+
+**Why.** The shell's loop calls `pi_screen.tick` before every character it reads. Each tick that has a byte queued
+decodes the whole font from hex (1,520 bytes), copies the grid of 4,736 cells out of the kernel's state and back, and
+draws: about two characters' time at 115,200 baud. The PL011 keeps 32 characters while it waits, so after about 64
+the line loses one in two. A line that wraps makes the tick redraw every cell, which is longer again. QEMU's serial
+port waits instead of losing, and the virt machine has no screen: CI cannot see it.
+
+**The rule.** What the console reads comes before what the screen draws; the screen only mirrors it, and
+`base.putc`'s queue (8,192 bytes, the oldest lost and counted when full) already lets it fall behind.
+
+1. **The screen draws when the console has been quiet for 50 ms.** Each character read from the serial port is
+   stamped (`pi_screen.typed`). The shell's loop ticks the screen only when the last was 50 ms ago or more. While it
+   waits for a character, `getc` returns a new value, -9, when the screen is on, has something to draw, and the
+   console is quiet, and the loop ticks it. A person types slower than one key in 50 ms, so the echo stays live.
+   A line that comes at once is drawn when it ends. `screen on` itself (the buffer asked for) is not held back.
+2. **A tick gives way to a character.** While it applies the queue, every 32 bytes, and while it redraws the whole
+   grid, between rows, the tick looks at the serial port's flags. If a character is waiting, it stops: the bytes not
+   yet applied stay queued, and the row it had reached is kept (+15 of the screen's numbers, the row + 1, 0 when none
+   is due). The next tick goes on from there. A row is 128 cells, well under the 32 characters' time the port keeps.
+3. **Nothing else changes.** No new command, no new authority: `tick` already holds the console's `Mmio`, and reads
+   only its flags register.
+
+**Shown when.** On the board, with the screen on, the same 250-character `echo` typed at once comes back whole,
+twice. A line of 600 characters typed at once is refused whole as too long (none of it lost silently). The panel
+still shows each line after it ends, which the owner checks by looking. The model's question is typed at once and
+runs. In QEMU, on both backends, every existing test passes; the screen tests of the `raspi` machine still find
+their text.
+
+**What would show this wrong.** A line typed at once still loses characters with the screen on: then something
+other than the screen takes the time, and the same line with the screen never turned on (a card without `screen on`)
+tells the two apart.
+
+**As built, on the board** (the Pi 4, one session, the kernel run from memory, the card untouched; `BOOT.TXT` turns
+the screen on): the 250-character `echo` typed at once came back whole twice, where the kernel before lost about one
+character in two; a line of 600 characters typed at once was refused whole (`console.line-too-long`) and the next
+line ran. In QEMU (`raspi3b`, the screen on) a 240-character line comes back whole, and CI's console tests pass.
+Not measured: how long a tick and a whole redraw take, and the panel's text, which the owner looks at.

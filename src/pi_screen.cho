@@ -24,7 +24,11 @@ import term;
 //   lost; k[e-8196 .. e-5] the queue (`base.putc` puts every byte of the console's output there: base.cho);
 //   k[e-8260 ..] 64 numbers: +0 0 off, 1 asked for, 2 on; +1 the buffer's address; +2 bytes a line; +3 the order of the
 //   colours; +4, +5 the display's size; +6, +7 the margins; +8, +9 the two colours as pixels; +10 the buffer's size;
-//   +11 to +14 the grid's state, as `term` keeps it; k[e-24644 ..] the grid, a cell a number, at most 16,384.
+//   +11 to +14 the grid's state, as `term` keeps it; +15 the row a whole redraw goes on from, + 1 (0: none due); +16 when
+//   a character was last read from the serial port (ms); k[e-24644 ..] the grid, a cell a number, at most 16,384.
+//
+// What the console reads comes before what the screen draws (docs/screen.md, section 13): the screen is drawn only when
+// the serial port has been quiet for `quiet_ms`, and a tick stops, to go on later, when a character is waiting.
 
 fn at[&s](k: &s [int]) -> [] int {
     return k[14] + 0x81c000;
@@ -155,6 +159,41 @@ pub fn room() -> [] int {
 
 fn mark() -> [] int {
     return 0x5343524e;
+}
+
+// How long the serial port must have been quiet before the screen is drawn: a person types slower than this, a line
+// pasted or sent by a machine does not.
+fn quiet_ms() -> [] int {
+    return 50;
+}
+
+// A character was read from the serial port at `now` (ms).
+pub fn typed[&s](k: &!s [int], now: int) -> [] int {
+    let e = len(k);
+    if k[e - 1] == mark() {
+        k[e - 8260 + 16] = now;
+    }
+    return 0;
+}
+
+// Is the screen on, and was a character read from the serial port less than `quiet_ms` before `now`? Then the shell
+// does not tick it. (A screen being asked for is never held back.)
+pub fn held[&s](k: &s [int], now: int) -> [] bool {
+    let e = len(k);
+    return k[e - 1] == mark() && k[e - 8260] == 2 && now - k[e - 8260 + 16] < quiet_ms();
+}
+
+// Is the screen on, with bytes to apply or a redraw to finish, and the serial port quiet? Then a shell that is waiting
+// for a character ticks it.
+pub fn due[&s](k: &s [int], now: int) -> [] bool {
+    let e = len(k);
+    let p = e - 8260;
+    return k[e - 1] == mark() && k[p] == 2 && (k[e - 2] > 0 || k[p + 15] > 0) && now - k[p + 16] >= quiet_ms();
+}
+
+// A character is waiting at the serial port (the PL011's flags: bit 4, the receive FIFO empty).
+fn waiting[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &s [int]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] bool {
+    return mmio_read32(con, k[0] + 0x18) & 16 == 0;
 }
 
 // `screen on` typed: the buffer is asked for when the shell next comes round (`tick`), which holds the pixels.
@@ -319,8 +358,9 @@ pub fn tick[&mc, &mw, &md, &mp, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201
     }
     if k[p] == 1 {
         on(con, fw, dma, px, k);
+        k[p + 15] = 0;
     }
-    if k[p] != 2 || k[e - 2] == 0 {
+    if k[p] != 2 || k[e - 2] == 0 && k[p + 15] == 0 {
         return 0;
     }
     let cols = k[p + 11];
@@ -341,11 +381,14 @@ pub fn tick[&mc, &mw, &md, &mp, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201
             grid[i] = byte_of(k[e - 24644 + i]);
             i = i + 1;
         }
+        // the queue applied, giving way every 32 bytes to a character waiting at the serial port
         var ups = 0;
-        while k[e - 2] > 0 {
+        var done = 0;
+        while k[e - 2] > 0 && (done % 32 != 0 || !waiting(con, k)) {
             let c = k[e - 8196 + k[e - 3]];
             k[e - 3] = (k[e - 3] + 1) % 8192;
             k[e - 2] = k[e - 2] - 1;
+            done = done + 1;
             if term.apply(t, c & 255, m) == 0 {
                 if m[0] == 1 {
                     term.up(grid, cols, rows);
@@ -353,17 +396,30 @@ pub fn tick[&mc, &mw, &md, &mp, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201
                 }
                 if m[1] >= 0 && m[1] < cols * rows {
                     grid[m[1]] = byte_of(m[2]);
-                    if ups == 0 {
+                    if ups == 0 && (k[p + 15] == 0 || m[1] / cols < k[p + 15] - 1) {
                         cell(px, k, font, words, m[1] % cols, m[1] / cols, m[2]);
                     }
                 }
             }
         }
-        // when the grid went up, every cell is drawn again from the grid: the picture is never read back
-        i = 0;
-        while ups > 0 && i < cols * rows {
-            cell(px, k, font, words, i % cols, i / cols, int_of(grid[i]));
-            i = i + 1;
+        // when the grid went up, every cell is drawn again from the grid (the picture is never read back), a row at a
+        // time, giving way between rows to a character waiting: the row reached is kept, and the next tick goes on
+        if ups > 0 {
+            k[p + 15] = 1;
+        }
+        var row = k[p + 15] - 1;
+        while row >= 0 && row < rows && (row == k[p + 15] - 1 || !waiting(con, k)) {
+            var col = 0;
+            while col < cols {
+                cell(px, k, font, words, col, row, int_of(grid[row * cols + col]));
+                col = col + 1;
+            }
+            row = row + 1;
+        }
+        if row >= rows {
+            k[p + 15] = 0;
+        } else if row >= 0 {
+            k[p + 15] = row + 1;
         }
         i = 0;
         while i < cols * rows {
