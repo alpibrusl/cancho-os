@@ -34,10 +34,10 @@ SECTIONS {
     __stage = .;
     . += 0x800000;
     __stage_end = .;
-    /* 256 KB after the stage: the USB controller's rings and the scratchpad pages it asks for (`xhci` in src/kernel.cho,
+    /* 512 KB after the stage (since #198, docs/usb-isoch.md D1): the USB controller's rings and the scratchpad pages it asks for (`xhci` in src/kernel.cho,
        docs/usb.md, #94). Device memory, as `dma` is, so a controller reads and writes it on its own; the heap starts after it. */
     __xhci = .;
-    . += 0x40000;
+    . += 0x80000;
     /* what cancho's runtime takes its region chunks from: the rest of the RAM the kernel maps */
     __mapped_start = RAM_BASE + 0x1000;
     __copier = RAM_BASE + 0x2000;
