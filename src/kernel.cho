@@ -12,6 +12,7 @@ import answers;
 import asks;
 import runs;
 import base;
+import pi_screen;
 import pci;
 import cyw43;
 import usb_dev;
@@ -175,6 +176,10 @@ fn getc[&mwl, &f, &mc, &mi, &mu, &mr, &mv, &md, &s, &n, &a, &b, &w, &t, &g, &h, 
     // (while a line's program typed at the console is away, what is typed is its input, not the shell's: 13c)
     while mmio_read32(con, uart + 0x18) & 16 != 0 || k[4178] != 0 {
         run.loose(k);
+        if pi_screen.due(k, base.uptime_ms(cpu)) {
+            // the screen has something to draw and the serial port has been quiet: the shell's loop draws it (-9)
+            return 0 - 9;
+        }
         if k[4261] != 0 && k[5] >= k[4261] {
             return -6;
         }
@@ -220,6 +225,7 @@ fn getc[&mwl, &f, &mc, &mi, &mu, &mr, &mv, &md, &s, &n, &a, &b, &w, &t, &g, &h, 
             cpu_do(cpu, "wfi");
         }
     }
+    pi_screen.typed(k, base.uptime_ms(cpu));
     return mmio_read32(con, uart) & 255;
 }
 
@@ -1170,7 +1176,10 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
         base.puts(con, k, "> ");
         while true {
             // a line of BOOT.TXT is typed before anything the console says (docs/boot.md)
-            network.screen_tick(con, fw, dma, px, k);
+            if !pi_screen.held(k, base.uptime_ms(cpu)) {
+                // what the console reads comes first: the screen is drawn once the serial port is quiet (screen.md, 13)
+                network.screen_tick(con, fw, dma, px, k);
+            }
             var c = 0;
             if k[4264] < k[4265] {
                 c = int_of(bootq[k[4264]]);
