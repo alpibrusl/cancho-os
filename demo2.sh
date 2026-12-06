@@ -93,7 +93,7 @@ has 1 "^builder, an agent's key (key:[0-9a-f]\{16\})$"; check "the agent's key i
 has 2 '^kept: ' && has 3 '^kept: '; check "an agent's key puts a program file and its row in PROGRAMS, which its line lends it" $?
 has 4 "^this key is an agent's" && has 5 "^this key is an agent's"; check "and puts nothing where it was not lent: KEYS.TXT, and a directory it may only read" $?
 has 6 '"rule":"loaded.not-approved"'; check "the tool does not run before anyone has said yes, and is told why" $?
-has 7 "^this key is an agent's"; check "the agent that brought it is not the one who says yes" $?
+has 7 "^this key is not lent the yes"; check "the agent that brought it is not the one who says yes" $?
 has 8 '^wants: to read files under WORK$' && has 8 "with its row: $(digits v1)$"; check "approve says what it wants in one line, and the digits another system makes" $?
 has 9 "^approved: SHOW.ELF $(digits v1)$"; check "an owner's key says yes" $?
 has 10 '"ok":true,"command":"peek"' && has 10 'the pump is to be checked on Friday'; check "it runs, and reads under WORK" $?

@@ -804,14 +804,14 @@ jobs:
           ! grep -q "rw-  programs" blk3.txt
           grep -q '"memory":{"all":268435456,' blk3.txt
       - name: the compiler in a block of 256 MB
-        # docs/blocks.md, section 6. `ksys` and what it imports (sixteen of the kernel's files and cancho-ssh's eight), checked
+        # docs/blocks.md, section 6. `ksys` and what it imports (the kernel's files it needs and cancho-ssh's eight), checked
         # with the library: more than 64 MB of the compiler's state, so the default block answers programs.memory, and in one of
         # 256 MB the board's `authority` is the same bytes as this machine's. Typed over SSH: the line is longer than the console's.
         run: |
           rm -rf big && mkdir big
-          cp src/base.cho src/clock.cho src/disk.cho src/fat.cho src/files.cho src/inet.cho src/keys.cho src/ksys.cho src/ledger.cho src/network.cho src/pi_screen.cho src/hello.cho src/term.cho src/paint.cho src/own.cho src/record.cho src/sdcard.cho src/sshd.cho src/table.cho src/timer.cho src/cyw43_link.cho src/sdhost.cho src/sdio.cho src/cyw43_frame.cho /tmp/cancho-ssh/src/*.cho big/
+          cp src/base.cho src/clock.cho src/disk.cho src/fat.cho src/files.cho src/inet.cho src/keys.cho src/ksys.cho src/ledger.cho src/network.cho src/pi_screen.cho src/hello.cho src/term.cho src/paint.cho src/own.cho src/record.cho src/sdcard.cho src/sshd.cho src/table.cho src/timer.cho src/cyw43_link.cho src/sdhost.cho src/sdio.cho src/cyw43_frame.cho src/armline.cho src/safety.cho src/kinematics.cho src/so101.cho /tmp/cancho-ssh/src/*.cho big/
           printf 'edition 14;\n\nimport ksys;\n\nfn main(world: World) -> [] int {\n    release(world);\n    return 0;\n}\n' > big/main.cho
-          F="main.cho base.cho clock.cho disk.cho fat.cho files.cho inet.cho keys.cho ksys.cho ledger.cho network.cho pi_screen.cho hello.cho term.cho paint.cho own.cho record.cho sdcard.cho sshd.cho table.cho timer.cho cyw43_link.cho sdhost.cho sdio.cho cyw43_frame.cho auth.cho channel.cho cipher.cho kex.cho server.cho sha256.cho slot.cho wire.cho"
+          F="main.cho base.cho clock.cho disk.cho fat.cho files.cho inet.cho keys.cho ksys.cho ledger.cho network.cho pi_screen.cho hello.cho term.cho paint.cho own.cho record.cho sdcard.cho sshd.cho table.cho timer.cho cyw43_link.cho sdhost.cho sdio.cho cyw43_frame.cho armline.cho safety.cho kinematics.cho so101.cho auth.cho channel.cho cipher.cho kex.cho server.cho sha256.cho slot.cho wire.cho"
           (cd big && /tmp/cancho-out/cancho authority --std $F) > big-want.txt 2>&1
           mkfs.fat -F 32 -s 1 -C big.img 65536 > /dev/null
           mcopy -i big.img big/* ::
@@ -1377,6 +1377,40 @@ jobs:
           test "$(awk '$1 == "write" && $3 == 41' step-made.judged | wc -l)" = "$(awk '$1 == "write" && $3 == 40 && $4 == 1' step-made.judged | wc -l)"
           test "$(awk '$1 == "write" && $3 == 40' step-made.judged | wc -l)" -ge 15
           grep -q ", 0 bytes that are no packet$" step-made.judged
+      - name: "a model moves the arm: through the name the kernel answers, judged by the safety core"
+        # docs/demo-arm.md, section 11. The simulated servos are behind QEMU's USB serial adapter (test.sh USBSERVO=sim),
+        # so that the virt machine keeps its network card for tests/model.py, which follows a plan: the pose, a move, one
+        # into the tower, a far one, the pose. `agent --arm` typed at the console is lent the arm; the same line without
+        # it is not, and the model is told there is no such tool. What was written is judged by tests/buswrites.py, and
+        # the record, with a line for each request, by tests/checklog.py.
+        run: |
+          rm -f armmodel.img; mkfs.fat -F 16 -C armmodel.img 16384 > /dev/null
+          ./armmodel.sh armmodel.img 8850 | tr -d '\r' > armmodel.txt; cat armmodel.txt | cut -c1-240
+          python3 - armmodel.txt <<'PY'
+          import json, sys
+          lists = [json.loads(l) for l in open(sys.argv[1]) if l.startswith('["')]
+          lent, not_lent = lists
+          assert lent[0].startswith("pose ") and len(lent[0].split()) == 6, lent[0]
+          assert lent[1].startswith("there;"), lent[1]
+          assert lent[2] == "refused: collision.tower; cycles in which goals were written: 0", lent[2]
+          assert lent[3].startswith("there;") and "(asked " in lent[3], lent[3]
+          assert lent[4].startswith("pose ") and lent[4] != lent[0], lent[4]
+          assert not_lent == ["error: there is no such tool"] * 5, not_lent
+          print("the model's five answers: ok")
+          PY
+          grep -q "^arm, for a model: move 60 14 33 -41 44: refused: collision.tower;" armmodel.txt
+          test "$(grep -c '^arm, for a model: ' armmodel.txt)" -ge 6
+          python3 tests/buswrites.py build/armmodel/bus.log | tee armmodel.judged | tail -1
+          test "$(awk '$1 != "write" && NF == 4' armmodel.judged | wc -l)" = 0
+          test "$(awk '$1 == "write" && ($2 < 1 || $2 > 5 || ($3 != 40 && $3 != 41 && $3 != 42 && $3 != 48))' armmodel.judged | wc -l)" = 0
+          test "$(awk '$1 == "write" && (($3 == 41 && $4 != 20) || ($3 == 48 && $4 != 300))' armmodel.judged | wc -l)" = 0
+          grep -q ", 0 bytes that are no packet$" armmodel.judged
+          rm -rf aout; mkdir -p aout
+          mcopy -i armmodel.img ::LOG.TXT aout/LOG.TXT
+          grep -q " arm-move 60,14,33,-41,44 refused:collision.tower " aout/LOG.TXT
+          test "$(grep -c ' arm-move -30,14,33,-41,44 there ' aout/LOG.TXT)" = 1
+          test "$(grep -c ' arm-pose ' aout/LOG.TXT)" = 2
+          python3 tests/checklog.py aout/LOG.TXT aout > alog.txt || { cat alog.txt; exit 1; }
       - name: "a model's write: made where it was lent, and nobody asked"
         # docs/agent-write.md, docs/independent.md: tests/model.py follows a plan of calls. Under an agent's key granted
         # the directory the write is made at once, is a line of the record, leaves a version and is undone; a file the

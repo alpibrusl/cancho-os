@@ -1,0 +1,262 @@
+edition 14;
+
+module armline;
+
+import base;
+import safety;
+import table;
+
+// `arm`: a name the kernel answers itself (docs/demo-arm.md, section 11). A program lent the arm dials it, sends
+// `pose` or `move a1 a2 a3 a4 a5` (whole degrees), and receives one answer. A move is `arm step`: read the arm, ask
+// the safety core, write what it approved, cycle after cycle (`arm.step_core`). Nothing here builds a packet.
+// This is the handle's side, which `ksys` reads; what moves the arm is `armserve`, so that a program's calls do not
+// bring the arm's driver with them.
+//
+// The handle (kind 12) holds, in its six words: the kind; 0 nothing asked, 1 asked and not yet done, 2 done and not yet
+// read; 1 a pose was asked, 2 a move; the five angles (11 bits each, 1,024 added); what happened; and its numbers.
+
+pub fn kind() -> [] int {
+    return 12;
+}
+
+// What an entry waits for while its request is done (`table.waits_of`): the shell's loop does it.
+pub fn waits() -> [] int {
+    return 6;
+}
+
+// What `receive` answers while the request is not done yet: the call waits.
+pub fn not_yet() -> [] int {
+    return 0 - 1000000;
+}
+
+pub fn named[&n](host: &n [byte]) -> [] bool {
+    return len(host) == 3 && int_of(host[0]) == 'a' && int_of(host[1]) == 'r' && int_of(host[2]) == 'm';
+}
+
+// Is the program inside lent the arm? Only a model's loop (program 9), only on a line typed at the console (the arm is
+// the console's: docs/principals.md, section 1), and only when that line begins `agent --arm `.
+fn lent[&s](k: &!s [int]) -> [] bool {
+    if k[table.running_at()] <= 0 {
+        return false;
+    }
+    let e = table.entry_at(k[table.running_at()] - 1);
+    if k[e + 2] != 9 || k[table.line_of(e)] != 1 || k[e + 15] < 12 {
+        return false;
+    }
+    let word = "agent --arm ";
+    var i = 0;
+    while i < 12 {
+        if k[e + 16 + i] != int_of(word[i]) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// `tcp_connect(out, "arm", port)`: a handle, or minus why: 13 the run was not lent the arm, 24 it already holds one.
+pub fn dial[&s, &hd](k: &!s [int], h: &!hd [int]) -> [] int {
+    if !lent(k) {
+        return 0 - 13;
+    }
+    var i = 0;
+    while i < table.handles() {
+        if h[i * 6] == kind() {
+            return 0 - 24;
+        }
+        i = i + 1;
+    }
+    return table.fresh(h, kind(), 0, 0);
+}
+
+fn is[&a](data: &a [byte], text: &static [byte]) -> [] bool {
+    if len(data) != len(text) {
+        return false;
+    }
+    var i = 0;
+    while i < len(data) {
+        if int_of(data[i]) != int_of(text[i]) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// `conn_write`: the request, whole, or minus why: 16 one is not done yet, 22 it is not `pose` or `move` and five whole
+// degrees each within a turn.
+pub fn send[&hd, &b](h: &!hd [int], p: int, data: &b [byte]) -> [] int {
+    if h[p + 1] == 1 {
+        return 0 - 16;
+    }
+    var n = len(data);
+    while n > 0 && (int_of(data[n - 1]) == 10 || int_of(data[n - 1]) == 13) {
+        n = n - 1;
+    }
+    if is(data[0..n], "pose") {
+        h[p + 2] = 1;
+        h[p + 1] = 1;
+        return len(data);
+    }
+    if n < 6 || !is(data[0..5], "move ") {
+        return 0 - 22;
+    }
+    var packed = 0;
+    region r {
+        let wanted = alloc_slice[r](5, 0);
+        if numbers(data, 5, n, wanted) != 5 {
+            return 0 - 22;
+        }
+        var j = 0;
+        while j < 5 {
+            if wanted[j] < 0 - 360 || wanted[j] > 360 {
+                return 0 - 22;
+            }
+            packed = packed | (wanted[j] + 1024) << j * 11;
+            j = j + 1;
+        }
+    }
+    h[p + 3] = packed;
+    h[p + 2] = 2;
+    h[p + 1] = 1;
+    return len(data);
+}
+
+pub fn angle(packed: int, j: int) -> [] int {
+    return (packed >> j * 11 & 2047) - 1024;
+}
+
+// `conn_read`: the answer, once; 0 when nothing was asked; `not_yet` while it is being done.
+pub fn receive[&hd, &b](h: &!hd [int], p: int, into: &!b [byte]) -> [] int {
+    if h[p + 1] == 1 {
+        return not_yet();
+    }
+    if h[p + 1] != 2 {
+        return 0;
+    }
+    h[p + 1] = 0;
+    return said(h[p + 4], h[p + 5], h[p + 3], into, 0);
+}
+
+pub fn put[&o](out: &!o [byte], at: int, text: &static [byte]) -> [] int {
+    var i = 0;
+    while i < len(text) && at + i < len(out) {
+        out[at + i] = text[i];
+        i = i + 1;
+    }
+    return at + i;
+}
+
+pub fn put_num[&o](out: &!o [byte], at: int, v: int) -> [] int {
+    var a = at;
+    var x = v;
+    if x < 0 {
+        a = put(out, a, "-");
+        x = 0 - x;
+    }
+    var digits = 1;
+    while digits * 10 <= x {
+        digits = digits * 10;
+    }
+    while digits > 0 && a < len(out) {
+        out[a] = byte_of(48 + x / digits % 10);
+        a = a + 1;
+        digits = digits / 10;
+    }
+    return a;
+}
+
+// What happened, written into `out` from `from` (where it ends), as the program reads it and as the console shows it:
+// `outcome` 1 to 6 as `arm.step_core` says, 8 a pose was read; `detail` the core's rule + 256 * (joint + 1) +
+// 65,536 * cycles, or for a pose the five angles in tenths of a degree (12 bits each, 2,048 added); `failed` the bus's
+// error.
+pub fn said[&o](outcome: int, detail: int, failed: int, out: &!o [byte], from: int) -> [] int {
+    var at = from;
+    let joint = detail / 256 % 256 - 1;
+    if outcome == 8 {
+        at = put(out, at, "pose");
+        var j = 0;
+        while j < 5 {
+            var t = (detail >> j * 12 & 4095) - 2048;
+            at = put(out, at, " ");
+            if t < 0 {
+                at = put(out, at, "-");
+                t = 0 - t;
+            }
+            at = put_num(out, at, t / 10);
+            at = put(out, at, ".");
+            at = put_num(out, at, t % 10);
+            j = j + 1;
+        }
+        return put(out, at, "\n");
+    }
+    if outcome == 1 {
+        at = put(out, at, "there");
+    } else if outcome == 2 {
+        at = put(out, at, "stopped part of the way: the request was 300 ms old; the same move again goes on");
+    } else if outcome == 3 {
+        at = put(out, at, "refused: ");
+        at = put(out, at, safety.rule_name(detail % 256));
+        if joint >= 0 {
+            at = put(out, at, " (joint ");
+            at = put_num(out, at, joint + 1);
+            at = put(out, at, ")");
+        }
+    } else if outcome == 6 {
+        at = put(out, at, "not there: the goals were written, and 2 s later joint ");
+        at = put_num(out, at, joint + 1);
+        at = put(out, at, " was more than 1.5 degrees from its goal");
+    } else if outcome == 4 {
+        at = put(out, at, "joint ");
+        at = put_num(out, at, joint + 1);
+        at = put(out, at, ": its servo did not answer (bus error ");
+        at = put_num(out, at, failed);
+        at = put(out, at, ")");
+    } else {
+        at = put(out, at, "not through another machine: a servo is written to down the board's own port or adapter");
+    }
+    if outcome != 5 {
+        at = put(out, at, "; cycles in which goals were written: ");
+        at = put_num(out, at, detail / 65536);
+    }
+    return put(out, at, "\n");
+}
+
+// Up to `len(out)` whole numbers, each possibly negative, from `line[from..n]`, separated
+// by spaces. How many were read; -1 for anything that is not one.
+pub fn numbers[&r, &o](line: &r [byte], from: int, n: int, out: &!o [int]) -> [] int {
+    var i = from;
+    var count = 0;
+    var bad = false;
+    while i < n && !bad {
+        if int_of(line[i]) == 32 {
+            i = i + 1;
+        } else {
+            var negative = false;
+            if int_of(line[i]) == 45 {
+                negative = true;
+                i = i + 1;
+            }
+            var digits = 0;
+            var v = 0;
+            while i < n && int_of(line[i]) >= 48 && int_of(line[i]) <= 57 && digits < 6 {
+                v = v * 10 + int_of(line[i]) - 48;
+                digits = digits + 1;
+                i = i + 1;
+            }
+            if digits == 0 || count >= len(out) || i < n && int_of(line[i]) != 32 {
+                bad = true;
+            } else {
+                if negative {
+                    v = 0 - v;
+                }
+                out[count] = v;
+                count = count + 1;
+            }
+        }
+    }
+    if bad {
+        return -1;
+    }
+    return count;
+}

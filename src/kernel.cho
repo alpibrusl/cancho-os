@@ -7,6 +7,7 @@ import safety;
 import inet;
 import approved;
 import arm;
+import armserve;
 import answers;
 import asks;
 import runs;
@@ -510,7 +511,7 @@ fn run[&mwl, &mxh, &f, &mc, &mu, &mt, &mx, &mz, &s, &r, &nv, &nd, &nn, &na, &nb,
         }
         base.puts(con, k, "\r\n(* changes a file: not for a key that may only read)\r\n");
     } else if same(line, n, "about") {
-        base.puts(con, k, "cancho-os 0.0.111: a kernel written in cancho (");
+        base.puts(con, k, "cancho-os 0.0.112: a kernel written in cancho (");
         if k[1] >= 3 {
             base.puts(con, k, "Raspberry Pi ");
             base.put_dec(con, k, k[1]);
@@ -1239,6 +1240,8 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                 restart(pm, k);
                 base.puts(con, k, "\r\nthe board did not restart\r\n> ");
             } else if c == -8 {
+                // what a model asked of the arm is done first, here, where the servo bus is (docs/demo-arm.md, 11)
+                armserve.serve(cpu, con, bus, wl, xh, k, vio, dma, ns, frame, reply, wire, tcp, bufs, inbox);
                 if run.go_on(con, vio, dma, stage, pm, cpu, k, cmd, hd, io, args, fs, heap, clk, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, up, progs) == 3 {
                     // a line's program that may have changed files has ended
                     load_keys(vio, dma, k, sx);
@@ -1289,7 +1292,15 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                 } else if answers.gate(con, vio, dma, stage, pm, cpu, k, cmd, hd, io, args, fs, heap, k[31], clk, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, up, progs) != 0 {
                     load_keys(vio, dma, k, sx);
                 } else if k[4153] == 1 && k[4179] == 3 && !(run.agent_runs(cmd, k[31]) || same(cmd, k[31], "help") || same(cmd, k[31], "about") || run.table_line(cmd, k[31], true) || runs.mine(cmd, k[31]) || keys.may_put(k[4280..4280 + keys.grant_room()], cmd, k[31]) || keys.may_approve(k[4280..4280 + keys.grant_room()], cmd, k[31])) {
-                    base.puts(con, k, "this key is an agent's: it runs the tools (hash, peek, seek, list, write, replace, move), `put`, and `approve` if it is lent the yes, on what it is granted\r\n");
+                    let ak = keys.approve_kind(cmd, k[31]);
+                    if ak == 2 {
+                        // docs/lending.md, section 12: a yes in APPROVED.TXT does not say whose it was
+                        base.puts(con, k, "an agent does not take a yes back: a yes does not say who gave it, so a key that could take back its own could take back an owner's too. `approve --no` is an owner's or the console's\r\n");
+                    } else if ak == 1 {
+                        base.puts(con, k, "this key is not lent the yes: an agent says yes to a program only if its line in KEYS.TXT has `answer:approve:`\r\n");
+                    } else {
+                        base.puts(con, k, "this key is an agent's: it runs the tools (hash, peek, seek, list, write, replace, move), `put`, and `approve` if it is lent the yes, on what it is granted\r\n");
+                    }
                     k[4279] = 126;
                 } else if k[4153] == 1 && k[4179] == 1 && !(run.reading(cmd, k[31]) || run.table_line(cmd, k[31], false)) {
                     base.puts(con, k, "this key may only read: that needs an owner's key\r\n");
