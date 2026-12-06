@@ -1,0 +1,273 @@
+edition 14;
+
+module seen;
+
+// seen.cho -- a motion seen by the gripper's camera (docs/seen.md, section 4). Pure: no camera, no servo, no clock.
+// A look is a picture reduced to 192 numbers, the mean brightness of 16 x 12 cells of 20 x 20 pixels; this file makes
+// them from a YUY2 picture, measures how far two looks differ, and says what the camera saw against what the step said.
+// No bytes and no numbers make it trap.
+
+// The picture: YUY2 at 320 x 240, two bytes a pixel, the brightness in the first of each two.
+pub fn width() -> [] int {
+    return 320;
+}
+
+pub fn height() -> [] int {
+    return 240;
+}
+
+pub fn picture_bytes() -> [] int {
+    return 153600;
+}
+
+// A cell's side in pixels, and how many cells across and down.
+fn side() -> [] int {
+    return 20;
+}
+
+pub fn across() -> [] int {
+    return 16;
+}
+
+pub fn down() -> [] int {
+    return 12;
+}
+
+pub fn cells() -> [] int {
+    return 192;
+}
+
+// The numbers of section 4, measured on the board before they are believed (docs/seen.md, section 6 step 2).
+fn noise_times() -> [] int {
+    return 3;
+}
+
+fn noise_plus() -> [] int {
+    return 4;
+}
+
+fn dark_below() -> [] int {
+    return 16;
+}
+
+fn moved_from() -> [] int {
+    return 48;
+}
+
+fn still_to() -> [] int {
+    return 4;
+}
+
+// `pic[0..n]`, a YUY2 picture, as 192 cells into `out`, row by row: each the mean of its 400 brightness bytes, 0 to 255.
+// 192; -1 if `n` is not a whole picture or `pic` is shorter than `n`; -2 if `out` has no room for 192.
+pub fn look[&p, &c](pic: &p [byte], n: int, out: &!c [int]) -> [] int {
+    if n != picture_bytes() || len(pic) < n {
+        return 0 - 1;
+    }
+    if len(out) < cells() {
+        return 0 - 2;
+    }
+    var i = 0;
+    while i < cells() {
+        out[i] = 0;
+        i = i + 1;
+    }
+    var y = 0;
+    while y < height() {
+        let row = y / side() * across();
+        let at = y * width() * 2;
+        var x = 0;
+        while x < width() {
+            let c = row + x / side();
+            out[c] = out[c] + int_of(pic[at + x * 2]);
+            x = x + 1;
+        }
+        y = y + 1;
+    }
+    i = 0;
+    while i < cells() {
+        out[i] = out[i] / (side() * side());
+        i = i + 1;
+    }
+    return cells();
+}
+
+fn gap(a: int, b: int) -> [] int {
+    if a > b {
+        return a - b;
+    }
+    return b - a;
+}
+
+// Two looks with nothing moving: the most any cell differs between them. -1 if either has fewer than 192 cells.
+pub fn noise[&a, &b](s1: &a [int], s2: &b [int]) -> [] int {
+    if len(s1) < cells() || len(s2) < cells() {
+        return 0 - 1;
+    }
+    var most = 0;
+    var i = 0;
+    while i < cells() {
+        let g = gap(s1[i], s2[i]);
+        if g > most {
+            most = g;
+        }
+        i = i + 1;
+    }
+    return most;
+}
+
+// How many cells differ between `before` and `after` by more than `noise_times() * noise + noise_plus()`. -1 if either
+// has fewer than 192 cells or `noise` is below 0.
+pub fn changed[&a, &b](before: &a [int], after: &b [int], noise: int) -> [] int {
+    if len(before) < cells() || len(after) < cells() || noise < 0 {
+        return 0 - 1;
+    }
+    let over = noise_times() * noise + noise_plus();
+    var n = 0;
+    var i = 0;
+    while i < cells() {
+        if gap(before[i], after[i]) > over {
+            n = n + 1;
+        }
+        i = i + 1;
+    }
+    return n;
+}
+
+// The mean of a look's cells. -1 if it has fewer than 192.
+pub fn mean[&a](l: &a [int]) -> [] int {
+    if len(l) < cells() {
+        return 0 - 1;
+    }
+    var s = 0;
+    var i = 0;
+    while i < cells() {
+        s = s + l[i];
+        i = i + 1;
+    }
+    return s / cells();
+}
+
+// What the camera says.
+pub fn too_dark() -> [] int {
+    return 0;
+}
+
+pub fn moved() -> [] int {
+    return 1;
+}
+
+pub fn still() -> [] int {
+    return 2;
+}
+
+pub fn unclear() -> [] int {
+    return 3;
+}
+
+// The camera's verdict on a step from `before` to `after`, given the noise of two still looks. A dark `before` (or a
+// look that is not 192 cells, or a noise below 0) is `too_dark` or `unclear`: never `moved` or `still` on bad numbers.
+pub fn verdict[&a, &b](before: &a [int], after: &b [int], noise: int) -> [] int {
+    let m = mean(before);
+    if m < 0 || noise < 0 || len(after) < cells() {
+        return unclear();
+    }
+    if m < dark_below() {
+        return too_dark();
+    }
+    let n = changed(before, after, noise);
+    if n >= moved_from() {
+        return moved();
+    }
+    if n <= still_to() {
+        return still();
+    }
+    return unclear();
+}
+
+// What `arm seen` prints: the camera's verdict against the step. `wrote`: goals were written in some cycle; `asked`:
+// some joint was asked to turn at least 3 degrees; `there`: the step said "there".
+pub fn cannot_tell() -> [] int {
+    return 0;
+}
+
+pub fn moved_as_said() -> [] int {
+    return 1;
+}
+
+pub fn not_moved() -> [] int {
+    return 2;
+}
+
+pub fn still_as_said() -> [] int {
+    return 3;
+}
+
+pub fn moved_unasked() -> [] int {
+    return 4;
+}
+
+pub fn moved_unwritten() -> [] int {
+    return 5;
+}
+
+pub fn moved_only() -> [] int {
+    return 6;
+}
+
+pub fn still_only() -> [] int {
+    return 7;
+}
+
+pub fn against(wrote: bool, asked: bool, there: bool, v: int) -> [] int {
+    if v != moved() && v != still() {
+        return cannot_tell();
+    }
+    if !wrote {
+        if v == moved() {
+            return moved_unwritten();
+        }
+        return still_as_said();
+    }
+    if !asked {
+        if v == moved() {
+            return moved_unasked();
+        }
+        return still_as_said();
+    }
+    if !there {
+        if v == moved() {
+            return moved_only();
+        }
+        return still_only();
+    }
+    if v == moved() {
+        return moved_as_said();
+    }
+    return not_moved();
+}
+
+pub fn said_name(s: int) -> [] &static [byte] {
+    if s == moved_as_said() {
+        return "moved, as said";
+    }
+    if s == not_moved() {
+        return "NOT moved, though the servos say there";
+    }
+    if s == still_as_said() {
+        return "still, as said";
+    }
+    if s == moved_unasked() {
+        return "moved, though nothing was asked to";
+    }
+    if s == moved_unwritten() {
+        return "moved, though nothing was written";
+    }
+    if s == moved_only() {
+        return "moved";
+    }
+    if s == still_only() {
+        return "still";
+    }
+    return "cannot tell";
+}
