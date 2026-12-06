@@ -1,6 +1,6 @@
 # Isochronous IN on xHCI: the camera's stream (#195)
 
-> **Status: design, nothing built** (2026-12-06). Epic #194: the robot's USB camera takes a picture on cancho-os.
+> **Status: design accepted, nothing built** (2026-12-06; the owner accepted D1 to D4 as recommended). Epic #194: the robot's USB camera takes a picture on cancho-os.
 > This is the part between a camera that is configured (#197) and the pure modules Forge already built
 > (`uvc_pay`, which starts "where a completion has been read into bytes, a length and a status"). It ends in a
 > **cut table** (section 9): each item is host-pure (built and tested without a board, by Forge), machine (needs
@@ -288,6 +288,9 @@ and tested against `tests/usb/oracle.py`), H3 and H4 in a new `src/xhci_iso.cho`
 implementation (the judge's), never from the code's output.
 
 ## 10. Decisions (the owner's)
+
+On 2026-12-06 the owner accepted all four as recommended: D1 (a), D2 alternate 2 with MJPEG 320 x 240 at 5 a
+second, D3 SIA, D4 an event every TD. A change to any of them is the owner's to make.
 
 - **D1, memory.** (a) The region grows again, 256 KB to 512 KB (`__xhci`; heap start moves, as at 0.0.96): 1 page
   ring, 16 pages buffers (64 TDs of 1 KB, or 16 of 4 KB). (b) A separate region for streams only, uncached like
