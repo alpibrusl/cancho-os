@@ -91,7 +91,7 @@ args clock conn_accept conn_read conn_write dir_read err_write file_read file_wr
 
 Two bounded labels (the kernel holds four). Getting there needs the engine's capabilities narrowed before the engine is
 given them: `narrow(fs, "DB")` and `narrow(net, "5432")` (cancho `docs/net-bounds.md`: a program that only listens may
-narrow its one `Net`). Two ways, the owner's choice:
+narrow its one `Net`). Two ways; the owner chose A (2026-12-06, cancho-db#155):
 
 - **A (proposed). In cancho-db**: its `main` becomes a thin one that splits the world, narrows, and calls a `pub fn run`
   that takes the narrowed capabilities and the seed. The board's build and cancho-db's own CI then build the same
