@@ -228,6 +228,8 @@ What an agent needs beyond it was asked of the owner, and decided on 2026-12-03:
    shell never shows, copies or changes it and every tool, the agent's `read_file` included, is refused it. Only program
    9 reads it, and sends it only in the request's header, to the one machine the key's `net:` grant names. A model told
    by a file to read the key meets a refusal; `./agentic.sh` is where that is shown.
+   docs/sealed.md (a design, not decided) would have the key sealed on the card and given with `seal`, never `put`:
+   a file that was once plain stays in `OLD`.
 4. **Roots: a small file of the owner's**, the two or three roots the model's machine chains to, not the world's list
    (docs/tls.md, "The owner's decisions", which also has the record carrying the claim).
 5. **A reader's key runs no `fetch https://` and no agent**: a reader's command reaches nowhere (docs/network-out.md).
