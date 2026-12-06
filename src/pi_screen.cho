@@ -3,6 +3,7 @@ edition 14;
 module pi_screen;
 
 import base;
+import hello;
 import paint;
 import term;
 
@@ -295,6 +296,10 @@ fn on[&mc, &mw, &md, &mp, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0
         base.puts(con, k, " characters, colours in order ");
         base.put_dec(con, k, order);
         base.puts(con, k, "\r\n");
+        // the name, so that whoever looks at the board sees what it is (section 12)
+        hello.say(con, k);
+        // and the prompt again: the line that asked for the screen was answered before the screen came on
+        base.puts(con, k, "> ");
     }
     return 0;
 }
