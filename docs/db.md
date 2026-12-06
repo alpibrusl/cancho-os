@@ -1,7 +1,7 @@
 # cancho-db on the board, as a program installed after boot
 
-> **Status: design (2026-12-06), before any code for it.** Nothing here is built. The first sibling to run on cancho-os;
-> the others (cancho-web, cancho-gateway, cancho-hooks) follow the same path and are listed at the end.
+> **Status: slices 1 and 2 shown (2026-12-06, QEMU `virt`, `./listen.sh`); 3 to 6 not begun.** The first sibling to run
+> on cancho-os; the others (cancho-web, cancho-gateway, cancho-hooks) follow the same path and are listed at the end.
 
 ## 1. The answer to "is it in the kernel?"
 
@@ -62,10 +62,10 @@ answered from the RNG200 (docs/random.md), and refused when the generator has no
 
 ### 3b. In this kernel
 
-1. **A program file that listens has never been shown.** `loaded.turn` passes `listener` and the connection calls to
+1. **A program file that listens had never been shown** (now it has: section 6, slice 1). `loaded.turn` passes `listener` and the connection calls to
    `ksys`, as it does for built-in programs, but no test runs a file that listens (`./loaded.sh` and `./approve.sh` have
    none). First step: `LISTEN.ELF`, an echo like `serve`, with the row `net_in "7000"`.
-2. **The row's connection labels.** The engine's row has `poll`, `conn_accept`, `conn_read`, `conn_write`. `manifest.lend`
+2. **The row's connection labels** (done: section 6, slice 2). The engine's row has `poll`, `conn_accept`, `conn_read`, `conn_write`. `manifest.lend`
    knows none of them, so `approve` refuses the row. They say how a connection is used, as `file_read` says how a file is,
    and the place is a `net_in` or `net_out`: they become labels of manner (`manifest.manner`), lent only beside a bounded
    `net_in` or `net_out`.
@@ -128,8 +128,15 @@ A is proposed because a narrowed engine is worth having on every machine, not on
 1. **A program file that listens** (here, no compiler change: `tcp_listen` and the poller are lent already). `LISTEN.ELF`
    with `net_in "7000"`, approved. *Shows:* in QEMU `virt`, twenty `nc` at once each given back its bytes; `end` resets
    them; a file with no `net_in` is answered -13 at `listener`. *Judged by:* Linux's `nc` and TCP, `./approve.sh`.
+   **Shown** (`./listen.sh`, tests/listen.py, CI): twenty connections of the host's TCP at once, each given back its 1 KiB
+   (34 to 441 ms for all twenty, four runs, both backends); `end` closes all twenty; `BARE.ELF`, the same code with no row, is answered
+   -13 and says "not granted". Found: `LISTEN.ELF 7001` never reaches the kernel. The program holds `Ports("7000")`, and
+   the compiler's own bound stops it with a trap before `listener` is asked; nothing answers on 7001.
 2. **The connection labels in the row** (here). *Shows:* `approve` of the engine's narrowed row gives its words; a row
-   with `conn_read` and no `net_in` or `net_out` is refused, and says why.
+   with `conn_read` and no `net_in` or `net_out` is refused, and says why. **Shown** for LISTEN's row (the same four
+   labels the engine's has): `approve` shows "wants: to answer on port 7000", and the yes lends `listen:7000`. The row
+   less its port is refused with "uses connections but names no port it answers on" (`manifest.read`'s -5;
+   tests/manifest_test.cho). The engine's own row waits for slice 4.
 3. **The five calls lent, and randomness** (cancho; then here, the `svc` numbers). *Shows:* the engine built
    `--program` with no error; `RANDOM.ELF` draws twice, differently, and is refused before `net eth` starts the
    generator.
