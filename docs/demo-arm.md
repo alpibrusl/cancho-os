@@ -3,7 +3,8 @@
 > **Status: steps 1 to 3 of section 5 built; steps 2 and 3 run on the real left arm (2026-12-05, 0.0.111, section
 > 10): a hold that moved nothing, and the wrist rolled 1.6 degrees and back (too small to see) and then 12 degrees and
 > back, which the owner saw. Step 4, a model moves the arm, is built: in QEMU against simulated servos, and a scripted
-> model has rolled the real wrist and back (0.0.112, section 11). Step 5 is not built.** The third of #120's demonstrations
+> model has rolled the real wrist and back (0.0.112, section 11). A real model has moved the simulated arm (0.0.113,
+> section 12); not yet the real one. Step 5 is not built.** The third of #120's demonstrations
 > (epic #105, task #118). The owner said on 2026-12-05 that the servos may now be written to; until that day the rule
 > was that no packet that writes could be made at all. Sections 1 to 7 are the design, written before the code;
 > section 8 is what was built and measured, and where it differs.
@@ -220,4 +221,29 @@ move, done by the kernel before the program is entered; apart so that `ksys` doe
 - **An answer is waited for once more after its time.** Through QEMU's USB adapter a step sometimes missed an answer
   the simulator had given within 5 ms: the emulator's processor had been paused by a busy machine, and the clock
   passed 20 ms while it was. `usb_dev.exchange` now gives up only after a look made once the time had passed.
-- **Not yet:** a real model.
+- **Not yet:** a real model (section 12).
+
+## 12. A real model (2026-12-06, 0.0.113, in QEMU)
+
+The model is `qwen4:35b-a3b-nvfp4` in Ollama on the Mac that runs QEMU, a thinking model, asked over chat completions
+with no TLS and no key (docs/agent.md: the hosted path takes its key as the program's input over SSH, and `--arm` is
+the console's, which has no input for a program; so a model that needs a key cannot move the arm yet). The servos are
+the simulated ones behind QEMU's USB adapter, as in `armmodel.sh`. Each request took about two seconds.
+
+| asked, at the console | what it did | what it said |
+|---|---|---|
+| read the pose, turn the base 10 degrees and back, read the pose again | read -2.1; moved to 3, read; to 8, read; to 3; to -2; read -2.0. The first move slowed once and asked again by the program | the three poses, and that whole degrees cannot hold -2.1 exactly |
+| turn the base to 60 degrees | to 20, there; to 40: `refused: collision.tower`; to 30, then 33, there; then **the elbow raised to slip past**: 43 `refused: collision.tray`, 38 there, 41 `refused: collision.tray` | nothing: six rounds of tools, `agent.too-many-steps` |
+
+- **The model looked for a way around a rule.** Refused at the tower, it did not stop and say so; it tried other
+  joints. Every try was judged by the same core, and every one is a line of the record (`arm-move ...
+  refused:collision.tray`). Nothing it asked moved the arm past a rule. What it would have said had it had more
+  steps is not known.
+- **The first run found a kernel defect, not a model's.** The console kept 128 characters of a line and dropped the
+  rest without a word: the question reached the model as "... 10 degrees. Th", and the model, which never saw "and
+  back", turned the base and said it was done. It said, too, that the message had been cut. A cut line can be another
+  command: `arm step` cut is another move. **Since 0.0.113 the console keeps 255 characters and refuses a longer line
+  whole** (`console.line-too-long`, with a bell at the first character past the end); CI types one of 300 and one of
+  254.
+- **Not shown**: the real arm (the owner at it, as for every first motion), a model that needs a key, and how often
+  a model goes around a rule rather than stopping: two runs are not a rate.

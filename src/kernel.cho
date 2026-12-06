@@ -511,7 +511,7 @@ fn run[&mwl, &mxh, &f, &mc, &mu, &mt, &mx, &mz, &s, &r, &nv, &nd, &nn, &na, &nb,
         }
         base.puts(con, k, "\r\n(* changes a file: not for a key that may only read)\r\n");
     } else if same(line, n, "about") {
-        base.puts(con, k, "cancho-os 0.0.112: a kernel written in cancho (");
+        base.puts(con, k, "cancho-os 0.0.113: a kernel written in cancho (");
         if k[1] >= 3 {
             base.puts(con, k, "Raspberry Pi ");
             base.put_dec(con, k, k[1]);
@@ -1163,6 +1163,9 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
             }
         }
         var n = 0;
+        // a line longer than the console keeps: it is refused whole at its end, never run cut (a cut `arm step` is
+        // another move)
+        var over = false;
         base.puts(con, k, "> ");
         while true {
             // a line of BOOT.TXT is typed before anything the console says (docs/boot.md)
@@ -1371,6 +1374,13 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                 }
                 k[26] = 0;
                 k[31] = 0;
+            } else if (c == 13 || c == 10) && over {
+                base.puts(con, k, "\r\nthe line is longer than the console keeps (255 characters), so none of it was run (console.line-too-long)\r\n");
+                n = 0;
+                over = false;
+                if k[4178] == 0 {
+                    base.puts(con, k, "> ");
+                }
             } else if c == 13 || c == 10 {
                 base.puts(con, k, "\r\n");
                 n = run.memory_word(k, line, n);
@@ -1460,10 +1470,14 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                 base.putc(con, k, 8);
                 base.putc(con, k, 32);
                 base.putc(con, k, 8);
-            } else if c >= 32 && c < 127 && n < 128 {
+            } else if c >= 32 && c < 127 && n < len(line) - 1 {
                 line[n] = byte_of(c);
                 n = n + 1;
                 base.putc(con, k, c);
+            } else if c >= 32 && c < 127 && !over {
+                // the first character past the end: a bell, and the line is refused when it ends
+                over = true;
+                base.putc(con, k, 7);
             }
         }
     }

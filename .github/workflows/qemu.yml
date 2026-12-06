@@ -103,6 +103,12 @@ jobs:
           grep -Eq "^[1-9][0-9]* ticks" out.txt
           grep -q "cancho trap" out.txt
           test "$(grep -c "a kernel written in cancho" out.txt)" = 1
+          # a line longer than the console keeps is refused whole, never run cut (0.0.113); one of 254 runs in full
+          ./test.sh "echo $(printf 'x%.0s' $(seq 295))" "echo $(printf 'y%.0s' $(seq 248))Y" 'echo after' > long.txt; cat long.txt
+          grep -q "console.line-too-long" long.txt
+          test "$(grep -c "^xxxx" long.txt)" = 0
+          grep -q "^y\{248\}Y$" long.txt
+          grep -q "^after" long.txt
           # the tick follows the counter (docs/clock.md, "The tick"): with the timer off and its deadline an hour ahead,
           # as the real Pi 4 once had it, the shell still answers and the count goes on, at a hundred a second
           ./test.sh ticks 'timer stop' 'echo a' 'echo b' ticks uptime > tick.txt; cat tick.txt
