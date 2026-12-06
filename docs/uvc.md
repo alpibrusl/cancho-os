@@ -3,7 +3,7 @@
 > **Designed and built 2026-12-06, and run on one Pi 4** (section 8): the descriptors the kernel reads are the Linux
 > capture's byte for byte, and the camera took the probe and the commit. Everything is control transfers, which
 > already worked on the board (docs/usb.md). Isochronous IN, the stream itself, is docs/usb-isoch.md (#195,
-> cancho-os PR 207) and #198.
+> cancho-os PR 207), built in #198 (`usb cam <place> stream`).
 
 The camera is `05a3:9230`, a USB Video Class 1.00 device at high speed. Its descriptors were read on Linux on the
 Pi 5 (cancho-forge PR 172, `spike/feature/webcam/in/camera-descriptors.md`): 18 bytes of device descriptor and a
@@ -17,6 +17,7 @@ bench, one on each Pi.
 |---|---|---|---|
 | `usb cam <place>` | #196 | GET_DESCRIPTOR only | the camera named, the descriptors' length and SHA-256, the streaming interface and its alternates, the formats |
 | `usb cam <place> probe` | #197 | SET_CONFIGURATION, SET_INTERFACE 0, the probe three times, the commit | each step and its answer, the probe's judgement, the alternate the answer needs |
+| `usb cam <place> stream [seconds]` | #198 | the probe's six steps, then SET_INTERFACE 2, the stream for 1 to 30 seconds (1 when none is typed), SET_INTERFACE 0 | the probe's lines, then the stream's counts (docs/usb-isoch.md, "As built") |
 
 `<place>` is written as `usb` prints it (`1.1.3`). The two words fit docs/usb-isoch.md's M8, `usb cam <place>
 [alternate]`, which #199 turns into the picture: there a number after the place, here the word `probe`.

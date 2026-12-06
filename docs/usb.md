@@ -12,7 +12,7 @@
 > "An arm brings its own ranges" at the end). No key is decoded (PR 170). Nothing that moves a servo exists here.
 > **The camera before its stream** (descriptors, configuration, probe and commit, by control transfers) is
 > [`uvc.md`](uvc.md) (#196, #197).
-> **Isochronous IN (the camera) is designed, not built**: [`usb-isoch.md`](usb-isoch.md) (#195).
+> **Isochronous IN (the camera's stream) is built and ran on one Pi 4** (#198): [`usb-isoch.md`](usb-isoch.md), "As built".
 > Every fact here says where it came
 > from: **measured** (a run of QEMU 8.2.2 in this session), **read** (a file of QEMU 8.2.2's source, or a
 > file of this repository), or **from memory** (not yet checked against a document). The owner's decisions

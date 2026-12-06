@@ -1,0 +1,400 @@
+edition 14;
+
+module uvc_stream;
+
+import base;
+import xhci;
+import xhci_trb;
+import xhci_ctx;
+import xhci_iso;
+import usb;
+import uvc_ctl;
+import uvc_frame;
+
+// uvc_stream.cho -- a camera's isochronous stream on xHCI, counted (docs/usb-isoch.md, M1 to M5; #198). After `uvc`
+// has probed and committed, `run` opens the streaming endpoint (Configure Endpoint, then SET_INTERFACE to the
+// alternate), keeps a ring of one-interval TDs full, reads the events itself for the time it is given, and stops
+// (Stop Endpoint, SET_INTERFACE 0, the endpoint dropped). Every TRB, context and event's meaning is Forge's
+// `xhci_iso` (H1 to H6); every payload's header is `uvc_frame.header`. Nothing of a picture is kept: each payload is
+// copied out only to read its header, and the counts are what is printed.
+//
+// The stream's memory is fixed (D1): the ring at the region's 0x5e000, its buffers from 0x5f000, 64 KB of them. A
+// second `run` uses the same pages again, with a fresh ring (M2: never Set TR Dequeue Pointer).
+//
+// While it runs it is the only reader of the event ring (M3): an event that is not the stream's is counted and
+// dropped. Interrupts stay masked; the loop is the poll, and nothing else of the kernel runs.
+
+fn region_at[&s](k: &!s [int]) -> [] int {
+    return k[14] + 0x1020000;
+}
+
+// where the stream's ring is, and its buffers, from the region's first byte
+fn ring_at(start: int) -> [] int {
+    return start + 0x5e000;
+}
+
+fn buffers_at(start: int) -> [] int {
+    return start + 0x5f000;
+}
+
+// D1: 64 KB of buffers (255 TDs of 256 bytes, 64 of 1 KB, 16 of 4 KB)
+fn room() -> [] int {
+    return 0x10000;
+}
+
+// The counts (`c`), printed at the end:
+//   0 intervals handed up   1 payloads   2 empty   3 missed   4 in error   5 gaps with no Missed Service event
+//   6 ring-empty events     7 the most events taken one after another with none waited for (how far behind)
+//   8 bytes   9 headers that read   10 headers refused   11 pictures ended (EOF)   12 FID changes
+//   13 events not the stream's   14 events H4 refused   15 Missed Service events   16 the last code H4 refused
+//   17 TDs given back out of order   18 microseconds the loop ran   19 the last FID (-1: none yet)
+fn counts() -> [] int {
+    return 20;
+}
+
+fn signed[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], v: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+    if v < 0 {
+        base.puts(con, k, "-");
+        return base.put_dec(con, k, 0 - v);
+    }
+    return base.put_dec(con, k, v);
+}
+
+// One request of `uvc_ctl.setup`'s kind 3 or 4 (SET_INTERFACE), sent with the state in hand: 1 when taken.
+fn set_alt[&f, &mx, &s](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), st: &!s [int], slot: int, vs: int, alt: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
+    var said = 0;
+    region r {
+        let su = alloc_slice[r](8, byte_of(0));
+        var kind = 3;
+        if alt == 0 {
+            kind = 4;
+        }
+        if uvc_ctl.setup(kind, vs, alt, 0, su) == 0 {
+            let value = int_of(su[2]) | (int_of(su[3]) << 8);
+            let index = int_of(su[4]) | (int_of(su[5]) << 8);
+            said = usb.control(cpu, xh, st, slot, int_of(su[0]), int_of(su[1]), value, index, 0);
+        }
+    }
+    return said;
+}
+
+// Configure Endpoint for the stream's endpoint `dci`: `add` 1 adds it with its context (H1) and its ring, 0 drops it
+// alone; `drop` 1 also drops it before it is added (H6). Answers the completion code (1 success, 0 none came).
+fn configure[&f, &mx, &s](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), st: &!s [int], slot: int, dci: int, add: int, drop: int, attributes: int, address: int, packet: int, binterval: int, ring: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
+    var code = 0 - 1;
+    region r {
+        let o = alloc_slice[r](5, 0);
+        let input = st[24];
+        usb.zero(xh, input);
+        var entries = 1;
+        if add == 1 {
+            if xhci_iso.input_flags(o, dci, drop) != 0 {
+                return 0 - 1;
+            }
+            entries = dci;
+        } else {
+            o[0] = 1 << dci;
+            o[1] = 1;
+        }
+        xhci.write32(xh, input, o[0]);
+        xhci.write32(xh, input + 4, o[1]);
+        let ctx = xhci.read32(xh, st[6] + slot * 8);
+        o[0] = xhci_ctx.with_entries(xhci.read32(xh, ctx), entries);
+        o[1] = xhci.read32(xh, ctx + 4);
+        o[2] = xhci.read32(xh, ctx + 8);
+        o[3] = 0;
+        o[4] = 0;
+        usb.context(xh, input + st[5], o);
+        if add == 1 {
+            let speed = (st[320 + slot] >> 16) & 15;
+            let made = xhci_iso.iso_endpoint(o, attributes, address, speed, packet, binterval, ring, 1);
+            if made != 0 {
+                return 0 - 20 + made;
+            }
+            usb.context(xh, input + st[5] * (dci + 1), o);
+        }
+        xhci_trb.configure_endpoint(o, input, slot, st[1]);
+        code = usb.command(cpu, xh, st, o);
+    }
+    return code;
+}
+
+// TD `p` of the ring (the producer's place, q[0]; its cycle q[1]) written to ask `asked` bytes into its buffer; the
+// Link TRB written after the last one, and the cycle turned. `q[2]` is tds, `q[3]` the slot size, `q[4]` the packet.
+fn give[&mx, &q](xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), ring: int, buffers: int, asked: int, q: &!q [int]) -> [mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
+    var made = 0;
+    region r {
+        let o = alloc_slice[r](4, 0);
+        let p = q[0];
+        made = xhci_iso.isoch_trb(o, asked, q[4], xhci_iso.td_buffer(buffers, q[3], p, q[2]), q[1]);
+        if made == 0 {
+            xhci.put_trb(xh, ring + p * 16, o);
+            q[0] = p + 1;
+            if q[0] == q[2] {
+                xhci_trb.link(o, ring, 1, q[1]);
+                xhci.put_trb(xh, ring + q[2] * 16, o);
+                q[0] = 0;
+                q[1] = 1 - q[1];
+            }
+        }
+    }
+    return made;
+}
+
+// A payload of `n` bytes in TD `i`'s buffer: copied out, its header read, counted.
+fn payload[&mx, &c, &b](xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), at: int, n: int, c: &!c [int], src: &!b [byte]) -> [mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
+    var i = 0;
+    while i < n && i < len(src) {
+        let w = xhci.read32(xh, at + i);
+        var j = 0;
+        while j < 4 && i + j < n && i + j < len(src) {
+            src[i + j] = byte_of((w >> (j * 8)) & 255);
+            j = j + 1;
+        }
+        i = i + 4;
+    }
+    region r {
+        let m = alloc_slice[r](3, 0);
+        let h = uvc_frame.header(src, n, m);
+        if h < 0 {
+            c[10] = c[10] + 1;
+        } else {
+            c[9] = c[9] + 1;
+            if m[1] == 1 {
+                c[11] = c[11] + 1;
+            }
+            if c[19] >= 0 && m[0] != c[19] {
+                c[12] = c[12] + 1;
+            }
+            c[19] = m[0];
+        }
+    }
+    return 0;
+}
+
+// The loop (M4): events read for `us` microseconds; each one of the stream's is H4's, its TDs given back at once.
+// `g` is the geometry: 0 tds, 1 slot, 2 packet, 3 asked, 4 the ring, 5 the buffers, 6 the slot of the device, 7 dci.
+fn pump[&f, &mx, &s, &g, &c](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), st: &!s [int], g: &g [int], c: &!c [int], us: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
+    let tds = g[0];
+    let ring = g[4];
+    let slot = g[6];
+    let dci = g[7];
+    let ev = st[6] + 0x2000;
+    let bell = st[7] + st[10] + slot * 4;
+    region r {
+        let q = alloc_slice[r](5, 0);
+        let e = alloc_slice[r](4, 0);
+        let w = alloc_slice[r](6, 0);
+        let src = alloc_slice[r](4096, byte_of(0));
+        // the ring, all but one TD asked (cycle 1). One place is always left free: the producer then writes the Link
+        // TRB (with the next lap's cycle) only after the controller has passed it. With the ring full it was written as
+        // the controller's last TD of a lap completed, before the controller read it: on the board the controller found
+        // the Link TRB not yet its own, and the ring empty, after one lap (docs/usb-isoch.md, "As built")
+        usb.zero(xh, ring);
+        q[0] = 0;
+        q[1] = 1;
+        q[2] = tds;
+        q[3] = g[1];
+        q[4] = g[2];
+        var i = 0;
+        while i < tds - 1 {
+            give(xh, ring, g[5], g[3], q);
+            i = i + 1;
+        }
+        xhci.write32(xh, bell, dci);
+        var expect = 0;
+        var skipping = 0;
+        var burst = 0;
+        var turns = 0;
+        let t = base.now_us(cpu);
+        while base.now_us(cpu) - t < us && turns < 200000000 {
+            turns = turns + 1;
+            if (xhci.read32(xh, ev + st[2] * 16 + 12) & 1) == st[3] {
+                xhci.get_trb(xh, ev + st[2] * 16, e);
+                st[2] = st[2] + 1;
+                if st[2] == 256 {
+                    st[2] = 0;
+                    st[3] = 1 - st[3];
+                }
+                xhci.write32(xh, st[7] + st[9] + 0x38, ((ev + st[2] * 16) & 0xffffffff) | 8);
+                xhci.write32(xh, st[7] + st[9] + 0x3c, 0);
+                burst = burst + 1;
+                if burst > c[7] {
+                    c[7] = burst;
+                }
+                if xhci_trb.trb_type(e) == 32 && xhci_trb.slot_of(e) == slot && xhci_trb.endpoint_of(e) == dci {
+                    let code = xhci_trb.completion_code(e);
+                    let a = xhci_iso.event_intervals(code, xhci_trb.residual(e), xhci_trb.pointer_of(e), ring, tds, expect, g[3], skipping, w);
+                    if a < 0 {
+                        c[14] = c[14] + 1;
+                        c[16] = code;
+                    } else if a == 1 {
+                        c[15] = c[15] + 1;
+                        skipping = 1;
+                    } else if a == 2 {
+                        c[6] = c[6] + 1;
+                        xhci.write32(xh, bell, dci);
+                    } else if a == 0 {
+                        // the TDs before it that gave no event were passed over: each is a missed interval, given back
+                        if w[0] > 0 {
+                            c[3] = c[3] + w[0];
+                            if skipping == 0 {
+                                c[5] = c[5] + 1;
+                            }
+                        }
+                        c[0] = c[0] + 1;
+                        if w[3] == 2 {
+                            c[4] = c[4] + 1;
+                        } else if w[2] == 0 {
+                            c[2] = c[2] + 1;
+                        } else {
+                            c[1] = c[1] + 1;
+                            c[8] = c[8] + w[2];
+                            payload(xh, xhci_iso.td_buffer(g[5], g[1], w[1], tds), w[2], c, src);
+                        }
+                        var j = 0;
+                        while j <= w[0] {
+                            // the producer is one place behind the TD that completed: that place is the free one
+                            var want = expect + j + tds - 1;
+                            while want >= tds {
+                                want = want - tds;
+                            }
+                            if q[0] != want {
+                                c[17] = c[17] + 1;
+                            }
+                            give(xh, ring, g[5], g[3], q);
+                            j = j + 1;
+                        }
+                        xhci.write32(xh, bell, dci);
+                        expect = w[4];
+                        skipping = w[5];
+                    }
+                } else {
+                    c[13] = c[13] + 1;
+                }
+            } else {
+                burst = 0;
+            }
+        }
+        c[18] = base.now_us(cpu) - t;
+    }
+    return 0;
+}
+
+fn say[&mc, &s, &r](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], name: &r [byte], v: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+    base.puts(con, k, name);
+    signed(con, k, v);
+    return base.puts(con, k, "\r\n");
+}
+
+fn report[&mc, &s, &c](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], c: &c [int]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+    say(con, k, "  microseconds: ", c[18]);
+    say(con, k, "  intervals: ", c[0]);
+    say(con, k, "  payloads: ", c[1]);
+    say(con, k, "  bytes: ", c[8]);
+    say(con, k, "  empty: ", c[2]);
+    say(con, k, "  missed: ", c[3]);
+    say(con, k, "  in error: ", c[4]);
+    say(con, k, "  missed service events: ", c[15]);
+    say(con, k, "  gaps with no missed service event: ", c[5]);
+    say(con, k, "  ring-empty events: ", c[6]);
+    say(con, k, "  most events in a row: ", c[7]);
+    say(con, k, "  headers read: ", c[9]);
+    say(con, k, "  headers refused: ", c[10]);
+    say(con, k, "  pictures ended: ", c[11]);
+    say(con, k, "  FID changes: ", c[12]);
+    say(con, k, "  events not the stream's: ", c[13]);
+    say(con, k, "  events not understood: ", c[14]);
+    if c[14] > 0 {
+        say(con, k, "  the last of them, code ", c[16]);
+    }
+    return say(con, k, "  TDs given back out of order: ", c[17]);
+}
+
+// The stream, opened, run for `us` microseconds, counted and stopped. `vs` is the streaming interface, `alt` the
+// alternate, and its endpoint as its descriptor says it: `address`, `attributes`, `packet` (wMaxPacketSize whole, bits
+// 12..11 included), `binterval`. Answers 0 when it ran and stopped, or a refusal (printed).
+pub fn run[&f, &mc, &mx, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), k: &!s [int], slot: int, vs: int, alt: int, address: int, attributes: int, packet: int, binterval: int, us: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
+    let x = (packet & 0x7ff) * (((packet >> 11) & 3) + 1);
+    let slot_size = xhci_iso.slot_size(x);
+    let tds = xhci_iso.tds_in_ring(room(), slot_size);
+    if slot_size < 0 || tds < 0 {
+        base.puts(con, k, "refused: the stream's geometry (xhci_iso.slot_size ");
+        signed(con, k, slot_size);
+        base.puts(con, k, ", tds_in_ring ");
+        signed(con, k, tds);
+        return base.puts(con, k, ")\r\n");
+    }
+    var answer = 0 - 1;
+    region r {
+        let st = alloc_slice[r](1024, 0);
+        if usb.recall(xh, st, region_at(k)) == 0 {
+            base.puts(con, k, "no controller is kept: run usb\r\n");
+            return 0 - 1;
+        }
+        let ring = ring_at(st[6]);
+        let dci = xhci_ctx.index_of(address);
+        let g = alloc_slice[r](8, 0);
+        g[0] = tds;
+        g[1] = slot_size;
+        g[2] = packet & 0x7ff;
+        g[3] = x;
+        g[4] = ring;
+        g[5] = buffers_at(st[6]);
+        g[6] = slot;
+        g[7] = dci;
+        base.puts(con, k, "stream: alternate ");
+        base.put_dec(con, k, alt);
+        base.puts(con, k, ", endpoint ");
+        usb.hex(con, k, address, 2);
+        base.puts(con, k, " (index ");
+        base.put_dec(con, k, dci);
+        base.puts(con, k, "), ");
+        base.put_dec(con, k, x);
+        base.puts(con, k, " bytes an interval, ");
+        base.put_dec(con, k, tds);
+        base.puts(con, k, " TDs of ");
+        base.put_dec(con, k, slot_size);
+        base.puts(con, k, " bytes\r\n");
+        // M2: the controller first, then the device
+        usb.zero(xh, ring);
+        var code = configure(cpu, xh, st, slot, dci, 1, 0, attributes, address, packet, binterval, ring);
+        if code != 1 && code != 8 {
+            // an endpoint left open by a stream that did not stop: dropped and added again
+            say(con, k, "Configure Endpoint answered ", code);
+            code = configure(cpu, xh, st, slot, dci, 1, 1, attributes, address, packet, binterval, ring);
+        }
+        say(con, k, "Configure Endpoint: ", code);
+        if code == 8 {
+            base.puts(con, k, "refused: usb-no-bandwidth (the controller has no room for this alternate; ask a lower one)\r\n");
+            usb.keep(xh, st);
+            return 0 - 8;
+        }
+        if code != 1 {
+            base.puts(con, k, "refused: the controller did not take the endpoint\r\n");
+            usb.keep(xh, st);
+            return 0 - 2;
+        }
+        if set_alt(cpu, xh, st, slot, vs, alt) != 1 {
+            say(con, k, "refused: SET_INTERFACE to the alternate, code ", st[14]);
+            configure(cpu, xh, st, slot, dci, 0, 1, 0, 0, 0, 0, 0);
+            usb.keep(xh, st);
+            return 0 - 3;
+        }
+        let c = alloc_slice[r](counts(), 0);
+        c[19] = 0 - 1;
+        pump(cpu, xh, st, g, c, us);
+        // M5: stopped, its events left to whoever reads next (usb.command drops them in a box), alternate 0, dropped
+        region o {
+            let t = alloc_slice[o](4, 0);
+            xhci_iso.stop_endpoint(t, slot, dci, st[1]);
+            say(con, k, "Stop Endpoint: ", usb.command(cpu, xh, st, t));
+        }
+        say(con, k, "SET_INTERFACE 0: ", set_alt(cpu, xh, st, slot, vs, 0));
+        say(con, k, "endpoint dropped: ", configure(cpu, xh, st, slot, dci, 0, 1, 0, 0, 0, 0, 0));
+        report(con, k, c);
+        usb.keep(xh, st);
+        answer = 0;
+    }
+    return answer;
+}

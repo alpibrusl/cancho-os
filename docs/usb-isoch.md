@@ -1,6 +1,7 @@
 # Isochronous IN on xHCI: the camera's stream (#195)
 
-> **Status: design accepted, nothing built** (2026-12-06; the owner accepted D1 to D4 as recommended). Epic #194: the robot's USB camera takes a picture on cancho-os.
+> **Status: built and run on one Pi 4** (#198, 2026-12-06; the design accepted the same day, D1 to D4 as recommended):
+> section 13. Epic #194: the robot's USB camera takes a picture on cancho-os.
 > This is the part between a camera that is configured (#197) and the pure modules Forge already built
 > (`uvc_pay`, which starts "where a completion has been read into bytes, a length and a status"). It ends in a
 > **cut table** (section 9): each item is host-pure (built and tested without a board, by Forge), machine (needs
@@ -323,6 +324,51 @@ loop's time ends it).
 - A Missed Service event's next event names a TD the table does not expect.
 - The loop falls behind at alternate 2: then D1's ring is too small or the copy too slow, and the design changes
   to fewer events (D4) or a faster copy, not to a bigger alternate.
+
+## 13. As built (#198), and what the board showed
+
+`src/xhci_iso.cho` is Forge's H1 to H6 (cancho-forge PR 173: `slot_size`, `tds_in_ring`, `td_buffer`, `isoch_trb`,
+`iso_endpoint`, `stop_endpoint`, `input_flags`, `event_intervals`) with its tests, unchanged. They went in one module,
+not into `xhci_ctx` and `xhci_trb` as section 9 said: Forge built them so. `src/uvc_stream.cho` is M2 to M5;
+`usb cam <place> stream [seconds]` (`uvc.cho`) probes and commits, then runs it on D2's alternate 2.
+
+What building it decided:
+
+- **D1, (a):** the region is 512 KB (`__xhci`, `board/link.ld` and both `.layout` files; the bound `xh` holds and
+  `docs/authority.txt` say `0x1020000..0x10a0000`). Devices' pages run to the region's `0x5e000` (56 pages, 24 before);
+  the stream's ring is at `0x5e000` and its buffers from `0x5f000`, 64 KB of them, the same pages every run; the kept
+  state moved to the last two pages, `0x7e000`.
+- **One TD place is always free.** The first board run filled the ring: 255 TDs came back, one Ring Overrun event
+  followed and nothing more. When TD 254's event came the loop gave it back and wrote the Link TRB with the next lap's
+  cycle at once, before the controller had read that Link TRB for the lap it was finishing; the controller then found
+  the Link TRB not its own and the ring empty. With 254 TDs asked of 255 places the Link TRB is written only after the
+  controller has passed it.
+- M3 as designed: the loop reads the event ring itself; nothing else waits while it runs. Stopping is Stop Endpoint,
+  SET_INTERFACE 0, and a Configure Endpoint that drops endpoint 3 (drop flag only), so the next run adds it to a slot
+  where it is not open. If the add is refused (an endpoint left open by a run that did not stop), it is tried once
+  more with the drop flag too.
+- Each payload is copied out of its buffer only to read its header (`uvc_frame.header`): nothing of a picture is kept.
+
+**What the board showed** (the Pi 4, 2026-12-06, one session, the kernel run from memory over the serial line, the
+camera `05a3:9230` at 1.1.3 behind the owner's hub; MJPEG 320 x 240 at 5 a second; alternate 2, 255 TDs of 256 bytes):
+
+| run | intervals | payloads | bytes | missed | in error | ring empty | headers refused | pictures ended (EOF) | FID changes |
+|---|---|---|---|---|---|---|---|---|---|
+| 2 s | 15,989 | 15,989 | 202,252 | 0 | 0 | 0 | 0 | 4 | 5 |
+| 10 s | 79,985 | 79,985 | 1,067,500 | 0 | 0 | 0 | 0 | 45 | 46 |
+| 1 s, straight after, no reset | 7,996 | 7,996 | 95,952 | 0 | 0 | 0 | 0 | 0 | 0 |
+
+- Configure Endpoint answered 1 for alternate 2 (section 8's first point, for alternate 2; alternates 1 and 3 were not
+  tried). Stop Endpoint, SET_INTERFACE 0 and the drop answered 1 each time, and a second stream opened with no reset.
+- An event a microframe: 7,994 to 7,999 intervals a second against 8,000. "Most events in a row" was 1 in every run:
+  each event was handled before the next one came, so the loop is never behind at alternate 2.
+- Every payload had a header that reads; no empty intervals (the camera sends a 12-byte header when it has no data).
+  For about the first second it sends headers only (95,952 = 7,996 x 12); then pictures, about 4.5 a second over 10 s.
+- The servo adapters at 1.1.2 and 1.1.4 answered `usb ping` after it; `mem` shows the region at 512 KB.
+
+**Not shown yet:** a Missed Service event and the gap after it (section 8's run that waits 20 ms on purpose was not
+built); alternates other than 2; a picture assembled (#199). QEMU has no isochronous device, so CI checks the
+command's refusals and `xhci_iso`'s tests; the stream itself is the board's alone.
 
 ## What was read for this document
 
