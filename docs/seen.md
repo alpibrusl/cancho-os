@@ -19,8 +19,8 @@ Only the left arm is written (adapter 1.1.2, docs/demo-arm.md), so only the left
 
 Where they are on the Pi 4's USB (read with `usb` at the console, 2026-12-06): the left gripper's camera at
 **1.1.3**, found by unplugging it and reading `usb` again (it is also the camera of docs/uvc.md sections 8 and 9). The
-other two are at 1.1.1 (beside the servo adapters, on the same inner hub) and 1.3 (on the outer hub); which of them
-is the right gripper's and which the tower's is not yet known. A place is the socket, not the camera: moving a cable
+right gripper's is at **1.1.1**, beside the servo adapters on the same inner hub, and the tower's at **1.3**, on the
+outer hub (the owner's word). A place is the socket, not the camera: moving a cable
 moves it, so `arm camera` takes the place each session rather than keeping it.
 
 ## 2. What a person types
