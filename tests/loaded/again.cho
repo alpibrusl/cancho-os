@@ -1,0 +1,242 @@
+edition 14;
+
+// again.cho -- LISTEN's echo in the shape cancho-db's engine has (docs/db.md, 3b item 5): its listener and each connection
+// are made not to wait (operation 36), it takes connections until it is told "not yet" and reads each until it is told
+// "not yet", as the engine's `accept_all` does, and says the other end of each (operation 35). A kernel that made it wait
+// instead would stop it at its second `tcp_accept`, and its first client would never be answered.
+
+import std.addr;
+import std.conns;
+
+fn main(world: World) -> [] int {
+    let Split { io, ffi, fs, heap, args, out, ports, clock, signals, exec, tty, camera, mic, speaker, mmio, cpu } = split(world);
+    release(signals);
+    release(ffi);
+    release(fs);
+    release(out);
+    release(clock);
+    release(exec);
+    release(tty);
+    release(camera);
+    release(mic);
+    release(speaker);
+    release(mmio);
+    release(cpu);
+    let inbound = narrow(ports, "7000");
+    var status = 1;
+    var o = io;
+    var h = heap;
+    borrow mut o as &!ow in {
+        borrow mut h as &!hw in {
+            borrow args as &g in {
+                borrow inbound as &p in {
+                    status = serve(hw, ow, g, p);
+                }
+            }
+        }
+        flush_out(ow);
+    }
+    release(o);
+    release(h);
+    release(args);
+    release(inbound);
+    return status;
+}
+
+fn port_of[&g](args: &g Args) -> [args] int {
+    if arg_count(args) != 2 {
+        return 0 - 1;
+    }
+    let word = arg(args, 1);
+    var port = 0;
+    var i = 0;
+    while i < len(word) {
+        let c = int_of(word[i]);
+        if c < 48 || c > 57 || port > 6553 {
+            return 0 - 1;
+        }
+        port = port * 10 + c - 48;
+        i = i + 1;
+    }
+    if port < 1 || port > 65535 {
+        return 0 - 1;
+    }
+    return port;
+}
+
+fn serve[&h, &i, &g, &p](heap: &!h Heap, io: &!i Io, args: &g Args, ports: &p Ports("7000")) -> [heap, io_write, args, net_in("7000"), conn_accept, conn_read, conn_write, poll] int {
+    let port = port_of(args);
+    if port < 0 {
+        write_bytes(io, "AGAIN.ELF <port>\n");
+        return 2;
+    }
+    match tcp_listen(ports, port, 32, 0) {
+        Listening::Failed(e) => {
+            write_bytes(io, "again: not listening: ");
+            if e == 13 {
+                write_bytes(io, "not granted (net.not-granted)\n");
+            } else {
+                write_bytes(io, "it failed\n");
+            }
+            return 1;
+        }
+        Listening::Ok(l) => {
+            var listener = l;
+            var status = 0;
+            borrow mut listener as &!lh in {
+                if listener_nonblocking(lh) != 0 {
+                    write_bytes(io, "again: the listener waits\n");
+                }
+            }
+            match poller_new() {
+                Polling::Failed(e) => {
+                    write_bytes(io, "again: no poller\n");
+                    status = 1;
+                }
+                Polling::Ok(pp) => {
+                    var poll = pp;
+                    var table = conns.empty(heap, 24);
+                    borrow mut poll as &!pw in {
+                        borrow mut listener as &!lh in {
+                            poller_add_listener(pw, lh, 0);
+                        }
+                    }
+                    write_bytes(io, "listening\n");
+                    flush_out(io);
+                    region a {
+                        let events = alloc_slice[a](64, 0);
+                        let buf = alloc_slice[a](1024, byte_of(0));
+                        var going = true;
+                        while going {
+                            borrow mut poll as &!pw in {
+                                let ready = poller_wait(pw, events, 0 - 1);
+                                if ready < 0 {
+                                    going = false;
+                                    status = 0 - ready;
+                                }
+                                var j = 0;
+                                while j < ready {
+                                    let token = events[2 * j];
+                                    if token == 0 {
+                                        var taking = true;
+                                        while taking {
+                                            borrow mut listener as &!lh in {
+                                                match tcp_accept(lh) {
+                                                    Accepted::Ok(c) => {
+                                                        let (grown, slot) = conns.put(heap, table, c);
+                                                        table = grown;
+                                                        if slot >= 0 {
+                                                            borrow mut table as &!tw in {
+                                                                if conns.nonblocking(tw, slot) != 0 {
+                                                                    write_bytes(io, "again: a connection waits\n");
+                                                                }
+                                                                said_peer(io, tw, slot);
+                                                                if conns.watch(tw, pw, slot, slot + 1, 1) != 0 {
+                                                                    conns.close(tw, slot);
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                    Accepted::Again => {
+                                                        taking = false;
+                                                    }
+                                                    Accepted::Failed(e) => {
+                                                        taking = false;
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        borrow mut table as &!tw in {
+                                            echo(tw, token - 1, buf);
+                                        }
+                                    }
+                                    j = j + 1;
+                                }
+                            }
+                        }
+                    }
+                    conns.drop(heap, table);
+                    poller_close(poll);
+                }
+            }
+            listener_close(listener);
+            return status;
+        }
+    }
+}
+
+// What has come on the connection in `slot` is sent back on it, all of it, until it is told "not yet" (the engine reads
+// so); at its end, or if it fails, it is closed.
+fn echo[&t, &b](table: &!t conns.Table, slot: int, buf: &!b [byte]) -> [conn_read, conn_write] int {
+    while true {
+        match conns.read(table, slot, buf) {
+            Received::Data(n) => {
+                var off = 0;
+                while off < n {
+                    match conns.write(table, slot, buf[off..n]) {
+                        Sent::Wrote(w) => {
+                            off = off + w;
+                        }
+                        Sent::Again => {
+                        }
+                        Sent::Failed(e) => {
+                            conns.close(table, slot);
+                            return 1;
+                        }
+                    }
+                }
+            }
+            Received::End => {
+                conns.close(table, slot);
+                return 1;
+            }
+            Received::Again => {
+                return 0;
+            }
+            Received::Failed(e) => {
+                conns.close(table, slot);
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+// `peer a.b.c.d:port`, or `peer unknown <why>`.
+fn said_peer[&i, &t](io: &!i Io, table: &!t conns.Table, slot: int) -> [io_write] int {
+    match conns.peer(table, slot) {
+        conns.Peered::Known(p) => {
+            region r {
+                let text = alloc_slice[r](64, byte_of(0));
+                let n = addr.text(p, text);
+                write_bytes(io, "peer ");
+                if n > 0 {
+                    write_bytes(io, text[0..n]);
+                }
+                write_bytes(io, ":");
+                var digits = alloc_slice[r](8, byte_of(0));
+                var port = p.port;
+                var d = 0;
+                if port == 0 {
+                    digits[0] = byte_of(48);
+                    d = 1;
+                }
+                while port > 0 && d < 8 {
+                    digits[d] = byte_of(48 + port % 10);
+                    port = port / 10;
+                    d = d + 1;
+                }
+                while d > 0 {
+                    d = d - 1;
+                    write_bytes(io, digits[d..d + 1]);
+                }
+                write_bytes(io, "\n");
+            }
+        }
+        conns.Peered::Unavailable(e) => {
+            write_bytes(io, "peer unknown\n");
+        }
+    }
+    return 0;
+}
