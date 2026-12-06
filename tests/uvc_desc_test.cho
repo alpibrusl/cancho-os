@@ -1,0 +1,325 @@
+edition 12;
+
+import uvc_desc;
+
+// Each check answers 1 on failure; a test answers the number of failed checks.
+
+fn test_packet_split_oracle() -> [] int {
+    var bad = 0;
+    region r {
+        let m = alloc_slice[r](2, 0);
+        if uvc_desc.packet_split(128, m) != 0 || m[0] != 128 || m[1] != 1 {
+            bad = bad + 1;
+        }
+        if uvc_desc.packet_split(256, m) != 0 || m[0] != 256 || m[1] != 1 {
+            bad = bad + 1;
+        }
+        if uvc_desc.packet_split(4896, m) != 0 || m[0] != 800 || m[1] != 3 {
+            bad = bad + 1;
+        }
+        if uvc_desc.packet_split(5120, m) != 0 || m[0] != 1024 || m[1] != 3 {
+            bad = bad + 1;
+        }
+        if uvc_desc.packet_split(1536, m) != 0 - 2 {
+            bad = bad + 1;
+        }
+        if uvc_desc.packet_split(6144, m) != 0 - 4 {
+            bad = bad + 1;
+        }
+        if uvc_desc.packet_split(4096, m) != 0 - 5 {
+            bad = bad + 1;
+        }
+    }
+    return bad;
+}
+
+fn test_packet_split_refusals() -> [] int {
+    var bad = 0;
+    region r {
+        let m = alloc_slice[r](2, 0);
+        let short = alloc_slice[r](1, 0);
+        if uvc_desc.packet_split(128, short) != 0 - 7 {
+            bad = bad + 1;
+        }
+        if uvc_desc.packet_split(0 - 1, m) != 0 - 1 {
+            bad = bad + 1;
+        }
+        if uvc_desc.packet_split(65536, m) != 0 - 1 {
+            bad = bad + 1;
+        }
+    }
+    return bad;
+}
+
+// Writes the class-specific test configuration: a 9-byte configuration descriptor with total length `total`,
+// one streaming interface, alternate 1 (endpoint of 128 bytes) and alternate 2 (endpoint of 1024 bytes).
+fn put_config[&c](cfg: &!c [byte], total: int) -> [] int {
+    cfg[0] = byte_of(9);
+    cfg[1] = byte_of(2);
+    cfg[2] = byte_of(total % 256);
+    cfg[3] = byte_of(total / 256);
+    cfg[4] = byte_of(1);
+    cfg[5] = byte_of(1);
+    cfg[6] = byte_of(0);
+    cfg[7] = byte_of(128);
+    cfg[8] = byte_of(50);
+    return 0;
+}
+
+// Writes a 9-byte streaming interface descriptor (class 0x0E, subclass 2) at `at`.
+fn put_iface[&c](cfg: &!c [byte], at: int, alt: int, eps: int) -> [] int {
+    cfg[at] = byte_of(9);
+    cfg[at + 1] = byte_of(4);
+    cfg[at + 2] = byte_of(1);
+    cfg[at + 3] = byte_of(alt);
+    cfg[at + 4] = byte_of(eps);
+    cfg[at + 5] = byte_of(14);
+    cfg[at + 6] = byte_of(2);
+    cfg[at + 7] = byte_of(0);
+    cfg[at + 8] = byte_of(0);
+    return 0;
+}
+
+// Writes a 7-byte isochronous endpoint descriptor at `at`, address 0x81, attributes 5, packet field lo | hi << 8,
+// interval 1.
+fn put_ep[&c](cfg: &!c [byte], at: int, lo: int, hi: int) -> [] int {
+    cfg[at] = byte_of(7);
+    cfg[at + 1] = byte_of(5);
+    cfg[at + 2] = byte_of(129);
+    cfg[at + 3] = byte_of(5);
+    cfg[at + 4] = byte_of(lo);
+    cfg[at + 5] = byte_of(hi);
+    cfg[at + 6] = byte_of(1);
+    return 0;
+}
+
+// The 50-byte sample: configuration, interface 1 alternate 0, alternate 1 with an endpoint of 128 bytes,
+// alternate 2 with an endpoint of 1024 bytes. `total` is written into the header.
+fn sample[&c](cfg: &!c [byte], total: int) -> [] int {
+    put_config(cfg, total);
+    put_iface(cfg, 9, 0, 0);
+    put_iface(cfg, 18, 1, 1);
+    put_ep(cfg, 27, 128, 0);
+    put_iface(cfg, 34, 2, 1);
+    put_ep(cfg, 43, 0, 4);
+    return 0;
+}
+
+fn test_video_alternates_shape() -> [] int {
+    var bad = 0;
+    region r {
+        let cfg = alloc_slice[r](50, byte_of(0));
+        sample(cfg, 50);
+        let m = alloc_slice[r](11, 0);
+        if uvc_desc.video_alternates(cfg, 50, m) != 2 || m[0] != 1 {
+            bad = bad + 1;
+        }
+        if m[1] != 1 || m[2] != 129 || m[3] != 5 || m[4] != 128 || m[5] != 1 {
+            bad = bad + 1;
+        }
+        if m[6] != 2 || m[7] != 129 || m[8] != 5 || m[9] != 1024 || m[10] != 1 {
+            bad = bad + 1;
+        }
+    }
+    return bad;
+}
+
+fn test_video_alternates_ends() -> [] int {
+    var bad = 0;
+    region r {
+        let cfg = alloc_slice[r](50, byte_of(0));
+        sample(cfg, 50);
+        let m1 = alloc_slice[r](1, 0);
+        let m6 = alloc_slice[r](6, 0);
+        let m11 = alloc_slice[r](11, 0);
+        let m16 = alloc_slice[r](16, 0);
+        let m31 = alloc_slice[r](31, 0);
+
+        // m too short for one alternate.
+        if uvc_desc.video_alternates(cfg, 50, m1) != 0 - 8 {
+            bad = bad + 1;
+        }
+
+        // The room fills at the first endpoint, so the answer is 1.
+        if uvc_desc.video_alternates(cfg, 50, m6) != 1 || m6[0] != 1 || m6[1] != 1 {
+            bad = bad + 1;
+        }
+
+        // A broken descriptor after two alternates: the room of 2 fills first, the room of 3 meets the break.
+        let broken = alloc_slice[r](52, byte_of(0));
+        sample(broken, 52);
+        broken[50] = byte_of(0);
+        broken[51] = byte_of(4);
+        if uvc_desc.video_alternates(broken, 52, m11) != 2 {
+            bad = bad + 1;
+        }
+        if uvc_desc.video_alternates(broken, 52, m16) != 0 - 9 || m16[0] != 0 || m16[1] != 0 {
+            bad = bad + 1;
+        }
+
+        // A configuration cut at 40 bytes: the walk stops at the cut, unless the room fills first.
+        if uvc_desc.video_alternates(cfg, 40, m6) != 1 {
+            bad = bad + 1;
+        }
+        if uvc_desc.video_alternates(cfg, 40, m11) != 0 - 12 {
+            bad = bad + 1;
+        }
+        if uvc_desc.video_alternates(cfg, 40, m31) != 0 - 12 {
+            bad = bad + 1;
+        }
+
+        // An uncut configuration with no video streaming interface: the walk reaches the end, -11.
+        let plain = alloc_slice[r](18, byte_of(0));
+        put_config(plain, 18);
+        put_iface(plain, 9, 0, 0);
+        plain[14] = byte_of(3);
+        if uvc_desc.video_alternates(plain, 18, m6) != 0 - 11 {
+            bad = bad + 1;
+        }
+    }
+    return bad;
+}
+
+// Writes `v` as an unsigned little-endian field of `width` bytes at `at`.
+fn put_le[&c](buf: &!c [byte], at: int, v: int, width: int) -> [] int {
+    var rest = v;
+    var k = 0;
+    while k < width {
+        buf[at + k] = byte_of(rest % 256);
+        rest = rest / 256;
+        k = k + 1;
+    }
+    return 0;
+}
+
+// Writes a 11-byte format descriptor at `at`.
+fn put_format[&c](buf: &!c [byte], at: int, index: int, sub: int) -> [] int {
+    buf[at] = byte_of(11);
+    buf[at + 1] = byte_of(36);
+    buf[at + 2] = byte_of(sub);
+    buf[at + 3] = byte_of(index);
+    return 0;
+}
+
+// Writes a frame descriptor at `at` declaring length `total_len`: width, height, 1000 as the buffer size, 333333
+// as the default interval, and `cnt` as byte 25.
+fn put_frame[&c](buf: &!c [byte], at: int, index: int, sub: int, width: int, height: int, cnt: int, total_len: int) -> [] int {
+    buf[at] = byte_of(total_len);
+    buf[at + 1] = byte_of(36);
+    buf[at + 2] = byte_of(sub);
+    buf[at + 3] = byte_of(index);
+    buf[at + 4] = byte_of(0);
+    put_le(buf, at + 5, width, 2);
+    put_le(buf, at + 7, height, 2);
+    put_le(buf, at + 17, 1000, 4);
+    put_le(buf, at + 21, 333333, 4);
+    buf[at + 25] = byte_of(cnt);
+    var p = 26;
+    while p < total_len {
+        buf[at + p] = byte_of(p);
+        p = p + 1;
+    }
+    return 0;
+}
+
+fn test_formats_oracle() -> [] int {
+    var bad = 0;
+    region r {
+        let cfg = alloc_slice[r](94, byte_of(0));
+        put_format(cfg, 0, 2, 6);
+        put_frame(cfg, 11, 1, 7, 1920, 1080, 0, 38);
+        put_le(cfg, 11 + 26, 166666, 4);
+        put_le(cfg, 11 + 30, 333333, 4);
+        put_le(cfg, 11 + 34, 1, 4);
+        put_format(cfg, 49, 1, 4);
+        put_frame(cfg, 60, 1, 5, 640, 480, 2, 34);
+        put_le(cfg, 60 + 26, 333333, 4);
+        put_le(cfg, 60 + 30, 666666, 4);
+        let m = alloc_slice[r](27, 0);
+        if uvc_desc.formats(cfg, 94, m) != 27 {
+            bad = bad + 1;
+        }
+        if m[0] != 2 || m[1] != 6 || m[2] != 1 || m[3] != 0 {
+            bad = bad + 1;
+        }
+        if m[4] != 2 || m[5] != 1 || m[6] != 1920 || m[7] != 1080 || m[8] != 1000 || m[9] != 333333 {
+            bad = bad + 1;
+        }
+        if m[10] != 3 || m[11] != 166666 || m[12] != 333333 || m[13] != 1 {
+            bad = bad + 1;
+        }
+        if m[14] != 1 || m[15] != 4 || m[16] != 1 || m[17] != 0 {
+            bad = bad + 1;
+        }
+        if m[18] != 1 || m[19] != 1 || m[20] != 640 || m[21] != 480 || m[22] != 1000 || m[23] != 333333 {
+            bad = bad + 1;
+        }
+        if m[24] != 2 || m[25] != 333333 || m[26] != 666666 {
+            bad = bad + 1;
+        }
+    }
+    return bad;
+}
+
+fn test_formats_refusals() -> [] int {
+    var bad = 0;
+    region r {
+        let buf = alloc_slice[r](64, byte_of(0));
+        let m = alloc_slice[r](27, 0);
+        let short = alloc_slice[r](13, 0);
+
+        // n outside the bytes.
+        if uvc_desc.formats(buf, 0 - 1, m) != 0 - 1 {
+            bad = bad + 1;
+        }
+        if uvc_desc.formats(buf, 65, m) != 0 - 1 {
+            bad = bad + 1;
+        }
+
+        // A frame before any format.
+        put_frame(buf, 0, 1, 5, 640, 480, 0, 38);
+        if uvc_desc.formats(buf, 38, m) != 0 - 2 {
+            bad = bad + 1;
+        }
+
+        // An item whose length is under 3.
+        buf[0] = byte_of(2);
+        if uvc_desc.formats(buf, 3, m) != 0 - 2 {
+            bad = bad + 1;
+        }
+
+        // A frame with width 0.
+        put_format(buf, 0, 1, 4);
+        put_frame(buf, 11, 1, 5, 0, 480, 0, 38);
+        if uvc_desc.formats(buf, 49, m) != 0 - 3 {
+            bad = bad + 1;
+        }
+
+        // A discrete frame whose intervals run past its length (needs 34, has 30).
+        put_format(buf, 0, 1, 4);
+        put_frame(buf, 11, 1, 5, 640, 480, 2, 30);
+        if uvc_desc.formats(buf, 41, m) != 0 - 4 {
+            bad = bad + 1;
+        }
+
+        // m too short: the format fits, the frame needs 10 more; the format's numbers stay.
+        put_format(buf, 0, 2, 6);
+        put_frame(buf, 11, 1, 7, 1920, 1080, 0, 38);
+        if uvc_desc.formats(buf, 49, short) != 0 - 7 {
+            bad = bad + 1;
+        }
+        if short[0] != 2 || short[1] != 6 || short[2] != 0 {
+            bad = bad + 1;
+        }
+
+        // An item of another video type (0x25) is skipped by its length.
+        buf[0] = byte_of(5);
+        buf[1] = byte_of(37);
+        buf[2] = byte_of(4);
+        put_format(buf, 5, 3, 4);
+        if uvc_desc.formats(buf, 16, m) != 4 || m[0] != 3 || m[1] != 4 {
+            bad = bad + 1;
+        }
+    }
+    return bad;
+}

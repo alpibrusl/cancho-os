@@ -1,0 +1,116 @@
+edition 12;
+
+module usb_desc;
+
+// usb_desc.cho -- one step of a USB descriptor walk, and the header of a configuration.
+//
+// A configuration is a run of descriptors. Each begins with its length (byte 0, counting itself) and its
+// type (byte 1); the next begins `length` bytes later. Nothing here traps on any bytes: every refusal is an
+// answer below zero, and nothing is written when it is given.
+
+// Reads the descriptor that begins at offset `at` of the first `n` bytes of `b`. Writes its length to m[0] and
+// its type to m[1], and answers the offset of the next descriptor. Answers -7 when m is shorter than 2, -1 when
+// n is not within b, -2 when at is not within 0..n, -3 at the end of the bytes, -4 when one byte is left,
+// -5 when the length is under 2, and -6 when the descriptor runs past the bytes that count.
+pub fn desc_at[&b, &m](b: &b [byte], n: int, at: int, m: &!m [int]) -> [] int {
+    if len(m) < 2 {
+        return 0 - 7;
+    }
+    if n < 0 || n > len(b) {
+        return 0 - 1;
+    }
+    if at < 0 || at > n {
+        return 0 - 2;
+    }
+    if at == n {
+        return 0 - 3;
+    }
+    if at == n - 1 {
+        return 0 - 4;
+    }
+    let l = int_of(b[at]);
+    if l < 2 {
+        return 0 - 5;
+    }
+    if at + l > n {
+        return 0 - 6;
+    }
+    m[0] = l;
+    m[1] = int_of(b[at + 1]);
+    return at + l;
+}
+
+// Judges the header of the configuration that begins at offset 0 of the first `n` bytes of `b`. Writes the
+// configuration value to m[0], the number of interfaces to m[1], and 1 to m[2] when the bytes are cut short of
+// the total length (0 when not). Answers the count a walk must use: the smaller of the total length and n.
+// Answers -6 when m is shorter than 3, -1 when n is not within b, -2 when n is under 9, -3 when b[0] is under 9,
+// -4 when b[1] is not 2, and -5 when the total length is under 9.
+pub fn config_head[&b, &m](b: &b [byte], n: int, m: &!m [int]) -> [] int {
+    if len(m) < 3 {
+        return 0 - 6;
+    }
+    if n < 0 || n > len(b) {
+        return 0 - 1;
+    }
+    if n < 9 {
+        return 0 - 2;
+    }
+    if int_of(b[0]) < 9 {
+        return 0 - 3;
+    }
+    if int_of(b[1]) != 2 {
+        return 0 - 4;
+    }
+    let total = int_of(b[2]) + 256 * int_of(b[3]);
+    if total < 9 {
+        return 0 - 5;
+    }
+    m[0] = int_of(b[5]);
+    m[1] = int_of(b[4]);
+    if n < total {
+        m[2] = 1;
+    } else {
+        m[2] = 0;
+    }
+    if total < n {
+        return total;
+    }
+    return n;
+}
+
+pub fn interval(speed: int, bint: int) -> [] int {
+    if speed < 1 || speed > 4 {
+        return 0 - 1;
+    }
+    if bint < 0 || bint > 255 {
+        return 0 - 2;
+    }
+    if speed == 1 || speed == 2 {
+        var i = bint;
+        if i == 0 {
+            i = 1;
+        }
+        let v = i * 8;
+        var pow = 1;
+        var p = 0;
+        while pow * 2 <= v {
+            pow = pow * 2;
+            p = p + 1;
+        }
+        if p < 3 {
+            p = 3;
+        }
+        if p > 10 {
+            p = 10;
+        }
+        return p;
+    }
+    var j = bint;
+    if j < 1 {
+        j = 1;
+    }
+    if j > 16 {
+        j = 16;
+    }
+    return j - 1;
+}

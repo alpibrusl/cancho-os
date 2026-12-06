@@ -1,0 +1,209 @@
+edition 12;
+
+import uvc_check;
+
+// Each check answers 1 on failure; a test answers the number of failed checks.
+
+fn test_markers_oracle() -> [] int {
+    var bad = 0;
+    region r {
+        let pic = alloc_slice[r](6, byte_of(0));
+        pic[0] = byte_of(255);
+        pic[1] = byte_of(216);
+        pic[4] = byte_of(255);
+        pic[5] = byte_of(217);
+        if uvc_check.markers(pic, 6) != 0 {
+            bad = bad + 1;
+        }
+        // Byte 3 is 00, not FF, so the end marker is not found when n is 5.
+        if uvc_check.markers(pic, 5) != 0 - 3 {
+            bad = bad + 1;
+        }
+        // The middle bytes are not read: a corrupt middle is still 0.
+        pic[2] = byte_of(99);
+        pic[3] = byte_of(99);
+        if uvc_check.markers(pic, 6) != 0 {
+            bad = bad + 1;
+        }
+    }
+    return bad;
+}
+
+fn test_markers_start_and_length() -> [] int {
+    var bad = 0;
+    region r {
+        let bad_start = alloc_slice[r](5, byte_of(0));
+        bad_start[0] = byte_of(0);
+        bad_start[1] = byte_of(216);
+        bad_start[2] = byte_of(0);
+        bad_start[3] = byte_of(255);
+        bad_start[4] = byte_of(217);
+        if uvc_check.markers(bad_start, 5) != 0 - 2 {
+            bad = bad + 1;
+        }
+
+        let four = alloc_slice[r](4, byte_of(0));
+        four[0] = byte_of(255);
+        four[1] = byte_of(216);
+        four[2] = byte_of(255);
+        four[3] = byte_of(217);
+        if uvc_check.markers(four, 4) != 0 {
+            bad = bad + 1;
+        }
+        // n is over the slice's length of 4.
+        if uvc_check.markers(four, 5) != 0 - 1 {
+            bad = bad + 1;
+        }
+        // n under 4, and a negative n, are too short.
+        if uvc_check.markers(four, 3) != 0 - 1 {
+            bad = bad + 1;
+        }
+        if uvc_check.markers(four, 0 - 1) != 0 - 1 {
+            bad = bad + 1;
+        }
+    }
+    return bad;
+}
+
+fn test_size_ok_rules() -> [] int {
+    var bad = 0;
+    if uvc_check.size_ok(100, 0) != 0 {
+        bad = bad + 1;
+    }
+    if uvc_check.size_ok(100, 100) != 0 {
+        bad = bad + 1;
+    }
+    if uvc_check.size_ok(99, 100) != 0 - 1 {
+        bad = bad + 1;
+    }
+    if uvc_check.size_ok(100, 0 - 1) != 0 - 2 {
+        bad = bad + 1;
+    }
+    if uvc_check.size_ok(0 - 5, 0 - 1) != 0 - 2 {
+        bad = bad + 1;
+    }
+    // Rule 2 comes before the comparison: expected 0 is not judged whatever n is.
+    if uvc_check.size_ok(0 - 5, 0) != 0 {
+        bad = bad + 1;
+    }
+    return bad;
+}
+
+fn test_crc32_check_value() -> [] int {
+    var bad = 0;
+    region r {
+        let pic = alloc_slice[r](9, byte_of(0));
+        pic[0] = byte_of(49);
+        pic[1] = byte_of(50);
+        pic[2] = byte_of(51);
+        pic[3] = byte_of(52);
+        pic[4] = byte_of(53);
+        pic[5] = byte_of(54);
+        pic[6] = byte_of(55);
+        pic[7] = byte_of(56);
+        pic[8] = byte_of(57);
+        // The IEEE 802.3 check value of "123456789".
+        if uvc_check.crc32(pic, 9) != 3421780262 {
+            bad = bad + 1;
+        }
+        // Nothing read, so the checksum of no bytes is 0.
+        if uvc_check.crc32(pic, 0) != 0 {
+            bad = bad + 1;
+        }
+        // Over the slice's length of 9, and under 0, are refused.
+        if uvc_check.crc32(pic, 10) != 0 - 1 {
+            bad = bad + 1;
+        }
+        if uvc_check.crc32(pic, 0 - 1) != 0 - 1 {
+            bad = bad + 1;
+        }
+    }
+    return bad;
+}
+
+fn test_judge_rules() -> [] int {
+    var bad = 0;
+    region r {
+        let s = alloc_slice[r](5, 0);
+        let pic = alloc_slice[r](6, byte_of(0));
+        pic[0] = byte_of(255);
+        pic[1] = byte_of(216);
+        pic[4] = byte_of(255);
+        pic[5] = byte_of(217);
+        let bad_pic = alloc_slice[r](6, byte_of(0));
+        bad_pic[0] = byte_of(0);
+        bad_pic[1] = byte_of(216);
+        bad_pic[4] = byte_of(255);
+        bad_pic[5] = byte_of(217);
+        let out = alloc_slice[r](1, 0);
+        s[0] = 3;
+        s[2] = 6;
+        out[0] = 99;
+
+        // Delivered, expected 0: judged by the markers, the CRC of the six bytes is written.
+        if uvc_check.judge(s, 0, pic, 0, out, 0) != 0 || out[0] != uvc_check.crc32(pic, 6) {
+            bad = bad + 1;
+        }
+        // Delivered with the right size: answer 0.
+        if uvc_check.judge(s, 0, pic, 6, out, 0) != 0 {
+            bad = bad + 1;
+        }
+        // A size that is not the picture's: answer 5.
+        if uvc_check.judge(s, 0, pic, 7, out, 0) != 5 {
+            bad = bad + 1;
+        }
+        // A block not inside s, and an expected under 0.
+        if uvc_check.judge(s, 0 - 1, pic, 0, out, 0) != 0 - 1 {
+            bad = bad + 1;
+        }
+        if uvc_check.judge(s, 0, pic, 0 - 1, out, 0) != 0 - 2 {
+            bad = bad + 1;
+        }
+        // at_out outside out.
+        if uvc_check.judge(s, 0, pic, 0, out, 1) != 0 - 4 {
+            bad = bad + 1;
+        }
+        if uvc_check.judge(s, 0, pic, 0, out, 0 - 1) != 0 - 4 {
+            bad = bad + 1;
+        }
+        // A byte count outside pic.
+        s[2] = 7;
+        if uvc_check.judge(s, 0, pic, 0, out, 0) != 0 - 3 {
+            bad = bad + 1;
+        }
+        s[2] = 6;
+        // Damaged picture: answer 6, whatever the size.
+        s[0] = 2;
+        if uvc_check.judge(s, 0, pic, 6, out, 0) != 6 {
+            bad = bad + 1;
+        }
+        // Not delivered: states 1 and 0 are refused with -5.
+        s[0] = 1;
+        if uvc_check.judge(s, 0, pic, 0, out, 0) != 0 - 5 {
+            bad = bad + 1;
+        }
+        s[0] = 0;
+        s[2] = 0;
+        if uvc_check.judge(s, 0, pic, 0, out, 0) != 0 - 5 {
+            bad = bad + 1;
+        }
+        // Marker refusals when expected is 0: a bad start is -42, a count under 4 is -41.
+        s[0] = 3;
+        s[2] = 5;
+        if uvc_check.judge(s, 0, bad_pic, 0, out, 0) != 0 - 42 {
+            bad = bad + 1;
+        }
+        s[2] = 3;
+        if uvc_check.judge(s, 0, pic, 0, out, 0) != 0 - 41 {
+            bad = bad + 1;
+        }
+        // Nothing is written on any refusal or on a non-delivered answer.
+        s[0] = 1;
+        s[2] = 6;
+        out[0] = 99;
+        if uvc_check.judge(s, 0, pic, 0, out, 0) != 0 - 5 || out[0] != 99 {
+            bad = bad + 1;
+        }
+    }
+    return bad;
+}

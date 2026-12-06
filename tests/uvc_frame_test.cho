@@ -1,0 +1,398 @@
+edition 12;
+
+import uvc_frame;
+
+// Each check answers 1 on failure; a test answers the number of failed checks.
+
+fn test_header_oracle() -> [] int {
+    var bad = 0;
+    region r {
+        let m = alloc_slice[r](3, 0);
+        let a = alloc_slice[r](4, byte_of(0));
+        a[0] = byte_of(2);
+        a[1] = byte_of(3);
+        if uvc_frame.header(a, 4, m) != 2 || m[0] != 1 || m[1] != 1 || m[2] != 0 {
+            bad = bad + 1;
+        }
+        let b = alloc_slice[r](12, byte_of(0));
+        b[0] = byte_of(12);
+        b[1] = byte_of(4);
+        if uvc_frame.header(b, 12, m) != 12 || m[0] != 0 || m[1] != 0 || m[2] != 0 {
+            bad = bad + 1;
+        }
+        let c = alloc_slice[r](2, byte_of(0));
+        c[0] = byte_of(2);
+        c[1] = byte_of(64);
+        if uvc_frame.header(c, 2, m) != 2 || m[0] != 0 || m[1] != 0 || m[2] != 1 {
+            bad = bad + 1;
+        }
+    }
+    return bad;
+}
+
+fn test_header_flags() -> [] int {
+    var bad = 0;
+    region r {
+        let m = alloc_slice[r](3, 0);
+        // SCR alone needs 8 bytes of header: 8 is accepted, 7 is refused.
+        let s = alloc_slice[r](8, byte_of(0));
+        s[0] = byte_of(8);
+        s[1] = byte_of(8);
+        if uvc_frame.header(s, 8, m) != 8 {
+            bad = bad + 1;
+        }
+        s[0] = byte_of(7);
+        if uvc_frame.header(s, 7, m) != 0 - 3 {
+            bad = bad + 1;
+        }
+        // PTS and SCR together need 12; a header of 6 is refused -3, and nothing is written.
+        let t = alloc_slice[r](6, byte_of(0));
+        t[0] = byte_of(6);
+        t[1] = byte_of(12);
+        m[0] = 9;
+        m[1] = 9;
+        m[2] = 9;
+        if uvc_frame.header(t, 6, m) != 0 - 3 || m[0] != 9 || m[1] != 9 || m[2] != 9 {
+            bad = bad + 1;
+        }
+    }
+    return bad;
+}
+
+fn test_header_refusals() -> [] int {
+    var bad = 0;
+    region r {
+        let m = alloc_slice[r](3, 0);
+        let short = alloc_slice[r](2, 0);
+        let p = alloc_slice[r](4, byte_of(0));
+        p[0] = byte_of(2);
+        p[1] = byte_of(1);
+        // n outside p.
+        if uvc_frame.header(p, 0 - 1, m) != 0 - 1 {
+            bad = bad + 1;
+        }
+        if uvc_frame.header(p, 5, m) != 0 - 1 {
+            bad = bad + 1;
+        }
+        // n under 1.
+        if uvc_frame.header(p, 0, m) != 0 - 2 {
+            bad = bad + 1;
+        }
+        // Byte 0 under 2, and over n.
+        p[0] = byte_of(1);
+        if uvc_frame.header(p, 4, m) != 0 - 2 {
+            bad = bad + 1;
+        }
+        p[0] = byte_of(5);
+        if uvc_frame.header(p, 4, m) != 0 - 2 {
+            bad = bad + 1;
+        }
+        // m shorter than 3.
+        p[0] = byte_of(2);
+        if uvc_frame.header(p, 4, short) != 0 - 4 {
+            bad = bad + 1;
+        }
+    }
+    return bad;
+}
+
+fn test_append_oracle() -> [] int {
+    var bad = 0;
+    region r {
+        let src = alloc_slice[r](8, byte_of(0));
+        var k = 0;
+        while k < 8 {
+            src[k] = byte_of(10 + k);
+            k = k + 1;
+        }
+        let pic = alloc_slice[r](8, byte_of(0));
+        let s = alloc_slice[r](5, 0);
+        s[0] = 1;
+        if uvc_frame.append(s, 0, pic, src, 0, 4) != 0 || s[2] != 4 {
+            bad = bad + 1;
+        }
+        if int_of(pic[0]) != 10 || int_of(pic[3]) != 13 {
+            bad = bad + 1;
+        }
+        if uvc_frame.append(s, 0, pic, src, 4, 4) != 0 || s[2] != 8 {
+            bad = bad + 1;
+        }
+        if int_of(pic[7]) != 17 {
+            bad = bad + 1;
+        }
+        if uvc_frame.append(s, 0, pic, src, 0, 1) != 0 - 4 || s[0] != 2 || s[2] != 8 {
+            bad = bad + 1;
+        }
+
+        let t = alloc_slice[r](5, 0);
+        t[0] = 1;
+        if uvc_frame.append(t, 1, pic, src, 0, 0) != 0 - 1 {
+            bad = bad + 1;
+        }
+        if uvc_frame.append(t, 0, pic, src, 0, 0) != 0 || t[2] != 0 || t[0] != 1 {
+            bad = bad + 1;
+        }
+    }
+    return bad;
+}
+
+fn test_append_refusals() -> [] int {
+    var bad = 0;
+    region r {
+        let src = alloc_slice[r](8, byte_of(0));
+        var k = 0;
+        while k < 8 {
+            src[k] = byte_of(10 + k);
+            k = k + 1;
+        }
+        let pic = alloc_slice[r](8, byte_of(7));
+        let s = alloc_slice[r](5, 0);
+        s[0] = 1;
+        if uvc_frame.append(s, 0, pic, src, 0 - 1, 1) != 0 - 2 {
+            bad = bad + 1;
+        }
+        if uvc_frame.append(s, 0, pic, src, 6, 3) != 0 - 2 {
+            bad = bad + 1;
+        }
+        if uvc_frame.append(s, 0, pic, src, 0, 0 - 1) != 0 - 2 {
+            bad = bad + 1;
+        }
+        if uvc_frame.append(s, 0, pic, src, 8, 0) != 0 {
+            bad = bad + 1;
+        }
+        s[2] = 0 - 1;
+        if uvc_frame.append(s, 0, pic, src, 0, 1) != 0 - 3 {
+            bad = bad + 1;
+        }
+        s[2] = 9;
+        if uvc_frame.append(s, 0, pic, src, 0, 1) != 0 - 3 {
+            bad = bad + 1;
+        }
+        if int_of(pic[0]) != 7 || int_of(pic[7]) != 7 {
+            bad = bad + 1;
+        }
+    }
+    return bad;
+}
+
+fn test_whole_oracle() -> [] int {
+    var bad = 0;
+    region r {
+        let s = alloc_slice[r](5, 0);
+        s[0] = 1;
+        s[2] = 8;
+        if uvc_frame.whole(s, 0, 8) != 1 {
+            bad = bad + 1;
+        }
+        if uvc_frame.whole(s, 0, 0) != 1 {
+            bad = bad + 1;
+        }
+        if uvc_frame.whole(s, 0, 9) != 5 {
+            bad = bad + 1;
+        }
+        s[0] = 2;
+        if uvc_frame.whole(s, 0, 8) != 6 {
+            bad = bad + 1;
+        }
+        if uvc_frame.whole(s, 0, 9) != 6 {
+            bad = bad + 1;
+        }
+        if uvc_frame.whole(s, 0, 0 - 1) != 0 - 2 {
+            bad = bad + 1;
+        }
+        let t = alloc_slice[r](8, 0);
+        t[3] = 1;
+        t[5] = 8;
+        if uvc_frame.whole(t, 3, 8) != 1 {
+            bad = bad + 1;
+        }
+        if uvc_frame.whole(t, 3, 9) != 5 {
+            bad = bad + 1;
+        }
+    }
+    return bad;
+}
+
+fn test_whole_refusals() -> [] int {
+    var bad = 0;
+    region r {
+        let s = alloc_slice[r](5, 0);
+        s[0] = 1;
+        s[2] = 8;
+        if uvc_frame.whole(s, 0 - 1, 8) != 0 - 1 {
+            bad = bad + 1;
+        }
+        if uvc_frame.whole(s, 1, 8) != 0 - 1 {
+            bad = bad + 1;
+        }
+        if uvc_frame.whole(s, 0, 0 - 1) != 0 - 2 {
+            bad = bad + 1;
+        }
+        if s[0] != 1 || s[2] != 8 {
+            bad = bad + 1;
+        }
+    }
+    return bad;
+}
+
+fn test_decide_oracle() -> [] int {
+    var bad = 0;
+    region r {
+        let src = alloc_slice[r](12, byte_of(0));
+        var k = 0;
+        while k < 12 {
+            src[k] = byte_of(10 + k);
+            k = k + 1;
+        }
+        let pic = alloc_slice[r](8, byte_of(0));
+        let s = alloc_slice[r](5, 0);
+        if uvc_frame.decide(s, 0, pic, 8, 0, 0, 0, src, 0, 4) != 0 - 10 || s[0] != 1 || s[2] != 4 {
+            bad = bad + 1;
+        }
+        if uvc_frame.decide(s, 0, pic, 8, 0, 1, 0, src, 4, 4) != 8 || s[0] != 3 {
+            bad = bad + 1;
+        }
+        if uvc_frame.decide(s, 0, pic, 8, 0, 0, 0, src, 0, 4) != 0 - 12 {
+            bad = bad + 1;
+        }
+        if uvc_frame.decide(s, 0, pic, 8, 1, 0, 0, src, 0, 4) != 0 - 10 || s[0] != 1 || s[1] != 1 || s[2] != 4 || s[3] != 0 {
+            bad = bad + 1;
+        }
+    }
+    return bad;
+}
+
+fn test_decide_drops() -> [] int {
+    var bad = 0;
+    region r {
+        let src = alloc_slice[r](12, byte_of(0));
+        var k = 0;
+        while k < 12 {
+            src[k] = byte_of(10 + k);
+            k = k + 1;
+        }
+        let pic = alloc_slice[r](8, byte_of(0));
+
+        // A new FID while building drops the held picture (reason 7), and the new one starts.
+        let a = alloc_slice[r](5, 0);
+        if uvc_frame.decide(a, 0, pic, 8, 0, 0, 0, src, 0, 4) != 0 - 10 {
+            bad = bad + 1;
+        }
+        if uvc_frame.decide(a, 0, pic, 8, 1, 0, 0, src, 0, 4) != 0 - 10 || a[3] != 1 || a[4] != 7 || a[1] != 1 {
+            bad = bad + 1;
+        }
+
+        // An ERR payload damages a building picture; its EOF then drops it (reason 6).
+        let b = alloc_slice[r](5, 0);
+        if uvc_frame.decide(b, 0, pic, 8, 0, 0, 0, src, 0, 4) != 0 - 10 {
+            bad = bad + 1;
+        }
+        if uvc_frame.decide(b, 0, pic, 8, 0, 0, 1, src, 4, 4) != 0 - 11 || b[0] != 2 || b[3] != 0 {
+            bad = bad + 1;
+        }
+        if uvc_frame.decide(b, 0, pic, 8, 0, 1, 0, src, 4, 4) != 0 - 16 || b[3] != 1 || b[4] != 6 || b[0] != 0 {
+            bad = bad + 1;
+        }
+
+        // An ERR payload with no picture held changes nothing.
+        let c = alloc_slice[r](5, 0);
+        if uvc_frame.decide(c, 0, pic, 8, 0, 0, 1, src, 0, 4) != 0 - 11 || c[0] != 0 || c[3] != 0 {
+            bad = bad + 1;
+        }
+
+        // Twelve bytes into an eight-byte picture, not ended: damaged, -14, nothing counted yet.
+        let d = alloc_slice[r](5, 0);
+        if uvc_frame.decide(d, 0, pic, 8, 0, 0, 0, src, 0, 12) != 0 - 14 || d[0] != 2 || d[2] != 0 {
+            bad = bad + 1;
+        }
+
+        // Six bytes ending a picture of eight: dropped with reason 5.
+        let e = alloc_slice[r](5, 0);
+        if uvc_frame.decide(e, 0, pic, 8, 0, 1, 0, src, 0, 6) != 0 - 15 || e[3] != 1 || e[4] != 5 || e[0] != 0 {
+            bad = bad + 1;
+        }
+
+        // Overflow on the EOF payload: -14, and the picture is dropped with reason 6.
+        let f = alloc_slice[r](5, 0);
+        if uvc_frame.decide(f, 0, pic, 8, 0, 1, 0, src, 0, 12) != 0 - 14 || f[3] != 1 || f[4] != 6 || f[0] != 0 {
+            bad = bad + 1;
+        }
+
+        // expected 0 (not judged): a picture of 4 + 3 bytes ends whole with answer 7.
+        let g = alloc_slice[r](5, 0);
+        if uvc_frame.decide(g, 0, pic, 0, 0, 0, 0, src, 0, 4) != 0 - 10 {
+            bad = bad + 1;
+        }
+        if uvc_frame.decide(g, 0, pic, 0, 0, 1, 0, src, 4, 3) != 7 {
+            bad = bad + 1;
+        }
+    }
+    return bad;
+}
+
+fn test_decide_refusals() -> [] int {
+    var bad = 0;
+    region r {
+        let src = alloc_slice[r](8, byte_of(0));
+        let pic = alloc_slice[r](8, byte_of(0));
+        let s = alloc_slice[r](5, 0);
+        let short = alloc_slice[r](4, 0);
+
+        // The block is not inside s, or word 0 is not a state.
+        if uvc_frame.decide(s, 0 - 1, pic, 8, 0, 0, 0, src, 0, 1) != 0 - 1 {
+            bad = bad + 1;
+        }
+        if uvc_frame.decide(short, 0, pic, 8, 0, 0, 0, src, 0, 1) != 0 - 1 {
+            bad = bad + 1;
+        }
+        let odd = alloc_slice[r](5, 0);
+        odd[0] = 4;
+        if uvc_frame.decide(odd, 0, pic, 8, 0, 0, 0, src, 0, 1) != 0 - 1 {
+            bad = bad + 1;
+        }
+
+        // Word 2 outside the picture.
+        odd[0] = 0;
+        odd[2] = 0 - 1;
+        if uvc_frame.decide(odd, 0, pic, 8, 0, 0, 0, src, 0, 1) != 0 - 1 {
+            bad = bad + 1;
+        }
+        odd[2] = 9;
+        if uvc_frame.decide(odd, 0, pic, 8, 0, 0, 0, src, 0, 1) != 0 - 1 {
+            bad = bad + 1;
+        }
+
+        // The bytes are outside src.
+        if uvc_frame.decide(s, 0, pic, 8, 0, 0, 0, src, 0 - 1, 1) != 0 - 2 {
+            bad = bad + 1;
+        }
+        if uvc_frame.decide(s, 0, pic, 8, 0, 0, 0, src, 0, 9) != 0 - 2 {
+            bad = bad + 1;
+        }
+        if uvc_frame.decide(s, 0, pic, 8, 0, 0, 0, src, 0, 0 - 1) != 0 - 2 {
+            bad = bad + 1;
+        }
+
+        // expected under 0.
+        if uvc_frame.decide(s, 0, pic, 0 - 1, 0, 0, 0, src, 0, 1) != 0 - 3 {
+            bad = bad + 1;
+        }
+
+        // A flag that is not 0 or 1.
+        if uvc_frame.decide(s, 0, pic, 8, 2, 0, 0, src, 0, 1) != 0 - 5 {
+            bad = bad + 1;
+        }
+        if uvc_frame.decide(s, 0, pic, 8, 0, 2, 0, src, 0, 1) != 0 - 5 {
+            bad = bad + 1;
+        }
+        if uvc_frame.decide(s, 0, pic, 8, 0, 0, 0 - 1, src, 0, 1) != 0 - 5 {
+            bad = bad + 1;
+        }
+
+        // Nothing was written by any refusal.
+        if s[0] != 0 || s[1] != 0 || s[2] != 0 || s[3] != 0 || s[4] != 0 {
+            bad = bad + 1;
+        }
+    }
+    return bad;
+}
