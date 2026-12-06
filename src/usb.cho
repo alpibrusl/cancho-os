@@ -33,6 +33,7 @@ import xhci_ctx;
 //   st[16]         which step of addressing failed: 1 Enable Slot, 2 Address Device
 //   st[17]         how long a command's answer is waited for, in microseconds
 //   st[18], st[19] the trace: its lines so far, and when the run began
+//   st[20]         the bytes the last control transfer's data stage carried (its length, less what a short one left)
 //   st[21], st[22] pages are handed out from st[21] up to st[22]: two a device (its context, endpoint 0's ring),
 //                  one for each further endpoint (its ring in the low half, its bytes in the high half)
 //   st[23]         a mark that says the state is a kept one
@@ -214,6 +215,9 @@ pub fn control[&f, &mx, &s](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x1060000,0x
         var back = 1;
         if length > 0 {
             xhci_trb.data(o, page, length, comes_in, st[256 + slot]);
+            // data that comes in asks for an event when it is short (Interrupt on Short Packet, bit 2), so that the
+            // count that came is known (docs/uvc.md, section 2; Linux sets it on every Data Stage that comes in)
+            o[3] = o[3] | (comes_in << 2);
             push(xh, st, slot, o);
             back = 1 - comes_in;
         }
@@ -223,8 +227,13 @@ pub fn control[&f, &mx, &s](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x1060000,0x
         xhci.write32(xh, st[7] + st[10] + slot * 4, 1);
         var v = boxed(cpu, xh, st, o, 768 + slot, 1000000);
         st[14] = (v >> 24) & 255;
+        st[20] = length;
         if st[14] == 13 {
             // fewer bytes than asked for is an answer: the status stage has its own event
+            st[20] = length - (v & 0xffffff);
+            if st[20] < 0 {
+                st[20] = 0;
+            }
             v = boxed(cpu, xh, st, o, 768 + slot, 1000000);
             st[14] = (v >> 24) & 255;
         }
