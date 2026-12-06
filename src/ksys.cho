@@ -659,7 +659,7 @@ fn random_open[&s, &hd](k: &!s [int], h: &!hd [int]) -> [] int {
 }
 
 // Random bytes into `into`: as many as it holds.
-fn random_read[&hd, &t](h: &!hd [int], at: int, into: &!t [byte]) -> [] int {
+pub fn random_read[&hd, &t](h: &!hd [int], at: int, into: &!t [byte]) -> [] int {
     var got = 0;
     region r {
         let hs = alloc_slice[r](sha.state_len(), 0);
