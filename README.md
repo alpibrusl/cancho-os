@@ -42,7 +42,8 @@ touch, and a version that wants more is refused by every key that might lend it,
   nothing sent; the positions are the ones a second machine reads. A keyboard's key reports are read too
   ([`docs/usb.md`](docs/usb.md));
 - has moved a real servo, by what the safety core approved: the left arm's wrist rolled about 12 degrees and
-  back to the same tick, at a 30 % torque limit, with every other servo still ([`docs/demo-arm.md`](docs/demo-arm.md));
+  back to the same tick, at a 30 % torque limit, with every other servo still; and a real model (Qwen, run on
+  another machine, no key) rolled it 9 degrees and back through `agent --arm` ([`docs/demo-arm.md`](docs/demo-arm.md));
 - shows what the console says on a monitor (`screen on`), on a 1024 by 600 panel
   ([`docs/screen.md`](docs/screen.md)). `BOOT.TXT` can turn it on at the start, with the USB devices and the
   servo bus ([`docs/boot.md`](docs/boot.md)): that is run in QEMU only.
@@ -62,9 +63,8 @@ touch, and a version that wants more is refused by every key that might lend it,
   back) is answered by a key or by a program a person approved, and then runs at once. In the suite, five asks of
   twelve needed no person;
 - **a model moves the arm**: `agent --arm`, typed at the console, gives the model `arm_pose` and `arm_move`, and
-  each move is the console's `arm step`, judged by the safety core, against simulated servos. A real model (Qwen,
-  run locally) turned the base and back, and when refused at the tower tried other joints and was refused each time
-  ([`docs/demo-arm.md`](docs/demo-arm.md), sections 11 and 12);
+  each move is the console's `arm step`, judged by the safety core. Against simulated servos, a real model refused at
+  the tower tried other joints and was refused each time ([`docs/demo-arm.md`](docs/demo-arm.md), sections 11 and 12);
 - **programs that stay** beside the shell, and programs that serve connections;
 - **TLS from a program**, with cancho's own client; a real model has been asked through it;
 - **seven tools** of [cancho-tools](https://github.com/alpibrusl/cancho-tools) and cancho's own `check`,
