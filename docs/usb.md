@@ -10,6 +10,7 @@
 > reader gets** (see "The positions, checked"); the pose is not checked. **The scan reaches the wheels** (0.0.102, QEMU only;
 > see "The whole robot on its two buses"). **Each arm's ranges are read from its own servos** (0.0.103, QEMU only; see
 > "An arm brings its own ranges" at the end). No key is decoded (PR 170). Nothing that moves a servo exists here.
+> **Isochronous IN (the camera) is designed, not built**: [`usb-isoch.md`](usb-isoch.md) (#195).
 > Every fact here says where it came
 > from: **measured** (a run of QEMU 8.2.2 in this session), **read** (a file of QEMU 8.2.2's source, or a
 > file of this repository), or **from memory** (not yet checked against a document). The owner's decisions
