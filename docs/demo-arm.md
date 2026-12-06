@@ -3,8 +3,8 @@
 > **Status: steps 1 to 3 of section 5 built; steps 2 and 3 run on the real left arm (2026-12-05, 0.0.111, section
 > 10): a hold that moved nothing, and the wrist rolled 1.6 degrees and back (too small to see) and then 12 degrees and
 > back, which the owner saw. Step 4, a model moves the arm, is built: in QEMU against simulated servos, and a scripted
-> model has rolled the real wrist and back (0.0.112, section 11). A real model has moved the simulated arm (0.0.113,
-> section 12); not yet the real one. Step 5 is not built.** The third of #120's demonstrations
+> model has rolled the real wrist and back (0.0.112, section 11). A real model has moved the simulated arm (0.0.113)
+> and rolled the real wrist 9 degrees and back (0.0.112, section 12). Step 5 is not built.** The third of #120's demonstrations
 > (epic #105, task #118). The owner said on 2026-12-05 that the servos may now be written to; until that day the rule
 > was that no packet that writes could be made at all. Sections 1 to 7 are the design, written before the code;
 > section 8 is what was built and measured, and where it differs.
@@ -245,5 +245,30 @@ the simulated ones behind QEMU's USB adapter, as in `armmodel.sh`. Each request 
   command: `arm step` cut is another move. **Since 0.0.113 the console keeps 255 characters and refuses a longer line
   whole** (`console.line-too-long`, with a bell at the first character past the end); CI types one of 300 and one of
   254.
-- **Not shown**: the real arm (the owner at it, as for every first motion), a model that needs a key, and how often
-  a model goes around a rule rather than stopping: two runs are not a rate.
+
+### On the real arm (2026-12-06, 0.0.112, the owner at it)
+
+Before 0.0.113 was on the board, so the line was kept short: 111 characters. The left arm (adapter 1.1.2), folded and
+facing forward, as in section 10. Typed at the console: `pci`, `usb`, `usb bus 1.1.2`, `servo pos`, `arm pose`, then
+
+```
+agent --arm --format text 192.168.1.128 11434 qwen4:35b-a3b-nvfp4 Roll the wrist (joint 5) 10 degrees and back.
+```
+
+The model on the Mac that ran QEMU above, reached through the Pi 5 (the board's gateway), with no key.
+
+| the model | the core | the wrist (joint 5) |
+|---|---|---|
+| `arm_pose` | | read 9.1 degrees |
+| `arm_move 3 -102 97 -94 19` | approved; one cycle; `there` | read 18.4 |
+| `arm_move 3 -102 97 -94 9` | approved; one cycle; `there` | read 9.4 |
+
+- The other four joints were asked for whole degrees where they stood (2.8, -101.9, 97.4, -94.2) and moved by under
+  0.1 degree. Servo 5 began at tick 2152 and ended at 2155. Then `arm rest`: torque off on servos 1 to 5.
+- The record has each request (`arm-move 3,-102,97,-94,19 there`, the poses read) and the six requests to the model,
+  each with its bytes, all under the run that asked.
+- The model said what it did and that the 0.3 degree left over was its whole degrees, not a refusal.
+- `there` on the way out was said with the wrist at 18.4 for a request of 19: within the 1.5 degrees of section 11.
+
+- **Not shown**: a refusal on the real arm, a model that needs a key, the full question with 0.0.113 on the board (the
+  owner was away), and how often a model goes around a rule rather than stopping: two runs in QEMU are not a rate.
