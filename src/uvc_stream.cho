@@ -18,7 +18,7 @@ import uvc_check;
 // SET_INTERFACE to the alternate), keeps a ring of one-interval TDs full for each, reads the events itself for the time it
 // is given, and stops them (Stop Endpoint, SET_INTERFACE 0, the endpoint dropped). Every TRB, context and event's meaning
 // is Forge's `xhci_iso` (H1 to H6); every payload's header is `uvc_frame.header`; with pictures asked, every interval
-// goes to `uvc_pay.take` and every picture to `uvc_check.judge`.
+// goes to `uvc_pay.take` and every picture is judged as `uvc_check.judge` judges it, its CRC-32 taken after the run.
 //
 // The streams' memory is fixed (D1, section 14): up to `most()` streams, ten pages each from the region's 0x5e000, a
 // page of ring and nine of buffers. A second `run` uses the same pages again, with fresh rings (M2: never Set TR
@@ -220,13 +220,12 @@ fn took[&b, &p, &q, &m, &c, &e, &o, &k](i: int, sb: &!b [int], pic: &!p [byte], 
         c[ca + 22 + sb[sa + 4]] = c[ca + 22 + sb[sa + 4]] + 1;
     }
     if r > 0 {
-        out[0] = 0;
-        let j = uvc_check.judge(sb, sa, pic, 0, out, 0);
+        let j = markers_only(sb, sa, pic);
         let x = c[ca + 20] + c[ca + 21];
         if x < results() && ha + 3 * x + 2 < len(held) {
             held[ha + 3 * x] = r;
             held[ha + 3 * x + 1] = j;
-            held[ha + 3 * x + 2] = out[0];
+            held[ha + 3 * x + 2] = 0;
         }
         if j == 0 {
             // kept apart: the next picture is built over this one in `pic`
@@ -237,7 +236,7 @@ fn took[&b, &p, &q, &m, &c, &e, &o, &k](i: int, sb: &!b [int], pic: &!p [byte], 
                     b = b + 1;
                 }
                 held[ha + 3 * results()] = r;
-                held[ha + 3 * results() + 1] = out[0];
+                held[ha + 3 * results() + 1] = 0;
                 held[ha + 3 * results() + 2] = x + 1;
             }
             c[ca + 20] = c[ca + 20] + 1;
@@ -249,6 +248,37 @@ fn took[&b, &p, &q, &m, &c, &e, &o, &k](i: int, sb: &!b [int], pic: &!p [byte], 
         c[ca + 31] = r;
     }
     return r;
+}
+
+// What `uvc_check.judge` answers for a delivered picture, without its CRC-32: the state delivered (3) and whole, and the
+// markers (-41 to -43 as judge says them). Judge's CRC-32 is bitwise, some thousand steps a byte: in the loop it held the
+// loop up to 158 events with three cameras, and a larger picture filled the event ring of 256 and wedged the controller
+// (docs/usb-isoch.md section 14, as built). The CRC-32 is taken after the run, of the picture kept (`checked`).
+fn markers_only[&b, &p](sb: &b [int], sa: int, pic: &p [byte]) -> [] int {
+    let w = uvc_frame.whole(sb, sa, 0);
+    if w != 1 {
+        return w;
+    }
+    if sb[sa] != 3 {
+        return 0 - 5;
+    }
+    let m = uvc_check.markers(pic, sb[sa + 2]);
+    if m < 0 {
+        return 0 - 40 + m;
+    }
+    return 0;
+}
+
+// After the run: the kept picture of the camera whose results start at `ha`, judged again by its markers and given its
+// CRC-32 (uvc_check.crc32) in the tail of `held`. Answers 0, or -1 when nothing was kept or its markers do not hold.
+pub fn checked[&e, &k](held: &!e [int], ha: int, kept: &k [byte]) -> [] int {
+    let tail = ha + 3 * results();
+    let n = held[tail];
+    if n < 1 || n > len(kept) || uvc_check.markers(kept, n) != 0 {
+        return 0 - 1;
+    }
+    held[tail + 1] = uvc_check.crc32(kept, n);
+    return 0;
 }
 
 // `took` with camera `i`'s own picture memory, of the three
@@ -291,7 +321,7 @@ fn owner[&g](g: &g [int], many: int, slot: int, dci: int) -> [] int {
 //
 // With `want` above 0 every interval is also handed to `uvc_pay.take` (a missed one as `n` 0, status 1), which builds
 // the camera's picture in its `p` with its state block in `sb` (uvc_frame's five words); each picture delivered is
-// judged by `uvc_check.judge` and written in `held`, and the loop ends once every camera has `want` that passed. Each
+// judged as `uvc_check.judge` would, less its CRC-32 (`markers_only`), and written in `held`, and the loop ends once every camera has `want` that passed. Each
 // that passed is copied to the camera's `k` (the next is built over it), so `k` holds its last that passed.
 fn pump[&f, &mx, &s, &g, &c, &t, &b, &e, &p0, &p1, &p2, &k0, &k1, &k2](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), st: &!s [int], g: &g [int], many: int, c: &!c [int], t: &!t [int], us: int, p0: &!p0 [byte], p1: &!p1 [byte], p2: &!p2 [byte], k0: &!k0 [byte], k1: &!k1 [byte], k2: &!k2 [byte], sb: &!b [int], held: &!e [int], want: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
     let ev = st[6] + 0x2000;

@@ -501,10 +501,10 @@ pub fn picture_room() -> [] int {
     return 262144;
 }
 
-// A camera's pictures' results, one line each (the first 32, its part of `held` from `ha`), then for the last that
-// passed judge (`pic` is its `kept`) its SHA-256 and its bytes as hex, 32 a line, each line `jpeg <offset> <hex>`,
+// A camera's pictures' results, one line each (the first 32, its part of `held` from `ha`: its size, and whole or the
+// refusal), then for the last that passed (its CRC-32 taken now, uvc_stream.checked) (`pic` is its `kept`) its SHA-256 and its bytes as hex, 32 a line, each line `jpeg <offset> <hex>`,
 // between `picture begins` and `picture ends`.
-fn pictures[&mc, &s, &e, &p](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], held: &e [int], ha: int, pic: &p [byte]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+fn pictures[&mc, &s, &e, &p](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], held: &!e [int], ha: int, pic: &p [byte]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
     var i = 0;
     while i < uvc_stream.results() && held[ha + 3 * i] > 0 {
         base.puts(con, k, "picture ");
@@ -513,8 +513,7 @@ fn pictures[&mc, &s, &e, &p](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x
         base.put_dec(con, k, held[ha + 3 * i]);
         base.puts(con, k, " bytes, ");
         if held[ha + 3 * i + 1] == 0 {
-            base.puts(con, k, "whole, crc32 ");
-            usb.hex(con, k, held[ha + 3 * i + 2], 8);
+            base.puts(con, k, "whole");
         } else {
             base.puts(con, k, "refused by uvc_check.judge ");
             signed(con, k, held[ha + 3 * i + 1]);
@@ -524,7 +523,7 @@ fn pictures[&mc, &s, &e, &p](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x
     }
     let tail = ha + 3 * uvc_stream.results();
     let n = held[tail];
-    if n < 1 || n > len(pic) {
+    if n < 1 || n > len(pic) || uvc_stream.checked(held, ha, pic) != 0 {
         return base.puts(con, k, "no picture passed uvc_check.judge: nothing is printed\r\n");
     }
     base.puts(con, k, "the last that passed is picture ");
