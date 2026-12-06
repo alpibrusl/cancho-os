@@ -1,7 +1,9 @@
 # The camera before its stream: descriptors, configuration, probe and commit (#196, #197)
 
-> **Designed 2026-12-06; nothing here is built yet.** Everything below is control transfers, which already work on
-> the board (docs/usb.md). Isochronous IN, the stream itself, is docs/usb-isoch.md (#195, cancho-os PR 207) and #198.
+> **Designed and built 2026-12-06, and run on one Pi 4** (section 8): the descriptors the kernel reads are the Linux
+> capture's byte for byte, and the camera took the probe and the commit. Everything is control transfers, which
+> already worked on the board (docs/usb.md). Isochronous IN, the stream itself, is docs/usb-isoch.md (#195,
+> cancho-os PR 207) and #198.
 
 The camera is `05a3:9230`, a USB Video Class 1.00 device at high speed. Its descriptors were read on Linux on the
 Pi 5 (cancho-forge PR 172, `spike/feature/webcam/in/camera-descriptors.md`): 18 bytes of device descriptor and a
@@ -110,3 +112,56 @@ until an alternate other than 0 is set, which only #198 does.
   and the count is taken another way (from the status event's length, without a short event).
 - The camera refuses SET_CUR, or answers another format: `probe_read` says which rule (`-2` a zero index, `-3` not
   what was asked); the next run asks the camera's own default (step 3's bytes unchanged) to tell the two apart.
+
+## 8. As built, on the board (2026-12-06; one Pi 4, one session, the kernel run from memory, the card untouched)
+
+The camera on the owner's hub at **1.1.3**, beside the two servo adapters (1.1.2, 1.1.4); a keyboard at 1.4.
+
+**#196.** `usb cam 1.1.3`:
+
+```
+device 05a3:9230, high speed
+descriptors: 18 + 1155 bytes, sha256 69032f3855e6bbc33b3289b4b2d280d2abe7b042c22ab127b4ec34fb86ff780f
+streaming interface 1, 6 alternates
+  alternate 1: endpoint 81, attributes 05, packet 0080, interval 1
+  ...
+  alternate 6: endpoint 81, attributes 05, packet 1400, interval 1
+format 1 MJPEG, 10 sizes
+format 2 uncompressed, 10 sizes
+```
+
+The hash is the capture's (section 1, from Python's `hashlib` over the hex cancho-forge PR 172 holds): the bytes
+this kernel reads on the Pi 4 are the bytes Linux read on the Pi 5, and the Forge steps were tested against them.
+The six packet fields are the capture's table (0080, 0100, 0320, 0b20, 1320, 1400).
+
+**#197.** `usb cam 1.1.3 probe`, all six steps taken:
+
+```
+step 3, GET_CUR probe: taken
+  it had: 00 00 01 01 80 1a 06 00 00 00 00 00 00 00 1e 00 00 00 00 00 00 00 00 00 00 00
+step 5, GET_CUR probe: taken
+  answer: 01 00 01 09 80 84 1e 00 00 00 00 00 00 00 1e 00 00 00 4d 5a 02 00 80 00 00 00
+judged: taken; format 1, frame 9, interval 2000000
+frame size 154189 bytes, payload 128 bytes a microframe
+alternate by the payload: 1 (128 bytes a microframe)
+alternate by the rate: 770945 bytes a second, 1
+D2's alternate 2 carries 256 bytes a microframe: enough
+step 6, SET_CUR commit: taken
+```
+
+- **The camera asks 128 bytes a microframe** for MJPEG 320 x 240 at 5 a second: alternate 1 carries it, and D2's
+  alternate 2 holds it with room. D2 stands for #198. The camera's own default before the probe was format 1,
+  frame 1, 400,000 (25 a second).
+- **Nothing else changed**: `usb` names the same devices (seven, one camera here); `usb ping` on both adapters, ids 1
+  to 7: thirteen answers, id 7 on the second silent as before (no servo holds it); `usb read 1.4 3 hid` opens the
+  keyboard, both HID requests taken, the endpoint running (0 reports: no key was pressed, so that part is not
+  shown). Interrupt on Short Packet (section 2) changed nothing the board showed.
+
+**What building it changed.** The first run printed alternates 4 to 6 as 0320, 0320, 0400: Forge's
+`uvc_desc.video_alternates` keeps the packet size without bits 12..11 (as its comment says, and its tests hold it to
+that), so `uvc.cho` reads each alternate's field from its endpoint descriptor. The same run said alternate 1 carries
+256: `uvc_desc.packet_split` already answers the transactions a microframe, and it was counted again. Both were this
+module's, both corrected before the run above. For Forge: a seam that loses bits 12..11 is worth a rule in the
+webcam case's design.
+
+**Not shown**: anything streaming; the camera's answer when it is asked a format it lacks (section 7's last point).
