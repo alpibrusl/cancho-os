@@ -140,6 +140,33 @@ fn test_what_cannot_be_lent_is_refused_and_lends_nothing() -> [] int {
     return 0;
 }
 
+// How a connection is used is said as how a file is: `poll` and `conn_*` lend nothing themselves, and are lent beside a
+// port or a machine (docs/db.md, 3b). The first row is `cancho authority` of tests/loaded/listen.cho.
+fn test_the_connection_labels_go_with_a_port_or_a_machine() -> [] int {
+    region a {
+        let gr = alloc_slice[a](keys.grant_room(), 0);
+        let facts = alloc_slice[a](5, 0);
+        test.assert_eq(taken("args\nconn_accept\nconn_read\nconn_write\nheap\nio_write\nnet_in \"7000\"\npoll\n", gr, facts), 0);
+        test.assert_eq(gr[0], 1);
+        test.assert_eq(facts[3], 1);
+        test.assert(keys.listen_allows(gr, 7000));
+        test.assert(!keys.listen_allows(gr, 7001));
+        test.assert(!keys.net_allows(gr, "10.0.0.1", 7000));
+        test.assert_eq(taken("conn_read\nconn_write\nnet_out \"10.0.0.1:8795\"\n", gr, facts), 0);
+        test.assert(keys.net_allows(gr, "10.0.0.1", 8795));
+        // used, and nowhere to be had: refused, and where
+        test.assert_eq(taken("io_write\nconn_read\n", gr, facts), 0 - 5);
+        test.assert_eq(facts[4], 9);
+        test.assert_eq(gr[0], 0);
+        test.assert_eq(taken("poll\nfs_read \"WORK\"\n", gr, facts), 0 - 5);
+        test.assert_eq(facts[4], 0);
+        // beside the network unbounded it is that label that is refused
+        test.assert_eq(taken("conn_read\nnet_in null\n", gr, facts), 0 - 2);
+        test.assert_eq(facts[4], 10);
+    }
+    return 0;
+}
+
 fn test_no_bytes_make_it_trap() -> [] int {
     region a {
         let gr = alloc_slice[a](keys.grant_room(), 0);
@@ -163,7 +190,7 @@ fn test_no_bytes_make_it_trap() -> [] int {
             }
             let n = seed >> 20 & 255;
             let got = manifest.read(row, n, gr, facts);
-            test.assert(got <= 0 && got >= 0 - 4);
+            test.assert(got <= 0 && got >= 0 - 5);
             test.assert(gr[0] >= 0 && gr[0] <= 4);
             round = round + 1;
         }

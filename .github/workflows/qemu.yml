@@ -945,6 +945,13 @@ jobs:
           if command -v tcpdump > /dev/null; then
             test "$(tcpdump -nr build/serve.pcap 'src host 10.0.0.2 and src port 7000 and tcp[tcpflags] & tcp-rst != 0' 2> /dev/null | awk '{print $5}' | sort -u | wc -l)" -ge 20
           fi
+      - name: a program file that listens
+        # docs/db.md, section 6, slices 1 and 2. tests/loaded/listen.cho built `--program`, with the row the compiler gives
+        # it (`net_in "7000"` beside `poll` and `conn_*`): `approve` refuses that row less its port and says why, shows the
+        # row, takes the yes; over SSH twenty connections of this machine's stack at once are each given back their 1 KiB,
+        # and `end` closes all twenty. On 7001 the program's own bound stops it (a trap); with no row the kernel answers -13
+        # at `listener`. tests/listen.py judges with this machine's TCP.
+        run: CANCHO=/tmp/cancho-out/cancho ./listen.sh /tmp/sshkey
       - name: the date
         # docs/clock.md. A machine on the network is asked what time it is (SNTP; tests/sntp.py here, saying a fixed
         # moment): the kernel then says the date, dates the files it writes, and its record has a line for it. mtools

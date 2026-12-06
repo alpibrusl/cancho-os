@@ -467,6 +467,8 @@ pub fn command[&mc, &mv, &md, &mg, &s, &r](con: &!mc Mmio("0x9000000..0x9000048,
                     base.puts(con, k, "what is beside it is not a row: a label a line, `name` or `name \"argument\"`, here: ");
                 } else if bad == 0 - 2 {
                     base.puts(con, k, "its row asks for what this kernel lends no program file (foreign code, another program, a signal, a place or a machine that is any): ");
+                } else if bad == 0 - 5 {
+                    base.puts(con, k, "its row uses connections but names no port it answers on (net_in) and no machine it reaches (net_out), so none is lent: ");
                 } else if bad == 0 - 3 {
                     base.puts(con, k, "its row names more places, machines and ports than the four a program is held to: ");
                 } else {
