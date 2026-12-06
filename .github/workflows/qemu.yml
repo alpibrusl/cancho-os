@@ -858,9 +858,9 @@ jobs:
           mkfs.fat -F 32 -s 1 -C tree.img 131072 > /dev/null
           (cd tree && mcopy -s -i ../tree.img * ::)
           printf 'one two\nthree\n' > few.txt && mcopy -i tree.img few.txt ::FEW.TXT
-          # (twenty-five minutes at most: it takes nine here; what the console and the session said is shown if it does not end)
+          # (forty-five minutes at most: it took 14 to 25 here on 2026-12-06, and the cap of 25 cut a run; what the console and the session said is shown if it does not end)
           MACHINE=virt DISKRW=tree.img SSHKEY=/tmp/sshkey SETTLE=60 SSHIN="echo go\\ntell a @FEW.TXT b\\ntell @NOPE.TXT\\ntell @FEW.TXT @FEW.TXT\\ntell @HOSTKEY.BIN\\n--memory 1G build @BUILD.ARG --progress\\necho end\\nexit\\n" ./test.sh 'net up' 'net ssh on' > tree-raw.txt &
-          run=$!; n=0; while kill -0 $run 2> /dev/null && [ $n -lt 300 ]; do sleep 5; n=$((n + 1)); done
+          run=$!; n=0; while kill -0 $run 2> /dev/null && [ $n -lt 540 ]; do sleep 5; n=$((n + 1)); done
           if kill -0 $run 2> /dev/null; then
             echo 'the build did not end; the console is asked what runs, and the session is closed so that what it said is seen:'
             printf 'programs\r' > build/uart.in || true; sleep 5
