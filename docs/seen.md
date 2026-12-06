@@ -1,6 +1,7 @@
 # A motion seen: the wrist camera before and after a step
 
-> **Designed 2026-12-06, not built.** Builds on the camera's stream and picture (cancho-os PRs 213 and 214, #198 and
+> **Designed 2026-12-06; step 3 of section 6 built** (`src/seen.cho`, `tests/seen_test.cho`, on the host and in CI),
+> nothing on the board yet. Builds on the camera's stream and picture (cancho-os PRs 213 and 214, #198 and
 > #199), which must be merged first. Nothing here changes what the safety core approves or how a servo is written.
 
 `arm step` says "there" when every joint's servo reports a position within 1.5 degrees of its goal
@@ -104,6 +105,10 @@ them on the board before any of them is fixed in code.
    added noise (`still`), a grid shifted by two cells (`moved`), a grid turned about its centre (`moved`), a dark
    grid (`too dark`), and a noise level that rises with the brightness. A mutation that drops the noise term must
    make a test fail.
+   *Built:* eleven tests. The bands' edges (4 cells still, 5 unclear, 47 unclear, 48 moved) are tested one by one,
+   and so is every row of section 4's table. Four mutations were each run once by hand, and each failed a test: the noise
+   term dropped, the colour byte read instead of the brightness, the step's writes ignored, and the darkness unchecked.
+   The numbers in `seen.cho` are still section 4's starting points, and step 2 sets them.
 4. **`arm camera` and `arm seen`.** In QEMU (no camera): `arm seen` with no camera bound is refused before any servo
    is written; `arm camera <the keyboard's place>` is refused as not a camera; `arm step` still answers as before.
 5. **On the board, with the owner at the arm** (docs/demo-arm.md's rules: 30 % torque, joints 1 to 5 only, ids 1 to

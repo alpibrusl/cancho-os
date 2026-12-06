@@ -91,6 +91,8 @@ jobs:
           /tmp/cancho-out/cancho test tests/boot_test.cho src/boot.cho --std
           # the gateway, datagrams, names and a given address
           /tmp/cancho-out/cancho test tests/addr_test.cho src/inet.cho --std
+          # a motion seen by the gripper's camera (docs/seen.md): a YUY2 picture as cells, and the verdict on made-up looks
+          /tmp/cancho-out/cancho test tests/seen_test.cho src/seen.cho --std
       - name: what the kernel can touch
         run: SSH=/tmp/cancho-ssh TOOLS=/tmp/cancho-tools CANCHO=/tmp/cancho-out/cancho ./authority.sh
       - name: boot and drive the shell
