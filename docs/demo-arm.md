@@ -4,7 +4,7 @@
 > 10): a hold that moved nothing, and the wrist rolled 1.6 degrees and back (too small to see) and then 12 degrees and
 > back, which the owner saw. Step 4, a model moves the arm, is built: in QEMU against simulated servos, and a scripted
 > model has rolled the real wrist and back (0.0.112, section 11). A real model has moved the simulated arm (0.0.113)
-> and rolled the real wrist 9 degrees and back (0.0.112, section 12). Step 5 is not built.** The third of #120's demonstrations
+> and rolled the real wrist 9 degrees and back (0.0.112, section 12), again with the full question (0.0.115). Step 5 is not built.** The third of #120's demonstrations
 > (epic #105, task #118). The owner said on 2026-12-05 that the servos may now be written to; until that day the rule
 > was that no packet that writes could be made at all. Sections 1 to 7 are the design, written before the code;
 > section 8 is what was built and measured, and where it differs.
@@ -270,5 +270,37 @@ The model on the Mac that ran QEMU above, reached through the Pi 5 (the board's 
 - The model said what it did and that the 0.3 degree left over was its whole degrees, not a refusal.
 - `there` on the way out was said with the wrist at 18.4 for a request of 19: within the 1.5 degrees of section 11.
 
-- **Not shown**: a refusal on the real arm, a model that needs a key, the full question with 0.0.113 on the board (the
-  owner was away), and how often a model goes around a rule rather than stopping: two runs in QEMU are not a rate.
+### The full question, on the real arm (2026-12-06, 0.0.115, the owner at it)
+
+The same arm in the same rest pose (wrist at 9.4 degrees, servo 5 at tick 2155), the same model on the same Mac, a
+line of 246 characters:
+
+```
+agent --arm --format text 192.168.1.128 11434 qwen4:35b-a3b-nvfp4 Read the pose. Roll the wrist (joint 5) 10 degrees and back, keeping the other joints still. Then read the pose again and say where joint 5 ended, and whether any move was refused.
+```
+
+| the model | the core | the wrist (joint 5) |
+|---|---|---|
+| `arm_pose` | | read 9.4 degrees |
+| `arm_move 3 -102 97 -94 19` | approved; one cycle; `there` | |
+| `arm_move 3 -102 97 -94 9` | approved; one cycle; `there` | |
+| `arm_pose` | | read 9.4 |
+
+- It said that joint 5 ended at 9.4, where it began, that joints 1 to 4 had not changed, and that neither move was
+  refused. One sentence was wrong: it said the wrist "came back 0.4 short" of where it began, though both readings
+  are 9.4; 0.4 is the gap between the whole degree it asked for (9) and where the wrist stopped.
+- Servo 5 began and ended at tick 2155; servos 1 to 4 read the same ticks before and after. Then `arm rest`.
+- The record has it as run 588: 9 lines, 5 connections to the model, nothing read from the card and nothing changed,
+  63 seconds.
+
+**What the board taught: the console loses characters.** The line typed at once, as the console's script on the
+other machine types every line, arrived with about every other character gone after the first 60 or so, and with
+no send running (checked with an `echo` of 250 characters). The first try at this question ran as `agent --arm ...
+qwen4:35b-a3bnp` and a scrambled question: no such model, one connection, 224 bytes back, nothing moved (run 587).
+Typed two characters every 50 ms, the same 250 characters came back whole, and so did the question. 0.0.113's rule
+(a line over 255 is refused whole) does not catch this: a line that loses characters is shorter, not longer, and a
+line that lost the right ones could be another command. QEMU's serial port loses nothing, so CI cannot see it. Not
+fixed here.
+
+- **Not shown**: a refusal on the real arm, a model that needs a key, and how often a model goes around a rule rather
+  than stopping: two runs in QEMU are not a rate.
