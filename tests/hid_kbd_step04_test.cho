@@ -1,0 +1,89 @@
+edition 12;
+
+import std.test;
+import hid_kbd;
+
+// the number a hex digit spells: '0' to '9', 'a' to 'f'
+fn nib(c: int) -> [] int {
+    if c >= 'a' {
+        return c - 'a' + 10;
+    }
+    return c - '0';
+}
+
+// writes the bytes a hex text spells ("0902" is 9 then 2) at out[at], out[at + 1], ...
+fn hex[&o, &w](out: &!o [byte], at: int, text: &w [byte]) -> [] int {
+    var i = 0;
+    while 2 * i + 1 < len(text) {
+        out[at + i] = byte_of(nib(int_of(text[2 * i])) * 16 + nib(int_of(text[2 * i + 1])));
+        i = i + 1;
+    }
+    return at + i;
+}
+
+fn test_examples_from_the_request() -> [] int {
+    region r {
+        let b = alloc_slice[r](50, byte_of(0));
+        let m = alloc_slice[r](4, 555);
+        let three = alloc_slice[r](3, 555);
+        // an interface at 0, a HID descriptor at 9, endpoints at 18 and 25, an interface at 32
+        hex(b, 0, "090400000103010100092111010001223f000705010308000a070581");
+        hex(b, 28, "0308000a090401000103010100");
+        test.assert(hid_kbd.candidate_endpoint(b, 41, false, 9, m) == 1 && m[0] == 129 && m[1] == 8 && m[2] == 10 && m[3] == 25);
+        test.assert(hid_kbd.candidate_endpoint(b, 41, false, 32, m) == 0 && m[0] == 129 && m[1] == 8 && m[2] == 10 && m[3] == 32);
+        test.assert(hid_kbd.candidate_endpoint(b, 41, false, 41, m) == 0 && m[0] == 129 && m[1] == 8 && m[2] == 10 && m[3] == 41);
+        test.assert(hid_kbd.candidate_endpoint(b, 30, true, 9, m) == 0 && m[0] == 129 && m[1] == 8 && m[2] == 10 && m[3] == 25);
+        test.assert(hid_kbd.candidate_endpoint(b, 30, false, 9, m) == 0 - 5 && m[0] == 129 && m[1] == 8 && m[2] == 10 && m[3] == 25);
+        test.assert(hid_kbd.candidate_endpoint(b, 51, false, 9, m) == 0 - 1 && m[0] == 129 && m[1] == 8 && m[2] == 10 && m[3] == 25);
+        test.assert(hid_kbd.candidate_endpoint(b, 41, false, 42, m) == 0 - 2 && m[0] == 129 && m[1] == 8 && m[2] == 10 && m[3] == 25);
+        test.assert(hid_kbd.candidate_endpoint(b, 41, false, 9, three) == 0 - 7 && three[0] == 555 && three[1] == 555 && three[2] == 555);
+        hex(b, 29, "0000");
+        test.assert(hid_kbd.candidate_endpoint(b, 41, false, 9, m) == 2 && m[0] == 129 && m[1] == 8 && m[2] == 10 && m[3] == 25);
+        hex(b, 27, "00020800");
+        test.assert(hid_kbd.candidate_endpoint(b, 41, false, 9, m) == 0 && m[0] == 129 && m[1] == 8 && m[2] == 10 && m[3] == 32);
+        b[25] = byte_of(6);
+        test.assert(hid_kbd.candidate_endpoint(b, 41, true, 9, m) == 0 - 5 && m[0] == 129 && m[1] == 8 && m[2] == 10 && m[3] == 32);
+        b[25] = byte_of(7);
+        hex(b, 20, "8203400001");
+        test.assert(hid_kbd.candidate_endpoint(b, 41, true, 9, m) == 1 && m[0] == 130 && m[1] == 64 && m[2] == 1 && m[3] == 18);
+        test.assert(hid_kbd.candidate_endpoint(b, 24, true, 9, m) == 0 && m[0] == 130 && m[1] == 64 && m[2] == 1 && m[3] == 18);
+        test.assert(hid_kbd.candidate_endpoint(b, 24, false, 9, m) == 0 - 5 && m[0] == 130 && m[1] == 64 && m[2] == 1 && m[3] == 18);
+    }
+    return 0;
+}
+
+fn test_an_endpoint_of_packet_size_2048_is_packet_size_zero() -> [] int {
+    region r {
+        let b = alloc_slice[r](7, byte_of(0));
+        let m = alloc_slice[r](4, 555);
+        // an inward interrupt endpoint whose packet size field is 2048, which is 0 once the bits are taken
+        hex(b, 0, "07058103000800");
+        test.assert(hid_kbd.candidate_endpoint(b, 7, false, 0, m) == 2 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 0);
+    }
+    return 0;
+}
+
+fn test_no_input_makes_a_trap() -> [] int {
+    region r {
+        let b = alloc_slice[r](12, byte_of(0));
+        let m = alloc_slice[r](4, 0);
+        var i = 0;
+        while i < 12 {
+            b[i] = byte_of((i * 37 + 9) % 256);
+            i = i + 1;
+        }
+        var at = 0 - 2;
+        while at < 14 {
+            var n = 0 - 1;
+            while n < 14 {
+                let a = hid_kbd.candidate_endpoint(b, n, false, at, m);
+                test.assert(a == 0 - 1 || a == 0 - 2 || a == 0 - 5 || a == 0 || a == 1 || a == 2);
+                let a2 = hid_kbd.candidate_endpoint(b, n, true, at, m);
+                test.assert(a2 == 0 - 1 || a2 == 0 - 2 || a2 == 0 - 5 || a2 == 0 || a2 == 1 || a2 == 2);
+                n = n + 1;
+            }
+            at = at + 1;
+        }
+    }
+    return 0;
+}

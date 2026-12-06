@@ -79,6 +79,8 @@ jobs:
           /tmp/cancho-out/cancho test tests/cyw43_rom_test.cho src/cyw43_rom.cho --std
           for t in step5 step6 step7 step8 step9 step12 held5 held6 held7 held8 held9 held12 scan; do /tmp/cancho-out/cancho test tests/cyw43_frame_${t}_test.cho src/cyw43_frame.cho --std; done
           for t in step10 step11 held10 held11; do /tmp/cancho-out/cancho test tests/cyw43_join_${t}_test.cho src/cyw43_join.cho --std; done
+          # a USB keyboard's pure half (docs/keyboard.md): the builder's tests and the held-out ones, made by tests/keyboard/oracle.py
+          for t in tests/usb_desc_*_test.cho tests/hid_kbd_*_test.cho tests/keymap_*_test.cho tests/typed_*_test.cho; do /tmp/cancho-out/cancho test $t src/usb_desc.cho src/hid_kbd.cho src/keymap.cho src/typed.cho --std; done
           /tmp/cancho-out/cancho test tests/manifest_test.cho src/manifest.cho src/keys.cho src/clock.cho --std
           # who may log in: lines of a keys file, with keys ssh-keygen made
           /tmp/cancho-out/cancho test tests/keys_test.cho src/keys.cho src/clock.cho --std

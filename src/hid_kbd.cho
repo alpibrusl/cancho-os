@@ -1,0 +1,473 @@
+edition 12;
+
+module hid_kbd;
+
+import usb_desc;
+
+// hid_kbd.cho -- three questions about one descriptor of a configuration judged for a keyboard.
+//
+// A configuration is a run of descriptors, each beginning with its length (byte 0) and its type (byte 1).
+// Nothing here traps on any bytes: every refusal is an answer below zero, and nothing is written when it is given.
+
+// One step of a walk: reads the descriptor at offset `at` with usb_desc.desc_at, and judges it. Answers an offset
+// above 0 (the next descriptor), or -1, -2, -3 (the end), -5 (broken), -7 (m too short). `cut` says the bytes given
+// are fewer than the configuration says it has, so a descriptor that runs past them is the end and not a fault.
+pub fn walk[&b, &m](b: &b [byte], n: int, cut: bool, at: int, m: &!m [int]) -> [] int {
+    let r = usb_desc.desc_at(b, n, at, m);
+    if r == 0 - 7 || r == 0 - 1 || r == 0 - 2 {
+        return r;
+    }
+    if r == 0 - 3 {
+        return 0 - 3;
+    }
+    if r == 0 - 4 || r == 0 - 6 {
+        if cut {
+            return 0 - 3;
+        }
+        return 0 - 5;
+    }
+    if r == 0 - 5 {
+        return 0 - 5;
+    }
+    let len_w = m[0];
+    let type_w = m[1];
+    if type_w == 4 && len_w < 9 || type_w == 5 && len_w < 7 {
+        return 0 - 5;
+    }
+    return r;
+}
+
+// Says what kind of interface the type-4 descriptor at offset `at` of `b` is: 2 a candidate boot keyboard (its
+// number is written to m[0]), 1 a HID interface that is not a candidate, 0 not a HID interface, -1 too near the
+// end of b, -2 when m is empty.
+pub fn iface_kind[&b, &m](b: &b [byte], at: int, m: &!m [int]) -> [] int {
+    if len(m) < 1 {
+        return 0 - 2;
+    }
+    if at < 0 || at > len(b) - 9 {
+        return 0 - 1;
+    }
+    if int_of(b[at + 5]) != 3 {
+        return 0;
+    }
+    if int_of(b[at + 6]) != 1 || int_of(b[at + 7]) != 1 || int_of(b[at + 3]) != 0 {
+        return 1;
+    }
+    m[0] = int_of(b[at + 2]);
+    return 2;
+}
+
+// Says whether the type-5 descriptor at offset `at` of `b` is the inward interrupt endpoint wanted: 1 when it is
+// (m[0] the address, m[1] the packet size, m[2] the interval), 0 when it is not, -1 when it is too near the end of
+// b, -2 when m is shorter than 3.
+pub fn endpoint_at[&b, &m](b: &b [byte], at: int, m: &!m [int]) -> [] int {
+    if len(m) < 3 {
+        return 0 - 2;
+    }
+    if at < 0 || at > len(b) - 7 {
+        return 0 - 1;
+    }
+    let attr = int_of(b[at + 3]);
+    let addr = int_of(b[at + 2]);
+    if attr % 4 != 3 || addr < 128 {
+        return 0;
+    }
+    m[0] = addr;
+    m[1] = (int_of(b[at + 4]) + 256 * int_of(b[at + 5])) % 2048;
+    m[2] = int_of(b[at + 6]);
+    return 1;
+}
+
+pub fn candidate_endpoint[&b, &m](b: &b [byte], n: int, cut: bool, at: int, m: &!m [int]) -> [] int {
+    if len(m) < 4 {
+        return 0 - 7;
+    }
+    var answer = 0;
+    var p = at;
+    var going = true;
+    region r {
+        let step = alloc_slice[r](2, 0);
+        let ep = alloc_slice[r](3, 0);
+        while going {
+            let w = walk(b, n, cut, p, step);
+            if w == 0 - 3 {
+                m[3] = p;
+                answer = 0;
+                going = false;
+            } else if w < 0 {
+                answer = w;
+                going = false;
+            } else if step[1] == 4 {
+                m[3] = p;
+                answer = 0;
+                going = false;
+            } else if step[1] == 5 {
+                let e = endpoint_at(b, p, ep);
+                if e == 1 {
+                    if ep[1] > 0 {
+                        m[0] = ep[0];
+                        m[1] = ep[1];
+                        m[2] = ep[2];
+                        m[3] = p;
+                        answer = 1;
+                        going = false;
+                    } else {
+                        m[3] = p;
+                        answer = 2;
+                        going = false;
+                    }
+                } else {
+                    p = w;
+                }
+            } else {
+                p = w;
+            }
+        }
+    }
+    return answer;
+}
+
+// boot_keyboard: is there a boot keyboard in this configuration, and where do its reports come from.
+pub fn boot_keyboard[&b, &m](b: &b [byte], n: int, m: &!m [int]) -> [] int {
+    if len(m) < 5 {
+        return 0 - 6;
+    }
+    var answer = 0 - 9;
+    region r {
+        let head = alloc_slice[r](3, 0);
+        let step = alloc_slice[r](2, 0);
+        let ik = alloc_slice[r](1, 0);
+        let ce = alloc_slice[r](4, 0);
+        let h = usb_desc.config_head(b, n, head);
+        if h < 0 {
+            answer = 0 - 1;
+        } else {
+            let c = h;
+            let cut = head[2] == 1;
+            let cfg = head[0];
+            var p = int_of(b[0]);
+            var seen = false;
+            var candidate = false;
+            var going = true;
+            if p > c {
+                going = false;
+                if cut {
+                    answer = 0 - 3;
+                } else {
+                    answer = 0 - 2;
+                }
+            }
+            while going {
+                let w = walk(b, c, cut, p, step);
+                if w == 0 - 3 {
+                    going = false;
+                } else if w < 0 {
+                    answer = 0 - 2;
+                    going = false;
+                } else if step[1] != 4 {
+                    p = w;
+                } else {
+                    let k = iface_kind(b, p, ik);
+                    if k == 0 {
+                        p = w;
+                    } else if k == 1 {
+                        seen = true;
+                        p = w;
+                    } else if k == 2 {
+                        seen = true;
+                        candidate = true;
+                        let e = candidate_endpoint(b, c, cut, w, ce);
+                        if e == 1 {
+                            m[0] = cfg;
+                            m[1] = ik[0];
+                            m[2] = ce[0];
+                            m[3] = ce[1];
+                            m[4] = ce[2];
+                            answer = 1;
+                            going = false;
+                        } else if e == 0 || e == 2 {
+                            p = ce[3];
+                        } else {
+                            answer = 0 - 2;
+                            going = false;
+                        }
+                    } else {
+                        answer = 0 - 2;
+                        going = false;
+                    }
+                }
+            }
+            if answer == 0 - 9 {
+                if candidate {
+                    answer = 0 - 5;
+                } else if seen {
+                    answer = 0 - 4;
+                } else {
+                    answer = 0 - 3;
+                }
+            }
+        }
+    }
+    return answer;
+}
+
+pub fn request[&o](pick: int, iface: int, out: &!o [byte]) -> [] int {
+    if pick < 1 || pick > 3 {
+        return 0 - 1;
+    }
+    if iface < 0 || iface > 255 {
+        return 0 - 2;
+    }
+    if len(out) < 8 {
+        return 0 - 3;
+    }
+    var code = 11;
+    if pick == 2 {
+        code = 10;
+    }
+    if pick == 3 {
+        code = 9;
+    }
+    var w = 0;
+    var last = 0;
+    if pick == 3 {
+        w = 2;
+        last = 1;
+    }
+    out[0] = byte_of(33);
+    out[1] = byte_of(code);
+    out[2] = byte_of(0);
+    out[3] = byte_of(w);
+    out[4] = byte_of(iface);
+    out[5] = byte_of(0);
+    out[6] = byte_of(last);
+    out[7] = byte_of(0);
+    return 8;
+}
+
+pub fn lock_key[&s](st: &!s [int], at: int, usage: int, press: bool) -> [] int {
+    if at < 0 || at >= len(st) {
+        return 0 - 1;
+    }
+    if !press || usage != 83 && usage != 57 && usage != 71 {
+        return 0;
+    }
+    var word = st[at];
+    if word < 0 || word > 7 {
+        word = 0;
+    }
+    var bit = 1;
+    if usage == 57 {
+        bit = 2;
+    }
+    if usage == 71 {
+        bit = 4;
+    }
+    let on = word / bit % 2;
+    if on == 1 {
+        word = word - bit;
+    } else {
+        word = word + bit;
+    }
+    st[at] = word;
+    return 1;
+}
+
+pub fn lamps[&s](st: &s [int], at: int) -> [] int {
+    if at < 0 || at >= len(st) {
+        return 0 - 1;
+    }
+    let word = st[at];
+    if word < 0 || word > 7 {
+        return 0;
+    }
+    return word;
+}
+
+pub fn is_key(v: int) -> [] bool {
+    if v < 4 || v > 255 {
+        return false;
+    }
+    if v >= 224 && v <= 231 {
+        return false;
+    }
+    return true;
+}
+
+pub fn among[&s](s: &s [int], at: int, v: int) -> [] bool {
+    if at < 0 || at > len(s) - 6 {
+        return false;
+    }
+    var i = 0;
+    while i < 6 {
+        if s[at + i] == v {
+            return true;
+        }
+        i = i + 1;
+    }
+    return false;
+}
+
+pub fn report_kind[&r](rep: &r [byte], n: int) -> [] int {
+    if n < 0 || n > len(rep) {
+        return 0 - 1;
+    }
+    if n < 8 {
+        return 1;
+    }
+    var i = 2;
+    while i < 8 {
+        if int_of(rep[i]) == 1 {
+            return 2;
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
+pub fn forget[&s](st: &!s [int], at: int) -> [] int {
+    if at < 0 || at > len(st) - 9 {
+        return 0 - 1;
+    }
+    var i = 0;
+    while i < 9 {
+        st[at + i] = 0;
+        i = i + 1;
+    }
+    return 0;
+}
+
+pub fn short_at() -> [] int {
+    return 7;
+}
+
+pub fn rollover_at() -> [] int {
+    return 8;
+}
+
+// the word of a state read as a byte: 0 when it is outside 0 to 255
+fn byte_word(v: int) -> [] int {
+    if v < 0 || v > 255 {
+        return 0;
+    }
+    return v;
+}
+
+// the bit k of x, for x from 0 to 255 (1 when it is set)
+fn bit_of(x: int, k: int) -> [] int {
+    var p = 1;
+    var i = 0;
+    while i < k {
+        p = p * 2;
+        i = i + 1;
+    }
+    return x / p % 2;
+}
+
+// true when a[first..upto) holds v
+fn held_before[&q](a: &q [int], first: int, upto: int, v: int) -> [] bool {
+    var k = first;
+    while k < upto {
+        if a[k] == v {
+            return true;
+        }
+        k = k + 1;
+    }
+    return false;
+}
+
+// writes the event v at st[ev_at + written] and answers how many events are written now
+fn emit[&q](st: &!q [int], ev_at: int, written: int, v: int) -> [] int {
+    st[ev_at + written] = v;
+    return written + 1;
+}
+
+// raises the count at st[i] by one, unless it is already a billion or more
+fn count_up[&q](st: &!q [int], i: int) -> [] int {
+    if st[i] < 1000000000 {
+        st[i] = st[i] + 1;
+    }
+    return 0;
+}
+
+// Compares the report rep (n bytes counted) with the last believed one kept at s[at..at+9), writes the events
+// of the change at s[ev_at..], and keeps the new report as the state. Answers the number of events written
+// (0 to 20), 0 for a short or rollover report (counted, state kept), -1, -2 or -3 for a refusal.
+pub fn feed[&s, &w](s: &!s [int], at: int, rep: &w [byte], n: int, ev_at: int) -> [] int {
+    if at < 0 || at > len(s) - 9 {
+        return 0 - 1;
+    }
+    if ev_at < 0 || ev_at > len(s) - 20 || ev_at < at + 9 && at < ev_at + 20 {
+        return 0 - 2;
+    }
+    let kind = report_kind(rep, n);
+    if kind == 0 - 1 {
+        return 0 - 3;
+    }
+    if kind == 1 {
+        count_up(s, at + 7);
+        return 0;
+    }
+    if kind == 2 {
+        count_up(s, at + 8);
+        return 0;
+    }
+    var written = 0;
+    region a {
+        let old = alloc_slice[a](7, 0);
+        let now = alloc_slice[a](7, 0);
+        var i = 0;
+        while i < 7 {
+            old[i] = byte_word(s[at + i]);
+            i = i + 1;
+        }
+        now[0] = int_of(rep[0]);
+        var j = 0;
+        while j < 6 {
+            now[j + 1] = int_of(rep[j + 2]);
+            j = j + 1;
+        }
+        // key releases: old keys not among the new six, each value once, at its first place
+        var p = 1;
+        while p < 7 {
+            let v = old[p];
+            if is_key(v) && !among(now, 1, v) && !held_before(old, 1, p, v) {
+                written = emit(s, ev_at, written, v);
+            }
+            p = p + 1;
+        }
+        // modifier releases
+        var m = 0;
+        while m < 8 {
+            if bit_of(old[0], m) == 1 && bit_of(now[0], m) == 0 {
+                written = emit(s, ev_at, written, 224 + m);
+            }
+            m = m + 1;
+        }
+        // modifier presses
+        m = 0;
+        while m < 8 {
+            if bit_of(old[0], m) == 0 && bit_of(now[0], m) == 1 {
+                written = emit(s, ev_at, written, 256 + 224 + m);
+            }
+            m = m + 1;
+        }
+        // key presses: new keys not among the old six, each value once, at its first place
+        p = 1;
+        while p < 7 {
+            let v = now[p];
+            if is_key(v) && !among(old, 1, v) && !held_before(now, 1, p, v) {
+                written = emit(s, ev_at, written, 256 + v);
+            }
+            p = p + 1;
+        }
+        // the new report becomes the state
+        s[at] = now[0];
+        p = 1;
+        while p < 7 {
+            s[at + p] = now[p];
+            p = p + 1;
+        }
+    }
+    return written;
+}

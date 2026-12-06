@@ -1,0 +1,605 @@
+edition 12;
+
+import std.test;
+import hid_kbd;
+
+// Held-out examples of keyboard step 08, made by tests/keyboard/oracle.py. The builder never sees this file.
+
+// the number a hex digit spells: '0' to '9', 'a' to 'f'
+fn nib(c: int) -> [] int {
+    if c >= 'a' {
+        return c - 'a' + 10;
+    }
+    return c - '0';
+}
+
+// writes the bytes a hex text spells ("0902" is 9 then 2) at out[at], out[at + 1], ...
+fn hex[&o, &w](out: &!o [byte], at: int, text: &w [byte]) -> [] int {
+    var i = 0;
+    while 2 * i + 1 < len(text) {
+        out[at + i] = byte_of(nib(int_of(text[2 * i])) * 16 + nib(int_of(text[2 * i + 1])));
+        i = i + 1;
+    }
+    return at + i;
+}
+
+// one number made of every word of an array: it changes when any word changes
+fn mix[&a](a: &a [int]) -> [] int {
+    var h = 7;
+    var i = 0;
+    while i < len(a) {
+        var x = a[i];
+        var neg = 0;
+        if x < 0 {
+            x = 0 - (x + 1);
+            neg = 1000003;
+        }
+        h = (h * 131 + x % 1000003 + 1 + neg) % 1000000007;
+        i = i + 1;
+    }
+    return h;
+}
+
+// a[lo] to a[hi - 1] become v
+fn fill[&a](a: &!a [int], lo: int, hi: int, v: int) -> [] int {
+    var i = lo;
+    while i < hi {
+        a[i] = v;
+        i = i + 1;
+    }
+    return 0;
+}
+
+fn test_keys_pressed_and_released() -> [] int {
+    region r {
+        let s = alloc_slice[r](40, 555);
+        let rep = alloc_slice[r](8, byte_of(0));
+        // the state at s[3], the events at s[15]
+        fill(s, 3, 12, 0);
+        hex(rep, 0, "0000040000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 1 && mix(s) == 386003135 && s[15] == 260);
+        hex(rep, 0, "0000040500000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 1 && mix(s) == 384776191 && s[15] == 261);
+        hex(rep, 0, "0000050400000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 0 && mix(s) == 877944020);
+        hex(rep, 0, "0000000000000504");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 0 && mix(s) == 916085924);
+        hex(rep, 0, "0000060000000500");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 2 && mix(s) == 573416065 && s[15] == 4 && s[16] == 262);
+        hex(rep, 0, "0000070809000a0b");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 7 && mix(s) == 330716297 && s[15] == 6 && s[16] == 5 && s[17] == 263 && s[18] == 264 && s[19] == 265 && s[20] == 266 && s[21] == 267);
+        hex(rep, 0, "00000c0d0e0f1011");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 11 && mix(s) == 462024961 && s[15] == 7 && s[16] == 8 && s[17] == 9 && s[18] == 10 && s[19] == 11 && s[20] == 268 && s[21] == 269 && s[22] == 270 && s[23] == 271 && s[24] == 272 && s[25] == 273);
+        hex(rep, 0, "0000110e0c0d0f10");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 0 && mix(s) == 463013613);
+        hex(rep, 0, "0000000000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 6 && mix(s) == 761761434 && s[15] == 17 && s[16] == 14 && s[17] == 12 && s[18] == 13 && s[19] == 15 && s[20] == 16);
+        hex(rep, 0, "0000ff0000dfe804");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 4 && mix(s) == 167604045 && s[15] == 511 && s[16] == 479 && s[17] == 488 && s[18] == 260);
+        hex(rep, 0, "0000040404040404");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 3 && mix(s) == 6311165 && s[15] == 255 && s[16] == 223 && s[17] == 232);
+        hex(rep, 0, "0000050505040404");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 1 && mix(s) == 15931395 && s[15] == 261);
+        hex(rep, 0, "0000000000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 2 && mix(s) == 333024022 && s[15] == 5 && s[16] == 4);
+        hex(rep, 0, "0000040500040006");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 3 && mix(s) == 952221005 && s[15] == 260 && s[16] == 261 && s[17] == 262);
+        hex(rep, 0, "0000060000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 2 && mix(s) == 292016779 && s[15] == 4 && s[16] == 5);
+        hex(rep, 0, "0000000000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 1 && mix(s) == 362166052 && s[15] == 6);
+    }
+    return 0;
+}
+
+fn test_modifiers() -> [] int {
+    region r {
+        let s = alloc_slice[r](40, 555);
+        let rep = alloc_slice[r](8, byte_of(0));
+        // releases of modifiers come before their presses, bit 0 first
+        fill(s, 3, 12, 0);
+        hex(rep, 0, "0100000000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 1 && mix(s) == 295679345 && s[15] == 480);
+        hex(rep, 0, "0300000000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 1 && mix(s) == 871685246 && s[15] == 481);
+        hex(rep, 0, "0200000000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 1 && mix(s) == 52145243 && s[15] == 224);
+        hex(rep, 0, "ff00000000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 7 && mix(s) == 394393851 && s[15] == 480 && s[16] == 482 && s[17] == 483 && s[18] == 484 && s[19] == 485 && s[20] == 486 && s[21] == 487);
+        hex(rep, 0, "0000000000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 8 && mix(s) == 303917399 && s[15] == 224 && s[16] == 225 && s[17] == 226 && s[18] == 227 && s[19] == 228 && s[20] == 229 && s[21] == 230 && s[22] == 231);
+        hex(rep, 0, "0f00000000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 4 && mix(s) == 134792763 && s[15] == 480 && s[16] == 481 && s[17] == 482 && s[18] == 483);
+        hex(rep, 0, "f000000000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 8 && mix(s) == 415065797 && s[15] == 224 && s[16] == 225 && s[17] == 226 && s[18] == 227 && s[19] == 484 && s[20] == 485 && s[21] == 486 && s[22] == 487);
+        hex(rep, 0, "aa00000000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 4 && mix(s) == 850984769 && s[15] == 228 && s[16] == 230 && s[17] == 481 && s[18] == 483);
+        hex(rep, 0, "5500000000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 8 && mix(s) == 899171701 && s[15] == 225 && s[16] == 227 && s[17] == 229 && s[18] == 231 && s[19] == 480 && s[20] == 482 && s[21] == 484 && s[22] == 486);
+        hex(rep, 0, "8000000000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 5 && mix(s) == 166383778 && s[15] == 224 && s[16] == 226 && s[17] == 228 && s[18] == 230 && s[19] == 487);
+        hex(rep, 0, "4100040000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 4 && mix(s) == 339899410 && s[15] == 231 && s[16] == 480 && s[17] == 486 && s[18] == 260);
+        hex(rep, 0, "1400040500000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 5 && mix(s) == 237126057 && s[15] == 224 && s[16] == 230 && s[17] == 482 && s[18] == 484 && s[19] == 261);
+        hex(rep, 0, "0000000000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 4 && mix(s) == 246750668 && s[15] == 4 && s[16] == 5 && s[17] == 226 && s[18] == 228);
+    }
+    return 0;
+}
+
+fn test_twenty_events() -> [] int {
+    region r {
+        let s = alloc_slice[r](40, 555);
+        let rep = alloc_slice[r](8, byte_of(0));
+        // six releases, four and four modifiers, six presses
+        fill(s, 3, 12, 0);
+        hex(rep, 0, "0f00040506070809");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 10 && mix(s) == 756545362 && s[15] == 480 && s[16] == 481 && s[17] == 482 && s[18] == 483 && s[19] == 260 && s[20] == 261 && s[21] == 262 && s[22] == 263 && s[23] == 264 && s[24] == 265);
+        hex(rep, 0, "f0000a0b0c0d0e0f");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 20 && mix(s) == 349609301 && s[15] == 4 && s[16] == 5 && s[17] == 6 && s[18] == 7 && s[19] == 8 && s[20] == 9 && s[21] == 224 && s[22] == 225 && s[23] == 226 && s[24] == 227 && s[25] == 484 && s[26] == 485 && s[27] == 486 && s[28] == 487 && s[29] == 266 && s[30] == 267 && s[31] == 268 && s[32] == 269 && s[33] == 270 && s[34] == 271);
+        hex(rep, 0, "0fff0f0e0d0c0b0a");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 8 && mix(s) == 21155390 && s[15] == 228 && s[16] == 229 && s[17] == 230 && s[18] == 231 && s[19] == 480 && s[20] == 481 && s[21] == 482 && s[22] == 483);
+        hex(rep, 0, "f0aa646362616059");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 20 && mix(s) == 476342625 && s[15] == 15 && s[16] == 14 && s[17] == 13 && s[18] == 12 && s[19] == 11 && s[20] == 10 && s[21] == 224 && s[22] == 225 && s[23] == 226 && s[24] == 227 && s[25] == 484 && s[26] == 485 && s[27] == 486 && s[28] == 487 && s[29] == 356 && s[30] == 355 && s[31] == 354 && s[32] == 353 && s[33] == 352 && s[34] == 345);
+        hex(rep, 0, "0000000000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 10 && mix(s) == 335958845 && s[15] == 100 && s[16] == 99 && s[17] == 98 && s[18] == 97 && s[19] == 96 && s[20] == 89 && s[21] == 228 && s[22] == 229 && s[23] == 230 && s[24] == 231);
+    }
+    return 0;
+}
+
+fn test_values_that_are_not_keys() -> [] int {
+    region r {
+        let s = alloc_slice[r](40, 555);
+        let rep = alloc_slice[r](8, byte_of(0));
+        // 0, 2, 3 and 224 to 231 make no event, and are kept in the state
+        fill(s, 3, 12, 0);
+        hex(rep, 0, "0000020300e0e7e1");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 0 && mix(s) == 445304416);
+        hex(rep, 0, "000003020000e004");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 1 && mix(s) == 79224851 && s[15] == 260);
+        hex(rep, 0, "0000e80200030000");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 2 && mix(s) == 320999141 && s[15] == 4 && s[16] == 488);
+        hex(rep, 0, "0000e7e6e5e4e3e2");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 1 && mix(s) == 942991644 && s[15] == 232);
+        hex(rep, 0, "0000e1e00302df03");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 1 && mix(s) == 685390495 && s[15] == 479);
+        hex(rep, 0, "0000000000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 1 && mix(s) == 350531474 && s[15] == 223);
+        hex(rep, 0, "0055020202030303");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 0 && mix(s) == 26522685);
+        hex(rep, 0, "0000030303020202");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 0 && mix(s) == 147380499);
+        hex(rep, 0, "0000000000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 0 && mix(s) == 350531474);
+    }
+    return 0;
+}
+
+fn test_report_bytes_not_read() -> [] int {
+    region r {
+        let s = alloc_slice[r](40, 555);
+        let rep = alloc_slice[r](12, byte_of(0));
+        // byte 1, and bytes from 8 on
+        fill(s, 3, 12, 0);
+        hex(rep, 8, "01010401");
+        hex(rep, 0, "00ff040000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 1 && mix(s) == 386003135 && s[15] == 260);
+        hex(rep, 0, "00ff040000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 12, 15) == 0 && mix(s) == 386003135);
+        hex(rep, 0, "00ff040000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 9, 15) == 0 && mix(s) == 386003135);
+        hex(rep, 0, "0001040000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 0 && mix(s) == 386003135);
+        hex(rep, 0, "0001040000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 12, 15) == 0 && mix(s) == 386003135);
+        hex(rep, 0, "0001040000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 9, 15) == 0 && mix(s) == 386003135);
+        hex(rep, 0, "0001000000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 1 && mix(s) == 706522923 && s[15] == 4);
+        hex(rep, 0, "0001000000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 12, 15) == 0 && mix(s) == 706522923);
+        hex(rep, 0, "0001000000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 9, 15) == 0 && mix(s) == 706522923);
+        hex(rep, 0, "0101000000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 1 && mix(s) == 295679345 && s[15] == 480);
+        hex(rep, 0, "0101000000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 12, 15) == 0 && mix(s) == 295679345);
+        hex(rep, 0, "0101000000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 9, 15) == 0 && mix(s) == 295679345);
+    }
+    return 0;
+}
+
+fn test_short_reports_are_counted() -> [] int {
+    region r {
+        let s = alloc_slice[r](40, 555);
+        let rep = alloc_slice[r](8, byte_of(0));
+        fill(s, 3, 12, 0);
+        hex(rep, 0, "0200040000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 2 && mix(s) == 304764394 && s[15] == 481 && s[16] == 260);
+        hex(rep, 0, "0100050101010101");
+        test.assert(hid_kbd.feed(s, 3, rep, 7, 15) == 0 && mix(s) == 96194401);
+        hex(rep, 0, "0100050101010101");
+        test.assert(hid_kbd.feed(s, 3, rep, 0, 15) == 0 && mix(s) == 887624415);
+        hex(rep, 0, "0100050101010101");
+        test.assert(hid_kbd.feed(s, 3, rep, 1, 15) == 0 && mix(s) == 679054422);
+        hex(rep, 0, "0100050101010101");
+        test.assert(hid_kbd.feed(s, 3, rep, 6, 15) == 0 && mix(s) == 470484429);
+        hex(rep, 0, "0200040000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 0 && mix(s) == 470484429);
+        s[10] = 999999998;
+        hex(rep, 0, "0100050000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 7, 15) == 0 && mix(s) == 606059023);
+        hex(rep, 0, "0100050000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 3, 15) == 0 && mix(s) == 397489030);
+        s[10] = 999999999;
+        hex(rep, 0, "0100050000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 7, 15) == 0 && mix(s) == 397489030);
+        hex(rep, 0, "0100050000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 3, 15) == 0 && mix(s) == 397489030);
+        s[10] = 1000000000;
+        hex(rep, 0, "0100050000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 7, 15) == 0 && mix(s) == 397489030);
+        hex(rep, 0, "0100050000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 3, 15) == 0 && mix(s) == 397489030);
+        s[10] = 1000000001;
+        hex(rep, 0, "0100050000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 7, 15) == 0 && mix(s) == 188919037);
+        hex(rep, 0, "0100050000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 3, 15) == 0 && mix(s) == 188919037);
+        s[10] = 9223372036854775807;
+        hex(rep, 0, "0100050000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 7, 15) == 0 && mix(s) == 812397801);
+        hex(rep, 0, "0100050000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 3, 15) == 0 && mix(s) == 812397801);
+        s[10] = 0 - 1;
+        hex(rep, 0, "0100050000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 7, 15) == 0 && mix(s) == 304764394);
+        hex(rep, 0, "0100050000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 3, 15) == 0 && mix(s) == 96194401);
+        s[10] = 0 - 5;
+        hex(rep, 0, "0100050000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 7, 15) == 0 && mix(s) == 61804433);
+        hex(rep, 0, "0100050000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 3, 15) == 0 && mix(s) == 270374426);
+        s[10] = 0 - 9223372036854775807 - 1;
+        hex(rep, 0, "0100050000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 7, 15) == 0 && mix(s) == 403717805);
+        hex(rep, 0, "0100050000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 3, 15) == 0 && mix(s) == 612287798);
+        s[10] = 12;
+        hex(rep, 0, "0100050000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 7, 15) == 0 && mix(s) == 593354506);
+        hex(rep, 0, "0100050000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 3, 15) == 0 && mix(s) == 384784513);
+    }
+    return 0;
+}
+
+fn test_rollover_reports_are_counted() -> [] int {
+    region r {
+        let s = alloc_slice[r](40, 555);
+        let rep = alloc_slice[r](8, byte_of(0));
+        // the whole report is ignored, its modifiers too
+        fill(s, 3, 12, 0);
+        hex(rep, 0, "0200040000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 2 && mix(s) == 304764394 && s[15] == 481 && s[16] == 260);
+        hex(rep, 0, "0100010101010101");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 0 && mix(s) == 524546304);
+        hex(rep, 0, "0000010000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 0 && mix(s) == 744328214);
+        hex(rep, 0, "ff00040500000001");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 0 && mix(s) == 964110124);
+        hex(rep, 0, "0000000001000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 0 && mix(s) == 183892027);
+        hex(rep, 0, "0100040105000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 0 && mix(s) == 403673937);
+        hex(rep, 0, "0200040500000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 1 && mix(s) == 365528132 && s[15] == 261);
+        s[11] = 999999998;
+        hex(rep, 0, "0000010101010101");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 0 && mix(s) == 268918548);
+        hex(rep, 0, "0000000000000100");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 0 && mix(s) == 488700458);
+        s[11] = 999999999;
+        hex(rep, 0, "0000010101010101");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 0 && mix(s) == 488700458);
+        hex(rep, 0, "0000000000000100");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 0 && mix(s) == 488700458);
+        s[11] = 1000000000;
+        hex(rep, 0, "0000010101010101");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 0 && mix(s) == 488700458);
+        hex(rep, 0, "0000000000000100");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 0 && mix(s) == 488700458);
+        s[11] = 1000000001;
+        hex(rep, 0, "0000010101010101");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 0 && mix(s) == 708482368);
+        hex(rep, 0, "0000000000000100");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 0 && mix(s) == 708482368);
+        s[11] = 9223372036854775807;
+        hex(rep, 0, "0000010101010101");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 0 && mix(s) == 659806633);
+        hex(rep, 0, "0000000000000100");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 0 && mix(s) == 659806633);
+        s[11] = 0 - 1;
+        hex(rep, 0, "0000010101010101");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 0 && mix(s) == 266618589);
+        hex(rep, 0, "0000000000000100");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 0 && mix(s) == 486400499);
+        s[11] = 0 - 9223372036854775807 - 1;
+        hex(rep, 0, "0000010101010101");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 0 && mix(s) == 7831972);
+        hex(rep, 0, "0000000000000100");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 0 && mix(s) == 788050069);
+        s[11] = 12;
+        hex(rep, 0, "0000010101010101");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 0 && mix(s) == 123783398);
+        hex(rep, 0, "0000000000000100");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 0 && mix(s) == 343565308);
+        // a short report is judged short before it is judged rollover
+        hex(rep, 0, "0000010101010101");
+        test.assert(hid_kbd.feed(s, 3, rep, 7, 15) == 0 && mix(s) == 134995315);
+    }
+    return 0;
+}
+
+fn test_state_words_that_are_not_bytes() -> [] int {
+    region r {
+        let s = alloc_slice[r](40, 555);
+        let rep = alloc_slice[r](8, byte_of(0));
+        // a word of the old seven outside 0 to 255 is read as 0
+        fill(s, 3, 12, 0);
+        s[3] = 256;
+        s[4] = 4;
+        s[5] = 5;
+        s[6] = 6;
+        s[7] = 7;
+        s[8] = 8;
+        s[9] = 9;
+        hex(rep, 0, "0300040000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 7 && mix(s) == 492550571 && s[15] == 5 && s[16] == 6 && s[17] == 7 && s[18] == 8 && s[19] == 9 && s[20] == 480 && s[21] == 481);
+        s[3] = 0 - 1;
+        s[4] = 0;
+        s[5] = 0;
+        s[6] = 0;
+        s[7] = 0;
+        s[8] = 0;
+        s[9] = 0;
+        hex(rep, 0, "8100000000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 2 && mix(s) == 729967778 && s[15] == 480 && s[16] == 487);
+        s[3] = 9223372036854775807;
+        s[4] = 300;
+        s[5] = 0 - 4;
+        s[6] = 4;
+        s[7] = 256;
+        s[8] = 255;
+        s[9] = 260;
+        hex(rep, 0, "0000040000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 1 && mix(s) == 341335936 && s[15] == 255);
+        s[3] = 0 - 9223372036854775807 - 1;
+        s[4] = 0 - 9223372036854775807 - 1;
+        s[5] = 9223372036854775807;
+        s[6] = 1000;
+        s[7] = 0 - 255;
+        s[8] = 5;
+        s[9] = 5;
+        hex(rep, 0, "0000000000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 1 && mix(s) == 463763022 && s[15] == 5);
+        s[3] = 255;
+        s[4] = 256;
+        s[5] = 4;
+        s[6] = 4;
+        s[7] = 261;
+        s[8] = 0;
+        s[9] = 0;
+        hex(rep, 0, "ff00050000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 2 && mix(s) == 454766471 && s[15] == 4 && s[16] == 261);
+        s[3] = 3;
+        s[4] = 1;
+        s[5] = 1;
+        s[6] = 1;
+        s[7] = 1;
+        s[8] = 1;
+        s[9] = 1;
+        hex(rep, 0, "0300010000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 0 && mix(s) == 401465729);
+        s[3] = 3;
+        s[4] = 1;
+        s[5] = 4;
+        s[6] = 1;
+        s[7] = 5;
+        s[8] = 1;
+        s[9] = 1;
+        hex(rep, 0, "0100040000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 2 && mix(s) == 852188614 && s[15] == 5 && s[16] == 225);
+        s[3] = 511;
+        s[4] = 516;
+        s[5] = 0;
+        s[6] = 0;
+        s[7] = 0;
+        s[8] = 0;
+        s[9] = 0;
+        hex(rep, 0, "0000000000000000");
+        test.assert(hid_kbd.feed(s, 3, rep, 8, 15) == 0 && mix(s) == 416242497);
+    }
+    return 0;
+}
+
+fn test_refusals_in_their_order() -> [] int {
+    region r {
+        let s = alloc_slice[r](40, 0);
+        let rep = alloc_slice[r](8, byte_of(0));
+        let seven = alloc_slice[r](7, byte_of(0));
+        let none = alloc_slice[r](0, byte_of(0));
+        let small = alloc_slice[r](28, 0);
+        let least = alloc_slice[r](29, 0);
+        let tiny = alloc_slice[r](8, 0);
+        // the state before the events before the report
+        hex(rep, 0, "0200040000000000");
+        test.assert(hid_kbd.feed(s, 0 - 1, rep, 8, 15) == 0 - 1 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0 - 1, rep, 9, 15) == 0 - 1 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0 - 1, rep, 0 - 1, 15) == 0 - 1 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0 - 1, seven, 7, 15) == 0 - 1 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 32, rep, 8, 0) == 0 - 1 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 32, rep, 9, 0) == 0 - 1 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 32, rep, 0 - 1, 0) == 0 - 1 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 32, seven, 7, 0) == 0 - 1 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 33, rep, 8, 0) == 0 - 1 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 33, rep, 9, 0) == 0 - 1 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 33, rep, 0 - 1, 0) == 0 - 1 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 33, seven, 7, 0) == 0 - 1 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 40, rep, 8, 0) == 0 - 1 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 40, rep, 9, 0) == 0 - 1 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 40, rep, 0 - 1, 0) == 0 - 1 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 40, seven, 7, 0) == 0 - 1 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 9223372036854775807, rep, 8, 0) == 0 - 1 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 9223372036854775807, rep, 9, 0) == 0 - 1 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 9223372036854775807, rep, 0 - 1, 0) == 0 - 1 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 9223372036854775807, seven, 7, 0) == 0 - 1 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0 - 9223372036854775807 - 1, rep, 8, 0) == 0 - 1 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0 - 9223372036854775807 - 1, rep, 9, 0) == 0 - 1 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0 - 9223372036854775807 - 1, rep, 0 - 1, 0) == 0 - 1 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0 - 9223372036854775807 - 1, seven, 7, 0) == 0 - 1 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0 - 1, rep, 8, 0 - 1) == 0 - 1 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0 - 1, rep, 9, 0 - 1) == 0 - 1 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0 - 1, rep, 0 - 1, 0 - 1) == 0 - 1 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0 - 1, seven, 7, 0 - 1) == 0 - 1 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 32, rep, 8, 12) == 0 - 1 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 32, rep, 9, 12) == 0 - 1 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 32, rep, 0 - 1, 12) == 0 - 1 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 32, seven, 7, 12) == 0 - 1 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0 - 1, rep, 8, 21) == 0 - 1 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0 - 1, rep, 9, 21) == 0 - 1 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0 - 1, rep, 0 - 1, 21) == 0 - 1 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0 - 1, seven, 7, 21) == 0 - 1 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0, rep, 8, 0 - 1) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0, rep, 9, 0 - 1) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0, rep, 0 - 1, 0 - 1) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0, seven, 7, 0 - 1) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0, rep, 8, 21) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0, rep, 9, 21) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0, rep, 0 - 1, 21) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0, seven, 7, 21) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0, rep, 8, 22) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0, rep, 9, 22) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0, rep, 0 - 1, 22) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0, seven, 7, 22) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0, rep, 8, 9223372036854775807) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0, rep, 9, 9223372036854775807) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0, rep, 0 - 1, 9223372036854775807) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0, seven, 7, 9223372036854775807) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0, rep, 8, 0 - 9223372036854775807 - 1) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0, rep, 9, 0 - 9223372036854775807 - 1) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0, rep, 0 - 1, 0 - 9223372036854775807 - 1) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0, seven, 7, 0 - 9223372036854775807 - 1) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0, rep, 8, 0) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0, rep, 9, 0) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0, rep, 0 - 1, 0) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0, seven, 7, 0) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0, rep, 8, 8) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0, rep, 9, 8) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0, rep, 0 - 1, 8) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0, seven, 7, 8) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0, rep, 8, 1) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0, rep, 9, 1) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0, rep, 0 - 1, 1) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 0, seven, 7, 1) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 5, rep, 8, 5) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 5, rep, 9, 5) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 5, rep, 0 - 1, 5) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 5, seven, 7, 5) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 20, rep, 8, 1) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 20, rep, 9, 1) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 20, rep, 0 - 1, 1) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 20, seven, 7, 1) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 20, rep, 8, 2) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 20, rep, 9, 2) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 20, rep, 0 - 1, 2) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 20, seven, 7, 2) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 20, rep, 8, 19) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 20, rep, 9, 19) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 20, rep, 0 - 1, 19) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 20, seven, 7, 19) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 20, rep, 8, 20) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 20, rep, 9, 20) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 20, rep, 0 - 1, 20) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 20, seven, 7, 20) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 20, rep, 8, 28) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 20, rep, 9, 28) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 20, rep, 0 - 1, 28) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 20, seven, 7, 28) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 19, rep, 8, 0) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 19, rep, 9, 0) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 19, rep, 0 - 1, 0) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 19, seven, 7, 0) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 10, rep, 8, 0) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 10, rep, 9, 0) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 10, rep, 0 - 1, 0) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 10, seven, 7, 0) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 11, rep, 8, 0) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 11, rep, 9, 0) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 11, rep, 0 - 1, 0) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 11, seven, 7, 0) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 9, rep, 8, 0) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 9, rep, 9, 0) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 9, rep, 0 - 1, 0) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 9, seven, 7, 0) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 25, rep, 8, 6) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 25, rep, 9, 6) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 25, rep, 0 - 1, 6) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 25, seven, 7, 6) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 31, rep, 8, 12) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 31, rep, 9, 12) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 31, rep, 0 - 1, 12) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 31, seven, 7, 12) == 0 - 2 && mix(s) == 318444017);
+        test.assert(hid_kbd.feed(s, 31, rep, 8, 11) == 2 && mix(s) == 471765794);
+        test.assert(hid_kbd.feed(s, 31, rep, 9, 11) == 0 - 3 && mix(s) == 471765794);
+        test.assert(hid_kbd.feed(s, 31, rep, 0 - 1, 11) == 0 - 3 && mix(s) == 471765794);
+        test.assert(hid_kbd.feed(s, 31, seven, 7, 11) == 0 && mix(s) == 471765925);
+        test.assert(hid_kbd.feed(s, 31, rep, 8, 20) == 0 - 2 && mix(s) == 471765925);
+        test.assert(hid_kbd.feed(s, 31, rep, 9, 20) == 0 - 2 && mix(s) == 471765925);
+        test.assert(hid_kbd.feed(s, 31, rep, 0 - 1, 20) == 0 - 2 && mix(s) == 471765925);
+        test.assert(hid_kbd.feed(s, 31, seven, 7, 20) == 0 - 2 && mix(s) == 471765925);
+        test.assert(hid_kbd.feed(s, 0, rep, 9, 20) == 0 - 3 && mix(s) == 471765925);
+        test.assert(hid_kbd.feed(s, 20, rep, 9, 0) == 0 - 3 && mix(s) == 471765925);
+        test.assert(hid_kbd.feed(s, 0, rep, 0 - 1, 20) == 0 - 3 && mix(s) == 471765925);
+        test.assert(hid_kbd.feed(s, 20, rep, 0 - 1, 0) == 0 - 3 && mix(s) == 471765925);
+        test.assert(hid_kbd.feed(s, 0, rep, 9223372036854775807, 20) == 0 - 3 && mix(s) == 471765925);
+        test.assert(hid_kbd.feed(s, 20, rep, 9223372036854775807, 0) == 0 - 3 && mix(s) == 471765925);
+        test.assert(hid_kbd.feed(s, 0, rep, 0 - 9223372036854775807 - 1, 20) == 0 - 3 && mix(s) == 471765925);
+        test.assert(hid_kbd.feed(s, 20, rep, 0 - 9223372036854775807 - 1, 0) == 0 - 3 && mix(s) == 471765925);
+        test.assert(hid_kbd.feed(s, 0, seven, 8, 20) == 0 - 3 && mix(s) == 471765925);
+        test.assert(hid_kbd.feed(s, 20, seven, 8, 0) == 0 - 3 && mix(s) == 471765925);
+        test.assert(hid_kbd.feed(s, 0, none, 1, 20) == 0 - 3 && mix(s) == 471765925);
+        test.assert(hid_kbd.feed(s, 20, none, 1, 0) == 0 - 3 && mix(s) == 471765925);
+        test.assert(hid_kbd.feed(s, 0, none, 0 - 1, 20) == 0 - 3 && mix(s) == 471765925);
+        test.assert(hid_kbd.feed(s, 20, none, 0 - 1, 0) == 0 - 3 && mix(s) == 471765925);
+        // the events may come before the state, and just after it
+        test.assert(hid_kbd.feed(s, 20, rep, 8, 0) == 2 && mix(s) == 905810697 && s[0] == 481 && s[1] == 260 && s[2] == 0);
+        test.assert(hid_kbd.feed(s, 0, rep, 8, 9) == 2 && mix(s) == 484450036 && s[9] == 481 && s[10] == 260 && s[11] == 481);
+        test.assert(hid_kbd.feed(s, 0, none, 0, 9) == 0 && mix(s) == 163598861);
+        test.assert(hid_kbd.feed(s, 0, seven, 7, 9) == 0 && mix(s) == 842747693);
+        test.assert(hid_kbd.feed(s, 31, seven, 7, 11) == 0 && mix(s) == 842747824);
+        test.assert(hid_kbd.feed(small, 0, rep, 8, 9) == 0 - 2 && mix(small) == 178625529);
+        test.assert(hid_kbd.feed(small, 0, rep, 9, 9) == 0 - 2 && mix(small) == 178625529);
+        test.assert(hid_kbd.feed(small, 0, rep, 8, 8) == 0 - 2 && mix(small) == 178625529);
+        test.assert(hid_kbd.feed(small, 0, rep, 9, 8) == 0 - 2 && mix(small) == 178625529);
+        test.assert(hid_kbd.feed(small, 19, rep, 8, 0) == 0 - 2 && mix(small) == 178625529);
+        test.assert(hid_kbd.feed(small, 19, rep, 9, 0) == 0 - 2 && mix(small) == 178625529);
+        test.assert(hid_kbd.feed(small, 9, rep, 8, 0) == 0 - 2 && mix(small) == 178625529);
+        test.assert(hid_kbd.feed(small, 9, rep, 9, 0) == 0 - 2 && mix(small) == 178625529);
+        test.assert(hid_kbd.feed(small, 8, rep, 8, 0) == 0 - 2 && mix(small) == 178625529);
+        test.assert(hid_kbd.feed(small, 8, rep, 9, 0) == 0 - 2 && mix(small) == 178625529);
+        test.assert(hid_kbd.feed(small, 0, rep, 8, 0) == 0 - 2 && mix(small) == 178625529);
+        test.assert(hid_kbd.feed(small, 0, rep, 9, 0) == 0 - 2 && mix(small) == 178625529);
+        test.assert(hid_kbd.feed(small, 20, rep, 8, 0) == 0 - 1 && mix(small) == 178625529);
+        test.assert(hid_kbd.feed(small, 20, rep, 9, 0) == 0 - 1 && mix(small) == 178625529);
+        test.assert(hid_kbd.feed(least, 0, rep, 8, 9) == 2 && mix(least) == 926506060);
+        test.assert(hid_kbd.feed(least, 20, rep, 8, 0) == 2 && mix(least) == 251873727);
+        test.assert(hid_kbd.feed(least, 20, rep, 9, 0) == 0 - 3 && mix(least) == 251873727);
+        test.assert(hid_kbd.feed(tiny, 0, rep, 8, 0) == 0 - 1 && mix(tiny) == 439893710);
+        test.assert(hid_kbd.feed(tiny, 0, rep, 9, 9) == 0 - 1 && mix(tiny) == 439893710);
+    }
+    return 0;
+}
