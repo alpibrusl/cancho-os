@@ -299,8 +299,9 @@ no send running (checked with an `echo` of 250 characters). The first try at thi
 qwen4:35b-a3bnp` and a scrambled question: no such model, one connection, 224 bytes back, nothing moved (run 587).
 Typed two characters every 50 ms, the same 250 characters came back whole, and so did the question. 0.0.113's rule
 (a line over 255 is refused whole) does not catch this: a line that loses characters is shorter, not longer, and a
-line that lost the right ones could be another command. QEMU's serial port loses nothing, so CI cannot see it. Not
-fixed here.
+line that lost the right ones could be another command. QEMU's serial port loses nothing, so CI cannot see it. The
+cause was the screen, drawn after every character; since 0.0.116 it is drawn when the console is quiet
+(docs/screen.md, section 13), and the same line typed at once comes back whole on the board.
 
 - **Not shown**: a refusal on the real arm, a model that needs a key, and how often a model goes around a rule rather
   than stopping: two runs in QEMU are not a rate.

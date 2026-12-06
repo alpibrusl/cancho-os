@@ -213,7 +213,7 @@ looks at the board sees what it is.
   the name drawn with figlet's `slant` font, then "an operating system built for agents, written in cancho" and
   "authority is lent, not given. type `help`.".
 
-## 13. The screen must not cost the console its characters *(designed 2026-12-06, from a run on the board)*
+## 13. The screen must not cost the console its characters *(designed and built 2026-12-06, 0.0.116; shown on one Pi 4)*
 
 **What the board showed.** With `screen on` in `BOOT.TXT`, a line of 250 characters typed at once on the serial
 console (as the console's script on the other machine types every line) arrived with the first 60 or so whole and then
@@ -252,3 +252,9 @@ their text.
 **What would show this wrong.** A line typed at once still loses characters with the screen on: then something
 other than the screen takes the time, and the same line with the screen never turned on (a card without `screen on`)
 tells the two apart.
+
+**As built, on the board** (the Pi 4, one session, the kernel run from memory, the card untouched; `BOOT.TXT` turns
+the screen on): the 250-character `echo` typed at once came back whole twice, where the kernel before lost about one
+character in two; a line of 600 characters typed at once was refused whole (`console.line-too-long`) and the next
+line ran. In QEMU (`raspi3b`, the screen on) a 240-character line comes back whole, and CI's console tests pass.
+Not measured: how long a tick and a whole redraw take, and the panel's text, which the owner looks at.
