@@ -950,7 +950,8 @@ jobs:
         # it (`net_in "7000"` beside `poll` and `conn_*`): `approve` refuses that row less its port and says why, shows the
         # row, takes the yes; over SSH twenty connections of this machine's stack at once are each given back their 1 KiB,
         # and `end` closes all twenty. On 7001 the program's own bound stops it (a trap); with no row the kernel answers -13
-        # at `listener`. tests/listen.py judges with this machine's TCP.
+        # at `listener`. AGAIN, the echo in cancho-db's engine's shape (operations 35 and 36, 3b item 5): made not to wait,
+        # it answers its first client alone, then twenty, and names all 21 peers. tests/listen.py judges with this machine's TCP.
         run: CANCHO=/tmp/cancho-out/cancho ./listen.sh /tmp/sshkey
       - name: the date
         # docs/clock.md. A machine on the network is asked what time it is (SNTP; tests/sntp.py here, saying a fixed
