@@ -9,6 +9,7 @@ import fat;
 import files;
 import inet;
 import keys;
+import knet;
 import ledger;
 import own;
 import network;
@@ -1504,6 +1505,10 @@ pub fn receive[&mwl, &mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &
         waited(k);
         return 0 - 104;
     }
+    if knet.marked(h, handle) {
+        waited(k);
+        return 0 - 11;
+    }
     return wait_for(k, 2, c, 0 - 1);
 }
 
@@ -1535,6 +1540,10 @@ pub fn send[&mwl, &mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr,
         h[e + 1] = h[e + 1] + w;
         network.net_pump(bus, wl, vio, dma, k, ns, frame, reply, wire, tcp, bufs, inbox, base.uptime_ms(cpu), cpu_read(cpu, "cntvct_el0"));
         return w;
+    }
+    if knet.marked(h, handle) {
+        waited(k);
+        return 0 - 11;
     }
     return wait_for(k, 4, c, 0 - 1);
 }
@@ -1679,7 +1688,7 @@ pub fn take[&mwl, &mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr,
     let e = h[p + 2];
     let c = table.pending(k, h, tcp, port, k[table.running_at()] - 1);
     if c < 0 {
-        if inside(k) {
+        if inside(k) && !knet.marked(h, l) {
             return wait_for(k, 1, port, 0 - 1);
         }
         return 0 - 11;
@@ -1703,23 +1712,6 @@ pub fn take[&mwl, &mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr,
     h[e + 67] = h[e + 67] + 1;
     return fd;
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 // What a program that stays writes is kept in its entry, not sent anywhere: `said` shows it.
 fn keep[&s, &p](k: &!s [int], p: &p [byte]) -> [] int {
