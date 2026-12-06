@@ -213,6 +213,10 @@ second, 40 frames):
   the kernel: the rule should be FF D9 followed by nothing but zeros.
 - **The room was dark.** Every picture of the evening was 2.1 to 2.4 KB, and its mean brightness 0.5 to 1.1 out of 255;
   Linux's frames on the other camera, 0.4. The pictures are whole and right; there was nothing to see.
+  With the light on, the same command: 81 delivered, 10 passed, 71 refused (-43), 1 dropped (reason 7), none missed;
+  picture 81 printed, 10,864 bytes, CRC-32 `7a72e6fc`, SHA-256
+  `f12496d8c179482d0228747fb992b7c5df053a77b4f162ec244e658b547665dd`, and on the Pi 5 the same checks all held, Pillow
+  decoding it with a mean brightness of 125.8 and a spread of 65.1: a picture of the room, which the owner was sent.
 - **A bug, found and fixed before this run:** at first the hex printed was the buffer as the stream left it, which
   can be a picture half built after the last that passed: its hash was right for what was printed, and its "whole"
   was not. Each picture that passes is now copied apart, and that copy is what is printed.
