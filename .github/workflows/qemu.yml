@@ -705,6 +705,19 @@ jobs:
           grep -q "^8 came" usb-keys.txt
           # a keyboard is not a serial adapter, and is sent nothing
           grep -q "^not a serial adapter: nothing is sent to it" usb-keys.txt
+          # the camera's command (uvc.cho, docs/uvc.md): QEMU has no video class device, so a keyboard is read (its device
+          # descriptor and configuration, hashed) and refused as not a camera, twice, before anything but GET_DESCRIPTOR
+          XHCI=1 USBDEV='-device usb-kbd' MACHINE=virt ./test.sh pci usb 'usb cam 5' 'usb cam 5 probe' 'usb cam 9' 'usb cam 5 look' > usb-cam.txt; cat usb-cam.txt
+          grep -q "^device 0627:0001, high speed" usb-cam.txt
+          grep -q "^descriptors: 18 + 34 bytes, sha256 [0-9a-f]\{64\}$" usb-cam.txt
+          test "$(grep -c "^refused: not a video camera (uvc_desc.video_alternates -[0-9]*); nothing but GET_DESCRIPTOR was sent to it" usb-cam.txt)" = 2
+          grep -q "^no device is kept at that place" usb-cam.txt
+          grep -q "^usb cam <place> \[probe\]$" usb-cam.txt
+          # the Forge modules the camera's command uses, and the three #199 will (cancho-forge PR 172), with their tests
+          for t in uvc_budget uvc_ctl uvc_probe; do /tmp/cancho-out/cancho test tests/${t}_test.cho src/$t.cho --std; done
+          /tmp/cancho-out/cancho test tests/uvc_desc_test.cho src/uvc_desc.cho src/usb_desc.cho --std
+          /tmp/cancho-out/cancho test tests/uvc_frame_test.cho src/uvc_frame.cho --std
+          for t in uvc_pay uvc_check; do /tmp/cancho-out/cancho test tests/${t}_test.cho src/$t.cho src/uvc_frame.cho --std; done
           # a serial adapter (QEMU's, whose maker's protocol puts two bytes of its own before what came): the one ping
           # goes out on its bulk endpoint and what tests/usb/peer.py answers as a servo would comes back on the other.
           # It is not of the CDC class, so it refuses the line's speed: a stall, said, and the next request is heard

@@ -1,0 +1,270 @@
+edition 12;
+
+module uvc_desc;
+
+import usb_desc;
+
+// uvc_desc.cho -- the host half of a USB video camera's configuration reader.
+
+// Splits the 16-bit packet field of a high-speed isochronous endpoint. Bits 10..0 are the packet size in bytes,
+// bits 12..11 the extra transactions a microframe (0 means one, 1 two, 2 three; 3 is reserved). Writes the packet
+// size to m[0] and the transactions a microframe to m[1], and answers 0. Answers -7 when m is shorter than 2, -1
+// when field is not within 0..65535, -2 when the packet size is over 1024, -4 when bits 12..11 are 3, and -5 when
+// the packet size is 0 while bits 12..11 are not 0. Nothing is written when it refuses.
+pub fn packet_split[&m](field: int, m: &!m [int]) -> [] int {
+    if len(m) < 2 {
+        return 0 - 7;
+    }
+    if field < 0 || field > 65535 {
+        return 0 - 1;
+    }
+    let size = field % 2048;
+    let cnt = field / 2048 % 4;
+    if size > 1024 {
+        return 0 - 2;
+    }
+    if cnt == 3 {
+        return 0 - 4;
+    }
+    if size == 0 && cnt != 0 {
+        return 0 - 5;
+    }
+    m[0] = size;
+    m[1] = cnt + 1;
+    return 0;
+}
+
+// Walks the descriptors of the first `count` bytes of `b` as video_alternates describes. With emit false it judges
+// and counts and writes nothing; with emit true it also writes the streaming interface's number to m[0] and each
+// alternate's five numbers. Answers the number of alternates met when the walk ends normally (the room filled, or
+// the bytes ended without a cut), or a refusal. `room` is the number of alternates that fit in m. `cut` is true
+// when the configuration is cut short of its total length.
+fn walk[&b, &d, &p, &m](b: &b [byte], count: int, cut: bool, ds: &!d [int], ps: &!p [int], m: &!m [int], room: int, emit: bool) -> [] int {
+    var answer = 0;
+    var live = true;
+    var at = 0;
+    var have = false;
+    var num = 0;
+    var pending = false;
+    var alt = 0;
+    var found = 0;
+    while live {
+        let next = usb_desc.desc_at(b, count, at, ds);
+        if next == 0 - 3 || next == 0 - 4 || next == 0 - 6 {
+            live = false;
+            if cut {
+                answer = 0 - 12;
+            } else if next == 0 - 3 {
+                if found == 0 {
+                    answer = 0 - 11;
+                } else {
+                    answer = found;
+                }
+            } else {
+                answer = 0 - 9;
+            }
+        } else if next < 0 {
+            live = false;
+            answer = 0 - 9;
+        } else {
+            let l = ds[0];
+            let t = ds[1];
+            if t == 4 {
+                pending = false;
+                if l < 4 {
+                    live = false;
+                    answer = 0 - 10;
+                } else if l >= 7 && int_of(b[at + 5]) == 14 && int_of(b[at + 6]) == 2 {
+                    let inum = int_of(b[at + 2]);
+                    let ialt = int_of(b[at + 3]);
+                    if !have {
+                        have = true;
+                        num = inum;
+                        if emit {
+                            m[0] = inum;
+                        }
+                    } else if inum == num && ialt != 0 {
+                        pending = true;
+                        alt = ialt;
+                    }
+                }
+            } else if t == 5 {
+                if l < 7 {
+                    live = false;
+                    answer = 0 - 10;
+                } else if pending {
+                    let field = int_of(b[at + 4]) + 256 * int_of(b[at + 5]);
+                    if packet_split(field, ps) < 0 {
+                        live = false;
+                        answer = 0 - 10;
+                    } else {
+                        pending = false;
+                        if emit {
+                            let base = 1 + 5 * found;
+                            m[base] = alt;
+                            m[base + 1] = int_of(b[at + 2]);
+                            m[base + 2] = int_of(b[at + 3]);
+                            m[base + 3] = ps[0];
+                            m[base + 4] = int_of(b[at + 6]);
+                        }
+                        found = found + 1;
+                        if found == room {
+                            live = false;
+                            answer = found;
+                        }
+                    }
+                }
+            }
+            at = next;
+        }
+    }
+    return answer;
+}
+
+// Reads a configuration's video streaming interface (class 0x0E, subclass 2) and its alternate settings. Writes the
+// interface number to m[0] and, for alternate k, five numbers at m[1 + 5*(k-1)]: the alternate setting, the endpoint
+// address, its attributes, its packet size and its interval. Answers the number of alternates written (at least 1),
+// or a refusal (-7, -8, or the header's refusal, or -9, -10, -11, -12 as described). Nothing is written on a refusal.
+// An uncut configuration with a streaming interface but no alternate answers -11, since no answer of at least 1 exists.
+pub fn video_alternates[&b, &m](b: &b [byte], n: int, m: &!m [int]) -> [] int {
+    if len(m) < 1 {
+        return 0 - 7;
+    }
+    if len(m) < 6 {
+        return 0 - 8;
+    }
+    var answer = 0;
+    region r {
+        let hs = alloc_slice[r](3, 0);
+        let ds = alloc_slice[r](2, 0);
+        let ps = alloc_slice[r](2, 0);
+        let count = usb_desc.config_head(b, n, hs);
+        if count < 0 {
+            answer = count;
+        } else {
+            let cut = hs[2] == 1;
+            let room = (len(m) - 1) / 5;
+            answer = walk(b, count, cut, ds, ps, m, room, false);
+            if answer >= 1 {
+                answer = walk(b, count, cut, ds, ps, m, room, true);
+            }
+        }
+    }
+    return answer;
+}
+
+// Reads a little-endian 16-bit field at offset `at` of `s`.
+fn le16[&s](s: &s [byte], at: int) -> [] int {
+    return int_of(s[at]) + 256 * int_of(s[at + 1]);
+}
+
+// Reads a little-endian 32-bit field at offset `at` of `s`.
+fn le32[&s](s: &s [byte], at: int) -> [] int {
+    return le16(s, at) + 65536 * le16(s, at + 2);
+}
+
+// Judges the intervals of the frame descriptor at `at` whose length is `l` (at least 4). Answers the number of
+// interval numbers it holds (3 for continuous), -3 when its width or height is 0, or -4 when it is too short for
+// its width, height and intervals.
+fn frame_need[&s](s: &s [byte], at: int, l: int) -> [] int {
+    if l < 9 {
+        return 0 - 4;
+    }
+    if le16(s, at + 5) == 0 || le16(s, at + 7) == 0 {
+        return 0 - 3;
+    }
+    if l < 26 {
+        return 0 - 4;
+    }
+    let cnt = int_of(s[at + 25]);
+    if cnt == 0 {
+        if l < 38 {
+            return 0 - 4;
+        }
+        return 3;
+    }
+    if l < 26 + 4 * cnt {
+        return 0 - 4;
+    }
+    return cnt;
+}
+
+// Walks the class part c of n bytes, writing each format as four numbers (index, subtype, frame count, 0) and each
+// frame as its format's index, its index, width, height, dwMaxVideoFrameBufferSize, dwDefaultFrameInterval, its
+// interval count, then the intervals. Answers the count of numbers written, or a refusal (-1, -2, -3, -4, -7).
+pub fn formats[&c, &m](c: &c [byte], n: int, m: &!m [int]) -> [] int {
+    if n < 0 || n > len(c) {
+        return 0 - 1;
+    }
+    var fail = 0;
+    var at = 0;
+    var written = 0;
+    var have = false;
+    var slot = 0;
+    var index = 0;
+    var frames = 0;
+    while fail == 0 && at < n {
+        let l = int_of(c[at]);
+        if l < 3 || at + l > n {
+            fail = 0 - 2;
+        } else {
+            let t = int_of(c[at + 1]);
+            let sub = int_of(c[at + 2]);
+            if t == 36 && (sub == 4 || sub == 6) {
+                if l < 4 {
+                    fail = 0 - 2;
+                } else if written + 4 > len(m) {
+                    fail = 0 - 7;
+                } else {
+                    have = true;
+                    slot = written;
+                    index = int_of(c[at + 3]);
+                    frames = 0;
+                    m[written] = index;
+                    m[written + 1] = sub;
+                    m[written + 2] = 0;
+                    m[written + 3] = 0;
+                    written = written + 4;
+                }
+            } else if t == 36 && (sub == 5 || sub == 7) {
+                if !have || l < 4 {
+                    fail = 0 - 2;
+                } else {
+                    let k = frame_need(c, at, l);
+                    if k < 0 {
+                        fail = k;
+                    } else if written + 7 + k > len(m) {
+                        fail = 0 - 7;
+                    } else {
+                        m[written] = index;
+                        m[written + 1] = int_of(c[at + 3]);
+                        m[written + 2] = le16(c, at + 5);
+                        m[written + 3] = le16(c, at + 7);
+                        m[written + 4] = le32(c, at + 17);
+                        m[written + 5] = le32(c, at + 21);
+                        m[written + 6] = k;
+                        if int_of(c[at + 25]) == 0 {
+                            m[written + 7] = le32(c, at + 26);
+                            m[written + 8] = le32(c, at + 30);
+                            m[written + 9] = le32(c, at + 34);
+                        } else {
+                            var i = 0;
+                            while i < k {
+                                m[written + 7 + i] = le32(c, at + 26 + 4 * i);
+                                i = i + 1;
+                            }
+                        }
+                        written = written + 7 + k;
+                        frames = frames + 1;
+                        m[slot + 2] = frames;
+                    }
+                }
+            }
+            at = at + l;
+        }
+    }
+    if fail < 0 {
+        return fail;
+    }
+    return written;
+}

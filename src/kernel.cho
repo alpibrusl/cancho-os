@@ -15,6 +15,7 @@ import base;
 import pci;
 import cyw43;
 import usb_dev;
+import uvc;
 import timer;
 import clock;
 import network;
@@ -1434,6 +1435,9 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                     base.puts(con, k, " more sectors are written\r\n");
                 } else if same(line, n, "heap") {
                     heap_try(con, k, heap);
+                } else if n > 8 && same(line, 8, "usb cam ") {
+                    // the camera's descriptors, and its probe and commit (uvc.cho, docs/uvc.md): console and owner only
+                    uvc.typed(cpu, con, xh, k, line, n);
                 } else if n >= 3 && same(line, 3, "usb") && (n == 3 || int_of(line[3]) == 32) {
                     // the xHCI controller reset, and what is plugged in named (usb.cho, docs/usb.md): console and owner only
                     usb_dev.typed(cpu, con, xh, k, pci.place(pc, k), line, n);

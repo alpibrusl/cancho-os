@@ -10,6 +10,8 @@
 > reader gets** (see "The positions, checked"); the pose is not checked. **The scan reaches the wheels** (0.0.102, QEMU only;
 > see "The whole robot on its two buses"). **Each arm's ranges are read from its own servos** (0.0.103, QEMU only; see
 > "An arm brings its own ranges" at the end). No key is decoded (PR 170). Nothing that moves a servo exists here.
+> **The camera before its stream** (descriptors, configuration, probe and commit, by control transfers) is
+> [`uvc.md`](uvc.md) (#196, #197).
 > **Isochronous IN (the camera) is designed, not built**: [`usb-isoch.md`](usb-isoch.md) (#195).
 > Every fact here says where it came
 > from: **measured** (a run of QEMU 8.2.2 in this session), **read** (a file of QEMU 8.2.2's source, or a
@@ -805,9 +807,10 @@ time, -14 an error on the wire, -16 a stall):
 | | |
 |---|---|
 | `slot_at(root, depth, route)`, `what(slot, which)` | the device at a place; its speed, class, vendor and product |
-| `configuration(slot, out, room)` | its configuration, whole, copied out (S1) |
+| `configuration(slot, out, room)` | its configuration, whole, copied out (S1; up to the data page, 4,096 bytes, since #197) |
 | `open(slot, value, address, attributes, packet, said, out_address, out_packet)` | configured, one endpoint in and, when asked, one bulk endpoint out (S2) |
-| `request(slot, kind, what, value, index, data, n)` | a control request, with bytes going out when `n` is not 0 (S3) |
+| `request(slot, kind, what, value, index, data, n)` | a control request, with bytes going out when `n` is not 0 (S3; 64 at most since #197) |
+| `answer(slot, kind, what, value, index, out, n)` | a control request whose data comes in: the count that came (#197, docs/uvc.md) |
 | `receive(slot, out, room, us)` | what came on the endpoint in; `us` 0 never waits (S4) |
 | `send(slot, data, n, us)` | bytes out |
 

@@ -1,0 +1,200 @@
+edition 12;
+
+import uvc_pay;
+
+// Each check answers 1 on failure; a test answers the number of failed checks.
+
+fn test_interval_kind_oracle() -> [] int {
+    var bad = 0;
+    if uvc_pay.interval_kind(0, 0) != 3 {
+        bad = bad + 1;
+    }
+    if uvc_pay.interval_kind(5, 0) != 0 {
+        bad = bad + 1;
+    }
+    if uvc_pay.interval_kind(0, 1) != 1 {
+        bad = bad + 1;
+    }
+    if uvc_pay.interval_kind(7, 2) != 2 {
+        bad = bad + 1;
+    }
+    if uvc_pay.interval_kind(0, 3) != 0 - 1 {
+        bad = bad + 1;
+    }
+    if uvc_pay.interval_kind(0 - 1, 0) != 0 - 2 {
+        bad = bad + 1;
+    }
+    if uvc_pay.interval_kind(0 - 1, 9) != 0 - 2 {
+        bad = bad + 1;
+    }
+    return bad;
+}
+
+fn test_interval_kind_order() -> [] int {
+    var bad = 0;
+    // A negative count is refused before the status is looked at.
+    if uvc_pay.interval_kind(0 - 5, 1) != 0 - 2 {
+        bad = bad + 1;
+    }
+    // A bad status is refused before the count decides.
+    if uvc_pay.interval_kind(4, 0 - 1) != 0 - 1 {
+        bad = bad + 1;
+    }
+    // Status 1 and 2 decide before an empty count does.
+    if uvc_pay.interval_kind(0, 2) != 2 {
+        bad = bad + 1;
+    }
+    if uvc_pay.interval_kind(12, 1) != 1 {
+        bad = bad + 1;
+    }
+    return bad;
+}
+
+fn test_drop_interval_oracle() -> [] int {
+    var bad = 0;
+    region r {
+        let a = alloc_slice[r](5, 0);
+        a[0] = 1;
+        if uvc_pay.drop_interval(a, 0, 1) != 0 - 20 || a[0] != 0 || a[3] != 1 || a[4] != 7 {
+            bad = bad + 1;
+        }
+        let b = alloc_slice[r](5, 0);
+        b[0] = 2;
+        if uvc_pay.drop_interval(b, 0, 1) != 0 - 20 || b[0] != 0 || b[3] != 1 || b[4] != 6 {
+            bad = bad + 1;
+        }
+        let c = alloc_slice[r](5, 0);
+        c[0] = 1;
+        if uvc_pay.drop_interval(c, 0, 2) != 0 - 21 || c[0] != 2 || c[3] != 0 || c[4] != 0 {
+            bad = bad + 1;
+        }
+        let d = alloc_slice[r](5, 0);
+        d[0] = 3;
+        d[3] = 4;
+        d[4] = 5;
+        if uvc_pay.drop_interval(d, 0, 1) != 0 - 20 || d[0] != 3 || d[3] != 4 || d[4] != 5 {
+            bad = bad + 1;
+        }
+        let e = alloc_slice[r](5, 0);
+        if uvc_pay.drop_interval(e, 0, 3) != 0 - 22 || e[0] != 0 || e[3] != 0 || e[4] != 0 {
+            bad = bad + 1;
+        }
+    }
+    return bad;
+}
+
+fn test_drop_interval_refusals() -> [] int {
+    var bad = 0;
+    region r {
+        let s = alloc_slice[r](5, 0);
+        s[0] = 1;
+        if uvc_pay.drop_interval(s, 0 - 1, 1) != 0 - 1 {
+            bad = bad + 1;
+        }
+        if uvc_pay.drop_interval(s, 1, 1) != 0 - 1 {
+            bad = bad + 1;
+        }
+        if uvc_pay.drop_interval(s, 0, 0) != 0 - 23 {
+            bad = bad + 1;
+        }
+        if uvc_pay.drop_interval(s, 0, 4) != 0 - 23 {
+            bad = bad + 1;
+        }
+        if uvc_pay.drop_interval(s, 0, 0 - 1) != 0 - 23 {
+            bad = bad + 1;
+        }
+        if s[0] != 1 || s[3] != 0 || s[4] != 0 {
+            bad = bad + 1;
+        }
+    }
+    return bad;
+}
+
+fn test_drop_interval_offset() -> [] int {
+    var bad = 0;
+    region r {
+        let f = alloc_slice[r](7, 0);
+        f[2] = 1;
+        if uvc_pay.drop_interval(f, 2, 1) != 0 - 20 {
+            bad = bad + 1;
+        }
+        if f[2] != 0 || f[5] != 1 || f[6] != 7 || f[0] != 0 || f[1] != 0 {
+            bad = bad + 1;
+        }
+    }
+    return bad;
+}
+
+fn test_take_step05_intervals() -> [] int {
+    var bad = 0;
+    region r {
+        let s = alloc_slice[r](5, 0);
+        let pic = alloc_slice[r](8, byte_of(0));
+        let src = alloc_slice[r](8, byte_of(0));
+        let m = alloc_slice[r](3, 0);
+
+        // A missed interval drops a picture that is building: -20, word 3 grows, word 4 is 7.
+        s[0] = 1;
+        if uvc_pay.take(s, 0, pic, 0, src, 0, 1, m) != 0 - 20 || s[0] != 0 || s[3] != 1 || s[4] != 7 {
+            bad = bad + 1;
+        }
+
+        // An error interval damages a building picture and is not a drop: -21, word 3 and word 4 unchanged.
+        s[0] = 1;
+        s[3] = 0;
+        s[4] = 0;
+        if uvc_pay.take(s, 0, pic, 0, src, 5, 2, m) != 0 - 21 || s[0] != 2 || s[3] != 0 || s[4] != 0 {
+            bad = bad + 1;
+        }
+
+        // An empty interval changes nothing: -22.
+        s[0] = 2;
+        if uvc_pay.take(s, 0, pic, 0, src, 0, 0, m) != 0 - 22 || s[0] != 2 || s[3] != 0 || s[4] != 0 {
+            bad = bad + 1;
+        }
+
+        // A status outside 0..2 is refused by interval_kind, and a negative count likewise: nothing is written.
+        s[0] = 1;
+        if uvc_pay.take(s, 0, pic, 0, src, 5, 7, m) != 0 - 1 || uvc_pay.take(s, 0, pic, 0, src, 0 - 1, 0, m) != 0 - 2 {
+            bad = bad + 1;
+        }
+        if s[0] != 1 || s[3] != 0 || s[4] != 0 {
+            bad = bad + 1;
+        }
+
+        // A block that is not inside s: the -1 from drop_interval is the answer.
+        if uvc_pay.take(s, 2, pic, 0, src, 5, 2, m) != 0 - 1 || s[0] != 1 {
+            bad = bad + 1;
+        }
+    }
+    return bad;
+}
+
+fn test_take_step05_payloads() -> [] int {
+    var bad = 0;
+    region r {
+        let s = alloc_slice[r](5, 0);
+        let pic = alloc_slice[r](8, byte_of(0));
+        let src = alloc_slice[r](8, byte_of(0));
+        let m = alloc_slice[r](3, 0);
+
+        // A payload of header length 2, flags 3 (FID 1, EOF 1), four data bytes, expected 4: delivered with count 4.
+        src[0] = byte_of(2);
+        src[1] = byte_of(3);
+        if uvc_pay.take(s, 0, pic, 4, src, 6, 0, m) != 4 || s[0] != 3 || s[2] != 4 || m[0] != 1 || m[1] != 1 {
+            bad = bad + 1;
+        }
+
+        // A header that does not read (length 1) is answered -32, and nothing is written to s.
+        let t = alloc_slice[r](5, 0);
+        let scratch = alloc_slice[r](3, 9);
+        src[0] = byte_of(1);
+        if uvc_pay.take(t, 0, pic, 4, src, 6, 0, scratch) != 0 - 32 || t[0] != 0 || t[2] != 0 {
+            bad = bad + 1;
+        }
+        if scratch[0] != 9 || scratch[1] != 9 || scratch[2] != 9 {
+            bad = bad + 1;
+        }
+    }
+    return bad;
+}

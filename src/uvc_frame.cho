@@ -1,0 +1,175 @@
+edition 12;
+
+module uvc_frame;
+
+// uvc_frame.cho -- the header of one video payload: its length, and the flags that say what follows it.
+
+// Reads the payload of `n` bytes at the start of `p`. Writes m[0] the FID, m[1] the EOF bit and m[2] the ERR bit,
+// and answers the offset of the data (byte 0, the header's length). Answers -1 when n is not within p, -2 when n
+// is under 1, when byte 0 is under 2, or when byte 0 is over n, -3 when the header is too short for its flags (PTS
+// needs 6, SCR needs 8, both need 12), and -4 when m is shorter than 3. Nothing is written when it refuses.
+pub fn header[&p, &m](p: &p [byte], n: int, m: &!m [int]) -> [] int {
+    if n < 0 || n > len(p) {
+        return 0 - 1;
+    }
+    if n < 1 {
+        return 0 - 2;
+    }
+    let h = int_of(p[0]);
+    if h < 2 || h > n {
+        return 0 - 2;
+    }
+    let flags = int_of(p[1]);
+    let pts = flags / 4 % 2;
+    let scr = flags / 8 % 2;
+    var need = 2;
+    if pts == 1 {
+        need = need + 4;
+    }
+    if scr == 1 {
+        need = need + 6;
+    }
+    if h < need {
+        return 0 - 3;
+    }
+    if len(m) < 3 {
+        return 0 - 4;
+    }
+    m[0] = flags % 2;
+    m[1] = flags / 2 % 2;
+    m[2] = flags / 64 % 2;
+    return h;
+}
+
+// Appends `n` bytes of `src` from offset `from` into `pic`, at the word-2 offset of the state block at `at` in `s`,
+// and adds `n` to word 2. Answers 0. Answers -1 when the block is not inside s, -2 when from or n is under 0 or
+// from + n is over len(src), -3 when word 2 is under 0 or over len(pic), and -4 when the bytes do not fit, in which
+// case word 0 becomes 2 (damaged). Nothing is written on a refusal, except word 0 on -4.
+pub fn append[&s, &p, &q](s: &!s [int], at: int, pic: &!p [byte], src: &q [byte], from: int, n: int) -> [] int {
+    if at < 0 || at + 5 > len(s) {
+        return 0 - 1;
+    }
+    if from < 0 || n < 0 || from + n > len(src) {
+        return 0 - 2;
+    }
+    let used = s[at + 2];
+    if used < 0 || used > len(pic) {
+        return 0 - 3;
+    }
+    if used + n > len(pic) {
+        s[at] = 2;
+        return 0 - 4;
+    }
+    var i = 0;
+    while i < n {
+        pic[used + i] = src[from + i];
+        i = i + 1;
+    }
+    s[at + 2] = used + n;
+    return 0;
+}
+
+// Judges whether the picture of the state block at `at` in `s` is whole. Reads word 0 (the state) and word 2 (the bytes so far) only.
+// `expected` is the picture's size in bytes, and 0 means a compressed picture whose size is not judged. Answers 6 when the state is
+// damaged (2), else 1 when `expected` is 0 or the bytes so far equal it, else 5. Answers -1 when the block is not inside s, and -2
+// when expected is under 0. Nothing is written.
+pub fn whole[&s](s: &s [int], at: int, expected: int) -> [] int {
+    if at < 0 || at + 5 > len(s) {
+        return 0 - 1;
+    }
+    if expected < 0 {
+        return 0 - 2;
+    }
+    if s[at] == 2 {
+        return 6;
+    }
+    if expected == 0 || s[at + 2] == expected {
+        return 1;
+    }
+    return 5;
+}
+
+// Judges one video payload against the state block at `at` in `s`, and does what the payload does to the picture held there.
+// Every picture ends exactly once: delivered (the answer is its byte count) or dropped (word 3 grows and word 4 says why).
+// The answer says what became of this payload: a count when it ends a delivered picture, -10 when the picture is not yet
+// whole, and otherwise a refusal (-1, -2, -3, -5) or the reason the payload was dropped (-11, -12, -14, -15, -16).
+pub fn decide[&s, &p, &q](s: &!s [int], at: int, pic: &!p [byte], expected: int, fid: int, eof: int, err: int, src: &q [byte], from: int, n: int) -> [] int {
+    if at < 0 || at + 5 > len(s) {
+        return 0 - 1;
+    }
+    if s[at] < 0 || s[at] > 3 {
+        return 0 - 1;
+    }
+    if s[at + 2] < 0 || s[at + 2] > len(pic) {
+        return 0 - 1;
+    }
+    if from < 0 || n < 0 || from + n > len(src) {
+        return 0 - 2;
+    }
+    if expected < 0 {
+        return 0 - 3;
+    }
+    if fid < 0 || fid > 1 || eof < 0 || eof > 1 || err < 0 || err > 1 {
+        return 0 - 5;
+    }
+    if fid != s[at + 1] {
+        if s[at] == 1 {
+            drop_held(s, at, 7);
+        } else if s[at] == 2 {
+            drop_held(s, at, 6);
+        } else if s[at] == 3 {
+            s[at] = 0;
+        }
+    }
+    if s[at] == 3 {
+        return 0 - 12;
+    }
+    if s[at] == 2 {
+        if eof == 1 {
+            drop_held(s, at, 6);
+        }
+        return 0 - 16;
+    }
+    if s[at] == 0 {
+        if err == 1 {
+            return 0 - 11;
+        }
+        s[at] = 1;
+        s[at + 1] = fid;
+        s[at + 2] = 0;
+    }
+    if err == 1 {
+        s[at] = 2;
+        if eof == 1 {
+            drop_held(s, at, 6);
+        }
+        return 0 - 11;
+    }
+    let got = append(s, at, pic, src, from, n);
+    if got == 0 - 4 {
+        if eof == 1 {
+            drop_held(s, at, 6);
+        }
+        return 0 - 14;
+    }
+    if got < 0 {
+        return got;
+    }
+    if eof == 0 {
+        return 0 - 10;
+    }
+    if expected == 0 || s[at + 2] == expected {
+        s[at] = 3;
+        return s[at + 2];
+    }
+    drop_held(s, at, 5);
+    return 0 - 15;
+}
+
+// Ends the picture held at `at` in `s` as dropped for `reason`: word 3 grows by 1, word 4 is the reason, word 0 is 0.
+fn drop_held[&s](s: &!s [int], at: int, reason: int) -> [] int {
+    s[at + 3] = s[at + 3] + 1;
+    s[at + 4] = reason;
+    s[at] = 0;
+    return 0;
+}
