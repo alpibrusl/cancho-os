@@ -197,3 +197,18 @@ the order is read the right way round in both.
   drawn as a block by hand.
 * **No test in CI turns a screen on**: CI's QEMU has no `raspi4b`. CI runs the pure modules' tests and compiles the
   rest.
+
+## 12. A greeting when the screen comes on *(2026-12-06, asked for by the owner)*
+
+The panel showed only what the console said, so a board that had just started looked like any terminal. Now
+`screen on`, when it has the buffer, says the system's name in large letters and two lines under it, so that whoever
+looks at the board sees what it is.
+
+* **Where.** `src/hello.cho` holds the text and nothing else (no state, no device); `pi_screen` says it right after
+  `screen on: ...`. It goes through the console like every other line, so the serial log has it too, once a screen.
+* **When.** Only when a screen comes on: at a board's start that is BOOT.TXT's `screen on`, the first line of the
+  card's file, so the greeting is at the top of the panel. A machine with no screen (QEMU's virt, a board with no
+  monitor) prints nothing new, and no test of the console changes.
+* **What.** Plain ASCII, 53 columns, so that it fits the panel's 128 and an 80-column terminal on the serial line:
+  the name drawn with figlet's `slant` font, then "an operating system built for agents, written in cancho" and
+  "authority is lent, not given. type `help`.".
