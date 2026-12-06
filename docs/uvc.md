@@ -223,3 +223,10 @@ second, 40 frames):
 - The loop's turns were capped at 200,000,000, which ended a run at 39.5 s before its time; the cap is now ten times
   that, and the time is what ends a run. In that 39.5-second run "most events in a row" was 56 once (the loop fell
   behind by 56 intervals and caught up; nothing was missed).
+
+**Three cameras** (the owner plugged two more in, the same model): at 1.1.1 and 1.1.3 behind the owner's hub and at
+1.3 on the VL805's own hub. Each, one after another: the same descriptors (1,155 bytes, the Linux capture's SHA-256),
+probe and commit taken, a 3-second stream (23,987 to 23,994 intervals, none missed, no ring-empty event, every header
+read, 9 pictures ended), and `picture 3` (2, 3 and 3 passed `judge`; 1.1.1 ran out of its 9 seconds at 2). Each
+printed picture was rebuilt on the Pi 5: size, SHA-256, CRC-32 and markers equal, decoded as 320 x 240 (mean brightness
+108.5, 118.0 and 47.3). One camera streams at a time: two at once is not in this design (docs/usb-isoch.md section 11).
