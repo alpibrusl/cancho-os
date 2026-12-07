@@ -319,8 +319,9 @@ fn say[&s](k: &!s [int], c: int) -> [] int {
     return 0;
 }
 
-// Thirty-two bytes from the pool of random words (eight of them, used once), into `into`.
-fn draw[&s, &d](k: &!s [int], into: &!d [byte]) -> [] int {
+// Thirty-two bytes from the pool of random words (eight of them, used once), into `into`. The caller has seen
+// k[37] >= 8. The host key and the issuer's (issuer.cho) are drawn by it.
+pub fn draw[&s, &d](k: &!s [int], into: &!d [byte]) -> [] int {
     var i = 0;
     while i < 8 {
         k[37] = k[37] - 1;

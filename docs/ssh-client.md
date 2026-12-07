@@ -176,6 +176,8 @@ at build time. The questions as they were put:
 
 - **Storing the key.** Until `docs/sealed.md` is written and decided, the key is input every time. An agent that logs
   in on its own is given the key by whatever starts it, which is then where the key lives: not this design's.
+  [`ssh-certificates.md`](ssh-certificates.md) is the answer for agents (decided 2026-12-07, not built): a key per run, made and held by the
+  kernel, under a certificate the board signs, so that no agent holds a key at all.
 - **A shell, a terminal, input streamed while the command runs, forwarding, `scp`/`sftp`.**
 - **Keys other than Ed25519**, hashed names in `KNOWN.TXT` (they are counted and said, not matched), certificates.
 - **Names looked up**: `<host>` is matched in `KNOWN.TXT` as typed, and a name is resolved as `tcp_connect` resolves it

@@ -17,7 +17,7 @@ Demonstration 2, on the same board on 2026-12-05: one agent brings a tool, anoth
 touch, and a version that wants more is refused by every key that might lend it, with no person in it
 ([`docs/demo/approve-board.mp4`](docs/demo/approve-board.mp4); the typing is [`docs/demo/approve.py`](docs/demo/approve.py)).*
 
-## Where it stands (0.0.116, 2026-12-06)
+## Where it stands (0.0.117, 2026-12-07)
 
 **On a real Raspberry Pi 4** (one board, one card):
 
@@ -28,9 +28,10 @@ touch, and a version that wants more is refused by every key that might lend it,
   not kept here ([`docs/wifi.md`](docs/wifi.md));
 - keeps files with their versions and a record of every change, each line chained to the one before;
 - takes a new kernel over SSH and restarts into it, and has built its own kernel once;
-- speaks the post-quantum hybrids, seen in one session: SSH's `mlkem768x25519-sha256` with OpenSSH 10, and TLS from
-  a program with X25519MLKEM768 (beside X25519), to a server that has no other group and to `www.cloudflare.com`;
-  a handshake took a median 82 ms against 46 with X25519 alone ([`docs/tls.md`](docs/tls.md), "The hybrid group").
+- speaks the post-quantum hybrids, seen in two sessions: SSH's `mlkem768x25519-sha256` with OpenSSH 10, new keys
+  inside a session included, and TLS from a program with X25519MLKEM768 to a server that has no other group, to
+  `www.cloudflare.com` and to `api.anthropic.com`, turned off or required with `--pq`; a handshake took a median 80 ms
+  against 37.5 with X25519 alone ([`docs/tls.md`](docs/tls.md), "Off, offer, require").
   The login's signatures are Ed25519 still;
 - runs each program in a block of memory of its own: one that traps or runs out of memory ends alone;
 - runs a model's loop that reads and writes only what its line was lent (the recording above);
@@ -69,7 +70,8 @@ touch, and a version that wants more is refused by every key that might lend it,
   each move is the console's `arm step`, judged by the safety core. Against simulated servos, a real model refused at
   the tower tried other joints and was refused each time ([`docs/demo-arm.md`](docs/demo-arm.md), sections 11 and 12);
 - **programs that stay** beside the shell, and programs that serve connections;
-- **TLS from a program**, with cancho's own client; a real model has been asked through it;
+- **TLS from a program**, with cancho's own client; a real model has been asked through it; the hybrid group is
+  offered, or turned off or required with `--pq`, and the group agreed is said;
 - **seven tools** of [cancho-tools](https://github.com/alpibrusl/cancho-tools) and cancho's own `check`,
   `authority` and `build`, built in and answering the same bytes as on another machine.
 
