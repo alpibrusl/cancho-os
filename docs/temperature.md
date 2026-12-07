@@ -1,4 +1,4 @@
-# The board's temperature: a design
+# The board's temperature and supply: a design
 
 > **Status: design, for the owner's decisions (section 8). Nothing built.** Every fact below says where it came
 > from: **board** (seen on the Pi 4), **read** (this repository, or a document named beside it), or **unverified**
@@ -7,7 +7,8 @@
 ## 1. What is asked
 
 The owner, 2026-12-07, with the Pi 4 warm to the touch: is there a way to know the temperature, and to stop in case
-of a dangerous value?
+of a dangerous value? And, the same day: the board's own voltage and current, beside the servos' (which `wheels` and
+`tower` now say, `docs/wheels-tower.md` 7.1).
 
 ## 2. What is known
 
@@ -23,6 +24,15 @@ of a dangerous value?
   interface" page): `0x00030006` the temperature, `0x0003000a` the most it may reach, both in thousandths of a degree
   for id 0; `0x00030046` the throttled flags (bit 0 under-voltage now, bit 1 clock capped now, bit 2 throttled now,
   bit 3 the soft temperature limit now; bits 16-19 the same, since boot). All unverified on this board.
+- **The board's voltages** (read, the same page): tag `0x00030003`, the voltage of id 1 (the ARM's core), 2, 3 and 4
+  (the memory's controller, its supply and its inputs), in millionths of a volt. Unverified on this board.
+- **The 5 V supply** has no reading of its own on a Pi 4: what the firmware says of it is bit 0 of the throttled
+  flags, under-voltage now, and bit 16, under-voltage since boot (read, the Raspberry Pi documentation; it is said
+  when the input falls under about 4.63 V, unverified here). On a robot whose battery also feeds the servos this is
+  the number that matters: a motor's start can pull the board's supply down.
+- **The Pi 4 has no current sensor** (read, its schematics and documentation): no OS can read what it draws. The Pi 5
+  can (its power chip measures its rails; `docs/pi5.md` would need its own driver). What can be said here is the
+  servos' current, register 69, which `wheels` and `tower` already read.
 - **The kernel already asks the mailbox** one tag at a time: `fw_ask` in `src/network.cho` (the MAC address, the
   serial number, a clock's rate), with room for 8 bytes of answer. These three tags fit it.
 - **The tick** is a hundred a second (read, `docs/clock.md`): the timer already wakes `wfi` every 10 ms.
@@ -35,10 +45,12 @@ A console and SSH command, read only:
 
 ```
 > temp
-board: 71.4 C (the firmware's limit 85.0 C); not throttled; since boot: clock capped
+board: 71.4 C (the firmware's limit 85.0 C); core 0.8500 V, memory 1.1000 / 1.1000 / 1.1000 V
+supply: no under-voltage now; since boot: under-voltage, clock capped
+current: not measured on a Pi 4 (the servos' is: `wheels`, `tower`)
 ```
 
-The three tags, asked once each. On QEMU's virt machine there is no firmware: "no firmware to ask". QEMU's raspi
+The tags, asked once each. On QEMU's virt machine there is no firmware: "no firmware to ask". QEMU's raspi
 machines answer the mailbox; what they say for these tags is unverified (CI will show it).
 
 ## 4. The guard
@@ -84,13 +96,16 @@ file; (b) after, if the 10 ms costs what the owner minds.
 
 ## 7. On the board, with the owner there
 
-1. `temp`, idle with the network up: the number, and whether the firmware says it has throttled since boot.
-2. The same after 10 minutes idle, with (a) built in: the number should fall. `board/put.sh` of one file, timed.
-3. `temp bound` 5 °C under the reading, then `wheels spin 10 10 300`: refused, nothing moved.
+1. `temp`, idle with the network up: the number, the voltages, and whether the firmware says it has throttled or seen
+   under-voltage since boot.
+2. `temp` again right after `wheels spin 20 20 500` (robot raised): whether a pulse pulls the supply down.
+3. The same after 10 minutes idle, with (a) built in: the number should fall. `board/put.sh` of one file, timed.
+4. `temp bound` 5 °C under the reading, then `wheels spin 10 10 300`: refused, nothing moved.
 
 ## 8. Decisions
 
-- **D1. `temp` and the guard.** Recommended: both, as sections 3 and 4.
+- **D1. `temp` and the guard.** Recommended: both, as sections 3 and 4, `temp` saying the voltages and the supply's
+  flags as well as the temperature.
 - **D2. The bound.** Recommended: 75 °C, lowered only by `temp bound` until the next boot.
 - **D3. No stop.** Recommended: the kernel never stops itself, switches off or changes the clock for heat; the
   firmware's throttling is the chip's protection, the power switch the owner's.
