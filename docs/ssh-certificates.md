@@ -204,7 +204,8 @@ What is built, and how it is judged (written before the code):
 - **Judged by**: `known.issuer_line` against a key `ssh-keygen` made (tests/known_test.cho); in QEMU (CI, both
   backends), `issuer` twice on a disk gives the same key, `ssh-keygen -lf` of the printed key prints the printed
   fingerprint, the record holds one `keep` line for it, the file is on the card as 32 bytes, and `peek`, `hash`,
-  `copy` and `write` of it are refused.
+  `copy`, `write` and `remove` of it are refused (the tools' three a `refused-read` line each). **[measured]** in QEMU's
+  virt, native backend, 2026-12-07: all of these held, and the seed's bytes are in nothing printed.
 
 ## 8. What the owner was asked to decide
 
