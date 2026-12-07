@@ -151,6 +151,23 @@ fn test_the_line_added_is_the_line_ssh_keygen_finds() -> [] int {
     return 0;
 }
 
+// The issuer's line (docs/ssh-certificates.md, 7.1): `cert-authority ` and the key as `ssh-keygen` wrote it in `file()`.
+fn test_the_issuer_line_is_the_key_ssh_keygen_wrote() -> [] int {
+    region r {
+        let key = alloc_slice[r](32, byte_of(0));
+        let out = alloc_slice[r](known.issuer_most(), byte_of(0));
+        bytes_of(one(), key);
+        let n = known.issuer_line(key, out);
+        test.assert_eq(n, 15 + 80);
+        test.assert(same(out[0..n], "cert-authority ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBfSt10XrxxQ0hD9HC0A2+AvP0A+ZDFRPXOmLEAcGoU0"));
+        bytes_of(three(), key);
+        test.assert(same(out[0..known.issuer_line(key, out)], "cert-authority ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJNLR/EubRUHVFKz+UeRismQRe6ALY+RCwcCL6u1HBe2"));
+        test.assert_eq(known.issuer_line(key, out[0..known.issuer_most() - 1]), -1);
+        test.assert_eq(known.issuer_line(key[0..31], out), -1);
+    }
+    return 0;
+}
+
 fn test_no_damage_to_the_file_makes_it_trap() -> [] int {
     region r {
         let text = alloc_slice[r](len(file()), byte_of(0));

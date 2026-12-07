@@ -192,9 +192,10 @@ pub fn keep[&mc, &mv, &md, &s, &m, &d](con: &!mc Mmio("0x9000000..0x9000048,0x3f
     return made;
 }
 
-// Is `text[from..to]` the name of the SSH host key's file? The shell neither shows nor copies nor adds to it.
+// Is `text[from..to]` the name of a key the kernel keeps: the SSH host key's file, or the issuer's, which signs the
+// board's runs' certificates (docs/ssh-certificates.md, 4.1)? The shell neither shows nor copies nor adds to them.
 pub fn secret[&r](text: &r [byte], from: int, to: int) -> [] bool {
-    return fat.named("HOSTKEY.BIN", 11, text, from, to);
+    return fat.named("HOSTKEY.BIN", 11, text, from, to) || fat.named("ISSUER.BIN", 10, text, from, to);
 }
 
 fn begins[&r, &w](text: &r [byte], n: int, word: &w [byte]) -> [] bool {
@@ -1063,7 +1064,7 @@ pub fn command[&mc, &mv, &md, &s, &r](con: &!mc Mmio("0x9000000..0x9000048,0x3f2
         let top_a = leaf(text, first, mid) == first;
         let top_b = what == 3 && mid < n && leaf(text, mid + 1, n) == mid + 1;
         if top_a && secret(text, first, mid) || top_b && secret(text, mid + 1, n) {
-            base.puts(con, k, "the host key is kept by the kernel: the shell does not show it, copy it or change it\r\n");
+            base.puts(con, k, "the host key and the issuer's are kept by the kernel: the shell does not show them, copy them or change them\r\n");
             return 1;
         }
         if what != 0 && what != 3 && (top_a && kept_name(text, first, mid) || under_old(text, first, mid)) || what == 3 && mid < n && (top_b && kept_name(text, mid + 1, n) || under_old(text, mid + 1, n)) {
