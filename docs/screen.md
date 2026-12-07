@@ -258,3 +258,10 @@ the screen on): the 250-character `echo` typed at once came back whole twice, wh
 character in two; a line of 600 characters typed at once was refused whole (`console.line-too-long`) and the next
 line ran. In QEMU (`raspi3b`, the screen on) a 240-character line comes back whole, and CI's console tests pass.
 Not measured: how long a tick and a whole redraw take, and the panel's text, which the owner looks at.
+
+**A defect of this, found 2026-12-07.** `write --create --stdin KEYS.TXT` typed at the console stopped the board after
+one character: no console, no SSH, no watchdog. While a console program is away, what is typed waits at the serial
+port for it. The screen had that one character's echo to draw, the port had a character waiting, so `tick` drew
+nothing; but `getc` answered -9 at once every time, before it could let the program have its turn, so nobody read the
+port again. Fixed: -9 only while the port has nothing waiting. Not shown in QEMU, whose serial port is handed the
+whole line at once; shown on the board by the same line (docs/arm-key.md, section 7).
