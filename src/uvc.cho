@@ -1,0 +1,827 @@
+edition 14;
+
+module uvc;
+
+import base;
+import usb;
+import usb_dev;
+import usb_desc;
+import uvc_desc;
+import uvc_ctl;
+import uvc_probe;
+import uvc_budget;
+import ssh_sha256 as sha;
+import uvc_stream;
+
+// uvc.cho -- the camera before its stream (docs/uvc.md, #196 and #197): `usb cam <place>` reads its descriptors and
+// says what they hold; `usb cam <place> probe` configures it and agrees a stream with it (probe and commit). Every
+// byte sent is a control transfer on endpoint 0, and every request's bytes and every judgement are Forge's pure
+// modules (usb_desc, uvc_desc, uvc_ctl, uvc_probe, uvc_budget, from cancho-forge PR 172): this module sends, prints
+// and stops at the first step that fails. `usb cam <place> stream [seconds]` probes and commits, then hands the stream
+// to `uvc_stream` (#198) on D2's alternate 2; the streaming interface is left at alternate 0 after it.
+// `usb cam <place> picture [count]` (#199) does the same until `count` pictures (1 to 30) were delivered whole and
+// judged; the last is then printed whole, as hex, for the person at the console to keep (docs/uvc.md, section 9).
+// Up to three places on one line stream together (#215, docs/usb-isoch.md section 14): each camera probed in turn, then
+// one loop for all, and each one's pictures printed after `camera <place>`.
+
+// What is asked (docs/usb-isoch.md, D2, accepted by the owner): MJPEG, 320 x 240, 5 pictures a second.
+fn width() -> [] int {
+    return 320;
+}
+
+fn height() -> [] int {
+    return 240;
+}
+
+// 5 a second, in 100 ns
+fn interval() -> [] int {
+    return 2000000;
+}
+
+// UVC 1.00's probe and commit
+fn probe_size() -> [] int {
+    return 26;
+}
+
+// a number that may be below 0 (base.put_dec prints none)
+fn signed[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], v: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+    if v < 0 {
+        base.puts(con, k, "-");
+        return base.put_dec(con, k, 0 - v);
+    }
+    return base.put_dec(con, k, v);
+}
+
+fn hexes[&mc, &s, &b](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], b: &b [byte], n: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+    var i = 0;
+    while i < n {
+        if i > 0 {
+            base.puts(con, k, " ");
+        }
+        usb.hex(con, k, int_of(b[i]), 2);
+        i = i + 1;
+    }
+    return 0;
+}
+
+// The device descriptor (18 bytes) into `dev` and the configuration, whole, into `cfg`: the configuration's count,
+// or -1 when either did not come (and why is printed).
+fn read_both[&f, &mc, &mx, &s, &d, &c](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), k: &!s [int], slot: int, dev: &!d [byte], cfg: &!c [byte]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
+    let d = usb_dev.answer(cpu, xh, k, slot, 0x80, 6, 0x0100, 0, dev, 18);
+    if d < 0 {
+        base.puts(con, k, "its device descriptor: ");
+        usb_dev.refusal(con, k, d);
+        return 0 - 1;
+    }
+    if d != 18 {
+        base.puts(con, k, "its device descriptor came short: ");
+        base.put_dec(con, k, d);
+        base.puts(con, k, " bytes of 18\r\n");
+        return 0 - 1;
+    }
+    let n = usb_dev.configuration(cpu, xh, k, slot, cfg, 4096);
+    if n < 0 {
+        base.puts(con, k, "its configuration: ");
+        usb_dev.refusal(con, k, n);
+        return 0 - 1;
+    }
+    return n;
+}
+
+// Where the streaming interface's class part is: from after its alternate-0 interface descriptor to the next
+// interface descriptor. at[0] its first byte, at[1] where it ends; -1 in at[0] when there is none.
+fn class_part[&c, &a](cfg: &c [byte], n: int, vs: int, at: &!a [int]) -> [] int {
+    at[0] = 0 - 1;
+    at[1] = n;
+    region r {
+        let m = alloc_slice[r](2, 0);
+        var i = 0;
+        var walking = 1;
+        while walking == 1 {
+            let next = usb_desc.desc_at(cfg, n, i, m);
+            if next < 0 {
+                walking = 0;
+            } else {
+                if m[1] == 4 && m[0] >= 4 {
+                    if at[0] < 0 && int_of(cfg[i + 2]) == vs && int_of(cfg[i + 3]) == 0 {
+                        at[0] = next;
+                    } else if at[0] >= 0 {
+                        at[1] = i;
+                        walking = 0;
+                    }
+                }
+                i = next;
+            }
+        }
+    }
+    return 0;
+}
+
+// Each alternate's wMaxPacketSize as its endpoint descriptor has it (bits 12..11 the extra transactions a microframe
+// included): uvc_desc.video_alternates keeps the size alone, and the choice of an alternate needs both. Writes the
+// field over the alternate's fourth number in `alts` (alternate k at 1 + 5 * k), for the streaming interface `vs`.
+fn whole_packets[&c, &a](cfg: &c [byte], n: int, vs: int, alts: &!a [int], many: int) -> [] int {
+    region r {
+        let m = alloc_slice[r](2, 0);
+        var i = 0;
+        var inum = 0 - 1;
+        var alt = 0 - 1;
+        var walking = 1;
+        while walking == 1 {
+            let next = usb_desc.desc_at(cfg, n, i, m);
+            if next < 0 {
+                walking = 0;
+            } else {
+                if m[1] == 4 && m[0] >= 4 {
+                    inum = int_of(cfg[i + 2]);
+                    alt = int_of(cfg[i + 3]);
+                } else if m[1] == 5 && m[0] >= 7 && inum == vs && alt > 0 {
+                    var a = 0;
+                    while a < many {
+                        if alts[1 + 5 * a] == alt {
+                            alts[1 + 5 * a + 3] = int_of(cfg[i + 4]) | (int_of(cfg[i + 5]) << 8);
+                        }
+                        a = a + 1;
+                    }
+                }
+                i = next;
+            }
+        }
+    }
+    return 0;
+}
+
+// In the formats `uvc_desc.formats` wrote (`fm`, `w` numbers): the MJPEG format's index in pick[0], and its 320 x 240
+// frame's index, dwMaxVideoFrameBufferSize and whether 5 a second is one of its intervals in pick[1..3]. 0 when
+// found, -1 when there is no MJPEG format, -2 no such frame, -3 not that interval.
+fn choose[&m, &p](fm: &m [int], w: int, pick: &!p [int]) -> [] int {
+    pick[0] = 0;
+    pick[1] = 0;
+    pick[2] = 0;
+    pick[3] = 0;
+    var i = 0;
+    var mjpeg = 0;
+    var found = 0;
+    var turns = 0;
+    while i + 4 <= w && turns < 1000 {
+        let index = fm[i];
+        let subtype = fm[i + 1];
+        let frames = fm[i + 2];
+        i = i + 4;
+        var f = 0;
+        while f < frames && i + 7 <= w {
+            let count = fm[i + 6];
+            if subtype == 6 && fm[i + 2] == width() && fm[i + 3] == height() {
+                found = 1;
+                pick[0] = index;
+                pick[1] = fm[i + 1];
+                pick[2] = fm[i + 4];
+                var j = 0;
+                while j < count && i + 7 + j < w {
+                    if fm[i + 7 + j] == interval() {
+                        pick[3] = 1;
+                    }
+                    j = j + 1;
+                }
+            }
+            i = i + 7 + count;
+            f = f + 1;
+        }
+        if subtype == 6 {
+            mjpeg = 1;
+        }
+        turns = turns + 1;
+    }
+    if mjpeg == 0 {
+        return 0 - 1;
+    }
+    if found == 0 {
+        return 0 - 2;
+    }
+    if pick[3] == 0 {
+        return 0 - 3;
+    }
+    return 0;
+}
+
+// The descriptors read and judged: a camera or not. Writes the streaming interface's number and alternates into
+// `alts` (uvc_desc.video_alternates), the MJPEG 320 x 240 pick into `pick`, and the configuration's value into
+// pick[4]. Answers the configuration's count, or -1 (and why is printed). `say` 1 prints what was read.
+fn look[&f, &mc, &mx, &s, &d, &c, &a, &p](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), k: &!s [int], slot: int, dev: &!d [byte], cfg: &!c [byte], alts: &!a [int], pick: &!p [int], say: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
+    let n = read_both(cpu, con, xh, k, slot, dev, cfg);
+    if n < 0 {
+        return 0 - 1;
+    }
+    if say == 1 {
+        base.puts(con, k, "device ");
+        usb.hex(con, k, int_of(dev[8]) | (int_of(dev[9]) << 8), 4);
+        base.puts(con, k, ":");
+        usb.hex(con, k, int_of(dev[10]) | (int_of(dev[11]) << 8), 4);
+        base.puts(con, k, ", ");
+        usb.speed_name(con, k, usb_dev.what(xh, k, slot, 0));
+        base.puts(con, k, "\r\ndescriptors: 18 + ");
+        base.put_dec(con, k, n);
+        base.puts(con, k, " bytes, sha256 ");
+        region r {
+            let hs = alloc_slice[r](sha.state_len(), 0);
+            let digest = alloc_slice[r](32, byte_of(0));
+            sha.init(hs);
+            sha.update(hs, dev[0..18]);
+            sha.update(hs, cfg[0..n]);
+            sha.final(hs, digest);
+            var i = 0;
+            while i < 32 {
+                usb.hex(con, k, int_of(digest[i]), 2);
+                i = i + 1;
+            }
+        }
+        base.puts(con, k, "\r\n");
+    }
+    region r {
+        let head = alloc_slice[r](3, 0);
+        let counted = usb_desc.config_head(cfg, n, head);
+        if counted < 0 || head[2] != 0 {
+            base.puts(con, k, "refused: its configuration's header (usb_desc.config_head ");
+            signed(con, k, counted);
+            base.puts(con, k, "); nothing but GET_DESCRIPTOR was sent to it\r\n");
+            return 0 - 1;
+        }
+        pick[4] = head[0];
+    }
+    let many = uvc_desc.video_alternates(cfg, n, alts);
+    if many < 1 {
+        base.puts(con, k, "refused: not a video camera (uvc_desc.video_alternates ");
+        signed(con, k, many);
+        base.puts(con, k, "); nothing but GET_DESCRIPTOR was sent to it\r\n");
+        return 0 - 1;
+    }
+    whole_packets(cfg, n, alts[0], alts, many);
+    if say == 1 {
+        base.puts(con, k, "streaming interface ");
+        base.put_dec(con, k, alts[0]);
+        base.puts(con, k, ", ");
+        signed(con, k, many);
+        base.puts(con, k, " alternates\r\n");
+        var a = 0;
+        while a < many {
+            let at = 1 + 5 * a;
+            base.puts(con, k, "  alternate ");
+            base.put_dec(con, k, alts[at]);
+            base.puts(con, k, ": endpoint ");
+            usb.hex(con, k, alts[at + 1], 2);
+            base.puts(con, k, ", attributes ");
+            usb.hex(con, k, alts[at + 2], 2);
+            base.puts(con, k, ", packet ");
+            usb.hex(con, k, alts[at + 3], 4);
+            base.puts(con, k, ", interval ");
+            base.put_dec(con, k, alts[at + 4]);
+            base.puts(con, k, "\r\n");
+            a = a + 1;
+        }
+    }
+    var chose = 0;
+    region r {
+        let at = alloc_slice[r](2, 0);
+        class_part(cfg, n, alts[0], at);
+        if at[0] < 0 {
+            base.puts(con, k, "refused: no class part for the streaming interface\r\n");
+            return 0 - 1;
+        }
+        let fm = alloc_slice[r](1024, 0);
+        let w = uvc_desc.formats(cfg[at[0]..at[1]], at[1] - at[0], fm);
+        if w < 0 {
+            base.puts(con, k, "refused: its formats (uvc_desc.formats ");
+            signed(con, k, w);
+            base.puts(con, k, ")\r\n");
+            return 0 - 1;
+        }
+        if say == 1 {
+            var i = 0;
+            var turns = 0;
+            while i + 4 <= w && turns < 100 {
+                base.puts(con, k, "format ");
+                base.put_dec(con, k, fm[i]);
+                if fm[i + 1] == 6 {
+                    base.puts(con, k, " MJPEG, ");
+                } else {
+                    base.puts(con, k, " uncompressed, ");
+                }
+                base.put_dec(con, k, fm[i + 2]);
+                base.puts(con, k, " sizes\r\n");
+                let frames = fm[i + 2];
+                i = i + 4;
+                var f = 0;
+                while f < frames && i + 7 <= w {
+                    i = i + 7 + fm[i + 6];
+                    f = f + 1;
+                }
+                turns = turns + 1;
+            }
+        }
+        chose = choose(fm, w, pick);
+    }
+    if chose < 0 {
+        base.puts(con, k, "refused: no MJPEG 320 x 240 at 5 a second (");
+        signed(con, k, chose);
+        base.puts(con, k, ")\r\n");
+        return 0 - 1;
+    }
+    return n;
+}
+
+// One request whose setup bytes `uvc_ctl.setup` wrote into `su`, with `p` going out (when it is not a GET) or coming
+// in (a GET). Answers the layer's answer: 0 or the count that came, or its refusal.
+fn send_setup[&f, &mx, &s, &u, &p](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), k: &!s [int], slot: int, su: &u [byte], p: &!p [byte]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
+    let kind = int_of(su[0]);
+    let what = int_of(su[1]);
+    let value = int_of(su[2]) | (int_of(su[3]) << 8);
+    let index = int_of(su[4]) | (int_of(su[5]) << 8);
+    let length = int_of(su[6]) | (int_of(su[7]) << 8);
+    if (kind & 128) != 0 {
+        return usb_dev.answer(cpu, xh, k, slot, kind, what, value, index, p, length);
+    }
+    return usb_dev.request(cpu, xh, k, slot, kind, what, value, index, p, length);
+}
+
+// One step's line: its name and what the layer answered, named by `uvc_ctl.answer_meaning`. Answers 1 when the step
+// is taken (the count asked came, or 0 for a request with nothing coming), else 0.
+fn said[&mc, &s, &r](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], step: int, name: &r [byte], got: int, want: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+    base.puts(con, k, "step ");
+    base.put_dec(con, k, step);
+    base.puts(con, k, ", ");
+    base.puts(con, k, name);
+    base.puts(con, k, ": ");
+    let meaning = uvc_ctl.answer_meaning(got, want);
+    if meaning == 0 {
+        base.puts(con, k, "taken\r\n");
+        return 1;
+    }
+    if meaning == 1 {
+        base.puts(con, k, "short, ");
+        signed(con, k, got);
+        base.puts(con, k, " bytes\r\n");
+        return 0;
+    }
+    if meaning == 2 {
+        base.puts(con, k, "refused by the camera (a stall)\r\n");
+        return 0;
+    }
+    if meaning == 3 {
+        base.puts(con, k, "no answer in time\r\n");
+        return 0;
+    }
+    base.puts(con, k, "failed (");
+    signed(con, k, got);
+    base.puts(con, k, ")\r\n");
+    return 0;
+}
+
+// `usb cam <place> probe`: docs/uvc.md section 3, the six steps in order, stopping at the first that fails.
+fn probe[&f, &mc, &mx, &s, &d, &c, &a, &p](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), k: &!s [int], slot: int, dev: &!d [byte], cfg: &!c [byte], alts: &!a [int], pick: &!p [int]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
+    let vs = alts[0];
+    let size = probe_size();
+    region r {
+        let su = alloc_slice[r](8, byte_of(0));
+        let pb = alloc_slice[r](64, byte_of(0));
+        let none = alloc_slice[r](8, byte_of(0));
+        base.puts(con, k, "asked: format ");
+        base.put_dec(con, k, pick[0]);
+        base.puts(con, k, " (MJPEG), frame ");
+        base.put_dec(con, k, pick[1]);
+        base.puts(con, k, " (320 x 240), interval 2000000 (5 a second)\r\n");
+        // 1: the configuration set
+        var ok = said(con, k, 1, "SET_CONFIGURATION", usb_dev.request(cpu, xh, k, slot, 0x00, 9, pick[4], 0, none, 0), 0);
+        if ok == 0 {
+            return 0 - 1;
+        }
+        // 2: the streaming interface at alternate 0
+        uvc_ctl.setup(4, vs, 0, 0, su);
+        ok = said(con, k, 2, "SET_INTERFACE 0", send_setup(cpu, xh, k, slot, su, none), 0);
+        if ok == 0 {
+            return 0 - 1;
+        }
+        // 3: what the camera has now
+        uvc_ctl.setup(1, vs, 0, size, su);
+        let now = send_setup(cpu, xh, k, slot, su, pb);
+        ok = said(con, k, 3, "GET_CUR probe", now, size);
+        if ok == 1 && uvc_ctl.buffer_rule(size, now) != 0 {
+            ok = 0;
+        }
+        if ok == 0 {
+            return 0 - 1;
+        }
+        base.puts(con, k, "  it had: ");
+        hexes(con, k, pb, size);
+        base.puts(con, k, "\r\n");
+        // 4: what is asked, written over what it had
+        let w = uvc_probe.probe_write(pb, size, pick[0], pick[1], interval());
+        if w != 0 {
+            base.puts(con, k, "refused: uvc_probe.probe_write ");
+            signed(con, k, w);
+            return base.puts(con, k, "\r\n");
+        }
+        uvc_ctl.setup(0, vs, 0, size, su);
+        ok = said(con, k, 4, "SET_CUR probe", send_setup(cpu, xh, k, slot, su, pb), 0);
+        if ok == 0 {
+            return 0 - 1;
+        }
+        // 5: the camera's answer, judged
+        uvc_ctl.setup(1, vs, 0, size, su);
+        let back = send_setup(cpu, xh, k, slot, su, pb);
+        ok = said(con, k, 5, "GET_CUR probe", back, size);
+        if ok == 0 || uvc_ctl.buffer_rule(size, back) != 0 {
+            return 0 - 1;
+        }
+        base.puts(con, k, "  answer: ");
+        hexes(con, k, pb, size);
+        base.puts(con, k, "\r\n");
+        let m = alloc_slice[r](5, 0);
+        let list = alloc_slice[r](2, 0);
+        let judged = uvc_probe.probe_read(pb, size, pick[0], pick[1], interval(), list, 0, m);
+        if judged != 0 {
+            base.puts(con, k, "judged: refused (uvc_probe.probe_read ");
+            signed(con, k, judged);
+            base.puts(con, k, "): nothing is committed\r\n");
+            return 0 - 1;
+        }
+        base.puts(con, k, "judged: taken; format ");
+        base.put_dec(con, k, m[0]);
+        base.puts(con, k, ", frame ");
+        base.put_dec(con, k, m[1]);
+        base.puts(con, k, ", interval ");
+        base.put_dec(con, k, m[2]);
+        base.puts(con, k, "\r\nframe size ");
+        base.put_dec(con, k, m[3]);
+        base.puts(con, k, " bytes, payload ");
+        base.put_dec(con, k, m[4]);
+        base.puts(con, k, " bytes a microframe\r\n");
+        alternates(con, k, alts, m);
+        // 6: committed
+        uvc_ctl.setup(2, vs, 0, size, su);
+        ok = said(con, k, 6, "SET_CUR commit", send_setup(cpu, xh, k, slot, su, pb), 0);
+        if ok == 0 {
+            return 0 - 1;
+        }
+        base.puts(con, k, "committed; the streaming interface stays at alternate 0\r\n");
+    }
+    return 0;
+}
+
+// D2 (docs/usb-isoch.md, accepted by the owner): the first stream is on alternate 2
+fn stream_alternate() -> [] int {
+    return 2;
+}
+
+// Camera `i`'s stream in `g` (uvc_stream.stride words each): its slot, its streaming interface, and D2's alternate as its
+// descriptor says it. Answers 0, or -1 when the camera has no alternate 2 (printed).
+fn alternate_into[&mc, &s, &a, &g](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], slot: int, alts: &a [int], g: &!g [int], i: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+    let gi = uvc_stream.stride() * i;
+    var a = 0;
+    while a < 16 && 1 + 5 * a + 4 < len(alts) {
+        let at = 1 + 5 * a;
+        if alts[at] == stream_alternate() {
+            g[gi + 6] = slot;
+            g[gi + 8] = alts[0];
+            g[gi + 9] = alts[at];
+            g[gi + 10] = alts[at + 1];
+            g[gi + 11] = alts[at + 2];
+            g[gi + 12] = alts[at + 3];
+            g[gi + 13] = alts[at + 4];
+            return 0;
+        }
+        a = a + 1;
+    }
+    base.puts(con, k, "refused: the camera has no alternate 2\r\n");
+    return 0 - 1;
+}
+
+// How much room the kernel gives a picture (boxed for the line, three to build in and three kept): more than the
+// camera's largest MJPEG 320 x 240 (154,189 bytes, its probe answer, docs/uvc.md section 8).
+pub fn picture_room() -> [] int {
+    return 262144;
+}
+
+// A camera's pictures' results, one line each (the first 32, its part of `held` from `ha`: its size, and whole or the
+// refusal), then for the last that passed (its CRC-32 taken now, uvc_stream.checked) (`pic` is its `kept`) its SHA-256 and its bytes as hex, 32 a line, each line `jpeg <offset> <hex>`,
+// between `picture begins` and `picture ends`.
+fn pictures[&mc, &s, &e, &p](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], held: &!e [int], ha: int, pic: &p [byte]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+    var i = 0;
+    while i < uvc_stream.results() && held[ha + 3 * i] > 0 {
+        base.puts(con, k, "picture ");
+        base.put_dec(con, k, i + 1);
+        base.puts(con, k, ": ");
+        base.put_dec(con, k, held[ha + 3 * i]);
+        base.puts(con, k, " bytes, ");
+        if held[ha + 3 * i + 1] == 0 {
+            base.puts(con, k, "whole");
+        } else {
+            base.puts(con, k, "refused by uvc_check.judge ");
+            signed(con, k, held[ha + 3 * i + 1]);
+        }
+        base.puts(con, k, "\r\n");
+        i = i + 1;
+    }
+    let tail = ha + 3 * uvc_stream.results();
+    let n = held[tail];
+    if n < 1 || n > len(pic) || uvc_stream.checked(held, ha, pic) != 0 {
+        return base.puts(con, k, "no picture passed uvc_check.judge: nothing is printed\r\n");
+    }
+    base.puts(con, k, "the last that passed is picture ");
+    base.put_dec(con, k, held[tail + 2]);
+    base.puts(con, k, ", crc32 ");
+    usb.hex(con, k, held[tail + 1], 8);
+    base.puts(con, k, "\r\n");
+    base.puts(con, k, "sha256 ");
+    region r {
+        let hs = alloc_slice[r](sha.state_len(), 0);
+        let digest = alloc_slice[r](32, byte_of(0));
+        sha.init(hs);
+        sha.update(hs, pic[0..n]);
+        sha.final(hs, digest);
+        var d = 0;
+        while d < 32 {
+            usb.hex(con, k, int_of(digest[d]), 2);
+            d = d + 1;
+        }
+    }
+    base.puts(con, k, "\r\npicture begins: ");
+    base.put_dec(con, k, n);
+    base.puts(con, k, " bytes\r\n");
+    var at = 0;
+    while at < n {
+        base.puts(con, k, "jpeg ");
+        base.put_dec(con, k, at);
+        base.puts(con, k, " ");
+        var j = 0;
+        while j < 32 && at + j < n {
+            usb.hex(con, k, int_of(pic[at + j]), 2);
+            j = j + 1;
+        }
+        base.puts(con, k, "\r\n");
+        at = at + 32;
+    }
+    return base.puts(con, k, "picture ends\r\n");
+}
+
+// docs/uvc.md section 4: the alternate the answer needs, by its payload and by its rate, chosen by uvc_budget.
+fn alternates[&mc, &s, &a, &m](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], alts: &a [int], m: &m [int]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+    let many = (len(alts) - 1) / 5;
+    region r {
+        let rate = alloc_slice[r](2, 0);
+        let split = alloc_slice[r](2, 0);
+        let byload = alloc_slice[r](6 * 16, 0);
+        let byrate = alloc_slice[r](6 * 16, 0);
+        let rated = uvc_budget.rate(width(), height(), m[2], 0, m[3], rate);
+        var n = 0;
+        var a = 0;
+        while a < many && a < 16 && alts[1 + 5 * a] > 0 {
+            let at = 1 + 5 * a;
+            var carries = 0;
+            if uvc_desc.packet_split(alts[at + 3], split) == 0 {
+                carries = uvc_budget.microframe_bytes(alts[at], split[0], split[1]);
+            }
+            byload[6 * n] = m[4] * 8000;
+            byload[6 * n + 1] = carries * 8000;
+            byload[6 * n + 2] = alts[at];
+            byload[6 * n + 3] = m[0];
+            byload[6 * n + 4] = m[1];
+            byload[6 * n + 5] = m[2];
+            byrate[6 * n] = rate[0];
+            byrate[6 * n + 1] = carries * 8000;
+            byrate[6 * n + 2] = alts[at];
+            byrate[6 * n + 3] = m[0];
+            byrate[6 * n + 4] = m[1];
+            byrate[6 * n + 5] = m[2];
+            n = n + 1;
+            a = a + 1;
+        }
+        let bus = 3072 * 8000;
+        base.puts(con, k, "alternate by the payload: ");
+        let p = uvc_budget.one_camera(byload, n, bus);
+        if p < 0 {
+            base.puts(con, k, "none carries it (");
+            signed(con, k, p);
+            base.puts(con, k, ")");
+        } else {
+            base.put_dec(con, k, byload[6 * p + 2]);
+            base.puts(con, k, " (");
+            base.put_dec(con, k, byload[6 * p + 1] / 8000);
+            base.puts(con, k, " bytes a microframe)");
+        }
+        base.puts(con, k, "\r\nalternate by the rate: ");
+        if rated != 0 {
+            base.puts(con, k, "no rate (uvc_budget.rate ");
+            signed(con, k, rated);
+            base.puts(con, k, ")");
+        } else {
+            base.put_dec(con, k, rate[0]);
+            base.puts(con, k, " bytes a second, ");
+            let q = uvc_budget.one_camera(byrate, n, bus);
+            if q < 0 {
+                base.puts(con, k, "none carries it (");
+                signed(con, k, q);
+                base.puts(con, k, ")");
+            } else {
+                base.put_dec(con, k, byrate[6 * q + 2]);
+            }
+        }
+        base.puts(con, k, "\r\nD2's alternate 2 carries 256 bytes a microframe: ");
+        if m[4] <= 256 {
+            base.puts(con, k, "enough\r\n");
+        } else {
+            base.puts(con, k, "NOT enough for this payload: D2 is reopened before #198\r\n");
+        }
+    }
+    return 0;
+}
+
+// The streams of the `many` cameras in `g`, run together (uvc_stream.run) with the pictures' memory boxed for this line
+// alone (a region's chunk is 64 KiB): three to build in, three kept. With `want` above 0, each camera's pictures are
+// printed after, in place order.
+fn streams[&f, &mc, &mx, &s, &h, &g, &l, &pp](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), heap: &!h Heap, k: &!s [int], g: &!g [int], many: int, line: &l [byte], pl: &pp [int], seconds: int, want: int) -> [heap, cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
+    var p0 = box_slice(heap, picture_room(), byte_of(0));
+    var p1 = box_slice(heap, picture_room(), byte_of(0));
+    var p2 = box_slice(heap, picture_room(), byte_of(0));
+    var k0 = box_slice(heap, picture_room(), byte_of(0));
+    var k1 = box_slice(heap, picture_room(), byte_of(0));
+    var k2 = box_slice(heap, picture_room(), byte_of(0));
+    var held = box_slice(heap, uvc_stream.held_size() * uvc_stream.most(), 0);
+    borrow mut p0 as &!a0 in {
+        borrow mut p1 as &!a1 in {
+            borrow mut p2 as &!a2 in {
+                borrow mut k0 as &!b0 in {
+                    borrow mut k1 as &!b1 in {
+                        borrow mut k2 as &!b2 in {
+                            borrow mut held as &!hw in {
+                                let ran = uvc_stream.run(cpu, con, xh, k, g, many, line, pl, seconds * 1000000, contents(a0), contents(a1), contents(a2), contents(b0), contents(b1), contents(b2), contents(hw), want);
+                                if ran == 0 && want > 0 {
+                                    var i = 0;
+                                    while i < many {
+                                        uvc_stream.camera(con, k, line, pl, i);
+                                        base.puts(con, k, "its pictures\r\n");
+                                        if i == 0 {
+                                            pictures(con, k, contents(hw), 0, contents(b0));
+                                        } else if i == 1 {
+                                            pictures(con, k, contents(hw), uvc_stream.held_size(), contents(b1));
+                                        } else {
+                                            pictures(con, k, contents(hw), 2 * uvc_stream.held_size(), contents(b2));
+                                        }
+                                        i = i + 1;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    unbox_slice(heap, held);
+    unbox_slice(heap, k2);
+    unbox_slice(heap, k1);
+    unbox_slice(heap, k0);
+    unbox_slice(heap, p2);
+    unbox_slice(heap, p1);
+    unbox_slice(heap, p0);
+    return 0;
+}
+
+// `usb cam <places> [probe | stream [seconds] | picture [count]]` (the line from its 9th byte, `usb cam ` before it):
+// one to three places (docs/usb-isoch.md section 14). Each camera is looked at (and with no word after, said), then
+// probed and committed, in place order, stopping at the first refusal; then all stream together.
+pub fn typed[&f, &mc, &mx, &s, &h, &r](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), heap: &!h Heap, k: &!s [int], line: &r [byte], n: int) -> [heap, cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
+    region a {
+        let o = alloc_slice[a](4, 0);
+        let pl = alloc_slice[a](2 * uvc_stream.most(), 0);
+        let slots = alloc_slice[a](uvc_stream.most(), 0);
+        var many = 0;
+        var after = 7;
+        var bad = 0;
+        var missing = 0 - 1;
+        var twice = 0;
+        // the places: each a space and a digit, then as `usb` prints it
+        while bad == 0 && many < uvc_stream.most() && after + 1 < n && int_of(line[after]) == 32 && int_of(line[after + 1]) >= 48 && int_of(line[after + 1]) <= 57 {
+            usb_dev.place_typed(line, n, after + 1, o);
+            if o[0] < 0 {
+                bad = 1;
+            } else {
+                let slot = usb_dev.slot_at(xh, k, o[0], o[2], o[3]);
+                if slot == 0 && missing < 0 {
+                    missing = many;
+                }
+                var i = 0;
+                while i < many {
+                    if slot > 0 && slots[i] == slot {
+                        twice = 1;
+                    }
+                    i = i + 1;
+                }
+                pl[2 * many] = after + 1;
+                pl[2 * many + 1] = o[1];
+                slots[many] = slot;
+                many = many + 1;
+                after = o[1];
+            }
+        }
+        var doing = 0 - 1;
+        var seconds = 1;
+        var count = 1;
+        if many == 0 || bad == 1 {
+            doing = 0 - 1;
+        } else if after == n {
+            doing = 0;
+        } else if after + 6 == n && same(line, after, " probe") == 1 {
+            doing = 1;
+        } else if after + 7 <= n && same(line, after, " stream") == 1 {
+            doing = 2;
+            seconds = then_number(line, n, after + 7, 1, 30);
+            if seconds < 0 {
+                doing = 0 - 1;
+            }
+        } else if after + 8 <= n && same(line, after, " picture") == 1 {
+            doing = 3;
+            count = then_number(line, n, after + 8, 1, 30);
+            if count < 0 {
+                doing = 0 - 1;
+            }
+        }
+        if doing < 0 {
+            return base.puts(con, k, "usb cam <place> [<place> [<place>]] [probe | stream [seconds] | picture [count]] (a place as usb prints it, 1.1.3; seconds 1 to 30, count 1 to 30)\r\n");
+        }
+        if missing >= 0 {
+            base.puts(con, k, "no device is kept at that place (");
+            base.puts(con, k, line[pl[2 * missing]..pl[2 * missing + 1]]);
+            return base.puts(con, k, "): run usb, and see where it is\r\n");
+        }
+        if twice == 1 {
+            return base.puts(con, k, "refused: the same camera twice\r\n");
+        }
+        let dev = alloc_slice[a](18, byte_of(0));
+        let cfg = alloc_slice[a](4096, byte_of(0));
+        let alts = alloc_slice[a](1 + 5 * 16, 0);
+        let pick = alloc_slice[a](5, 0);
+        let g = alloc_slice[a](uvc_stream.stride() * uvc_stream.most(), 0);
+        var say = 0;
+        if doing == 0 {
+            say = 1;
+        }
+        var i = 0;
+        while i < many {
+            if many > 1 {
+                uvc_stream.camera(con, k, line, pl, i);
+                base.puts(con, k, "\r\n");
+            }
+            if look(cpu, con, xh, k, slots[i], dev, cfg, alts, pick, say) < 0 {
+                return 0;
+            }
+            if doing > 0 {
+                if probe(cpu, con, xh, k, slots[i], dev, cfg, alts, pick) < 0 {
+                    return 0;
+                }
+                if doing > 1 && alternate_into(con, k, slots[i], alts, g, i) < 0 {
+                    return 0;
+                }
+            }
+            i = i + 1;
+        }
+        if doing < 2 {
+            return 0;
+        }
+        if doing == 2 {
+            return streams(cpu, con, xh, heap, k, g, many, line, pl, seconds, 0);
+        }
+        // the first second is headers only (docs/usb-isoch.md section 13), and a picture is about a fifth of a second
+        return streams(cpu, con, xh, heap, k, g, many, line, pl, 3 + 2 * count, count);
+    }
+}
+
+// After a word ending at `at`: nothing (then 1), or a space and a number from `low` to `high`; else -1.
+fn then_number[&r](line: &r [byte], n: int, at: int, low: int, high: int) -> [] int {
+    if at == n {
+        return 1;
+    }
+    if int_of(line[at]) != 32 {
+        return 0 - 1;
+    }
+    var v = 0 - 1;
+    region r {
+        let d = alloc_slice[r](2, 0);
+        usb_dev.number(line, n, at + 1, d);
+        if d[0] >= low && d[0] <= high && d[1] == n {
+            v = d[0];
+        }
+    }
+    return v;
+}
+
+// 1 when `line` at `at` holds the bytes of `word`
+fn same[&r, &w](line: &r [byte], at: int, word: &w [byte]) -> [] int {
+    var i = 0;
+    while i < len(word) {
+        if at + i >= len(line) || line[at + i] != word[i] {
+            return 0;
+        }
+        i = i + 1;
+    }
+    return 1;
+}

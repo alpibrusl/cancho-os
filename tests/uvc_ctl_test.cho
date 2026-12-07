@@ -1,0 +1,170 @@
+edition 12;
+
+import uvc_ctl;
+
+// Each check answers 1 on failure; a test answers the number of failed checks.
+
+fn test_answer_meaning_oracle() -> [] int {
+    var bad = 0;
+    if uvc_ctl.answer_meaning(26, 26) != 0 {
+        bad = bad + 1;
+    }
+    if uvc_ctl.answer_meaning(10, 26) != 1 {
+        bad = bad + 1;
+    }
+    if uvc_ctl.answer_meaning(0 - 16, 26) != 2 {
+        bad = bad + 1;
+    }
+    if uvc_ctl.answer_meaning(0 - 10, 26) != 3 {
+        bad = bad + 1;
+    }
+    if uvc_ctl.answer_meaning(0 - 14, 26) != 4 {
+        bad = bad + 1;
+    }
+    if uvc_ctl.answer_meaning(30, 26) != 4 {
+        bad = bad + 1;
+    }
+    return bad;
+}
+
+fn test_answer_meaning_edges() -> [] int {
+    var bad = 0;
+    // want 0 with answer 0 is done, rule 1 before rule 2.
+    if uvc_ctl.answer_meaning(0, 0) != 0 {
+        bad = bad + 1;
+    }
+    // A zero count under a nonzero want is short.
+    if uvc_ctl.answer_meaning(0, 26) != 1 {
+        bad = bad + 1;
+    }
+    // Refusals other than -16 and -10 are gone or failed.
+    if uvc_ctl.answer_meaning(0 - 1, 26) != 4 {
+        bad = bad + 1;
+    }
+    if uvc_ctl.answer_meaning(0 - 2, 26) != 4 {
+        bad = bad + 1;
+    }
+    if uvc_ctl.answer_meaning(0 - 3, 26) != 4 {
+        bad = bad + 1;
+    }
+    // A negative answer never counts as short.
+    if uvc_ctl.answer_meaning(0 - 1, 0) != 4 {
+        bad = bad + 1;
+    }
+    return bad;
+}
+
+fn test_buffer_rule_oracle() -> [] int {
+    var bad = 0;
+    if uvc_ctl.buffer_rule(26, 26) != 0 {
+        bad = bad + 1;
+    }
+    if uvc_ctl.buffer_rule(34, 20) != 1 {
+        bad = bad + 1;
+    }
+    if uvc_ctl.buffer_rule(26, 27) != 2 {
+        bad = bad + 1;
+    }
+    if uvc_ctl.buffer_rule(25, 25) != 0 - 1 {
+        bad = bad + 1;
+    }
+    if uvc_ctl.buffer_rule(35, 0) != 0 - 1 {
+        bad = bad + 1;
+    }
+    return bad;
+}
+
+fn test_buffer_rule_edges() -> [] int {
+    var bad = 0;
+    // Both bounds of the accepted range are judged.
+    if uvc_ctl.buffer_rule(34, 34) != 0 {
+        bad = bad + 1;
+    }
+    if uvc_ctl.buffer_rule(26, 0) != 1 {
+        bad = bad + 1;
+    }
+    // A negative count is short, not an error.
+    if uvc_ctl.buffer_rule(26, 0 - 1) != 1 {
+        bad = bad + 1;
+    }
+    // More than asked is refused by rule 2.
+    if uvc_ctl.buffer_rule(30, 31) != 2 {
+        bad = bad + 1;
+    }
+    return bad;
+}
+
+fn test_setup_oracle() -> [] int {
+    var bad = 0;
+    region r {
+        let out = alloc_slice[r](8, byte_of(0));
+        if uvc_ctl.setup(0, 1, 0, 26, out) != 0 || int_of(out[0]) != 33 || int_of(out[1]) != 1 || int_of(out[2]) != 0 || int_of(out[3]) != 1 || int_of(out[4]) != 1 || int_of(out[5]) != 0 || int_of(out[6]) != 26 || int_of(out[7]) != 0 {
+            bad = bad + 1;
+        }
+        if uvc_ctl.setup(1, 1, 0, 26, out) != 0 || int_of(out[0]) != 161 || int_of(out[1]) != 129 || int_of(out[2]) != 0 || int_of(out[3]) != 1 || int_of(out[4]) != 1 || int_of(out[5]) != 0 || int_of(out[6]) != 26 || int_of(out[7]) != 0 {
+            bad = bad + 1;
+        }
+        if uvc_ctl.setup(2, 1, 0, 34, out) != 0 || int_of(out[0]) != 33 || int_of(out[1]) != 1 || int_of(out[2]) != 0 || int_of(out[3]) != 2 || int_of(out[4]) != 1 || int_of(out[5]) != 0 || int_of(out[6]) != 34 || int_of(out[7]) != 0 {
+            bad = bad + 1;
+        }
+        if uvc_ctl.setup(3, 1, 5, 0, out) != 0 || int_of(out[0]) != 1 || int_of(out[1]) != 11 || int_of(out[2]) != 5 || int_of(out[3]) != 0 || int_of(out[4]) != 1 || int_of(out[5]) != 0 || int_of(out[6]) != 0 || int_of(out[7]) != 0 {
+            bad = bad + 1;
+        }
+        if uvc_ctl.setup(4, 1, 9, 0, out) != 0 || int_of(out[0]) != 1 || int_of(out[1]) != 11 || int_of(out[2]) != 0 || int_of(out[3]) != 0 || int_of(out[4]) != 1 || int_of(out[5]) != 0 || int_of(out[6]) != 0 || int_of(out[7]) != 0 {
+            bad = bad + 1;
+        }
+        // Kind 3 ignores length, and kind 4 ignores alt.
+        if uvc_ctl.setup(3, 1, 2, 99, out) != 0 || int_of(out[2]) != 2 || int_of(out[6]) != 0 {
+            bad = bad + 1;
+        }
+        if uvc_ctl.setup(4, 1, 300, 0, out) != 0 || int_of(out[2]) != 0 || int_of(out[3]) != 0 {
+            bad = bad + 1;
+        }
+        // Two-byte fields are low byte first: interface 256 is refused, 255 is written as its low byte.
+        if uvc_ctl.setup(0, 255, 0, 26, out) != 0 || int_of(out[4]) != 255 || int_of(out[5]) != 0 {
+            bad = bad + 1;
+        }
+    }
+    return bad;
+}
+
+fn test_setup_refusals() -> [] int {
+    var bad = 0;
+    region r {
+        let out = alloc_slice[r](8, byte_of(7));
+        let short = alloc_slice[r](7, byte_of(7));
+        if uvc_ctl.setup(5, 1, 0, 26, out) != 0 - 1 {
+            bad = bad + 1;
+        }
+        if uvc_ctl.setup(0 - 1, 1, 0, 26, out) != 0 - 1 {
+            bad = bad + 1;
+        }
+        if uvc_ctl.setup(0, 256, 0, 26, out) != 0 - 2 {
+            bad = bad + 1;
+        }
+        if uvc_ctl.setup(0, 0 - 1, 0, 26, out) != 0 - 2 {
+            bad = bad + 1;
+        }
+        if uvc_ctl.setup(2, 1, 0, 25, out) != 0 - 3 {
+            bad = bad + 1;
+        }
+        if uvc_ctl.setup(1, 1, 0, 35, out) != 0 - 3 {
+            bad = bad + 1;
+        }
+        if uvc_ctl.setup(3, 1, 256, 0, out) != 0 - 4 {
+            bad = bad + 1;
+        }
+        if uvc_ctl.setup(3, 1, 0 - 1, 0, out) != 0 - 4 {
+            bad = bad + 1;
+        }
+        // A slice too short is refused first, even for an otherwise bad call.
+        if uvc_ctl.setup(5, 1, 0, 26, short) != 0 - 5 || uvc_ctl.setup(0, 1, 0, 26, short) != 0 - 5 {
+            bad = bad + 1;
+        }
+        // Nothing is written on any refusal.
+        if int_of(out[0]) != 7 || int_of(out[7]) != 7 || int_of(short[0]) != 7 {
+            bad = bad + 1;
+        }
+    }
+    return bad;
+}

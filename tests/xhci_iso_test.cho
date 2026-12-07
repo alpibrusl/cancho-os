@@ -1,0 +1,348 @@
+edition 12;
+
+import xhci_iso;
+
+fn test_slot_size() -> [] int {
+    if xhci_iso.slot_size(128) != 128 {
+        return 1;
+    }
+    if xhci_iso.slot_size(800) != 1024 {
+        return 1;
+    }
+    if xhci_iso.slot_size(1600) != 2048 {
+        return 1;
+    }
+    if xhci_iso.slot_size(3072) != 4096 {
+        return 1;
+    }
+    if xhci_iso.slot_size(1) != 64 {
+        return 1;
+    }
+    if xhci_iso.slot_size(0) != 0 - 1 {
+        return 1;
+    }
+    if xhci_iso.slot_size(3073) != 0 - 1 {
+        return 1;
+    }
+    return 0;
+}
+
+fn test_tds_in_ring() -> [] int {
+    if xhci_iso.tds_in_ring(0 - 1, 64) != 0 - 1 {
+        return 1;
+    }
+    if xhci_iso.tds_in_ring(64, 0) != 0 - 3 {
+        return 1;
+    }
+    if xhci_iso.tds_in_ring(64, 64) != 0 - 2 {
+        return 1;
+    }
+    if xhci_iso.tds_in_ring(128, 64) != 2 {
+        return 1;
+    }
+    if xhci_iso.tds_in_ring(1000000, 64) != 255 {
+        return 1;
+    }
+    return 0;
+}
+
+fn test_td_buffer() -> [] int {
+    if xhci_iso.td_buffer(1000, 64, 0, 4) != 1000 {
+        return 1;
+    }
+    if xhci_iso.td_buffer(1000, 64, 3, 4) != 1192 {
+        return 1;
+    }
+    if xhci_iso.td_buffer(1000, 64, 4, 4) != 0 - 1 {
+        return 1;
+    }
+    if xhci_iso.td_buffer(1000, 64, 0 - 1, 4) != 0 - 1 {
+        return 1;
+    }
+    if xhci_iso.td_buffer(1000, 64, 0, 0) != 0 - 1 {
+        return 1;
+    }
+    return 0;
+}
+
+fn test_isoch_trb() -> [] int {
+    region r {
+        let o = alloc_slice[r](4, 0);
+        if xhci_iso.isoch_trb(o, 800, 800, 17174528, 1) != 0 {
+            return 1;
+        }
+        if o[0] != 17174528 || o[1] != 0 || o[2] != 800 || o[3] != 2147488805 {
+            return 1;
+        }
+        if xhci_iso.isoch_trb(o, 3072, 1024, 17174528, 1) != 0 {
+            return 1;
+        }
+        if o[3] != 2147619877 {
+            return 1;
+        }
+        if xhci_iso.isoch_trb(o, 800, 800, 17174528, 2) != 0 - 5 {
+            return 1;
+        }
+        if xhci_iso.isoch_trb(o, 0, 800, 17174528, 1) != 0 - 2 {
+            return 1;
+        }
+        if xhci_iso.isoch_trb(o, 800, 0, 17174528, 1) != 0 - 3 {
+            return 1;
+        }
+        if xhci_iso.isoch_trb(o, 32, 32, 65520, 1) != 0 - 4 {
+            return 1;
+        }
+        let short = alloc_slice[r](3, 0);
+        if xhci_iso.isoch_trb(short, 800, 800, 17174528, 1) != 0 - 1 {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+fn test_iso_endpoint() -> [] int {
+    region r {
+        let o = alloc_slice[r](5, 0);
+        let short = alloc_slice[r](4, 0);
+        if xhci_iso.iso_endpoint(short, 1, 128, 3, 800, 4, 4096, 1) != 0 - 1 {
+            return 1;
+        }
+        if xhci_iso.iso_endpoint(o, 2, 128, 3, 800, 4, 4096, 1) != 0 - 2 {
+            return 1;
+        }
+        if xhci_iso.iso_endpoint(o, 1, 0, 3, 800, 4, 4096, 1) != 0 - 3 {
+            return 1;
+        }
+        if xhci_iso.iso_endpoint(o, 1, 128, 2, 800, 4, 4096, 1) != 0 - 4 {
+            return 1;
+        }
+        if xhci_iso.iso_endpoint(o, 1, 128, 1, 1024, 4, 4096, 1) != 0 - 5 {
+            return 1;
+        }
+        if xhci_iso.iso_endpoint(o, 1, 128, 3, 6944, 4, 4096, 1) != 0 - 6 {
+            return 1;
+        }
+        if xhci_iso.iso_endpoint(o, 1, 128, 3, 800, 0, 4096, 1) != 0 - 7 {
+            return 1;
+        }
+        if xhci_iso.iso_endpoint(o, 1, 128, 3, 800, 4, 4104, 1) != 0 - 8 {
+            return 1;
+        }
+        if xhci_iso.iso_endpoint(o, 1, 128, 3, 800, 4, 4096, 2) != 0 - 9 {
+            return 1;
+        }
+        if xhci_iso.iso_endpoint(o, 1, 128, 3, 800, 4, 4096, 1) != 0 {
+            return 1;
+        }
+        if o[0] != 196608 || o[1] != 52428840 || o[2] != 4097 || o[3] != 0 || o[4] != 52429600 {
+            return 1;
+        }
+        if xhci_iso.iso_endpoint(o, 1, 128, 3, 5120, 1, 0, 0) != 0 {
+            return 1;
+        }
+        if o[0] != 0 || o[1] != 67109416 || o[4] != 201329664 {
+            return 1;
+        }
+        if xhci_iso.iso_endpoint(o, 1, 128, 1, 64, 3, 0, 0) != 0 {
+            return 1;
+        }
+        if o[0] != 327680 || o[1] != 4194344 || o[4] != 4194368 {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+fn test_stop_endpoint() -> [] int {
+    region r {
+        let o = alloc_slice[r](4, 0);
+        let short = alloc_slice[r](3, 0);
+        if xhci_iso.stop_endpoint(short, 1, 1, 1) != 0 - 1 {
+            return 1;
+        }
+        if xhci_iso.stop_endpoint(o, 0, 1, 1) != 0 - 2 {
+            return 1;
+        }
+        if xhci_iso.stop_endpoint(o, 256, 1, 1) != 0 - 2 {
+            return 1;
+        }
+        if xhci_iso.stop_endpoint(o, 1, 0, 1) != 0 - 3 {
+            return 1;
+        }
+        if xhci_iso.stop_endpoint(o, 1, 32, 1) != 0 - 3 {
+            return 1;
+        }
+        if xhci_iso.stop_endpoint(o, 1, 1, 2) != 0 - 4 {
+            return 1;
+        }
+        if xhci_iso.stop_endpoint(o, 1, 1, 1) != 0 {
+            return 1;
+        }
+        if o[0] != 0 || o[1] != 0 || o[2] != 0 || o[3] != 16858113 {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+fn test_input_flags() -> [] int {
+    region r {
+        let o = alloc_slice[r](4, 0);
+        let one = alloc_slice[r](1, 0);
+        if xhci_iso.input_flags(o, 1, 0) != 0 - 1 {
+            return 1;
+        }
+        if xhci_iso.input_flags(o, 32, 0) != 0 - 1 {
+            return 1;
+        }
+        if xhci_iso.input_flags(o, 3, 2) != 0 - 2 {
+            return 1;
+        }
+        if xhci_iso.input_flags(one, 3, 0) != 0 - 3 {
+            return 1;
+        }
+        if xhci_iso.input_flags(o, 3, 0) != 0 {
+            return 1;
+        }
+        if o[0] != 0 || o[1] != 9 {
+            return 1;
+        }
+        if xhci_iso.input_flags(o, 3, 1) != 0 {
+            return 1;
+        }
+        if o[0] != 8 || o[1] != 9 {
+            return 1;
+        }
+        if xhci_iso.input_flags(o, 31, 1) != 0 {
+            return 1;
+        }
+        if o[0] != 2147483648 || o[1] != 2147483649 {
+            return 1;
+        }
+        let wide = alloc_slice[r](3, 0);
+        wide[2] = 99;
+        if xhci_iso.input_flags(wide, 2, 0) != 0 {
+            return 1;
+        }
+        if wide[2] != 99 {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+fn test_event_kind() -> [] int {
+    region r {
+        let w = alloc_slice[r](6, 0);
+        let short = alloc_slice[r](5, 0);
+        if xhci_iso.event_kind(1, 0, 4096, 4096, 4, 0, 8, 0, short) != 0 - 1 {
+            return 1;
+        }
+        if xhci_iso.event_kind(1, 0, 4096, 4096, 1, 0, 8, 0, w) != 0 - 2 {
+            return 1;
+        }
+        if xhci_iso.event_kind(1, 0, 4096, 4096, 4, 4, 8, 0, w) != 0 - 2 {
+            return 1;
+        }
+        if xhci_iso.event_kind(1, 0, 4096, 4096, 4, 0, 0, 0, w) != 0 - 2 {
+            return 1;
+        }
+        if xhci_iso.event_kind(1, 0, 4096, 4096, 4, 0, 8, 2, w) != 0 - 2 {
+            return 1;
+        }
+        if xhci_iso.event_kind(1, 0, 4096, 4096, 4, 0, 8, 0, w) != 0 {
+            return 1;
+        }
+        if xhci_iso.event_kind(1, 0, 4144, 4096, 4, 0, 8, 0, w) != 0 {
+            return 1;
+        }
+        if xhci_iso.event_kind(1, 0, 4160, 4096, 4, 0, 8, 0, w) != 0 - 3 {
+            return 1;
+        }
+        if xhci_iso.event_kind(1, 0, 4095, 4096, 4, 0, 8, 0, w) != 0 - 3 {
+            return 1;
+        }
+        if xhci_iso.event_kind(23, 0, 0, 4096, 4, 0, 8, 0, w) != 1 {
+            return 1;
+        }
+        if xhci_iso.event_kind(15, 0, 7, 4096, 4, 0, 8, 0, w) != 2 {
+            return 1;
+        }
+        if xhci_iso.event_kind(14, 0, 7, 4096, 4, 0, 8, 0, w) != 2 {
+            return 1;
+        }
+        if xhci_iso.event_kind(26, 0, 4112, 4096, 4, 0, 8, 0, w) != 3 {
+            return 1;
+        }
+        if xhci_iso.event_kind(28, 0, 99, 4096, 4, 0, 8, 0, w) != 0 - 3 {
+            return 1;
+        }
+        if xhci_iso.event_kind(99, 0, 99, 4096, 4, 0, 8, 0, w) != 0 - 5 {
+            return 1;
+        }
+        if xhci_iso.event_kind(0, 0, 4096, 4096, 4, 0, 8, 0, w) != 0 - 5 {
+            return 1;
+        }
+        if xhci_iso.event_kind(99, 0, 99, 4096, 1, 0, 8, 0, w) != 0 - 2 {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+fn test_event_intervals() -> [] int {
+    region r {
+        let w = alloc_slice[r](6, 0);
+        if xhci_iso.event_intervals(1, 0, 4176, 4096, 8, 2, 800, 0, w) != 0 {
+            return 1;
+        }
+        if w[0] != 3 || w[1] != 5 || w[4] != 6 || w[5] != 0 || w[2] != 800 || w[3] != 0 {
+            return 1;
+        }
+        if xhci_iso.event_intervals(13, 100, 4144, 4096, 8, 2, 800, 0, w) != 0 {
+            return 1;
+        }
+        if w[0] != 1 || w[1] != 3 || w[4] != 4 || w[2] != 700 || w[3] != 0 {
+            return 1;
+        }
+        let u = alloc_slice[r](6, 7);
+        if xhci_iso.event_intervals(13, 900, 4144, 4096, 8, 2, 800, 0, u) != 0 - 4 {
+            return 1;
+        }
+        if u[0] != 7 || u[1] != 7 || u[2] != 7 || u[3] != 7 || u[4] != 7 || u[5] != 7 {
+            return 1;
+        }
+        if xhci_iso.event_intervals(26, 0, 4096, 4096, 8, 2, 800, 0, w) != 3 {
+            return 1;
+        }
+        if w[0] != 6 || w[1] != 0 || w[4] != 0 || w[5] != 0 {
+            return 1;
+        }
+        if xhci_iso.event_intervals(23, 0, 0, 4096, 8, 2, 800, 0, w) != 1 {
+            return 1;
+        }
+        if w[0] != 0 || w[1] != 0 - 1 || w[4] != 2 || w[5] != 1 {
+            return 1;
+        }
+        if xhci_iso.event_intervals(15, 0, 7, 4096, 8, 2, 800, 0, w) != 2 {
+            return 1;
+        }
+        if w[0] != 0 || w[1] != 0 - 1 || w[4] != 2 {
+            return 1;
+        }
+        let v = alloc_slice[r](6, 7);
+        if xhci_iso.event_intervals(99, 0, 4096, 4096, 8, 2, 800, 0, v) != 0 - 5 {
+            return 1;
+        }
+        if v[0] != 7 || v[5] != 7 {
+            return 1;
+        }
+        if xhci_iso.event_intervals(1, 0, 4095, 4096, 8, 2, 800, 0, v) != 0 - 3 {
+            return 1;
+        }
+        if v[0] != 7 || v[5] != 7 {
+            return 1;
+        }
+    }
+    return 0;
+}

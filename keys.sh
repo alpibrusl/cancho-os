@@ -3,7 +3,7 @@
 #   ./keys.sh <disk image> <owner key> <reader key> <a key that is in neither place>
 # The image is written to. The kernel must have been built with AUTHORIZED=<owner key>.pub.
 # The first start: KEYS.TXT is made at the console with the reader's key in it, SSH is turned on, and
-#   the owner writes a file (and the record must say which key did); the reader lists files, and is refused when it writes (by the shell or by a tool) or asks for the host key;
+#   each says who it is (`who`: the reader by the name its line gives it); the owner writes a file (and the record must say which key did); the reader lists files, and is refused when it writes (by the shell or by a tool) or asks for the host key;
 #   the stranger is not let in.
 # The second start, of the same disk: the host key must be the one the first start made. Then the owner
 #   removes KEYS.TXT, and the reader is no longer let in.
@@ -44,10 +44,13 @@ mkdir -p build
 start build/keys1.out
 say 'net up'
 say 'write --create --stdin KEYS.TXT'
-say "reader ssh-ed25519 $rkey the reader"
+say "reader looker ssh-ed25519 $rkey the reader"
 printf '\004' >&3; sleep 1
 say 'net ssh on' 4
+say who
 {
+    as "$READER" who
+    as "$OWNER" who
     sent "$OWNER" 'written by an owner' 'write --create --stdin O.TXT'
     as "$READER" ls
     sent "$READER" 'written by a reader' 'write --create --stdin R.TXT'
@@ -91,6 +94,10 @@ grep -q "^    20[[:space:]].*[[:space:]]O.TXT$" build/keys-ssh.out || ok=1
 grep -q "^    peek: io.permission-denied" build/keys-ssh.out || ok=1
 [ "$(grep -c "^    1[[:space:]]written by an owner" build/keys-ssh.out)" = 2 ] || ok=1
 grep -q "Permission denied" build/keys-ssh.out || ok=1
+# who each is (docs/principals.md): the reader by the name its line gives it, the key built into the image by none
+grep -q "^    looker, a reader's key (key:[0-9a-f]\{16\})$" build/keys-ssh.out || ok=1
+grep -q "^    an owner's key with no name (key:[0-9a-f]\{16\})$" build/keys-ssh.out || ok=1
+tr -d '\r' < build/keys1.out | grep -q "^the console: nobody's key, and it may do everything$" || ok=1
 # a tool the kernel has no line for (docs/tools.md): the compiler says `tally` only reads, so a reader may run it
 grep -q '^    {"ok":true,"command":"tally"' build/keys-ssh.out || ok=1
 # and the compiler's `check` (docs/compile.md), which changes nothing and reaches nowhere: O.TXT is not cancho

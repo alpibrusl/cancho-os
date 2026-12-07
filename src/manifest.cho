@@ -79,18 +79,23 @@ pub fn next[&r, &s](row: &r [byte], n: int, at: int, s: &!s [int]) -> [] int {
     return i;
 }
 
-// What every program file has, whatever its row: its session's output and input, its arguments, its memory, the time.
+// What every program file has, whatever its row: its session's output and input, its arguments, its memory, the time,
+// and random bytes (`random`, operation 37: docs/random-call.md). The last two reach nothing outside the program.
 pub fn plain[&r](row: &r [byte], from: int, to: int) -> [] bool {
-    return eq(row, from, to, "io_write") || eq(row, from, to, "err_write") || eq(row, from, to, "io_read") || eq(row, from, to, "args") || eq(row, from, to, "heap") || eq(row, from, to, "clock");
+    return eq(row, from, to, "io_write") || eq(row, from, to, "err_write") || eq(row, from, to, "io_read") || eq(row, from, to, "args") || eq(row, from, to, "heap") || eq(row, from, to, "clock") || eq(row, from, to, "random");
 }
 
-// A label that says how files are used, not where: the place is an `fs_read` or `fs_write`.
+// A label that says how files are used, not where: the place is an `fs_read` or `fs_write`; or how connections are, 3.
 fn manner[&r](row: &r [byte], from: int, to: int) -> [] int {
     if eq(row, from, to, "file_read") || eq(row, from, to, "dir_read") {
         return 1;
     }
     if eq(row, from, to, "file_write") || eq(row, from, to, "dir_write") {
         return 2;
+    }
+    // how a connection is used; the place is a `net_in` or `net_out` (docs/db.md, 3b)
+    if eq(row, from, to, "poll") || eq(row, from, to, "conn_accept") || eq(row, from, to, "conn_read") || eq(row, from, to, "conn_write") {
+        return 3;
     }
     return 0;
 }
@@ -127,7 +132,8 @@ fn lend[&r, &g](word: &static [byte], row: &r [byte], from: int, to: int, gr: &!
 // where the label that could not be taken begins. 0; or why it is not a row a file can be lent: -1 it is not labels,
 // -2 a label for which the kernel has nothing to lend a file (foreign code, another program, a signal, a device, a
 // connection to anywhere), -3 more bounds than the four an entry holds, -4 a bound that is not a path of the disk,
-// `host:port`, or a port a program may answer on.
+// `host:port`, or a port a program may answer on; -5 a connection's label (`poll`, `conn_read`...) with no `net_in` or
+// `net_out` beside it.
 pub fn read[&r, &g, &f](row: &r [byte], n: int, gr: &!g [int], facts: &!f [int]) -> [] int {
     if len(gr) < keys.grant_room() || len(facts) < 5 || n < 0 || n > len(row) {
         return 0 - 1;
@@ -143,6 +149,7 @@ pub fn read[&r, &g, &f](row: &r [byte], n: int, gr: &!g [int], facts: &!f [int])
         let s = alloc_slice[r](4, 0);
         // how files are used, and whether a place is said to be written
         var places_written = 0;
+        var used = 0 - 1;
         var at = 0;
         while at >= 0 && at < n && answer == 0 {
             let then = next(row, n, at, s);
@@ -155,6 +162,8 @@ pub fn read[&r, &g, &f](row: &r [byte], n: int, gr: &!g [int], facts: &!f [int])
                     facts[0] = 1;
                 } else if m == 2 {
                     facts[1] = 1;
+                } else if m == 3 && used < 0 {
+                    used = s[0];
                 } else if eq(row, s[0], s[1], "fs_write") {
                     places_written = places_written + 1;
                 }
@@ -201,6 +210,11 @@ pub fn read[&r, &g, &f](row: &r [byte], n: int, gr: &!g [int], facts: &!f [int])
                 }
             }
             at = then;
+        }
+        if answer == 0 && used >= 0 && facts[2] + facts[3] == 0 {
+            // a connection used, and no port or machine it may be had at
+            facts[4] = used;
+            answer = 0 - 5;
         }
     }
     if answer != 0 {

@@ -113,7 +113,8 @@ pub fn input_of(e: int) -> [] int {
 
 // What a program that waits waits for, besides a time (docs/programs.md, 14c): 0 nothing, 1 a connection to take on
 // port [1], 2 bytes on connection [1] (its place in the TCP table), 3 what poller [1] watches, 4 room on connection
-// [1], 5 connection [1] being opened (and [2] its handle). The shell's loop asks `ready` of it without entering it.
+// [1], 5 connection [1] being opened (and [2] its handle), 6 the arm's answer on handle [1] (src/armline.cho). The
+// shell's loop asks `ready` of it without entering it.
 pub fn waits_of(e: int) -> [] int {
     return input_of(e) + 4;
 }
@@ -246,6 +247,10 @@ pub fn ready[&s, &t](k: &!s [int], tcp: &!t [int], e: int) -> [] bool {
     }
     if k[w] == 5 {
         return inet.tcp_state(tcp, k[w + 1]) != 6;
+    }
+    if k[w] == 6 {
+        // the shell's loop does the request before it enters the program (`armline.serve`)
+        return true;
     }
     if k[w] == 3 {
         let p = k[w + 1];

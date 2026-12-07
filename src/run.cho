@@ -490,7 +490,7 @@ pub fn least_block() -> [] int {
 // a line in the record. `why` is the block's: 1 a check of the language, 2 no memory left, 3 no stack left; `where` the address
 // the trap was called from; `used` how much of the block's heap it had taken. Answers 1, the status of a program that failed.
 // A program that stays has nobody to tell (`tell` false): `programs` and `said` say how it ended.
-fn failed[&mc, &mv, &md, &s, &l](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], line: &l [byte], why: int, at: int, used: int, size: int, tell: bool) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+fn failed[&mc, &mv, &md, &s, &l](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], line: &l [byte], why: int, at: int, used: int, size: int, tell: bool, syndrome: int, address: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
     var word = 0;
     while word < k[4266] && word < len(line) && int_of(line[word]) != ' ' {
         word = word + 1;
@@ -525,6 +525,14 @@ fn failed[&mc, &mv, &md, &s, &l](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000
         }
         base.puts(con, k, "\",\"at\":\"0x");
         base.put_hex(con, k, at);
+        if why == 4 {
+            // what the processor said (ESR_EL1, its low 32 bits: the class is the top six) and the address it was
+            // reaching for (FAR_EL1), which a program of the card's own stack or tables can be told from
+            base.puts(con, k, "\",\"syndrome\":\"0x");
+            base.put_hex(con, k, syndrome);
+            base.puts(con, k, "\",\"address\":\"0x");
+            base.put_hex(con, k, address);
+        }
         base.puts(con, k, "\",\"memory\":{\"block\":");
         base.put_dec(con, k, size);
         base.puts(con, k, ",\"used\":");
@@ -686,7 +694,7 @@ fn enter[&mwl, &cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, 
             k[e] = 3;
             k[e + 11] = mmio_read64(progs, at + 8);
             k[e + 12] = mmio_read64(progs, at + 16);
-            failed(con, vio, dma, k, line, k[e + 11], k[e + 12], 0, k[table.block_of(e) + 1], k[table.line_of(e)] != 0);
+            failed(con, vio, dma, k, line, k[e + 11], k[e + 12], 0, k[table.block_of(e) + 1], k[table.line_of(e)] != 0, mmio_read64(progs, at + 24), mmio_read64(progs, at + 32));
         }
         ksys.close_connections(k, h, tcp, false);
         note_connections(con, vio, dma, k, h);
@@ -745,10 +753,13 @@ pub fn lends_write[&l](line: &l [byte], m: int) -> [] bool {
         if to - at == 7 && same(line[at..to], 7, "--write") || to - at == 5 && same(line[at..to], 5, "--out") {
             return true;
         }
-        if to - at != 4 || !same(line[at..to], 4, "--in") {
+        if to - at == 5 && same(line[at..to], 5, "--arm") {
+            at = to + 1;
+        } else if to - at != 4 || !same(line[at..to], 4, "--in") {
             return false;
+        } else {
+            at = word_end(line, to + 1, m) + 1;
         }
-        at = word_end(line, to + 1, m) + 1;
     }
     return false;
 }
@@ -779,7 +790,7 @@ fn reach[&s, &l](k: &!s [int], e: int, line: &l [byte], m: int) -> [] int {
         var fits = true;
         while more && at < m {
             let to = word_end(line, at, m);
-            if to - at == 7 && same(line[at..to], 7, "--write") {
+            if to - at == 7 && same(line[at..to], 7, "--write") || to - at == 5 && same(line[at..to], 5, "--arm") {
                 at = to + 1;
             } else if to + 1 < m && to - at == 4 && same(line[at..to], 4, "--in") {
                 let b = word_end(line, to + 1, m);

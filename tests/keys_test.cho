@@ -638,3 +638,337 @@ fn test_a_program_is_lent_an_answer_by_a_line_that_names_it() -> [] int {
     }
     return 0;
 }
+
+// docs/principals.md: a key has a name, one word before it. The names here are nobody's.
+fn test_a_line_may_name_its_key_and_a_line_without_a_name_is_what_it_was() -> [] int {
+    region a {
+        let key = alloc_slice[a](32, byte_of(0));
+        let out = alloc_slice[a](12, byte_of(0));
+        let l = "agent builder ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGMWNj3sFySrryCSjZvn0dvpRf0Si+unjANlZd87qhEp read:DOCS";
+        test.assert_eq(keys.line(l, 0, len(l), key), keys.agent());
+        test.assert(is_key(key, 0, first()));
+        test.assert_eq(keys.name(l, 0, len(l), out), 7);
+        test.assert_eq(int_of(out[0]), 'b');
+        test.assert_eq(int_of(out[6]), 'r');
+        // its grants begin after the key, wherever the name put it
+        test.assert_eq(keys.past_key(l, 0, len(l)), len(l) - 10);
+        // a line as they were written before names
+        let m = "owner ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ9IxfNjM2SnUvQB+IWaJ0yLTkq0mozBPdgGMSd8GJ0F the first owner";
+        test.assert_eq(keys.line(m, 0, len(m), key), keys.owner());
+        test.assert_eq(keys.name(m, 0, len(m), out), 0);
+        test.assert_eq(keys.past_key(m, 0, len(m)), len(m) - 16);
+        // twelve characters is a name, thirteen is not; nor is one with a character a name has not, nor two words
+        test.assert_eq(role_of("reader check-er-012 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ9IxfNjM2SnUvQB+IWaJ0yLTkq0mozBPdgGMSd8GJ0F"), keys.reader());
+        test.assert_eq(role_of("reader check-er-0123 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ9IxfNjM2SnUvQB+IWaJ0yLTkq0mozBPdgGMSd8GJ0F"), -1);
+        test.assert_eq(role_of("reader a/b ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ9IxfNjM2SnUvQB+IWaJ0yLTkq0mozBPdgGMSd8GJ0F"), -1);
+        test.assert_eq(role_of("reader a.b ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ9IxfNjM2SnUvQB+IWaJ0yLTkq0mozBPdgGMSd8GJ0F"), -1);
+        test.assert_eq(role_of("reader one two ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ9IxfNjM2SnUvQB+IWaJ0yLTkq0mozBPdgGMSd8GJ0F"), -1);
+        test.assert_eq(role_of("reader  ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ9IxfNjM2SnUvQB+IWaJ0yLTkq0mozBPdgGMSd8GJ0F"), -1);
+        test.assert_eq(role_of("reader name"), -1);
+        // no room for a name, or a line that is no key's: none, and no trap
+        test.assert_eq(keys.name(l, 0, len(l), out[0..11]), 0);
+        test.assert_eq(keys.name("program G.ELF answer:undo:WORK", 0, 30, out), 0);
+        test.assert_eq(keys.name(l, 0 - 1, len(l), out), 0);
+        test.assert_eq(keys.name(l, 0, len(l) + 1, out), 0);
+        test.assert_eq(keys.past_key(l, 0, 20), 20);
+    }
+    return 0;
+}
+
+fn test_a_named_agents_line_grants_what_an_unnamed_one_did() -> [] int {
+    region a {
+        let key = alloc_slice[a](32, byte_of(0));
+        let gr = alloc_slice[a](keys.grant_room(), 0);
+        let out = alloc_slice[a](12, byte_of(0));
+        let f = "owner admin ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJzKJticikISXfccz/mM7nngFA54aE1jFKivDTiOue1T own:STATE\nagent builder ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGMWNj3sFySrryCSjZvn0dvpRf0Si+unjANlZd87qhEp read:DOCS write:WORK/OUT builds things\r\n";
+        test.assert_eq(keys.line(f, 103, len(f) - 2, key), keys.agent());
+        test.assert_eq(keys.grants_for(f, len(f), key, gr, 0), 2);
+        test.assert(keys.covers(gr, 1, "DOCS/A.TXT"));
+        test.assert(keys.covers(gr, 2, "WORK/OUT/A.TXT"));
+        test.assert(!keys.covers(gr, 2, "DOCS/A.TXT"));
+        test.assert_eq(keys.name_for(f, len(f), key, out), 7);
+        test.assert_eq(int_of(out[0]), 'b');
+        // an owner's line with a name still names the directory changed in place
+        test.assert_eq(keys.own_lines(f, len(f), gr), 1);
+        test.assert(keys.owns(gr, "STATE/A.BIN"));
+        // the owner's key has its own name; a key with no line has none
+        test.assert_eq(keys.line(f, 0, 102, key), keys.owner());
+        test.assert_eq(keys.name_for(f, len(f), key, out), 5);
+        test.assert_eq(int_of(out[0]), 'a');
+        key[0] = byte_of(int_of(key[0]) ^ 1);
+        test.assert_eq(keys.name_for(f, len(f), key, out), 0);
+        test.assert_eq(keys.name_for(f, len(f) + 1, key, out), 0);
+    }
+    return 0;
+}
+
+fn test_no_two_lines_have_the_same_name() -> [] int {
+    region a {
+        let table = alloc_slice[a](4 * 32, byte_of(0));
+        let roles = alloc_slice[a](4, 0);
+        let skipped = alloc_slice[a](1, 0);
+        let key = alloc_slice[a](32, byte_of(0));
+        let gr = alloc_slice[a](keys.grant_room(), 0);
+        // the second line takes the first's name, in other letters: it is not a key, and what it grants is not granted
+        let f = "agent builder ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGMWNj3sFySrryCSjZvn0dvpRf0Si+unjANlZd87qhEp read:DOCS\nagent BUILDER ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ9IxfNjM2SnUvQB+IWaJ0yLTkq0mozBPdgGMSd8GJ0F read:WORK\nagent checker ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJzKJticikISXfccz/mM7nngFA54aE1jFKivDTiOue1T read:WORK\n";
+        test.assert_eq(keys.load(f, len(f), table, roles, 0, skipped), 2);
+        test.assert_eq(skipped[0], 1);
+        test.assert(is_key(table, 0, first()));
+        test.assert(is_key(table, 32, third()));
+        test.assert(!keys.repeated(f, 0, 104));
+        test.assert(keys.repeated(f, 105, 209));
+        test.assert(!keys.repeated(f, 210, 314));
+        test.assert_eq(keys.line(f, 105, 209, key), keys.agent());
+        test.assert_eq(keys.grants_for(f, len(f), key, gr, 0), 0);
+        // two lines with no name repeat nothing
+        let g = "reader ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGMWNj3sFySrryCSjZvn0dvpRf0Si+unjANlZd87qhEp\nreader ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ9IxfNjM2SnUvQB+IWaJ0yLTkq0mozBPdgGMSd8GJ0F\n";
+        test.assert_eq(keys.load(g, len(g), table, roles, 0, skipped), 2);
+        test.assert_eq(skipped[0], 0);
+    }
+    return 0;
+}
+
+// docs/demo-approve.md, 5.1: an agent's key may `put` where its line grants writing, and nowhere the kernel keeps.
+fn test_an_agent_may_put_where_it_may_write_and_no_name_the_kernel_keeps() -> [] int {
+    region a {
+        let gr = alloc_slice[a](keys.grant_room(), 0);
+        test.assert(keys.grant("write:PROGRAMS", 0, 14, gr));
+        let l = "put PROGRAMS/COUNT.ELF 218456 0000000000000000000000000000000000000000000000000000000000000000";
+        test.assert(keys.may_put(gr, l, len(l)));
+        test.assert(keys.may_put(gr, "put /programs/A.ROW 9 00", 24));
+        // beside it, above it, and what only reads
+        test.assert(!keys.may_put(gr, "put PROGRAMS2/A.ELF 9 00", 24));
+        test.assert(!keys.may_put(gr, "put A.ELF 9 00", 14));
+        test.assert(!keys.may_put(gr, "put WORK/A.TXT 9 00", 19));
+        // not a `put`, no name, and a line longer than its bytes: no, and no trap
+        test.assert(!keys.may_put(gr, "putt PROGRAMS/A 9 00", 20));
+        test.assert(!keys.may_put(gr, "put  9 00", 9));
+        test.assert(!keys.may_put(gr, "put", 3));
+        test.assert(!keys.may_put(gr, "put PROGRAMS/A", 99));
+        // a key granted the whole disk still puts nothing the kernel keeps or the board starts from
+        test.assert(keys.grant("write:/", 0, 7, gr));
+        test.assert(keys.may_put(gr, "put NOTE.TXT 9 00", 17));
+        test.assert(!keys.may_put(gr, "put KEYS.TXT 9 00", 17));
+        test.assert(!keys.may_put(gr, "put keys.txt 9 00", 17));
+        test.assert(!keys.may_put(gr, "put /BOOT.TXT 9 00", 18));
+        test.assert(!keys.may_put(gr, "put KERNEL8.IMG 9 00", 20));
+        test.assert(!keys.may_put(gr, "put APPROVED.TXT 9 00", 21));
+        test.assert(!keys.may_put(gr, "put OLD/00000001.V 9 00", 23));
+        test.assert(!keys.may_put(gr, "put HOSTKEY.BIN 9 00", 20));
+        // and a key with no grant, nothing
+        gr[0] = 0;
+        test.assert(!keys.may_put(gr, l, len(l)));
+    }
+    return 0;
+}
+
+fn g[&g](gr: &!g [int], word: &static [byte]) -> [] bool {
+    return keys.grant(word, 0, len(word), gr);
+}
+
+// docs/lending.md, section 3: a grant may be one thing that is done, and a name or every name that begins so.
+fn test_a_grant_may_be_one_thing_that_is_done() -> [] int {
+    region a {
+        let gr = alloc_slice[a](keys.grant_room(), 0);
+        test.assert(g(gr, "create:WORK/OUT/*"));
+        test.assert(g(gr, "replace:WORK/PLAN.TXT"));
+        test.assert(g(gr, "list:DOCS"));
+        test.assert(g(gr, "rename:WORK/OUT/R*"));
+        // a file is made under WORK/OUT, and none that is there is written over
+        test.assert(keys.allows(gr, keys.to_create(), "WORK/OUT/A.TXT"));
+        test.assert(keys.allows(gr, keys.to_create(), "/work/out/sub/a.txt"));
+        test.assert(!keys.allows(gr, keys.to_replace(), "WORK/OUT/A.TXT"));
+        test.assert(!keys.allows(gr, keys.to_create(), "WORK/A.TXT"));
+        test.assert(!keys.allows(gr, keys.to_create(), "WORK/OUT"));
+        test.assert(!keys.allows(gr, keys.to_create(), "WORK/OUTER/A.TXT"));
+        // one file is written over, and is not made, and the one beside it is neither
+        test.assert(keys.allows(gr, keys.to_replace(), "WORK/PLAN.TXT"));
+        test.assert(!keys.allows(gr, keys.to_create(), "WORK/PLAN.TXT"));
+        test.assert(!keys.allows(gr, keys.to_replace(), "WORK/PLAN.TXT2"));
+        test.assert(!keys.allows(gr, keys.to_replace(), "WORK/PLAN"));
+        // to write, before it is known which: either
+        test.assert(keys.allows(gr, 2, "WORK/PLAN.TXT"));
+        test.assert(keys.allows(gr, 2, "WORK/OUT/A.TXT"));
+        test.assert(!keys.allows(gr, 2, "WORK/A.TXT"));
+        test.assert(!keys.allows(gr, 2, "DOCS/A.TXT"));
+        // none of them reads a file's bytes
+        test.assert(!keys.allows(gr, 1, "WORK/PLAN.TXT"));
+        test.assert(!keys.allows(gr, 1, "WORK/OUT/A.TXT"));
+        test.assert(!keys.allows(gr, 1, "DOCS/A.TXT"));
+        // a directory is listed, and not the ones beside or under it
+        test.assert(keys.allows(gr, keys.to_list(), "DOCS"));
+        test.assert(!keys.allows(gr, keys.to_list(), "DOCS/SUB"));
+        test.assert(!keys.allows(gr, keys.to_list(), "WORK"));
+        // a name is changed where both begin so
+        test.assert(keys.allows(gr, keys.to_rename(), "WORK/OUT/R.TXT"));
+        test.assert(!keys.allows(gr, keys.to_rename(), "WORK/OUT/A.TXT"));
+        // what is above a pattern is passed through and asked about, and what is beside it is not
+        test.assert(keys.allows(gr, 0, "WORK"));
+        test.assert(keys.allows(gr, 0, "WORK/OUT"));
+        test.assert(keys.allows(gr, 0, "WORK/PLAN.TXT"));
+        test.assert(keys.allows(gr, 0, ""));
+        test.assert(!keys.allows(gr, 0, "WORK/OTHER"));
+        test.assert(!keys.allows(gr, 0, "WOR"));
+        // `covers`, which the older parts ask, reads none of them
+        test.assert(!keys.covers(gr, 1, "DOCS"));
+        test.assert(!keys.covers(gr, 2, "WORK/OUT/A.TXT"));
+    }
+    return 0;
+}
+
+fn test_the_short_words_are_several_things_at_once() -> [] int {
+    region a {
+        let gr = alloc_slice[a](keys.grant_room(), 0);
+        test.assert(g(gr, "write:WORK/OUT"));
+        test.assert(g(gr, "read:DOCS/*"));
+        test.assert(keys.allows(gr, keys.to_create(), "WORK/OUT/A.TXT"));
+        test.assert(keys.allows(gr, keys.to_replace(), "WORK/OUT/A.TXT"));
+        test.assert(keys.allows(gr, keys.to_rename(), "WORK/OUT/A.TXT"));
+        test.assert(keys.allows(gr, keys.to_list(), "WORK/OUT"));
+        test.assert(keys.allows(gr, 1, "WORK/OUT/A.TXT"));
+        // `read:DOCS/*` is `read:DOCS`
+        test.assert(keys.allows(gr, keys.to_list(), "DOCS"));
+        test.assert(keys.allows(gr, 1, "DOCS/SUB/A.TXT"));
+        test.assert(!keys.allows(gr, keys.to_create(), "DOCS/A.TXT"));
+        test.assert(!keys.allows(gr, keys.to_replace(), "DOCS/A.TXT"));
+        test.assert_eq(keys.coarse(keys.to_list()), 1);
+        test.assert_eq(keys.coarse(keys.to_create()), 2);
+        test.assert_eq(keys.coarse(keys.to_rename()), 2);
+        test.assert_eq(keys.coarse(0), 0);
+    }
+    return 0;
+}
+
+fn test_a_word_that_is_no_pattern_is_no_grant() -> [] int {
+    region a {
+        let gr = alloc_slice[a](keys.grant_room(), 0);
+        test.assert(!g(gr, "create:"));
+        test.assert(!g(gr, "create:/"));
+        test.assert(!g(gr, "create:WORK/*/A.TXT"));
+        test.assert(!g(gr, "create:*A"));
+        test.assert(!g(gr, "create:WORK//A"));
+        test.assert(!g(gr, "create:WORK/.A"));
+        test.assert(!g(gr, "create:WORK/"));
+        test.assert(!g(gr, "write:WORK/A*"));
+        test.assert(!g(gr, "own:WORK/*"));
+        // nothing the kernel keeps or the board starts from is made, written over or renamed
+        test.assert(!g(gr, "create:KEYS.TXT"));
+        test.assert(!g(gr, "replace:boot.txt"));
+        test.assert(!g(gr, "rename:OLD/*"));
+        test.assert(!g(gr, "replace:KERNEL8.IMG"));
+        test.assert_eq(gr[0], 0);
+        // a pattern that could be any of them is refused too
+        test.assert(!g(gr, "replace:*"));
+        test.assert(!g(gr, "create:K*"));
+        test.assert_eq(gr[0], 0);
+    }
+    return 0;
+}
+
+fn test_a_draft_or_a_lock_is_judged_as_the_name_it_is_for() -> [] int {
+    region a {
+        let b = alloc_slice[a](64, byte_of(0));
+        let t = "WORK/OUT/.A.TXT.0123abcd.cancho-tmp";
+        var i = 0;
+        while i < len(t) {
+            b[i] = t[i];
+            i = i + 1;
+        }
+        let m = keys.plain_name(b, len(t));
+        test.assert_eq(m, 14);
+        test.assert_eq(int_of(b[9]), 'A');
+        test.assert_eq(int_of(b[13]), 'T');
+        let l = "WORK/.PLAN.TXT.cancho-lock";
+        i = 0;
+        while i < len(l) {
+            b[i] = l[i];
+            i = i + 1;
+        }
+        test.assert_eq(keys.plain_name(b, len(l)), 13);
+        test.assert_eq(int_of(b[5]), 'P');
+        // a name that is neither is left as it is, and a length that is none does not trap
+        let p = "WORK/PLAN.TXT";
+        i = 0;
+        while i < len(p) {
+            b[i] = p[i];
+            i = i + 1;
+        }
+        test.assert_eq(keys.plain_name(b, len(p)), 13);
+        test.assert_eq(keys.plain_name(b, 999), 999);
+        test.assert_eq(keys.plain_name(b, 0 - 1), 0 - 1);
+        test.assert_eq(keys.plain_name(b, 0), 0);
+    }
+    return 0;
+}
+
+// docs/lending.md, section 5: the yes to a program, lent; and what a key holds of a row.
+fn test_the_yes_to_a_program_may_be_lent_and_never_takes_one_back() -> [] int {
+    region a {
+        let gr = alloc_slice[a](keys.grant_room(), 0);
+        test.assert(!keys.may_approve(gr, "approve", 7));
+        test.assert(g(gr, "answer:approve:PROGRAMS/*"));
+        test.assert(keys.approves(gr, "PROGRAMS/SHOW.ELF"));
+        test.assert(keys.approves(gr, "/programs/show.elf"));
+        test.assert(!keys.approves(gr, "SHOW.ELF"));
+        test.assert(!keys.approves(gr, "PROGRAMS2/SHOW.ELF"));
+        test.assert(keys.may_approve(gr, "approve", 7));
+        test.assert(keys.may_approve(gr, "approve SHOW.ELF", 16));
+        test.assert(keys.may_approve(gr, "approve SHOW.ELF 0123456789abcdef", 33));
+        test.assert(!keys.may_approve(gr, "approve --no SHOW.ELF", 21));
+        test.assert(!keys.may_approve(gr, "approved", 8));
+        test.assert(!keys.may_approve(gr, "approve SHOW.ELF", 99));
+        // it reads nothing and writes nothing
+        test.assert(!keys.covers(gr, 1, "PROGRAMS/SHOW.ELF"));
+        test.assert(!keys.allows(gr, 2, "PROGRAMS/SHOW.ELF"));
+        test.assert(!g(gr, "answer:approve:"));
+    }
+    return 0;
+}
+
+fn test_a_key_holds_what_a_row_wants_only_when_it_has_as_much() -> [] int {
+    region a {
+        let mine = alloc_slice[a](keys.grant_room(), 0);
+        let row = alloc_slice[a](keys.grant_room(), 0);
+        test.assert(g(mine, "read:WORK"));
+        test.assert(g(mine, "write:WORK/OUT"));
+        test.assert(g(mine, "create:DOCS/NEW/*"));
+        test.assert(g(mine, "net:10.0.0.1:443"));
+        test.assert(g(row, "read:WORK/SPEC"));
+        test.assert(g(row, "write:WORK"));
+        test.assert(g(row, "net:10.0.0.1:443"));
+        test.assert(g(row, "net:10.0.0.1:9"));
+        test.assert(keys.holds(mine, row, 0));
+        test.assert(!keys.holds(mine, row, 1));
+        test.assert(keys.holds(mine, row, 2));
+        test.assert(!keys.holds(mine, row, 3));
+        test.assert(!keys.holds(mine, row, 4));
+        test.assert(!keys.holds(mine, row, 0 - 1));
+        row[0] = 0;
+        test.assert(g(row, "create:WORK/OUT/R*"));
+        test.assert(g(row, "replace:WORK/OUT/A.TXT"));
+        test.assert(g(row, "create:DOCS/NEW/A*"));
+        test.assert(g(row, "create:DOCS/A*"));
+        test.assert(keys.holds(mine, row, 0));
+        test.assert(keys.holds(mine, row, 1));
+        test.assert(keys.holds(mine, row, 2));
+        test.assert(!keys.holds(mine, row, 3));
+        // a name is not a pattern: holding one file does not hold every file that begins with its name
+        mine[0] = 0;
+        row[0] = 0;
+        test.assert(g(mine, "create:WORK/A"));
+        test.assert(g(row, "create:WORK/A*"));
+        test.assert(!keys.holds(mine, row, 0));
+        // reading is not writing, and an own: is held only by an own:
+        mine[0] = 0;
+        row[0] = 0;
+        test.assert(g(mine, "read:/"));
+        test.assert(g(row, "write:WORK"));
+        test.assert(g(row, "own:WORK/DB"));
+        test.assert(!keys.holds(mine, row, 0));
+        test.assert(!keys.holds(mine, row, 1));
+        test.assert(g(mine, "own:WORK"));
+        test.assert(keys.holds(mine, row, 0));
+        test.assert(keys.holds(mine, row, 1));
+    }
+    return 0;
+}

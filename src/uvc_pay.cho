@@ -1,0 +1,92 @@
+edition 12;
+
+module uvc_pay;
+
+import uvc_frame;
+
+// uvc_pay.cho -- classifies one serviced interval of the video endpoint by its byte count and status.
+
+// Judges one serviced interval: `n` bytes and `status` (0 ok, 1 missed, 2 error). Answers -2 when n is under 0, -1 when status
+// is not 0, 1 or 2, 1 when status is 1 (missed, a drop), 2 when status is 2 (error, a drop), 3 when status is 0 and n is 0 (empty),
+// and 0 when status is 0 and n is over 0 (a payload). The rules are applied in that order, and the first one met decides.
+// Nothing is written and nothing traps.
+pub fn interval_kind(n: int, status: int) -> [] int {
+    if n < 0 {
+        return 0 - 2;
+    }
+    if status < 0 || status > 2 {
+        return 0 - 1;
+    }
+    if status == 1 {
+        return 1;
+    }
+    if status == 2 {
+        return 2;
+    }
+    if n == 0 {
+        return 3;
+    }
+    return 0;
+}
+
+// drop_interval -- applies one interval that was not a payload to the state block at `at` in `s`.
+// Answers -1 when the block is not inside s (nothing written). Kind 1 (missed) drops a building or damaged
+// picture (word 3 grows, word 4 says why, word 0 becomes 0) and answers -20. Kind 2 (error) is not a drop:
+// a building picture becomes damaged, and it answers -21. Kind 3 (empty) changes nothing and answers -22.
+// Any other kind answers -23 and writes nothing.
+pub fn drop_interval[&s](s: &!s [int], at: int, kind: int) -> [] int {
+    if at < 0 || at + 5 > len(s) {
+        return 0 - 1;
+    }
+    if kind == 1 {
+        if s[at] == 1 {
+            s[at + 4] = 7;
+            s[at + 3] = s[at + 3] + 1;
+            s[at] = 0;
+        } else if s[at] == 2 {
+            s[at + 4] = 6;
+            s[at + 3] = s[at + 3] + 1;
+            s[at] = 0;
+        }
+        return 0 - 20;
+    }
+    if kind == 2 {
+        if s[at] == 1 {
+            s[at] = 2;
+        }
+        return 0 - 21;
+    }
+    if kind == 3 {
+        return 0 - 22;
+    }
+    return 0 - 23;
+}
+
+// take -- applies one serviced interval to the picture held in the state block at `at` in `s`.
+// Rules, in order: an interval_kind refusal (-1 or -2) is the answer; kinds 1, 2 and 3 go to drop_interval and answer -20, -21 or -22
+// (or -1 when the block is not inside s); a payload is read by uvc_frame.header, whose refusals -1..-4 answer as -31..-34, and then
+// judged by uvc_frame.decide, whose answer is returned unchanged. Nothing is written on a refusal.
+pub fn take[&s, &p, &q, &m](s: &!s [int], at: int, pic: &!p [byte], expected: int, src: &q [byte], n: int, status: int, m: &!m [int]) -> [] int {
+    let k = interval_kind(n, status);
+    if k < 0 {
+        return k;
+    }
+    if k == 1 || k == 2 || k == 3 {
+        let r = drop_interval(s, at, k);
+        if r == 0 - 1 {
+            return r;
+        }
+        if k == 1 {
+            return 0 - 20;
+        }
+        if k == 2 {
+            return 0 - 21;
+        }
+        return 0 - 22;
+    }
+    let h = uvc_frame.header(src, n, m);
+    if h < 0 {
+        return 0 - 30 + h;
+    }
+    return uvc_frame.decide(s, at, pic, expected, m[0], m[1], m[2], src, h, n - h);
+}

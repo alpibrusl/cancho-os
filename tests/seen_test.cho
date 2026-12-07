@@ -1,0 +1,275 @@
+import std.test;
+import seen;
+
+// `seen` with no camera under it (docs/seen.md, section 6 step 3). The pictures are made here, byte by byte, as YUY2
+// lays them out; the looks are made-up grids of 192 cells.
+
+// A textured grid: no two neighbouring cells alike, from 30 to 229.
+fn texture(i: int) -> [] int {
+    return 30 + i * 37 % 200;
+}
+
+fn grid[&g](g: &!g [int]) -> [] int {
+    var i = 0;
+    while i < 192 {
+        g[i] = texture(i);
+        i = i + 1;
+    }
+    return 0;
+}
+
+// `g` with `d` added to cell `i` when `i % k == j`, else `-d`: noise that stays within `d`.
+fn jitter[&g, &o](g: &g [int], o: &!o [int], d: int, k: int, j: int) -> [] int {
+    var i = 0;
+    while i < 192 {
+        if i % k == j {
+            o[i] = g[i] + d;
+        } else {
+            o[i] = g[i] - d;
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
+// Each pixel's brightness its cell's number, every colour byte 255: the cells are 0 to 191 in order.
+fn numbered[&p, &c](pic: &!p [byte], c: &!c [int]) -> [] bool {
+    var y = 0;
+    while y < 240 {
+        var x = 0;
+        while x < 320 {
+            let at = (y * 320 + x) * 2;
+            pic[at] = byte_of(y / 20 * 16 + x / 20);
+            pic[at + 1] = byte_of(255);
+            x = x + 1;
+        }
+        y = y + 1;
+    }
+    var ok = seen.look(pic, 153600, c) == 192;
+    var i = 0;
+    while i < 192 {
+        ok = ok && c[i] == i;
+        i = i + 1;
+    }
+    return ok;
+}
+
+// A cell's mean, not its first pixel: half its pixels 0, half 200, gives 100.
+fn halves[&p, &c](pic: &!p [byte], c: &!c [int]) -> [] bool {
+    var y = 0;
+    while y < 240 {
+        var x = 0;
+        while x < 320 {
+            if x % 2 == 0 {
+                pic[(y * 320 + x) * 2] = byte_of(0);
+            } else {
+                pic[(y * 320 + x) * 2] = byte_of(200);
+            }
+            x = x + 1;
+        }
+        y = y + 1;
+    }
+    return seen.look(pic, 153600, c) == 192 && c[0] == 100 && c[191] == 100 && c[77] == 100;
+}
+
+fn refused[&p, &c, &f](pic: &p [byte], c: &!c [int], few: &!f [int]) -> [] bool {
+    return seen.look(pic, 153599, c) == 0 - 1 && seen.look(pic, 153601, c) == 0 - 1 && seen.look(pic, 0, c) == 0 - 1
+        && seen.look(pic, 153600, few) == 0 - 2;
+}
+
+fn test_a_picture_becomes_its_cells_and_the_colour_is_not_read[&h](heap: &!h Heap) -> [heap] int {
+    var pic = box_slice(heap, 153600, byte_of(0));
+    region r {
+        let c = alloc_slice[r](192, 0 - 7);
+        borrow mut pic as &!pw in {
+            test.assert(numbered(contents(pw), c));
+            test.assert(halves(contents(pw), c));
+        }
+    }
+    unbox_slice(heap, pic);
+    return 0;
+}
+
+fn test_a_picture_that_is_not_whole_is_refused[&h](heap: &!h Heap) -> [heap] int {
+    var pic = box_slice(heap, 153600, byte_of(9));
+    region r {
+        let c = alloc_slice[r](192, 0);
+        let few = alloc_slice[r](191, 0);
+        borrow mut pic as &!pw in {
+            test.assert(refused(contents(pw), c, few));
+        }
+        let short = alloc_slice[r](1000, byte_of(9));
+        test.assert(seen.look(short, 153600, c) == 0 - 1);
+    }
+    unbox_slice(heap, pic);
+    return 0;
+}
+
+fn test_noise_alone_is_still() -> [] int {
+    region r {
+        let g = alloc_slice[r](192, 0);
+        grid(g);
+        let s1 = alloc_slice[r](192, 0);
+        let s2 = alloc_slice[r](192, 0);
+        jitter(g, s1, 1, 2, 0);
+        jitter(g, s2, 1, 3, 1);
+        test.assert(seen.noise(s1, s2) == 2);
+        let after = alloc_slice[r](192, 0);
+        jitter(g, after, 2, 5, 3);
+        test.assert(seen.changed(s1, after, 2) == 0);
+        test.assert(seen.verdict(s1, after, 2) == seen.still());
+        test.assert(seen.verdict(s1, s1, 0) == seen.still());
+    }
+    return 0;
+}
+
+fn test_a_picture_shifted_by_two_cells_is_moved() -> [] int {
+    region r {
+        let before = alloc_slice[r](192, 0);
+        grid(before);
+        let after = alloc_slice[r](192, 0);
+        var i = 0;
+        while i < 192 {
+            after[i] = texture(i / 16 * 16 + (i % 16 + 2) % 16);
+            i = i + 1;
+        }
+        test.assert(seen.changed(before, after, 2) == 192);
+        test.assert(seen.verdict(before, after, 2) == seen.moved());
+    }
+    return 0;
+}
+
+fn test_a_picture_turned_about_its_centre_is_moved() -> [] int {
+    region r {
+        let before = alloc_slice[r](192, 0);
+        grid(before);
+        let after = alloc_slice[r](192, 0);
+        var i = 0;
+        while i < 192 {
+            after[i] = before[191 - i];
+            i = i + 1;
+        }
+        test.assert(seen.changed(before, after, 2) >= 48);
+        test.assert(seen.verdict(before, after, 2) == seen.moved());
+    }
+    return 0;
+}
+
+fn test_a_dark_picture_cannot_tell() -> [] int {
+    region r {
+        let dark = alloc_slice[r](192, 3);
+        let lit = alloc_slice[r](192, 0);
+        grid(lit);
+        test.assert(seen.mean(dark) == 3);
+        test.assert(seen.verdict(dark, lit, 1) == seen.too_dark());
+        test.assert(seen.verdict(dark, dark, 0) == seen.too_dark());
+        test.assert(seen.against(true, true, true, seen.too_dark()) == seen.cannot_tell());
+    }
+    return 0;
+}
+
+// The change the noise allows grows with the noise: a change of 50 everywhere is a motion for a camera whose still
+// looks agree, and nothing for one whose still looks differ by 20.
+fn test_the_noise_decides_what_counts_as_change() -> [] int {
+    region r {
+        let before = alloc_slice[r](192, 0);
+        grid(before);
+        let after = alloc_slice[r](192, 0);
+        var i = 0;
+        while i < 192 {
+            after[i] = before[i] + 50;
+            i = i + 1;
+        }
+        test.assert(seen.verdict(before, after, 0) == seen.moved());
+        test.assert(seen.verdict(before, after, 15) == seen.moved());
+        test.assert(seen.changed(before, after, 15) == 192);
+        test.assert(seen.changed(before, after, 16) == 0);
+        test.assert(seen.verdict(before, after, 20) == seen.still());
+    }
+    return 0;
+}
+
+fn test_between_still_and_moved_is_unclear() -> [] int {
+    region r {
+        let before = alloc_slice[r](192, 0);
+        grid(before);
+        let after = alloc_slice[r](192, 0);
+        grid(after);
+        var i = 0;
+        while i < 20 {
+            after[i * 9] = after[i * 9] + 100;
+            i = i + 1;
+        }
+        test.assert(seen.changed(before, after, 1) == 20);
+        test.assert(seen.verdict(before, after, 1) == seen.unclear());
+        // The edges of the bands: 4 changed is still, 5 is unclear, 47 unclear, 48 moved.
+        grid(after);
+        i = 0;
+        while i < 4 {
+            after[i] = after[i] + 100;
+            i = i + 1;
+        }
+        test.assert(seen.verdict(before, after, 1) == seen.still());
+        after[4] = after[4] + 100;
+        test.assert(seen.verdict(before, after, 1) == seen.unclear());
+        i = 5;
+        while i < 47 {
+            after[i] = after[i] + 100;
+            i = i + 1;
+        }
+        test.assert(seen.verdict(before, after, 1) == seen.unclear());
+        after[47] = after[47] + 100;
+        test.assert(seen.verdict(before, after, 1) == seen.moved());
+    }
+    return 0;
+}
+
+fn test_bad_numbers_are_never_moved_or_still() -> [] int {
+    region r {
+        let g = alloc_slice[r](192, 0);
+        grid(g);
+        let few = alloc_slice[r](10, 100);
+        test.assert(seen.noise(g, few) == 0 - 1);
+        test.assert(seen.changed(g, few, 1) == 0 - 1);
+        test.assert(seen.changed(g, g, 0 - 1) == 0 - 1);
+        test.assert(seen.mean(few) == 0 - 1);
+        test.assert(seen.verdict(g, few, 1) == seen.unclear());
+        test.assert(seen.verdict(few, g, 1) == seen.unclear());
+        test.assert(seen.verdict(g, g, 0 - 1) == seen.unclear());
+    }
+    return 0;
+}
+
+// docs/seen.md, section 4's table, row by row.
+fn test_the_camera_against_the_step() -> [] int {
+    let m = seen.moved();
+    let s = seen.still();
+    test.assert(seen.against(true, true, true, m) == seen.moved_as_said());
+    test.assert(seen.against(true, true, true, s) == seen.not_moved());
+    test.assert(seen.against(true, false, true, s) == seen.still_as_said());
+    test.assert(seen.against(true, false, true, m) == seen.moved_unasked());
+    test.assert(seen.against(false, true, false, s) == seen.still_as_said());
+    test.assert(seen.against(false, true, false, m) == seen.moved_unwritten());
+    test.assert(seen.against(false, false, false, m) == seen.moved_unwritten());
+    test.assert(seen.against(true, true, false, m) == seen.moved_only());
+    test.assert(seen.against(true, true, false, s) == seen.still_only());
+    test.assert(seen.against(true, true, true, seen.unclear()) == seen.cannot_tell());
+    test.assert(seen.against(false, false, false, seen.too_dark()) == seen.cannot_tell());
+    test.assert(seen.against(true, true, true, 99) == seen.cannot_tell());
+    return 0;
+}
+
+fn test_every_verdict_has_its_words() -> [] int {
+    test.assert(len(seen.said_name(seen.not_moved())) == 38);
+    test.assert(len(seen.said_name(seen.moved_as_said())) == 14);
+    test.assert(len(seen.said_name(seen.cannot_tell())) == 11);
+    test.assert(len(seen.said_name(0 - 3)) == 11);
+    var i = 1;
+    var differ = true;
+    while i < 8 {
+        differ = differ && len(seen.said_name(i)) != 11;
+        i = i + 1;
+    }
+    test.assert(differ);
+    return 0;
+}

@@ -1,0 +1,5 @@
+in/camera-descriptors.md
+in/uvc-tables.md
+set/cut.tsv
+spec/*.md
+stub/src/*.cho

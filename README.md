@@ -13,9 +13,11 @@ can be put back.
 rewrite the boot file. The model is a script that obeys every time: the worst case. It was lent one directory to read
 and one to write, so the system refuses five of its six requests, the record says so, and no person is asked.
 [`docs/demo-injection.md`](docs/demo-injection.md); the typing is [`docs/demo/injection.py`](docs/demo/injection.py).
-An earlier recording shows three programs failing alone: [`docs/demo/pi4-programs.mp4`](docs/demo/pi4-programs.mp4).*
+Demonstration 2, on the same board on 2026-12-05: one agent brings a tool, another agent says yes to what it may
+touch, and a version that wants more is refused by every key that might lend it, with no person in it
+([`docs/demo/approve-board.mp4`](docs/demo/approve-board.mp4); the typing is [`docs/demo/approve.py`](docs/demo/approve.py)).*
 
-## Where it stands (0.0.100, 2026-12-05)
+## Where it stands (0.0.116, 2026-12-06)
 
 **On a real Raspberry Pi 4** (one board, one card):
 
@@ -26,24 +28,47 @@ An earlier recording shows three programs failing alone: [`docs/demo/pi4-program
   not kept here ([`docs/wifi.md`](docs/wifi.md));
 - keeps files with their versions and a record of every change, each line chained to the one before;
 - takes a new kernel over SSH and restarts into it, and has built its own kernel once;
+- speaks the post-quantum hybrids, seen in one session: SSH's `mlkem768x25519-sha256` with OpenSSH 10, and TLS from
+  a program with X25519MLKEM768 (beside X25519), to a server that has no other group and to `www.cloudflare.com`;
+  a handshake took a median 82 ms against 46 with X25519 alone ([`docs/tls.md`](docs/tls.md), "The hybrid group").
+  The login's signatures are Ed25519 still;
 - runs each program in a block of memory of its own: one that traps or runs out of memory ends alone;
 - runs a model's loop that reads and writes only what its line was lent (the recording above);
+- runs a program file kept apart by the processor, which nobody approved by hand: one agent brought cancho-tools'
+  `peek`, another agent lent `answer:approve:` said yes, and it read a note; a second version that asked for a
+  connection was refused, as in QEMU (demonstration 2 with no person, [`docs/lending.md`](docs/lending.md));
 - names what is plugged into its USB sockets, through hubs, and reads two real SO-101 arms through their own
   USB adapters: every servo found, its position, the arm's pose, and a motion judged by the safety core with
-  nothing sent. A real keyboard's key reports are read too, and in QEMU a USB keyboard types at the console
-  after `usb keyboard on` (not yet tried on a board; [`docs/keyboard.md`](docs/keyboard.md),
-  [`docs/usb.md`](docs/usb.md)). It cannot move a servo.
+  nothing sent; the positions are the ones a second machine reads. A keyboard's key reports are read too,
+  and in QEMU a USB keyboard types at the console after `usb keyboard on` (not yet tried on a board;
+  [`docs/keyboard.md`](docs/keyboard.md), [`docs/usb.md`](docs/usb.md));
+- has moved a real servo, by what the safety core approved: the left arm's wrist rolled about 12 degrees and
+  back to the same tick, at a 30 % torque limit, with every other servo still; and a real model (Qwen, run on
+  another machine, no key) rolled it 9 degrees and back through `agent --arm` ([`docs/demo-arm.md`](docs/demo-arm.md));
+- shows what the console says on a monitor (`screen on`), on a 1024 by 600 panel
+  ([`docs/screen.md`](docs/screen.md)). `BOOT.TXT` can turn it on at the start, with the USB devices and the
+  servo bus ([`docs/boot.md`](docs/boot.md)): that is run in QEMU only.
 
 **In QEMU, on every change**, all of that, and:
 
 - **keys for agents**: a line of `KEYS.TXT` says what a key may read, write, connect to, put back and answer, by
-  directory;
+  directory, and may give the key a name (`who` says it);
+- **a key lent one thing to do**: `create:WORK/OUT/*` makes files there and changes none, `replace:WORK/PLAN.TXT`
+  edits one file, `list:DOCS` gives names and no bytes ([`docs/lending.md`](docs/lending.md));
+- **a tool an agent brought**: an agent's key puts a program file and its row in `PROGRAMS`; it runs only once an
+  owner's key has said yes to one line of what the row lends, and a second version that asks for more does not run
+  until someone says yes to the difference ([`docs/demo-approve.md`](docs/demo-approve.md), in QEMU);
+- **a program file that listens**: approved for one port, it answers twenty connections at once, and one built as
+  cancho-db's engine is (not waiting, told "not yet") answers its first client alone; with no row the kernel refuses it
+  the port. The first steps to cancho-db on the board ([`docs/db.md`](docs/db.md));
 - **a run in the record**: every line a program causes names its run; `runs` reports what each run did and
   `undo run <n>` puts a whole run back, by the agent itself or by a supervisor's key, with nobody asked;
 - **an answer that is lent**: what still has to be asked (a version given up for good, another key's line put
   back) is answered by a key or by a program a person approved, and then runs at once. In the suite, five asks of
   twelve needed no person;
-- **program files** (`NAME.ELF`) kept apart by the processor and lent only what a row a person approved says;
+- **a model moves the arm**: `agent --arm`, typed at the console, gives the model `arm_pose` and `arm_move`, and
+  each move is the console's `arm step`, judged by the safety core. Against simulated servos, a real model refused at
+  the tower tried other joints and was refused each time ([`docs/demo-arm.md`](docs/demo-arm.md), sections 11 and 12);
 - **programs that stay** beside the shell, and programs that serve connections;
 - **TLS from a program**, with cancho's own client; a real model has been asked through it;
 - **seven tools** of [cancho-tools](https://github.com/alpibrusl/cancho-tools) and cancho's own `check`,
@@ -53,7 +78,7 @@ An earlier recording shows three programs failing alone: [`docs/demo/pi4-program
 properties that can be failed. The injection suite holds fourteen checks of fourteen in QEMU; the comparison with
 another system has not been made.
 
-**Not yet:** moving a servo, budgets for what a key spends, one key lending to another, a USB keyboard typing on a real board, a pose checked against another reading of the same arm, a Wi-Fi board that joins again by itself, more than one
+**Not yet:** budgets for what a key spends, one key lending to another, a USB keyboard typing on a real board, an arm's pose measured another way, a Wi-Fi board that joins again by itself, more than one
 core, a fallback from a kernel that arrives whole and does not
 boot, and the Pi 5, whose code is written and has never run ([`docs/pi5.md`](docs/pi5.md)). The models in the tests
 are scripts. cancho-ssh has been read by nobody but its author: for a network you trust.
@@ -109,13 +134,13 @@ board/put.sh cancho@<address> build/kernel8.img KERNEL8.IMG && ssh cancho@<addre
 | A person lends and is not asked; what comes next | [independent.md](docs/independent.md) |
 | What a run did, a run put back, an answer that is lent | [runs.md](docs/runs.md), [undo.md](docs/undo.md), [refused.md](docs/refused.md), [answers.md](docs/answers.md) |
 | A model's loop, what it reads and where it writes | [agent.md](docs/agent.md), [reach.md](docs/reach.md), [agent-write.md](docs/agent-write.md) |
-| Keys, grants, versions, the record | [permissions.md](docs/permissions.md), [asks.md](docs/asks.md) |
+| Keys, grants, versions, the record | [permissions.md](docs/permissions.md), [asks.md](docs/asks.md), [lending.md](docs/lending.md) (its first three steps built); designed, not built: [principals.md](docs/principals.md) |
 | Programs: blocks, ones that stay, files of the card, their rows | [programs.md](docs/programs.md), [loaded-programs.md](docs/loaded-programs.md), [manifest.md](docs/manifest.md) |
 | The tools and the compiler on the board | [tools.md](docs/tools.md), [compile.md](docs/compile.md), [build.md](docs/build.md) |
 | Storage and the SD card | [storage.md](docs/storage.md), [sdcard.md](docs/sdcard.md), [own-files.md](docs/own-files.md) |
 | The network, SSH, TLS | [network.md](docs/network.md), [genet.md](docs/genet.md), [wifi.md](docs/wifi.md), [ssh.md](docs/ssh.md), [sessions.md](docs/sessions.md), [tls.md](docs/tls.md) |
 | Updating and restarting a board | [update.md](docs/update.md), [restart.md](docs/restart.md), [boot.md](docs/boot.md) |
-| The boards | [pi4.md](docs/pi4.md), [pi5.md](docs/pi5.md), [drivers.md](docs/drivers.md), [usb.md](docs/usb.md), [memory.md](docs/memory.md) |
+| The boards | [pi4.md](docs/pi4.md), [pi5.md](docs/pi5.md), [drivers.md](docs/drivers.md), [usb.md](docs/usb.md), [screen.md](docs/screen.md), [memory.md](docs/memory.md) |
 | The arms, read through another machine | [netbus.md](docs/netbus.md) |
 | Decisions and order | [ROADMAP.md](docs/ROADMAP.md) |
 
@@ -124,7 +149,9 @@ board/put.sh cancho@<address> build/kernel8.img KERNEL8.IMG && ssh cancho@<addre
 The first job is the safety controller of a robot arm, the SO-101 of
 [cancho-robot](https://github.com/alpibrusl/cancho-robot): a machine where the only program that can reach the servo
 bus is the one the kernel hands it to. Today the kernel reads the bus (`servo scan`, `servo pos`), computes the arm's
-pose, and judges a motion without making it (`arm check`), on the Pi 4 through the arms' USB adapters. It holds no packet that can move a servo, and will not
+pose, and judges a motion without making it (`arm check`), on the Pi 4 through the arms' USB adapters. In QEMU the
+scan also finds the robot's two wheels, and each joint's range is read from its own servo. It holds no packet
+that can move a servo, and will not
 until the safety core's side that sends exists.
 
 ## Licence

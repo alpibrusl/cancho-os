@@ -163,7 +163,7 @@ As section 4 says, with these differences, each found while building it:
 - **`--memory` is taken off before `alias`**, which turns `check` into the compiler's word: taken off after, a line
   `--memory 256M check ...` was "unknown command".
 - **`virt` has 3 GB**: enough to reach `0xfc000000`, where the bound ends.
-- **A long line goes over SSH.** The console's line is 256 bytes and an `ssh host command` is cut at 256 by cancho-ssh, so
+- **A long line goes over SSH.** The console keeps 255 characters of a line and refuses a longer one whole (0.0.113), and an `ssh host command` is cut at 256 by cancho-ssh, so
   the compiler's line of 25 files is typed into an SSH session, whose line is 1,024.
 
 **Measured in QEMU (2026-12-01):**

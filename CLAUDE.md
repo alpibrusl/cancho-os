@@ -25,8 +25,10 @@ Rules of the road
 - QEMU 8.x has only raspi3b; raspi4b needs QEMU ≥ 9. One kernel8.img serves both: the kernel reads
   MIDR_EL1 (`detect` in kernel.cho). A new board is a new branch there, from its datasheet.
 - Direction and the robot steps are in docs/ROADMAP.md ("Direction"). `src/feetech.cho`, `calibration.cho`,
-  `kinematics.cho`, `so101.cho` and `safety.cho` are vendored from cancho-robot: change them there. The kernel must stay unable to move a servo until the safety core
-  exists: do not vendor `feetech_write.cho` before then.
+  `kinematics.cho`, `so101.cho` and `safety.cho` are vendored from cancho-robot: change them there. Since 0.0.107 the kernel can write to a servo
+  (the owner's decision, 2026-12-05; docs/demo-arm.md): `feetech_write.cho` has one importer, `src/arm.cho`, and there one
+  caller, `write_one`, used by `arm_step` alone, which sends the goals `safety.approve` wrote and never the request. Keep it so:
+  no second function that builds a packet that writes, no id outside 1 to 5, and CI's `tests/buswrites.py` is the judge of the wire.
 - `SERVOS=1 ./test.sh 'servo scan'` attaches `sim/servos.cho` (built for the host by build.sh).
 - The network (docs/network.md): `src/inet.cho` is pure and must stay so (no capability, no trap on any
   bytes); its packets are checked against vectors a second implementation built, never against itself.
@@ -77,6 +79,8 @@ Rules of the road
 - SSH (docs/ssh.md) is cancho-ssh, pinned by `SSH_REF` in the workflow and taken from `../cancho-ssh` (or
   `SSH=`) by build.sh: change it there, never copy it here. `src/sshd.cho` is the loop and must keep its two
   rules (read the connection only when nothing else moved; keep what `feed` and `tcp_write` did not take).
+  Its first key exchange is `mlkem768x25519-sha256` since 0.0.104 (docs/ssh.md, "The hybrid key exchange"); `tests/hybrid.py`
+  is the judge, with asyncssh, because OpenSSH on CI's runner has no hybrid: a change to the exchange is tried with it.
   A real person's public key goes into an image, never into the repository: `AUTHORIZED=` writes
   `build/authorized.cho`, and `build/` is ignored. SSH must refuse to start without a generator.
 - The firmware's mailbox (`fw`, docs/genet.md) can set things as well as answer: the kernel asks four tags
@@ -318,7 +322,9 @@ Rules of the road
   `--header-in` is that, and what it read is written to the connection and nowhere else. `ksys.key` writes over the kernel's
   copy of each byte of input as it gives it: keep that. `agent https://<host>/v1/messages --roots <file> --key-in` is the
   same over `tlsconn` (docs/agent.md, 12): the API is the URL's path, the key one line of input, never a file until
-  docs/sealed.md is decided. `./tls.sh` is the judge (forty-three checks, counted in CI): its
+  docs/sealed.md is decided. The client offers X25519MLKEM768 beside X25519 since 0.0.105 (`tls_client.start_pq(..., 1)` in `tlsconn.handshake`;
+  `tls_client.start` alone is the hello of before the group): `tests/tls/hybrid.go`, Go's crypto/tls with that group only, is its judge,
+  because the runner's OpenSSL has no ML-KEM. `./tls.sh` is the judge (forty-five checks, counted in CI): its
   servers for a request are Python's `ssl` (tests/tls/echo.py, and tests/tls/claude.py, a model that is a script), and it
   searches the whole card and every frame for each secret.
 - BOOT.TXT (docs/boot.md): `src/boot.cho` (pure) holds the list of lines the kernel may type to itself at its

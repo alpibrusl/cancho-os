@@ -13,7 +13,7 @@ env:
   # cancho's bare-metal target (`--target aarch64-none-elf`, alpibrusl/cancho#826) is on its main branch
   CANCHO_REF: main
   # cancho-ssh (docs/ssh.md) is taken at one commit: a newer one is a change to try, not to drift into
-  SSH_REF: 99a44adb0e419e8112dc17bafcefc9bf5f00c8e6
+  SSH_REF: 6357f224429e130ab51f75c217ff5a13abc88ee4
   # cancho-tools (docs/tools.md), the same way
   TOOLS_REF: 658b86353d0403945eb5b50984c612633d2cddb0
   # cancho-agent (docs/agent.md), the same way
@@ -36,7 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: tools
-        run: sudo apt-get update && sudo apt-get install -y clang lld llvm qemu-system-arm net-tools netcat-openbsd iputils-ping dnsmasq-base openssh-client dosfstools mtools fdisk openssl curl python3-cryptography
+        run: sudo apt-get update && sudo apt-get install -y clang lld llvm qemu-system-arm net-tools netcat-openbsd iputils-ping dnsmasq-base openssh-client dosfstools mtools fdisk openssl curl python3-cryptography python3-venv
       - name: cancho, built from its seed by itself
         # The bare-metal target (cancho docs/freestanding.md) is newer than the committed seed, so the
         # compiler is built from source: the seed builds stage 1, which builds the cancho used here.
@@ -95,6 +95,8 @@ jobs:
           /tmp/cancho-out/cancho test tests/boot_test.cho src/boot.cho --std
           # the gateway, datagrams, names and a given address
           /tmp/cancho-out/cancho test tests/addr_test.cho src/inet.cho --std
+          # a motion seen by the gripper's camera (docs/seen.md): a YUY2 picture as cells, and the verdict on made-up looks
+          /tmp/cancho-out/cancho test tests/seen_test.cho src/seen.cho --std
       - name: what the kernel can touch
         run: SSH=/tmp/cancho-ssh TOOLS=/tmp/cancho-tools CANCHO=/tmp/cancho-out/cancho ./authority.sh
       - name: boot and drive the shell
@@ -107,6 +109,12 @@ jobs:
           grep -Eq "^[1-9][0-9]* ticks" out.txt
           grep -q "cancho trap" out.txt
           test "$(grep -c "a kernel written in cancho" out.txt)" = 1
+          # a line longer than the console keeps is refused whole, never run cut (0.0.113); one of 254 runs in full
+          ./test.sh "echo $(printf 'x%.0s' $(seq 295))" "echo $(printf 'y%.0s' $(seq 248))Y" 'echo after' > long.txt; cat long.txt
+          grep -q "console.line-too-long" long.txt
+          test "$(grep -c "^xxxx" long.txt)" = 0
+          grep -q "^y\{248\}Y$" long.txt
+          grep -q "^after" long.txt
           # the tick follows the counter (docs/clock.md, "The tick"): with the timer off and its deadline an hour ahead,
           # as the real Pi 4 once had it, the shell still answers and the count goes on, at a hundred a second
           ./test.sh ticks 'timer stop' 'echo a' 'echo b' ticks uptime > tick.txt; cat tick.txt
@@ -136,7 +144,9 @@ jobs:
           # approved but slowed, a joint limit, a collision), are what the same sources say on this machine
           SERVOS=1 ./test.sh 'arm pose' 'arm check -2 14 33 -41 44' 'arm check 5 14 33 -41 44' \
               'arm check -2 14 33 -41 400' 'arm check 60 14 33 -41 44' > arm.txt; cat arm.txt
-          grep -E "^(joint|gripper|approved|refused|goals|nothing)" arm.txt > arm-kernel.txt
+          # each joint's line also says the range its servo holds (0.0.103); the angles are what is compared
+          grep -q "^joint 1: -2109 mdeg, its range 884 to 3460" arm.txt
+          grep -E "^(joint|gripper|approved|refused|goals|nothing)" arm.txt | sed 's/ mdeg, its range .*/ mdeg/' > arm-kernel.txt
           ./build/expect > expect.txt
           test "$(wc -l < arm-kernel.txt)" -eq 16 && diff arm-kernel.txt expect.txt
           grep -q "^refused: limit.joint (joint 5)" arm-kernel.txt
@@ -395,6 +405,16 @@ jobs:
           MACHINE=virt DISKRW=b.img ./test.sh 'write --create --stdin BOOT.TXT' '# at the start' 'net up' 'restart' 'net ssh on' 'echo the board is up' '^D' > boot1.txt; tail -4 boot1.txt
           MACHINE=virt DISKRW=b.img SSHKEY=/tmp/sshkey SSHCMD="write --if-sha256 $(printf '# at the start\nnet up\nrestart\nnet ssh on\necho the board is up\n' | sha256sum | cut -d' ' -f1) --stdin BOOT.TXT" SSHSTDIN=hello.txt ./test.sh 'echo a' 'echo b' net 'cat BOOT.TXT' > boot2.txt; cat boot2.txt
           grep -q "^BOOT.TXT: 3 lines to run, 1 not run" boot2.txt
+          # a keyboard and a screen at the start (docs/boot.md, the last section): the file finds the USB controller,
+          # names what is plugged in and says which adapter is the servo bus; the line that would send to a device is
+          # not run; `servo scan`, the one line typed, then finds the servos behind the adapter
+          cp fat16.img b2.img
+          printf '# a person sits here\npci\nusb\nusb bus 5\nusb ping 5 1\nscreen on\n' > BOOT2.TXT && mcopy -i b2.img BOOT2.TXT ::BOOT.TXT
+          XHCI=1 USBSERVO=1 MACHINE=virt DISK=b2.img ./test.sh 'servo scan' > boot3.txt; cat boot3.txt
+          grep -q "^BOOT.TXT: 4 lines to run, 1 not run" boot3.txt
+          grep -q "^the servo bus is this adapter" boot3.txt
+          grep -q "^8 servos found" boot3.txt
+          if grep -q "^sent: ff ff" boot3.txt; then exit 1; fi
           grep -q "^the board is up" boot2.txt
           grep -q "^link up: virtio-net" boot2.txt
           grep -q "^ssh on port 22" boot2.txt
@@ -691,6 +711,27 @@ jobs:
           grep -q "^8 came" usb-keys.txt
           # a keyboard is not a serial adapter, and is sent nothing
           grep -q "^not a serial adapter: nothing is sent to it" usb-keys.txt
+          # the camera's command (uvc.cho, docs/uvc.md): QEMU has no video class device, so a keyboard is read (its device
+          # descriptor and configuration, hashed) and refused as not a camera, twice, before anything but GET_DESCRIPTOR
+          # (and `stream`, #198, and `picture`, #199: QEMU has no isochronous device either, so the stream and the
+          # picture are the board's alone). Several places (#215): the same one twice, one not there, four, a word between
+          XHCI=1 USBDEV='-device usb-kbd' MACHINE=virt ./test.sh pci usb 'usb cam 5' 'usb cam 5 probe' 'usb cam 9' 'usb cam 5 look' 'usb cam 5 stream' 'usb cam 5 stream 3' 'usb cam 5 stream 0' 'usb cam 5 stream 31' 'usb cam 5 picture' 'usb cam 5 picture 0' 'usb cam 5 picture 31' 'usb cam 5 5 stream' 'usb cam 5 9 picture' 'usb cam 5 5 5 5' 'usb cam 5 probe 5' > usb-cam.txt; cat usb-cam.txt
+          grep -q "^device 0627:0001, high speed" usb-cam.txt
+          grep -q "^descriptors: 18 + 34 bytes, sha256 [0-9a-f]\{64\}$" usb-cam.txt
+          test "$(grep -c "^refused: not a video camera (uvc_desc.video_alternates -[0-9]*); nothing but GET_DESCRIPTOR was sent to it" usb-cam.txt)" = 5
+          grep -q "^no device is kept at that place (9): run usb" usb-cam.txt
+          test "$(grep -c "^no device is kept at that place" usb-cam.txt)" = 2
+          test "$(grep -c "^refused: the same camera twice$" usb-cam.txt)" = 1
+          test "$(grep -c "^usb cam <place> \[<place> \[<place>\]\] \[probe | stream \[seconds\] | picture \[count\]\] (a place as usb prints it, 1.1.3; seconds 1 to 30, count 1 to 30)$" usb-cam.txt)" = 7
+          ! grep -q "^stream: " usb-cam.txt
+          ! grep -q "^picture begins" usb-cam.txt
+          # the Forge modules the camera's command uses, and the three #199 will (cancho-forge PR 172), with their tests
+          for t in uvc_budget uvc_ctl uvc_probe; do /tmp/cancho-out/cancho test tests/${t}_test.cho src/$t.cho --std; done
+          /tmp/cancho-out/cancho test tests/uvc_desc_test.cho src/uvc_desc.cho src/usb_desc.cho --std
+          /tmp/cancho-out/cancho test tests/uvc_frame_test.cho src/uvc_frame.cho --std
+          for t in uvc_pay uvc_check; do /tmp/cancho-out/cancho test tests/${t}_test.cho src/$t.cho src/uvc_frame.cho --std; done
+          # the isochronous pieces (docs/usb-isoch.md H1 to H6, cancho-forge PR 173) the stream is built from
+          /tmp/cancho-out/cancho test tests/xhci_iso_test.cho src/xhci_iso.cho --std
           # a serial adapter (QEMU's, whose maker's protocol puts two bytes of its own before what came): the one ping
           # goes out on its bulk endpoint and what tests/usb/peer.py answers as a servo would comes back on the other.
           # It is not of the CDC class, so it refuses the line's speed: a stall, said, and the next request is heard
@@ -703,18 +744,33 @@ jobs:
           grep -q "^the device has no interrupt endpoint that comes in" usb-ping.txt
           # the arms' bus over USB (#95, docs/usb.md): a person names the adapter, and the four commands that read an arm
           # go down it with cancho-robot's codec, calibration and kinematics, unchanged. The far end answers as servos 1 to
-          # 6 do, each at 2000 + 10 * id ticks. Before a bus is named, and after `usb bus off`, the board has none
+          # 6 and 9 and 10 do, each at 2000 + 10 * id ticks. Before a bus is named, and after `usb bus off`, the board has none
           XHCI=1 USBSERVO=1 MACHINE=virt ./test.sh 'servo scan' pci usb 'usb bus 6' 'usb bus 5' 'servo scan' 'servo pos' 'arm pose' 'usb bus off' 'servo pos' > usb-bus.txt; cat usb-bus.txt
           test "$(grep -c "^this board has no second serial port" usb-bus.txt)" = 2
           grep -q "^no device is kept at that place" usb-bus.txt
           grep -q "^the servo bus is this adapter" usb-bus.txt
-          grep -q "^6 servos found" usb-bus.txt
+          # the far end is an arm's six and two wheels at 9 and 10, as the real robot's second adapter is
+          grep -q "^8 servos found" usb-bus.txt
           grep -q "^servo 7: no answer" usb-bus.txt
+          grep -q "^servo 6: present$" usb-bus.txt
+          grep -q "^servo 9: present, a wheel" usb-bus.txt
+          grep -q "^servo 10: position 2100" usb-bus.txt
+          # a servo past the arm's six that does not answer is a line of the scan and no line of the positions
+          test "$(grep -c "^servo 11: " usb-bus.txt)" = 1
+          if grep -q "^servo 7: position" usb-bus.txt; then exit 1; fi
           grep -q "^servo 1: position 2010" usb-bus.txt
           grep -q "^servo 6: position 2060" usb-bus.txt
-          grep -q "^joint 1: -14241 mdeg" usb-bus.txt
+          # each joint's range is the servo's own (registers 9 to 12), not a table of the kernel's
+          grep -q "^joint 1: -14241 mdeg, its range 884 to 3460" usb-bus.txt
+          grep -q "^joint 5: 219 mdeg, its range 0 to 4095" usb-bus.txt
           grep -q "^gripper at x 255409 y 54927 z 391940 um" usb-bus.txt
           grep -q "^no USB adapter is the servo bus" usb-bus.txt
+          # a servo whose range is backwards: the joints before it are said, that one is refused, and no pose and no
+          # verdict is computed
+          XHCI=1 USBSERVO=bad MACHINE=virt ./test.sh pci usb 'usb bus 5' 'arm pose' 'arm check 0 0 0 0 0' > usb-range.txt; cat usb-range.txt
+          grep -q "^joint 2: -5802 mdeg" usb-range.txt
+          test "$(grep -c "^joint 3: the range the servo holds is not usable" usb-range.txt)" = 2
+          if grep -q "^joint 4\|^gripper at\|^approved\|^refused" usb-range.txt; then exit 1; fi
           # a keyboard is not a bus
           XHCI=1 USBDEV='-device usb-kbd' MACHINE=virt ./test.sh pci usb 'usb bus 5' 'servo scan' > usb-nobus.txt; cat usb-nobus.txt
           grep -q "^not a serial adapter: nothing is sent to it" usb-nobus.txt
@@ -798,14 +854,14 @@ jobs:
           ! grep -q "rw-  programs" blk3.txt
           grep -q '"memory":{"all":268435456,' blk3.txt
       - name: the compiler in a block of 256 MB
-        # docs/blocks.md, section 6. `ksys` and what it imports (sixteen of the kernel's files and cancho-ssh's eight), checked
+        # docs/blocks.md, section 6. `ksys` and what it imports (the kernel's files it needs and cancho-ssh's eight), checked
         # with the library: more than 64 MB of the compiler's state, so the default block answers programs.memory, and in one of
         # 256 MB the board's `authority` is the same bytes as this machine's. Typed over SSH: the line is longer than the console's.
         run: |
           rm -rf big && mkdir big
-          cp src/base.cho src/clock.cho src/disk.cho src/fat.cho src/files.cho src/inet.cho src/keys.cho src/ksys.cho src/ledger.cho src/network.cho src/own.cho src/record.cho src/sdcard.cho src/sshd.cho src/table.cho src/kbd_drive.cho src/timer.cho src/cyw43_link.cho src/sdhost.cho src/sdio.cho src/cyw43_frame.cho /tmp/cancho-ssh/src/*.cho big/
+          cp src/base.cho src/clock.cho src/disk.cho src/fat.cho src/files.cho src/inet.cho src/keys.cho src/ksys.cho src/knet.cho src/ledger.cho src/network.cho src/pi_screen.cho src/hello.cho src/term.cho src/paint.cho src/own.cho src/record.cho src/sdcard.cho src/sshd.cho src/table.cho src/timer.cho src/cyw43_link.cho src/sdhost.cho src/sdio.cho src/cyw43_frame.cho src/armline.cho src/safety.cho src/kinematics.cho src/so101.cho /tmp/cancho-ssh/src/*.cho src/kbd_drive.cho big/
           printf 'edition 14;\n\nimport ksys;\n\nfn main(world: World) -> [] int {\n    release(world);\n    return 0;\n}\n' > big/main.cho
-          F="main.cho base.cho clock.cho disk.cho fat.cho files.cho inet.cho keys.cho ksys.cho ledger.cho network.cho own.cho record.cho sdcard.cho sshd.cho table.cho kbd_drive.cho timer.cho cyw43_link.cho sdhost.cho sdio.cho cyw43_frame.cho auth.cho channel.cho cipher.cho kex.cho server.cho sha256.cho slot.cho wire.cho"
+          F="main.cho base.cho clock.cho disk.cho fat.cho files.cho inet.cho keys.cho ksys.cho knet.cho ledger.cho network.cho pi_screen.cho hello.cho term.cho paint.cho own.cho record.cho sdcard.cho sshd.cho table.cho timer.cho cyw43_link.cho sdhost.cho sdio.cho cyw43_frame.cho armline.cho safety.cho kinematics.cho so101.cho auth.cho channel.cho cipher.cho kex.cho server.cho sha256.cho slot.cho wire.cho kbd_drive.cho"
           (cd big && /tmp/cancho-out/cancho authority --std $F) > big-want.txt 2>&1
           mkfs.fat -F 32 -s 1 -C big.img 65536 > /dev/null
           mcopy -i big.img big/* ::
@@ -827,9 +883,9 @@ jobs:
           mkfs.fat -F 32 -s 1 -C tree.img 131072 > /dev/null
           (cd tree && mcopy -s -i ../tree.img * ::)
           printf 'one two\nthree\n' > few.txt && mcopy -i tree.img few.txt ::FEW.TXT
-          # (twenty-five minutes at most: it takes nine here; what the console and the session said is shown if it does not end)
+          # (forty-five minutes at most: it took 14 to 25 here on 2026-12-06, and the cap of 25 cut a run; what the console and the session said is shown if it does not end)
           MACHINE=virt DISKRW=tree.img SSHKEY=/tmp/sshkey SETTLE=60 SSHIN="echo go\\ntell a @FEW.TXT b\\ntell @NOPE.TXT\\ntell @FEW.TXT @FEW.TXT\\ntell @HOSTKEY.BIN\\n--memory 1G build @BUILD.ARG --progress\\necho end\\nexit\\n" ./test.sh 'net up' 'net ssh on' > tree-raw.txt &
-          run=$!; n=0; while kill -0 $run 2> /dev/null && [ $n -lt 300 ]; do sleep 5; n=$((n + 1)); done
+          run=$!; n=0; while kill -0 $run 2> /dev/null && [ $n -lt 540 ]; do sleep 5; n=$((n + 1)); done
           if kill -0 $run 2> /dev/null; then
             echo 'the build did not end; the console is asked what runs, and the session is closed so that what it said is seen:'
             printf 'programs\r' > build/uart.in || true; sleep 5
@@ -933,6 +989,14 @@ jobs:
           if command -v tcpdump > /dev/null; then
             test "$(tcpdump -nr build/serve.pcap 'src host 10.0.0.2 and src port 7000 and tcp[tcpflags] & tcp-rst != 0' 2> /dev/null | awk '{print $5}' | sort -u | wc -l)" -ge 20
           fi
+      - name: a program file that listens
+        # docs/db.md, section 6, slices 1 and 2. tests/loaded/listen.cho built `--program`, with the row the compiler gives
+        # it (`net_in "7000"` beside `poll` and `conn_*`): `approve` refuses that row less its port and says why, shows the
+        # row, takes the yes; over SSH twenty connections of this machine's stack at once are each given back their 1 KiB,
+        # and `end` closes all twenty. On 7001 the program's own bound stops it (a trap); with no row the kernel answers -13
+        # at `listener`. AGAIN, the echo in cancho-db's engine's shape (operations 35 and 36, 3b item 5): made not to wait,
+        # it answers its first client alone, then twenty, and names all 21 peers. tests/listen.py judges with this machine's TCP.
+        run: CANCHO=/tmp/cancho-out/cancho ./listen.sh /tmp/sshkey
       - name: the date
         # docs/clock.md. A machine on the network is asked what time it is (SNTP; tests/sntp.py here, saying a fixed
         # moment): the kernel then says the date, dates the files it writes, and its record has a line for it. mtools
@@ -1059,6 +1123,14 @@ jobs:
           cp fat32.img s-fat32.img
           python3 tests/sessions.py /tmp/sshkey /tmp/readerkey s-fat32.img
           fsck.fat -n s-fat32.img
+      - name: the hybrid key exchange, with a client whose ML-KEM is not cancho's
+        # docs/ssh.md, "The hybrid key exchange": asyncssh (OpenSSL's ML-KEM) offers only mlkem768x25519-sha256, logs in,
+        # and asks for new keys inside a session; then only curve25519-sha256, and gets the same bytes. In an
+        # environment of its own, since the runner's python3-cryptography has no ML-KEM and the other tests use that one.
+        run: |
+          python3 -m venv /tmp/hybrid-venv
+          /tmp/hybrid-venv/bin/pip install -q asyncssh cryptography
+          /tmp/hybrid-venv/bin/python tests/hybrid.py /tmp/sshkey
       - name: an agent's key, and what it is granted
         # docs/permissions.md, slice 5, with OpenSSH's client and a key made here. KEYS.TXT gives it DOCS to read and
         # WORK/OUT to write. What it is granted works; twelve other things the tools could do are refused, and so is
@@ -1143,12 +1215,14 @@ jobs:
         # with no row writes nothing and connects nowhere; and a file of 3,000 calls with the arguments likeliest to be
         # believed by mistake, lent reading, reaches its end with the kernel still answering, the disk's files as they
         # were and fsck.fat finding nothing; what it was refused is in the record, sixteen lines at most (docs/refused.md).
-        # Thirty-six checks.
+        # And random bytes (docs/random-call.md): operation 37 answers two draws that differ and 256 bytes, the compiler
+        # refuses 257 before it asks, and `/dev/urandom` is refused to a program whose row lends no file.
+        # Thirty-nine checks.
         run: |
           rm -f user.img; mkfs.fat -F 16 -C user.img 16384 > /dev/null
           CANCHO=/tmp/cancho-out/cancho TOOLS=/tmp/cancho-tools ./loaded.sh user.img > loaded.txt 2>&1 || { cat loaded.txt; cat build/loaded/console.txt build/loaded/calls.txt | cut -c1-300; exit 1; }
           cat loaded.txt
-          test "$(grep -c '^ok' loaded.txt)" = 36
+          test "$(grep -c '^ok' loaded.txt)" = 39
       - name: "approve the manifest, not the code: a program file is lent what its row says, once a person said yes"
         # docs/manifest.md (#107). cancho-tools' write, peek and hash as program files with the rows `cancho authority` gives
         # them, and files no compiler made. Before the yes a file with a row does not run and is told what to type;
@@ -1250,12 +1324,14 @@ jobs:
         # file with header lines given as input, read by Python's ssl (tests/tls/echo.py); the secret among them is searched
         # for in everything the board said, the record, the frames and the whole card. Then an agent's model over TLS
         # (docs/agent.md, section 12): tests/tls/claude.py speaks Anthropic's Messages; a question answered after a read_file,
-        # the requests read back, each refusal with its rule, and the key searched for the same way. Forty-three checks.
+        # the requests read back, each refusal with its rule, and the key searched for the same way. Then the hybrid group
+        # (docs/tls.md, "The hybrid group"): tests/tls/hybrid.go, Go's crypto/tls with X25519MLKEM768 and no other group,
+        # gives its page, and the frames hold the board's 1,216-byte share and the server's 1,120. Forty-five checks.
         run: |
           rm -f tls.img; mkfs.fat -F 16 -C tls.img 16384 > /dev/null
           ./tls.sh tls.img /tmp/sshkey /tmp/agentkey 8820 > tls.txt 2>&1 || { cat tls.txt; cut -c1-300 build/tls/out/*.out; exit 1; }
           cat tls.txt
-          test "$(grep -c '^ok' tls.txt)" = 43
+          test "$(grep -c '^ok' tls.txt)" = 45
           fsck.fat -n tls.img
           rm -rf tout; mkdir -p tout
           mcopy -i tls.img ::LOG.TXT tout/LOG.TXT
@@ -1289,6 +1365,112 @@ jobs:
           cat demo1.txt | cut -c1-220
           test "$(grep -c '^ok' demo1.txt)" = 10
           fsck.fat -n demo1.img
+      - name: "demonstration 2: approve the manifest, not the code"
+        # docs/demo-approve.md (#120): an agent's key puts a tool and its row in PROGRAMS; it does not run until an owner's
+        # key has said yes to one line; a second tool whose row adds a connection does not run, `approve` shows the one
+        # thing added, no yes is given, `undo` puts both files back and the approved tool runs again. Judged by the
+        # sessions, the card read by mcopy, the record, the frames QEMU kept and fsck. Nineteen checks.
+        run: |
+          rm -f demo2.img; mkfs.fat -F 16 -C demo2.img 16384 > /dev/null
+          CANCHO=/tmp/cancho-out/cancho TOOLS=/tmp/cancho-tools ./demo2.sh demo2.img /tmp/sshkey /tmp/agentkey > demo2.txt 2>&1 || { cat demo2.txt | cut -c1-400; exit 1; }
+          cat demo2.txt | cut -c1-220
+          test "$(grep -c '^ok' demo2.txt)" = 19
+          fsck.fat -n demo2.img
+      - name: "demonstration 2 with no person: one agent brings a tool, another says yes"
+        # docs/lending.md, section 12. builder brings a tool and may not say yes to it; checker, lent the yes and reading
+        # under WORK, says yes and the tool runs; to a second tool that asks for a connection checker's yes is refused,
+        # and so is the yes of a key that holds the connection but may write PROGRAMS. Judged as demonstration 2 is.
+        run: |
+          ssh-keygen -q -t ed25519 -N "" -C "builder" -f /tmp/d2builder
+          ssh-keygen -q -t ed25519 -N "" -C "checker" -f /tmp/d2checker
+          ssh-keygen -q -t ed25519 -N "" -C "wide" -f /tmp/d2wide
+          mkfs.fat -F 16 -C d2a.img 16384 > /dev/null
+          CANCHO=/tmp/cancho-out/cancho TOOLS=/tmp/cancho-tools ./demo2-agents.sh d2a.img /tmp/sshkey /tmp/d2builder /tmp/d2checker /tmp/d2wide > demo2a.txt 2>&1 || { cat demo2a.txt | cut -c1-220; exit 1; }
+          grep -v "ssh-ed25519" demo2a.txt | cut -c1-220
+          test "$(grep -c '^ok' demo2a.txt)" = 15
+      - name: "a key is lent one thing to do: create, replace, list"
+        # docs/lending.md, sections 3 and 11. Two agents' keys made here: one may make files under WORK/OUT and is
+        # refused when it writes over, edits or renames the one it made; the other may write over one file and list
+        # one directory, and is refused a new file, another file and the bytes of what it may only list. The owner's
+        # key then reads the disk and the record. Then Linux's tools judge the volume.
+        run: |
+          ssh-keygen -q -t ed25519 -N "" -C "adder" -f /tmp/adderkey
+          ssh-keygen -q -t ed25519 -N "" -C "editor" -f /tmp/editorkey
+          for img in fat32 fat16; do
+            cp $img.img e-$img.img
+            ./effects.sh e-$img.img /tmp/sshkey /tmp/adderkey /tmp/editorkey > effects-$img.txt 2>&1 || { cat effects-$img.txt; exit 1; }
+            grep -v "ssh-ed25519" effects-$img.txt | cut -c1-200
+            grep -q "^effects: ok$" effects-$img.txt
+            fsck.fat -n e-$img.img
+          done
+      - name: "arm step: a servo is written to only what the safety core approved"
+        # docs/demo-arm.md, step 1, against the simulated servos, which take writes since 0.0.107. Every byte the board
+        # put on the bus is kept and read by tests/buswrites.py, which shares no code with the kernel: a refused step is
+        # no packet that writes; a made one writes goals and torque to servos 1 to 5 and no other, and the arm is there;
+        # a far one stops when the request is 300 ms old and the same line again goes on, to the end.
+        run: |
+          BUSLOG=step-refused.log SERVOS=1 SETTLE=20 ./test.sh 'arm pose' 'arm check 5 14 33 -41 44' 'arm step 500 0 0 0 0' 'arm step 60 14 33 -41 44' 'servo pos' | tr -d '\r' > step-refused.txt; cat step-refused.txt
+          grep -q "^refused: limit.joint (joint 1)$" step-refused.txt
+          grep -q "^refused: collision.tower$" step-refused.txt
+          test "$(grep -c '^cycles in which goals were written: 0$' step-refused.txt)" = 2
+          grep -q "^servo 1: position 2148$" step-refused.txt
+          python3 tests/buswrites.py step-refused.log | tee step-refused.judged
+          grep -q "^[1-9][0-9]* packets, 0 that write, 0 bytes that are no packet$" step-refused.judged
+          BUSLOG=step-made.log SERVOS=1 SETTLE=60 ./test.sh 'arm step 5 14 33 -41 44' 'servo pos' 'arm step -30 14 33 -41 44' 'arm step -30 14 33 -41 44' 'arm step -30 14 33 -41 44' 'arm step -30 14 33 -41 44' 'arm step -30 14 33 -41 44' 'servo pos' 'arm hold' 'servo pos' 'arm rest' 'echo and the kernel went on' | tr -d '\r' > step-made.txt; cat step-made.txt
+          # the far line is typed five times: it stops at least once (it is more than 300 ms of motion), where it stops is
+          # the emulator's clock's to say, and it ends there
+          test "$(grep -c '^there$' step-made.txt)" -ge 2
+          grep -q "^stopped part of the way: the request was 300 ms old" step-made.txt
+          grep -q "^servo 1: position 2228$" step-made.txt
+          test "$(grep '^servo 1: position ' step-made.txt | tail -2 | sort -u)" = "servo 1: position 1830"
+          test "$(grep -c '^servo 6: position 2648$' step-made.txt)" = 3
+          grep -q "^torque off on servos 1 to 5$" step-made.txt
+          grep -q "^and the kernel went on$" step-made.txt
+          python3 tests/buswrites.py step-made.log > step-made.judged; tail -1 step-made.judged
+          # only WRITE, only servos 1 to 5, only the goal (42), torque (40: on, and off five times by `arm rest`), and before
+          # torque the servo's own acceleration (41, 20) and torque limit (48, 300); `arm hold` moves nothing
+          test "$(awk '$1 != "write" && NF == 4' step-made.judged | wc -l)" = 0
+          test "$(awk '$1 == "write" && ($2 < 1 || $2 > 5 || ($3 != 40 && $3 != 41 && $3 != 42 && $3 != 48))' step-made.judged | wc -l)" = 0
+          test "$(awk '$1 == "write" && $3 == 40 && $4 == 0' step-made.judged | wc -l)" = 5
+          test "$(awk '$1 == "write" && $3 == 40 && $4 != 0 && $4 != 1' step-made.judged | wc -l)" = 0
+          test "$(awk '$1 == "write" && (($3 == 41 && $4 != 20) || ($3 == 48 && $4 != 300))' step-made.judged | wc -l)" = 0
+          test "$(awk '$1 == "write" && $3 == 41' step-made.judged | wc -l)" = "$(awk '$1 == "write" && $3 == 40 && $4 == 1' step-made.judged | wc -l)"
+          test "$(awk '$1 == "write" && $3 == 40' step-made.judged | wc -l)" -ge 15
+          grep -q ", 0 bytes that are no packet$" step-made.judged
+      - name: "a model moves the arm: through the name the kernel answers, judged by the safety core"
+        # docs/demo-arm.md, section 11. The simulated servos are behind QEMU's USB serial adapter (test.sh USBSERVO=sim),
+        # so that the virt machine keeps its network card for tests/model.py, which follows a plan: the pose, a move, one
+        # into the tower, a far one, the pose. `agent --arm` typed at the console is lent the arm; the same line without
+        # it is not, and the model is told there is no such tool. What was written is judged by tests/buswrites.py, and
+        # the record, with a line for each request, by tests/checklog.py.
+        run: |
+          rm -f armmodel.img; mkfs.fat -F 16 -C armmodel.img 16384 > /dev/null
+          ./armmodel.sh armmodel.img 8850 | tr -d '\r' > armmodel.txt; cat armmodel.txt | cut -c1-240
+          python3 - armmodel.txt <<'PY'
+          import json, sys
+          lists = [json.loads(l) for l in open(sys.argv[1]) if l.startswith('["')]
+          lent, not_lent = lists
+          assert lent[0].startswith("pose ") and len(lent[0].split()) == 6, lent[0]
+          assert lent[1].startswith("there;"), lent[1]
+          assert lent[2] == "refused: collision.tower; cycles in which goals were written: 0", lent[2]
+          assert lent[3].startswith("there;") and "(asked " in lent[3], lent[3]
+          assert lent[4].startswith("pose ") and lent[4] != lent[0], lent[4]
+          assert not_lent == ["error: there is no such tool"] * 5, not_lent
+          print("the model's five answers: ok")
+          PY
+          grep -q "^arm, for a model: move 60 14 33 -41 44: refused: collision.tower;" armmodel.txt
+          test "$(grep -c '^arm, for a model: ' armmodel.txt)" -ge 6
+          python3 tests/buswrites.py build/armmodel/bus.log | tee armmodel.judged | tail -1
+          test "$(awk '$1 != "write" && NF == 4' armmodel.judged | wc -l)" = 0
+          test "$(awk '$1 == "write" && ($2 < 1 || $2 > 5 || ($3 != 40 && $3 != 41 && $3 != 42 && $3 != 48))' armmodel.judged | wc -l)" = 0
+          test "$(awk '$1 == "write" && (($3 == 41 && $4 != 20) || ($3 == 48 && $4 != 300))' armmodel.judged | wc -l)" = 0
+          grep -q ", 0 bytes that are no packet$" armmodel.judged
+          rm -rf aout; mkdir -p aout
+          mcopy -i armmodel.img ::LOG.TXT aout/LOG.TXT
+          grep -q " arm-move 60,14,33,-41,44 refused:collision.tower " aout/LOG.TXT
+          test "$(grep -c ' arm-move -30,14,33,-41,44 there ' aout/LOG.TXT)" = 1
+          test "$(grep -c ' arm-pose ' aout/LOG.TXT)" = 2
+          python3 tests/checklog.py aout/LOG.TXT aout > alog.txt || { cat alog.txt; exit 1; }
       - name: "a model's write: made where it was lent, and nobody asked"
         # docs/agent-write.md, docs/independent.md: tests/model.py follows a plan of calls. Under an agent's key granted
         # the directory the write is made at once, is a line of the record, leaves a version and is undone; a file the

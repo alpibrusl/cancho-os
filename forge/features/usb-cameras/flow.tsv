@@ -1,0 +1,4 @@
+design	-
+cut	design
+specify	design,cut
+vet	design,specify

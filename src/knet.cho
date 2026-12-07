@@ -1,0 +1,68 @@
+edition 14;
+
+module knet;
+
+import inet;
+import table;
+
+// knet.cho -- what a program asks of a connection or a listener that is neither data nor waiting (docs/db.md, 3b item 5;
+// cancho's docs/bare-system.md 11j): operation 36, a handle made not to wait, and operation 35, the other end of a
+// connection. Apart from `ksys` (which is at the rule's 2,000 lines); `ksys` asks `marked` where it would wait.
+//
+// A handle's six words (table.cho): for a connection (kind 7) and a listener (kind 9) the sixth is free, and is 1 here
+// once the program has asked that the handle not wait. `table.fresh` sets it to 0 for every new handle.
+
+// `conn_nonblocking`, `listener_nonblocking`: 0, or -9 if `handle` is neither a connection nor a listener of the program.
+// From now on `take`, `receive` and `send` answer -11 for it where they would make the program wait.
+pub fn nonblocking[&hd](h: &!hd [int], handle: int) -> [] int {
+    var p = table.held(h, handle, 7);
+    if p < 0 {
+        p = table.held(h, handle, 9);
+    }
+    if p < 0 {
+        return 0 - 9;
+    }
+    h[p + 5] = 1;
+    return 0;
+}
+
+// Was `handle` made not to wait?
+pub fn marked[&hd](h: &!hd [int], handle: int) -> [] bool {
+    var p = table.held(h, handle, 7);
+    if p < 0 {
+        p = table.held(h, handle, 9);
+    }
+    return p >= 0 && h[p + 5] == 1;
+}
+
+// `conn_peer`: the other end of connection `handle`, written into `into` as cancho's runtime writes it, 19 bytes: 4 (an
+// IPv4 address), sixteen address bytes (the address in the first four, the rest 0), the port big-endian. 0; or minus why:
+// 9 not a connection, 22 less than 19 bytes of room, 107 a connection that is no longer there.
+pub fn peer[&hd, &t, &b](h: &!hd [int], tcp: &!t [int], handle: int, into: &!b [byte]) -> [] int {
+    let p = table.held(h, handle, 7);
+    if p < 0 {
+        return 0 - 9;
+    }
+    if len(into) < 19 {
+        return 0 - 22;
+    }
+    let c = h[p + 1];
+    if inet.tcp_state(tcp, c) == 0 {
+        return 0 - 107;
+    }
+    let a = inet.tcp_peer(tcp, c);
+    let port = inet.tcp_peer_port(tcp, c);
+    into[0] = byte_of(4);
+    var i = 1;
+    while i < 17 {
+        into[i] = byte_of(0);
+        i = i + 1;
+    }
+    into[1] = byte_of(a >> 24 & 255);
+    into[2] = byte_of(a >> 16 & 255);
+    into[3] = byte_of(a >> 8 & 255);
+    into[4] = byte_of(a & 255);
+    into[17] = byte_of(port >> 8 & 255);
+    into[18] = byte_of(port & 255);
+    return 0;
+}

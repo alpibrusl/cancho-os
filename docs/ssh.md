@@ -69,9 +69,42 @@ ChaCha20's. The same code built for Linux on AArch64 and run under `qemu-aarch64
 2,661,208 → **2,217,112** instructions (−16.7 %, 3.0 a rotation), the same digest. With the image built so, `put` of 2 MB over SSH in QEMU (`virt`) is checked twice and stored, `sum` gives Linux's `sha256sum`, and `fsck.fat -n` finds nothing wrong. Measured in QEMU, as instructions; the time
 on the Pi 4 is not measured.
 
+## The hybrid key exchange
+
+Since cancho-ssh#3 the server's first key exchange is `mlkem768x25519-sha256`: ML-KEM-768 (cancho's `std.mlkem`,
+FIPS 203) and X25519 together, what OpenSSH has had since 9.9 and prefers since 10.0. A session's keys are then safe
+while either holds, so traffic somebody keeps today is not opened by a later quantum computer breaking X25519. The
+client's order chooses: one that has no hybrid gets `curve25519-sha256`, as before. **The login is not
+post-quantum:** the host key and the people's keys are Ed25519.
+
+The kernel's side did not change: `src/sshd.cho` is as it was, and the exchange draws its 32 more bytes from the
+generator SSH already refuses to start without. While an exchange runs cancho-ssh takes a region of about 20 KB.
+The image grows by 16,400 bytes built by cancho's own backend (5,546,944 to 5,563,344) and by 12,576 through LLVM.
+`./authority.sh` says "as recorded".
+
+`tests/hybrid.py` is the judge, in QEMU (`virt`), with asyncssh as the client, whose ML-KEM is OpenSSL's: a client
+offering only the hybrid logs in and `about` answers, and its own log names the exchange; it types sixty lines into
+a shell and asks for new keys after 512 bytes, and what comes back is what a session that never asks gets, the
+second exchange the hybrid again; a client offering only `curve25519-sha256` gets the same bytes. Measured in
+QEMU, on both builds: a login takes the client 0.06 to 0.09 s by the hybrid and 0.02 to 0.04 s by the other, on an
+emulated processor; `./keys.sh` and `tests/sessions.py`, whose client is OpenSSH, pass as before.
+
+**On the real Pi 4** (2026-12-05, one board, one session, 0.0.106): OpenSSH 10.0p2 on a Mac,
+`ssh -v -o KexAlgorithms=mlkem768x25519-sha256`, reached the board through a second machine (`ProxyCommand`), and its
+`-v` output said `kex: algorithm: mlkem768x25519-sha256`, the host key matched the one the console printed, the key
+logged in and `about` answered. With no `-o`, OpenSSH 10 chose the same exchange by itself.
+
+**Not seen:** OpenSSH's own hybrid against the kernel in CI (the runner has OpenSSH 9.6, which has none; cancho-ssh's
+own gate tries OpenSSH 10 against the same code on Linux). The second exchange of a session (a rekey) on the board,
+and more than one session there. Whether a login on the board is slower by an amount a person notices is not
+measured: ML-KEM's part is one encapsulation.
+
 ## What it does not do
 
 - **No passwords, no forwarding, no file transfer:** cancho-ssh has none.
+- **The board does not log in anywhere.** cancho-ssh has a client now; [`ssh-client.md`](ssh-client.md) is the design
+  of a program that uses it, and nothing of it is built.
+- **No post-quantum signatures.** Only the key exchange is hybrid (above).
 - **No names.** Any user name is taken; the key decides.
 - **The host key is kept, and a keys file is read, where there is a disk** (permissions.md, slice 2):
   that is QEMU's `virt` so far. On a real Pi, with no disk yet, both are as this file says above.

@@ -6,7 +6,9 @@ import base;
 import disk;
 import approved;
 import fat;
+import files;
 import keys;
+import knet;
 import ksys;
 import table;
 import user;
@@ -34,6 +36,48 @@ fn names(op: int) -> [] bool {
     return op == 6 || op == 7 || op == 8 || op == 16 || op == 20 || op == 21 || op == 24;
 }
 
+// Operation 37, `random_bytes` (docs/random-call.md): `into`, 1 to 256 bytes, filled from the board's generator as a handle
+// of `/dev/urandom` fills it (ksys.cho): four words of the pool, each used once, and SHA-256 of them and a count. 0; -22
+// for more than 256 (the compiler refuses that before it asks); -19 with no generator; -11 when the pool is used up
+// (it is filled while the shell waits for a key). Nothing is written to `into` unless it answers 0.
+fn random[&s, &t](k: &!s [int], into: &!t [byte]) -> [] int {
+    if len(into) > 256 {
+        return 0 - 22;
+    }
+    if len(into) == 0 {
+        return 0;
+    }
+    if k[34] == 0 {
+        return 0 - 19;
+    }
+    if k[37] < 4 {
+        return 0 - 11;
+    }
+    region r {
+        // a handle's six words, as `random_open` lays them out, kept nowhere but here
+        let seed = alloc_slice[r](6, 0);
+        var i = 0;
+        while i < 4 {
+            k[37] = k[37] - 1;
+            let w = k[4136 + k[37]];
+            k[4136 + k[37]] = 0;
+            if i < 2 {
+                seed[1 + i] = w;
+            } else {
+                seed[2 + i] = w;
+            }
+            i = i + 1;
+        }
+        ksys.random_read(seed, 0, into);
+        i = 0;
+        while i < 6 {
+            seed[i] = 0;
+            i = i + 1;
+        }
+    }
+    return 0;
+}
+
 fn memory(at: int) -> [] int {
     return user.placed(at);
 }
@@ -49,7 +93,7 @@ pub fn shared[&s](k: &!s [int]) -> [] int {
     return k[14] + 0x820000 + 0x7f0000;
 }
 
-// The file `name` of the top directory: its first cluster and its length into `o[3]` and `o[4]`. True if it is there.
+// The program file `name`, in `PROGRAMS` or the top directory (`files.program_dir`): its first cluster and its length into `o[3]` and `o[4]`. True if it is there.
 fn found[&mv, &md, &s, &i, &o, &r](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], info: &!i [int], o: &!o [int], name: &r [byte]) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] bool {
     var yes = false;
     region r {
@@ -57,7 +101,8 @@ fn found[&mv, &md, &s, &i, &o, &r](vio: &!mv Mmio("0xa000000..0xa004000,0x3f3000
         let tab = alloc_slice[r](512, byte_of(0));
         let short = alloc_slice[r](12, byte_of(0));
         let out = alloc_slice[r](3, 0);
-        if disk.volume(vio, dma, k, sec, info) == 0 && disk.look(vio, dma, k, sec, tab, info, short, out, o, 0, name, 0, len(name)) == 0 {
+        let dir = files.program_dir(vio, dma, k, name);
+        if dir >= 0 && disk.volume(vio, dma, k, sec, info) == 0 && disk.look(vio, dma, k, sec, tab, info, short, out, o, dir, name, 0, len(name)) == 0 {
             yes = o[0] != 0 && o[8] == fat.entry_file();
         }
     }
@@ -210,16 +255,16 @@ fn row_may[&hd, &g, &r](h: &!hd [int], row: &g [int], dir: int, name: &r [byte],
         let full = alloc_slice[r](1400, byte_of(0));
         let n = table.pathed(h, dir, name, full);
         if n >= 0 {
-            if want == 0 {
-                yes = keys.covers(row, 1, full[0..n]) || keys.reaches(row, full[0..n]);
-            } else {
-                yes = keys.covers(row, want, full[0..n]);
+            var m = n;
+            if want >= 2 {
+                m = keys.plain_name(full, n);
             }
+            yes = keys.allows(row, want, full[0..m]);
         }
     }
     if !yes {
         // what its row did not let it name is in the record when it leaves (docs/refused.md)
-        table.refuse(h, dir, name, want);
+        table.refuse(h, dir, name, keys.coarse(want));
     }
     return yes;
 }
@@ -254,7 +299,7 @@ fn begun[&mc, &mv, &md, &ps, &s, &l](con: &!mc Mmio("0x9000000..0x9000048,0x3f20
             judged = approved.judge(vio, dma, k, line[0..n], gr, facts);
         }
         if judged < 0 {
-            refused(con, k, "NOT_FOUND", "loaded.no-such-file", "no program file of that name in the top directory");
+            refused(con, k, "NOT_FOUND", "loaded.no-such-file", "no program file of that name in PROGRAMS or the top directory");
         } else if judged == 2 {
             // told before, not after: nothing of it has run
             refused(con, k, "FORBIDDEN", "loaded.not-approved", "this file and its row are not ones a person has approved: `approve` and its name shows what it wants, and takes the yes (an owner's key, or the console)");
@@ -372,9 +417,9 @@ pub fn turn[&mwl, &cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &c
                 var answer = 0 - 38;
                 // which register has a pointer, and which how many bytes: none for most
                 var pr = 0 - 1;
-                if op == 1 || op == 2 || op == 6 || op == 8 || op == 24 {
+                if op == 1 || op == 2 || op == 6 || op == 8 || op == 24 || op == 37 {
                     pr = 0;
-                } else if op == 5 || op == 7 || op == 9 || op == 14 || op == 16 || op == 17 || op == 20 || op == 21 || op == 25 || op == 26 || op == 30 {
+                } else if op == 5 || op == 7 || op == 9 || op == 14 || op == 16 || op == 17 || op == 20 || op == 21 || op == 25 || op == 26 || op == 30 || op == 35 {
                     pr = 1;
                 } else if op == 10 || op == 33 {
                     pr = 2;
@@ -424,7 +469,7 @@ pub fn turn[&mwl, &cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &c
                     answer = ksys.size(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0]);
                 } else if op == 12 || op == 15 {
                     answer = ksys.close(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0]);
-                } else if op == 13 && !row_may(h, row, regs[0], "", 1) {
+                } else if op == 13 && !row_may(h, row, regs[0], "", keys.to_list()) {
                     answer = 0 - 13;
                 } else if op == 13 {
                     answer = ksys.list(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0]);
@@ -442,6 +487,9 @@ pub fn turn[&mwl, &cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &c
                     answer = ksys.unwatch(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], regs[1]);
                 } else if op == 32 {
                     answer = ksys.take(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0]);
+                } else if op == 36 {
+                    // a connection or a listener made not to wait (docs/db.md, 3b item 5)
+                    answer = knet.nonblocking(h, regs[0]);
                 } else if op == 34 {
                     answer = ksys.cut(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], regs[1]);
                 } else if op == 30 {
@@ -451,9 +499,18 @@ pub fn turn[&mwl, &cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &c
                         mmio_write64(progs, memory(at) + from + j * 8, pairs[j]);
                         j = j + 1;
                     }
-                } else if op == 5 || op == 9 || op == 10 || op == 14 || op == 25 {
+                } else if op == 5 || op == 9 || op == 10 || op == 14 || op == 25 || op == 35 || op == 37 {
                     // bytes for the program
-                    if op == 5 {
+                    if op == 37 {
+                        // random bytes (docs/random-call.md): all of them, or none and minus why
+                        answer = random(k, buf[0..n]);
+                    } else if op == 35 {
+                        // the other end of a connection: 19 bytes, all of them or none
+                        answer = knet.peer(h, tcp, regs[0], buf[0..n]);
+                        if answer == 0 {
+                            answer = 19;
+                        }
+                    } else if op == 5 {
                         answer = ksys.argument(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], buf[0..n]);
                     } else if op == 9 {
                         answer = ksys.read(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, regs[0], buf[0..n]);
@@ -467,9 +524,11 @@ pub fn turn[&mwl, &cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &c
                     var got = answer;
                     if op == 14 {
                         got = answer & 65535;
+                    } else if op == 37 && answer == 0 {
+                        got = n;
                     }
                     var j = 0;
-                    while answer != later() && answer > 0 && j < got && j < n {
+                    while answer != later() && got > 0 && answer >= 0 && j < got && j < n {
                         mmio_write8(progs, memory(at) + from + j, int_of(buf[j]));
                         j = j + 1;
                     }
@@ -576,7 +635,7 @@ pub fn turn[&mwl, &cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &c
                 }
                 mmio_write64(progs, at + 8, cause);
                 mmio_write64(progs, at + 16, regs[32]);
-                mmio_write64(progs, at + 24, regs[34] >> 26 & 63);
+                mmio_write64(progs, at + 24, regs[34] & 0xffffffff);
                 mmio_write64(progs, at + 32, regs[35]);
                 state = 3;
             }

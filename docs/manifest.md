@@ -57,6 +57,7 @@ nothing that is the disk's.
 | `fs_write "P"`; or `fs_read "P"` in a row that has `file_write` or `dir_write` and no `fs_write` (a tool that writes through its directory: cancho-tools' `write` is `fs_read ""`, `file_write`, `dir_write`) | reading and writing under `P` |
 | `net_out "host:port"` | a connection to it |
 | `net_in "port"` | answering on it (1024 and up, never the kernel's own) |
+| `poll`, `conn_accept`, `conn_read`, `conn_write` | nothing of their own: how a connection is used, as `file_read` is how a file is. Taken beside a `net_in` or `net_out`; a row with one and neither is refused, and says so (docs/db.md, 3b) |
 | a place, a machine or a port with no bound (`net_out` alone) | nothing: nothing so wide is lent, and `approve` refuses the row |
 | anything else (`ffi`, `exec`, `signals`, a device) | nothing: a row with one is refused by `approve`, since the kernel has nothing of the kind to lend a file |
 

@@ -10,7 +10,8 @@ import clock;
 //     reader ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI...
 //     agent ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI... read:/ write:WORK/OUT a name
 //
-// the role, then the key as `ssh-keygen` writes it. Pure, like `inet` and `fat`: it is given the file's
+// the role, then the key as `ssh-keygen` writes it. A line may say who the key is, in one word before the key
+// (docs/principals.md): `agent builder ssh-ed25519 AAAA... read:WORK`. Pure, like `inet` and `fat`: it is given the file's
 // bytes, never traps on any of them, and reads no disk. A line that is not a key is counted and skipped; so
 // are an empty line and one that begins with `#`.
 
@@ -74,7 +75,152 @@ fn is[&t, &w](text: &t [byte], at: int, end: int, word: &w [byte]) -> [] bool {
     return true;
 }
 
-// The line `text[from..to]`: a role and an ed25519 key. Its role, with the key's 32 bytes in `key`; 0 for a
+// A principal's name is letters, digits and `-` (docs/principals.md).
+fn name_char(c: int) -> [] bool {
+    return c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122 || c == 45;
+}
+
+// How long the name at `text[at..]` is, `at` being where a line's role and its space end: 0 when the key comes at
+// once, as in every line written before names; -1 when what is there is neither a key nor a name of twelve
+// characters at most with one space after it.
+fn name_len[&t](text: &t [byte], at: int, to: int) -> [] int {
+    if is(text, at, to, "ssh-ed25519 ") {
+        return 0;
+    }
+    var e = at;
+    while e < to && e - at <= 12 && name_char(int_of(text[e])) {
+        e = e + 1;
+    }
+    if e == at || e - at > 12 || e >= to || int_of(text[e]) != 32 {
+        return 0 - 1;
+    }
+    return e - at;
+}
+
+// Where the role of the line `text[from..to]` ends, past its space: the name or the key begins there. -1 if the
+// line does not begin with a role.
+fn past_role[&t](text: &t [byte], from: int, to: int) -> [] int {
+    if from < 0 || to > len(text) {
+        return 0 - 1;
+    }
+    var at = from;
+    while at < to && (int_of(text[at]) == 32 || int_of(text[at]) == 9) {
+        at = at + 1;
+    }
+    if is(text, at, to, "owner ") || is(text, at, to, "agent ") {
+        return at + 6;
+    }
+    if is(text, at, to, "reader ") {
+        return at + 7;
+    }
+    return 0 - 1;
+}
+
+// Where the key of a line that `line` took ends: its grants, or its words for people, begin there.
+pub fn past_key[&t](text: &t [byte], from: int, to: int) -> [] int {
+    let at = past_role(text, from, to);
+    if at < 0 {
+        return to;
+    }
+    let nl = name_len(text, at, to);
+    if nl < 0 {
+        return to;
+    }
+    var after = at + 12 + 68;
+    if nl > 0 {
+        after = after + nl + 1;
+    }
+    if after > to {
+        return to;
+    }
+    return after;
+}
+
+// The name the line `text[from..to]` gives its key, into `out`: how long it is. 0 for a line with no name, one
+// that is no key's, and an `out` of less than twelve bytes.
+pub fn name[&t, &o](text: &t [byte], from: int, to: int, out: &!o [byte]) -> [] int {
+    let at = past_role(text, from, to);
+    if at < 0 || len(out) < 12 {
+        return 0;
+    }
+    let nl = name_len(text, at, to);
+    if nl <= 0 {
+        return 0;
+    }
+    var i = 0;
+    while i < nl {
+        out[i] = text[at + i];
+        i = i + 1;
+    }
+    return nl;
+}
+
+// Is the name of the line `text[from..to]` the name of a key's line before it in the file? No two lines have the
+// same name (docs/principals.md): the first has it, and a later one is not a key. Letters are compared without
+// their case, as the directory a name will have is. A line with no name repeats nothing.
+pub fn repeated[&t](text: &t [byte], from: int, to: int) -> [] bool {
+    var again = false;
+    region r {
+        let mine = alloc_slice[r](12, byte_of(0));
+        let theirs = alloc_slice[r](12, byte_of(0));
+        let key = alloc_slice[r](32, byte_of(0));
+        let nl = name(text, from, to, mine);
+        var a = 0;
+        while nl > 0 && !again && a < from && a < len(text) {
+            var b = a;
+            while b < from && int_of(text[b]) != 10 {
+                b = b + 1;
+            }
+            if line(text, a, b, key) > 0 && name(text, a, b, theirs) == nl {
+                var same = true;
+                var i = 0;
+                while i < nl {
+                    same = same && lower(int_of(mine[i])) == lower(int_of(theirs[i]));
+                    i = i + 1;
+                }
+                again = same;
+            }
+            a = b + 1;
+        }
+    }
+    return again;
+}
+
+// The name the file `text[0..n]` gives the key `key` (32 bytes), into `out`: how long it is, 0 if the key has no
+// line or its line no name. The first line that is the key's and is taken says. Never traps.
+pub fn name_for[&t, &k, &o](text: &t [byte], n: int, key: &k [byte], out: &!o [byte]) -> [] int {
+    if n < 0 || n > len(text) || len(key) < 32 {
+        return 0;
+    }
+    var got = 0;
+    var done = false;
+    var from = 0;
+    region r {
+        let found = alloc_slice[r](32, byte_of(0));
+        while from < n && !done {
+            var to = from;
+            while to < n && int_of(text[to]) != 10 {
+                to = to + 1;
+            }
+            if line(text, from, to, found) > 0 && !repeated(text, from, to) {
+                var same = true;
+                var b = 0;
+                while b < 32 {
+                    same = same && int_of(found[b]) == int_of(key[b]);
+                    b = b + 1;
+                }
+                if same {
+                    got = name(text, from, to, out);
+                    done = true;
+                }
+            }
+            from = to + 1;
+        }
+    }
+    return got;
+}
+
+// The line `text[from..to]`: a role, a name if it has one, and an ed25519 key. Its role, with the key's 32 bytes in `key`; 0 for a
 // line with nothing to say (empty, or a comment); -1 for one that is not a key.
 pub fn line[&t, &k](text: &t [byte], from: int, to: int, key: &!k [byte]) -> [] int {
     if from < 0 || to > len(text) || len(key) < 32 {
@@ -102,6 +248,13 @@ pub fn line[&t, &k](text: &t [byte], from: int, to: int, key: &!k [byte]) -> [] 
         return 0;
     } else {
         return -1;
+    }
+    let nl = name_len(text, at, to);
+    if nl < 0 {
+        return -1;
+    }
+    if nl > 0 {
+        at = at + nl + 1;
     }
     if !is(text, at, to, "ssh-ed25519 ") {
         return -1;
@@ -164,7 +317,9 @@ pub fn load[&t, &b, &r, &s](text: &t [byte], n: int, table: &!b [byte], roles: &
         }
         if count < len(roles) && (count + 1) * 32 <= len(table) {
             let role = line(text, from, to, table[count * 32..count * 32 + 32]);
-            if role > 0 {
+            if role > 0 && repeated(text, from, to) {
+                skipped[0] = skipped[0] + 1;
+            } else if role > 0 {
                 roles[count] = role;
                 count = count + 1;
             } else if role < 0 {
@@ -242,6 +397,20 @@ fn grant_word[&t, &g](text: &t [byte], at: int, end: int, gr: &!g [int], e: int)
         // a directory whose files a program changes in place (docs/own-files.md): kept as kind 5
         kind = 5;
         from = at + 4;
+    } else if is(text, at, end, "list:") {
+        // one thing that may be done, and to what (docs/lending.md, section 3): kinds 21 to 24, which `covers` does not
+        // read. Their path is one name, or ends in `*` and is every name that begins so.
+        kind = 21;
+        from = at + 5;
+    } else if is(text, at, end, "create:") {
+        kind = 22;
+        from = at + 7;
+    } else if is(text, at, end, "replace:") {
+        kind = 23;
+        from = at + 8;
+    } else if is(text, at, end, "rename:") {
+        kind = 24;
+        from = at + 7;
     } else if is(text, at, end, "undo:") {
         // what other keys' runs changed under a directory may be put back (docs/runs.md): kind 8, which `covers` does
         // not read, so it lends no reading and no writing
@@ -257,14 +426,22 @@ fn grant_word[&t, &g](text: &t [byte], at: int, end: int, gr: &!g [int], e: int)
     } else if is(text, at, end, "answer:install:") {
         kind = 11;
         from = at + 15;
+    } else if is(text, at, end, "answer:approve:") {
+        // the yes to a program file's row (docs/lending.md, section 5): kind 12, which `covers` does not read
+        kind = 12;
+        from = at + 15;
     } else {
         return false;
     }
     var to = end;
+    if (kind <= 2 || kind >= 8 && kind <= 12) && to - from >= 2 && int_of(text[to - 1]) == 42 && int_of(text[to - 2]) == 47 {
+        // `read:WORK/*` is `read:WORK`: a directory and everything under it
+        to = to - 2;
+    }
     while from < to && int_of(text[from]) == 47 {
         from = from + 1;
     }
-    while to > from && int_of(text[to - 1]) == 47 {
+    while to > from && int_of(text[to - 1]) == 47 && kind < 21 {
         to = to - 1;
     }
     if from == at + 5 && kind == 1 && from == end || from == at + 6 && kind == 2 && from == end {
@@ -281,11 +458,26 @@ fn grant_word[&t, &g](text: &t [byte], at: int, end: int, gr: &!g [int], e: int)
         // never the top of the disk, `OLD`, or a name the kernel keeps
         return false;
     }
+    if kind >= 21 && (to == from || kind != 21 && kept_top(text, from, to) || int_of(text[to - 1]) == 47) {
+        return false;
+    }
     var i = from;
     var start = true;
+    var parts = 1;
     while i < to {
         let c = int_of(text[i]);
         if start && (c == 47 || c == 46) {
+            return false;
+        }
+        if c == 47 {
+            parts = parts + 1;
+        }
+        if c == 42 && parts == 1 && kind != 21 {
+            // every name of the top that begins so could be one the kernel keeps
+            return false;
+        }
+        if c == 42 && (kind < 21 || i != to - 1) {
+            // a `*` is the end of a pattern, and nowhere else
             return false;
         }
         start = c == 47;
@@ -481,19 +673,15 @@ pub fn grants_for[&t, &k, &g](text: &t [byte], n: int, key: &k [byte], gr: &!g [
             if end > from && int_of(text[end - 1]) == 13 {
                 end = end - 1;
             }
-            if line(text, from, end, found) == agent() {
+            if line(text, from, end, found) == agent() && !repeated(text, from, end) {
                 var same = true;
                 var b = 0;
                 while b < 32 {
                     same = same && int_of(found[b]) == int_of(key[b]);
                     b = b + 1;
                 }
-                // past `agent `, `ssh-ed25519 ` and the 68 characters of the key
-                var at = from;
-                while at < end && (int_of(text[at]) == 32 || int_of(text[at]) == 9) {
-                    at = at + 1;
-                }
-                at = at + 6 + 12 + 68;
+                // past `agent `, the name if there is one, `ssh-ed25519 ` and the 68 characters of the key
+                var at = past_key(text, from, end);
                 var going = same;
                 let before = gr[0];
                 var ends = 0 - 2;
@@ -525,6 +713,27 @@ pub fn grants_for[&t, &k, &g](text: &t [byte], n: int, key: &k [byte], gr: &!g [
         }
     }
     return gr[0];
+}
+
+// May a key with the grants `gr` give the line `put <name> <bytes> <sha256>` (docs/demo-approve.md, 5.1)? It may when
+// a `write:` of its line covers the name, and the name is not one the kernel keeps or the board starts from, in the
+// top directory or under `OLD`. It is the `write` tool's reach, with bytes in place of text. Never traps.
+pub fn may_put[&g, &r](gr: &g [int], line: &r [byte], n: int) -> [] bool {
+    if n > len(line) || !is(line, 0, n, "put ") {
+        return false;
+    }
+    var a = 4;
+    while a < n && int_of(line[a]) != 32 {
+        a = a + 1;
+    }
+    var from = 4;
+    while from < a && int_of(line[from]) == 47 {
+        from = from + 1;
+    }
+    if a == from || kept_top(line, from, a) {
+        return false;
+    }
+    return covers(gr, 2, line[from..a]);
 }
 
 // Do the grants `gr` give the right `want` (1 read, 2 write, 5 own) on `path`? One does if it is of that right or more and
@@ -562,6 +771,132 @@ pub fn covers[&g, &p](gr: &g [int], want: int, path: &p [byte]) -> [] bool {
     return false;
 }
 
+// ---- one thing that may be done (docs/lending.md, section 3) -----------------------------------------------------
+// What the kernel asks of a name: 0 to pass through it or ask what it is, 1 to read a file, 2 to write one (made or
+// written over: which is not known yet), 21 to list a directory, 22 to make a file that is not there, 23 to write over
+// one that is, 24 to change a name. `read:`, `write:` and `own:` are short for several of these; `list:`, `create:`,
+// `replace:` and `rename:` each give one.
+
+pub fn to_list() -> [] int {
+    return 21;
+}
+
+pub fn to_create() -> [] int {
+    return 22;
+}
+
+pub fn to_replace() -> [] int {
+    return 23;
+}
+
+pub fn to_rename() -> [] int {
+    return 24;
+}
+
+// What `want` is to a part that knows only reading (1) and writing (2): the record's refusals, a model's reach.
+pub fn coarse(want: int) -> [] int {
+    if want == 21 {
+        return 1;
+    }
+    if want >= 22 {
+        return 2;
+    }
+    return want;
+}
+
+// Is there a grant of `kind` (21 to 24; 0 for any of them) whose pattern is `path`? `above`: is `path` instead a
+// directory above what a pattern names, which may be passed through on the way there?
+fn fine[&g, &p](gr: &g [int], kind: int, path: &p [byte], above: bool) -> [] bool {
+    if len(gr) < 1 {
+        return false;
+    }
+    var from = 0;
+    var to = len(path);
+    while from < to && int_of(path[from]) == 47 {
+        from = from + 1;
+    }
+    while to > from && int_of(path[to - 1]) == 47 {
+        to = to - 1;
+    }
+    let m = to - from;
+    var e = 0;
+    while e < gr[0] && 1 + (e + 1) * 64 <= len(gr) {
+        let base = 1 + e * 64;
+        var n = gr[base + 1];
+        if (gr[base] == kind || kind == 0 && gr[base] >= 21 && gr[base] <= 24) && n >= 1 && n <= 62 {
+            let star = gr[base + 1 + n] == 42;
+            if star {
+                n = n - 1;
+            }
+            var same = !above && (n == m || star && n <= m) || above && n > m && (m == 0 || gr[base + 2 + m] == 47);
+            var i = 0;
+            while same && i < n && i < m {
+                same = lower(gr[base + 2 + i]) == lower(int_of(path[from + i]));
+                i = i + 1;
+            }
+            if same {
+                return true;
+            }
+        }
+        e = e + 1;
+    }
+    return false;
+}
+
+// Do the grants `gr` let `path` be `want`ed (the numbers above)? Never traps.
+pub fn allows[&g, &p](gr: &g [int], want: int, path: &p [byte]) -> [] bool {
+    if want == 0 {
+        return covers(gr, 1, path) || reaches(gr, path) || fine(gr, 0, path, false) || fine(gr, 0, path, true);
+    }
+    if want == 2 {
+        return covers(gr, 2, path) || fine(gr, 22, path, false) || fine(gr, 23, path, false);
+    }
+    if want >= 21 && want <= 24 {
+        return covers(gr, coarse(want), path) || fine(gr, want, path, false);
+    }
+    return covers(gr, want, path);
+}
+
+// A tool writes NAME by a draft `.NAME.<hash>.cancho-tmp` beside it, under a lock `.NAME.cancho-lock`: what may be
+// done to either is what may be done to NAME. `full[0..n]` is a path; if its last part is a draft or a lock it is
+// made NAME's in place, and the new length is answered; otherwise `n`.
+pub fn plain_name[&f](full: &!f [byte], n: int) -> [] int {
+    if n < 0 || n > len(full) {
+        return n;
+    }
+    var ls = 0;
+    var i = 0;
+    while i < n {
+        if int_of(full[i]) == 47 {
+            ls = i + 1;
+        }
+        i = i + 1;
+    }
+    var m = n;
+    if n - ls >= 12 && is(full, n - 12, n, ".cancho-lock") {
+        m = n - 12;
+    } else if n - ls >= 11 && is(full, n - 11, n, ".cancho-tmp") {
+        // `.NAME.<hash>.cancho-tmp`: the hash goes too
+        m = n - 11;
+        while m > ls && int_of(full[m - 1]) != 46 {
+            m = m - 1;
+        }
+        m = m - 1;
+    }
+    if m > ls + 1 && m < n && int_of(full[ls]) == 46 {
+        i = ls;
+        while i + 1 < m {
+            full[i] = full[i + 1];
+            i = i + 1;
+        }
+        m = m - 1;
+    }
+    if m < ls {
+        return n;
+    }
+    return m;
+}
+
 // Do the grants give `undo:` on `path` or on a directory above it (docs/runs.md, section 5)?
 pub fn undoes[&g, &p](gr: &g [int], path: &p [byte]) -> [] bool {
     return lent(gr, 8, path);
@@ -577,6 +912,124 @@ pub fn answers[&g, &p](gr: &g [int], ask: int, path: &p [byte]) -> [] bool {
         return lent(gr, 9, path);
     }
     return ask == 3 && lent(gr, 11, path);
+}
+
+// Do the grants lend the yes to the program file `path` (`answer:approve:`, docs/lending.md, section 5)?
+pub fn approves[&g, &p](gr: &g [int], path: &p [byte]) -> [] bool {
+    return lent(gr, 12, path);
+}
+
+// Is `line` an `approve` a key lent `answer:approve:` may type: the list, what a file wants, or the yes, never
+// `--no`? Which file it may say yes to is asked by `approve` itself, which knows where the file is.
+pub fn may_approve[&g, &r](gr: &g [int], line: &r [byte], n: int) -> [] bool {
+    if n > len(line) || !has_reach(gr, 12) {
+        return false;
+    }
+    if n == 7 && is(line, 0, n, "approve") {
+        return true;
+    }
+    return n > 8 && is(line, 0, n, "approve ") && !is(line, 0, n, "approve --no");
+}
+
+// Which `approve` is `line`, for saying why an agent's key may not type it: 2 `approve --no`, 1 another, 0 none.
+pub fn approve_kind[&r](line: &r [byte], n: int) -> [] int {
+    if n > len(line) {
+        return 0;
+    }
+    if is(line, 0, n, "approve --no") {
+        return 2;
+    }
+    if n == 7 && is(line, 0, n, "approve") || is(line, 0, n, "approve ") {
+        return 1;
+    }
+    return 0;
+}
+
+// Does `mine` hold the grant `e` of `gr` (a program's row), so that a key with `mine` may lend it on? A path is
+// held by a grant of the same right or more on it or a directory above it; a pattern by the same pattern, a wider
+// one, or a short word on the directory it is in; a machine, a port, or anything else only by the same word.
+pub fn holds[&m, &g](mine: &m [int], gr: &g [int], e: int) -> [] bool {
+    if e < 0 || e >= gr[0] || 1 + (e + 1) * 64 > len(gr) {
+        return false;
+    }
+    let base = 1 + e * 64;
+    let kind = gr[base];
+    let n = gr[base + 1];
+    if n < 0 || n > 62 {
+        return false;
+    }
+    var exact = false;
+    var f = 0;
+    while !exact && f < mine[0] && 1 + (f + 1) * 64 <= len(mine) {
+        let at = 1 + f * 64;
+        var same = mine[at] == kind && mine[at + 1] == n;
+        var i = 0;
+        while same && i < n {
+            same = lower(mine[at + 2 + i]) == lower(gr[base + 2 + i]);
+            i = i + 1;
+        }
+        exact = same;
+        f = f + 1;
+    }
+    if exact {
+        return true;
+    }
+    var path = 0;
+    region r {
+        let p = alloc_slice[r](62, byte_of(0));
+        var i = 0;
+        while i < n {
+            p[i] = byte_of(gr[base + 2 + i]);
+            i = i + 1;
+        }
+        if kind == 1 || kind == 2 || kind == 5 {
+            if covers(mine, kind, p[0..n]) {
+                path = 1;
+            }
+        } else if kind >= 8 && kind <= 12 {
+            if lent(mine, kind, p[0..n]) {
+                path = 1;
+            }
+        } else if kind >= 21 && kind <= 24 && n >= 1 {
+            if gr[base + 1 + n] != 42 {
+                if allows(mine, kind, p[0..n]) {
+                    path = 1;
+                }
+            } else {
+                // a pattern: the directory it is in, by a short word, or a wider pattern of the same thing
+                var d = n - 1;
+                while d > 0 && int_of(p[d - 1]) != 47 {
+                    d = d - 1;
+                }
+                if d > 0 && covers(mine, coarse(kind), p[0..d - 1]) || wider(mine, kind, p[0..n - 1]) {
+                    path = 1;
+                }
+            }
+        }
+    }
+    return path == 1;
+}
+
+// Is there a pattern of `kind` in `gr` that ends in `*` and whose bytes before it begin `prefix`?
+fn wider[&g, &p](gr: &g [int], kind: int, prefix: &p [byte]) -> [] bool {
+    var e = 0;
+    while e < gr[0] && 1 + (e + 1) * 64 <= len(gr) {
+        let base = 1 + e * 64;
+        let n = gr[base + 1];
+        if gr[base] == kind && n >= 1 && n <= 62 && gr[base + 1 + n] == 42 && n - 1 <= len(prefix) {
+            var same = true;
+            var i = 0;
+            while same && i < n - 1 {
+                same = lower(gr[base + 2 + i]) == lower(int_of(prefix[i]));
+                i = i + 1;
+            }
+            if same {
+                return true;
+            }
+        }
+        e = e + 1;
+    }
+    return false;
 }
 
 // Do the grants lend any answer at all?
@@ -941,19 +1394,9 @@ pub fn own_lines[&t, &g](text: &t [byte], n: int, gr: &!g [int]) -> [] int {
             if end > from && int_of(text[end - 1]) == 13 {
                 end = end - 1;
             }
-            if line(text, from, end, found) > 0 {
-                // past the role, the key's type and the key: three words
-                var at = from;
-                var w = 0;
-                while w < 3 && at < end {
-                    while at < end && (int_of(text[at]) == 32 || int_of(text[at]) == 9) {
-                        at = at + 1;
-                    }
-                    while at < end && int_of(text[at]) != 32 && int_of(text[at]) != 9 {
-                        at = at + 1;
-                    }
-                    w = w + 1;
-                }
+            if line(text, from, end, found) > 0 && !repeated(text, from, end) {
+                // past the role, the name if there is one, the key's type and the key
+                var at = past_key(text, from, end);
                 var going = true;
                 while going && at < end {
                     while at < end && (int_of(text[at]) == 32 || int_of(text[at]) == 9) {

@@ -25,9 +25,13 @@
 #   XHCI=1 USBSERVO=1 MACHINE=virt ./test.sh pci usb 'usb ping 5 1'
 #                                        a serial adapter on the controller, and behind it something that answers
 #                                        a ping as a servo does (tests/usb/peer.py)
+#   XHCI=1 USBSERVO=bad MACHINE=virt ... the same, and servo 3 holds a range that is backwards
+#   XHCI=1 USBSERVO=sim [BUSLOG=file] MACHINE=virt ...   the simulated servos SERVOS=1 has (build/servos), which take
+#                                        writes, behind the adapter: the virt machine keeps its network card for them
 #   PCAP=file MACHINE=virt ... ./test.sh ...   every frame of the virt machine's card kept in `file` (QEMU's filter-dump)
 #   SERVOS=1 ./test.sh 'servo scan'      with six simulated servos on the board's second serial
 #                                        port (build/servos, from sim/servos.cho: see build.sh)
+#   BUSLOG=file SERVOS=1 ./test.sh ...   the same, and every byte the board sent them is kept in the file
 #   NET=1 ./test.sh 'net up' net         with the network peer on that port instead (build/netpeer, from
 #                                        sim/netpeer.cho); what the peer saw is printed after the UART
 set -u
@@ -41,7 +45,12 @@ SIM=
 if [ -n "${SERVOS:-}" ]; then
     # QEMU reads the port's input from bus.in and writes its output to bus.out
     mkfifo build/bus.in build/bus.out
-    ./build/servos < build/bus.out > build/bus.in &
+    if [ -n "${BUSLOG:-}" ]; then
+        # every byte the board put on the bus, kept for another tool to read (tests/buswrites.py)
+        tee "$BUSLOG" < build/bus.out | ./build/servos > build/bus.in &
+    else
+        ./build/servos < build/bus.out > build/bus.in &
+    fi
     SIM=$!
     BUS="-serial pipe:build/bus"
 elif [ -n "${NET:-}" ]; then
@@ -65,7 +74,8 @@ qemu-system-aarch64 -M $MACHINE -kernel $KERNEL -serial stdio $BUS ${SD:+-drive 
 QEMU=$!
 exec 3> build/uart.in
 PEER=
-if [ -n "${USBSERVO:-}" ]; then python3 tests/usb/peer.py servo build/servo.sock & PEER=$!; fi
+if [ "${USBSERVO:-}" = sim ]; then python3 tests/usb/peer.py sim build/servo.sock ./build/servos ${BUSLOG:-} & PEER=$!
+elif [ -n "${USBSERVO:-}" ]; then python3 tests/usb/peer.py servo build/servo.sock $([ "$USBSERVO" = bad ] && echo bad) & PEER=$!; fi
 sleep 2
 first=1
 typed=0

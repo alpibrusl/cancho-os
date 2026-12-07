@@ -46,7 +46,7 @@ for d in DOCS WORK WORK/OUT WORK/OTHER; do say "mkdir $d"; done
 say 'write --create --stdin DOCS/README.TXT'; say 'what the agent may read'; printf '\004' >&3; sleep 1
 say 'write --create --stdin SECRET.TXT'; say 'not for the agent'; printf '\004' >&3; sleep 1
 say 'write --create --stdin WORK/OTHER/MINE.TXT'; say 'beside what is granted'; printf '\004' >&3; sleep 1
-say 'write --create --stdin KEYS.TXT'; say "agent ssh-ed25519 $akey read:DOCS write:WORK/OUT listen:7001 the builder"; printf '\004' >&3; sleep 1
+say 'write --create --stdin KEYS.TXT'; say "agent builder ssh-ed25519 $akey read:DOCS write:WORK/OUT listen:7001 the builder"; printf '\004' >&3; sleep 1
 say 'net up'
 say 'net ssh on' 4
 {
@@ -125,7 +125,7 @@ sleep 3
 as "$AGENT" "said $(number build/agents-later1.out)" >> build/agents-later1.out
 as "$AGENT" 'start fail later 6000 WORK/OUT/L2.TXT' > build/agents-later2.out
 # the grant to write is taken away: the owner writes the file again with `read:` where `write:` was
-sent "$OWNER" "agent ssh-ed25519 $akey read:DOCS read:WORK/OUT the builder" "write --if-sha256 $(printf '%s\n' "agent ssh-ed25519 $akey read:DOCS write:WORK/OUT listen:7001 the builder" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1) --max-diff-lines 0 --stdin KEYS.TXT" > build/agents-change.out
+sent "$OWNER" "agent builder ssh-ed25519 $akey read:DOCS read:WORK/OUT the builder" "write --if-sha256 $(printf '%s\n' "agent builder ssh-ed25519 $akey read:DOCS write:WORK/OUT listen:7001 the builder" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1) --max-diff-lines 0 --stdin KEYS.TXT" > build/agents-change.out
 {
     sent "$AGENT" 'again' 'write --create --stdin WORK/OUT/R2.TXT'
     as "$AGENT" 'hash WORK/OUT/DONE.TXT'
@@ -138,9 +138,9 @@ as "$OWNER" 'ls WORK/OUT' > build/agents-ls.out
 # that says what time it is, tests/sntp.py: without it this part is left out), it grants what it says. SNTP2, a second one
 # three days on, is the day that ends while a program runs (docs/programs.md, 15c).
 sha() { { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1; }
-line2="agent ssh-ed25519 $akey read:DOCS read:WORK/OUT the builder"
-line3="agent ssh-ed25519 $akey read:DOCS until:2020-01-01 the builder"
-line4="agent ssh-ed25519 $akey read:DOCS until:2999-12-31 the builder"
+line2="agent builder ssh-ed25519 $akey read:DOCS read:WORK/OUT the builder"
+line3="agent builder ssh-ed25519 $akey read:DOCS until:2020-01-01 the builder"
+line4="agent builder ssh-ed25519 $akey read:DOCS until:2999-12-31 the builder"
 {
     sent "$OWNER" "$line3" "write --if-sha256 $(printf '%s\n' "$line2" | sha) --max-diff-lines 0 --stdin KEYS.TXT"
     as "$AGENT" 'list DOCS'
@@ -167,7 +167,7 @@ fi
 : > build/agents-expired.out
 if [ -n "${SNTP2:-}" ]; then
     {
-        sent "$OWNER" "agent ssh-ed25519 $akey write:WORK/OUT until:2026-11-27 the builder" 'write --create --stdin KEYS.TXT'
+        sent "$OWNER" "agent builder ssh-ed25519 $akey write:WORK/OUT until:2026-11-27 the builder" 'write --create --stdin KEYS.TXT'
         as "$AGENT" 'start fail later 65000 WORK/OUT/L4.TXT' > build/agents-later4.out
         cat build/agents-later4.out
     } > build/agents-expired.out
