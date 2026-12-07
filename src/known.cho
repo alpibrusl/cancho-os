@@ -120,3 +120,19 @@ pub fn line_of[&h, &k, &o](host: &h [byte], port: int, key: &k [byte], out: &!o 
     out[n] = byte_of('\n');
     return n + 1;
 }
+
+// The room `issuer_line` needs: `cert-authority `, the key as OpenSSH writes it.
+pub fn issuer_most() -> [] int {
+    return 15 + 80;
+}
+
+// The line of an `authorized_keys` that trusts `key[0..32]` as a certificate authority (docs/ssh-certificates.md,
+// 4.1), without its line end, into `out` (at least `issuer_most()` bytes): answers its length, or -1 when `out` is
+// too short. The same key without `cert-authority ` is what `TrustedUserCAKeys` takes.
+pub fn issuer_line[&k, &o](key: &k [byte], out: &!o [byte]) -> [] int {
+    if len(out) < issuer_most() || len(key) < 32 {
+        return -1;
+    }
+    copy_into(out[0..15], "cert-authority ");
+    return 15 + keys.line_of(key[0..32], out[15..len(out)]);
+}

@@ -94,9 +94,18 @@ emulated processor; `./keys.sh` and `tests/sessions.py`, whose client is OpenSSH
 `-v` output said `kex: algorithm: mlkem768x25519-sha256`, the host key matched the one the console printed, the key
 logged in and `about` answered. With no `-o`, OpenSSH 10 chose the same exchange by itself.
 
-**Not seen:** OpenSSH's own hybrid against the kernel in CI (the runner has OpenSSH 9.6, which has none; cancho-ssh's
-own gate tries OpenSSH 10 against the same code on Linux). The second exchange of a session (a rekey) on the board,
-and more than one session there. Whether a login on the board is slower by an amount a person notices is not
+**New keys inside a session, on the board** (2026-12-07, one board, 0.0.117 run from memory). OpenSSH 10.0p2 on a
+Mac, through the Pi 5, with `KexAlgorithms=mlkem768x25519-sha256` and `RekeyLimit=1K`, typed sixty lines into a shell:
+its log named the hybrid for three exchanges of the one session, and the 2,611 bytes that came back were the bytes of
+the same session with no new keys asked for.
+
+**In CI with OpenSSH 10 (0.0.117, in QEMU).** The job `hybrids` runs on Ubuntu 26.04, whose OpenSSH is 10, against the
+kernel the main job built natively: `tests/openssh_pq.py` logs in with nothing said about the exchange and OpenSSH's log
+names `mlkem768x25519-sha256`; with that exchange alone and `RekeyLimit=1K` it types sixty lines into a shell, gets the
+same bytes a session that never asks for new keys gets, and every exchange of the session, more than one, is the hybrid;
+and `curve25519-sha256` alone still logs in. Tried first on a Mac with OpenSSH 10.0p2: three exchanges in the session.
+
+**Not seen:** more than one session on the board. Whether a login on the board is slower by an amount a person notices is not
 measured: ML-KEM's part is one encapsulation.
 
 ## What it does not do

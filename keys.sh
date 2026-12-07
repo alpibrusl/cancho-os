@@ -90,7 +90,7 @@ grep -q "^    20[[:space:]].*[[:space:]]O.TXT$" build/keys-ssh.out || ok=1
 # (the shell's `write`, the tool `replace`, which writes through a lent system, and `ping`)
 [ "$(grep -c "this key may only read: that needs an owner's key" build/keys-ssh.out)" = 3 ] || ok=1
 # (`cat` is the tool `peek`, refused the file by the kernel; `copy` is the shell's, which says why)
-[ "$(grep -c "the host key is kept by the kernel" build/keys-ssh.out)" = 1 ] || ok=1
+[ "$(grep -c "the host key and the issuer.s are kept by the kernel" build/keys-ssh.out)" = 1 ] || ok=1
 grep -q "^    peek: io.permission-denied" build/keys-ssh.out || ok=1
 [ "$(grep -c "^    1[[:space:]]written by an owner" build/keys-ssh.out)" = 2 ] || ok=1
 grep -q "Permission denied" build/keys-ssh.out || ok=1

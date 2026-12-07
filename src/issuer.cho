@@ -1,0 +1,93 @@
+edition 14;
+
+module issuer;
+
+import base;
+import files;
+import known;
+import sshd;
+import std.ed25519;
+
+// issuer.cho -- `ISSUER.BIN`, the board's certificate authority for its own runs (docs/ssh-certificates.md, 4.1 and
+// 7.1). `issuer` makes it the first time it is asked, from 32 bytes of the generator's pool, and keeps it on the disk
+// as the host key is kept (`files.keep`, a `keep` line in the record); after that it reads it. It prints what another
+// machine trusts: the key for `TrustedUserCAKeys`, the `cert-authority` line for an `authorized_keys`, and the
+// fingerprint. The seed is never printed, and is written over as soon as the public key is made. Nothing signs with
+// it yet: a run's key and certificate are slice c2. A key that changed at every restart would be trusted by nobody,
+// so with no disk to keep it on there is no issuer.
+
+// Is `text[0..n]` the command?
+pub fn mine[&r](text: &r [byte], n: int) -> [] bool {
+    if n != 6 || len(text) < 6 {
+        return false;
+    }
+    let word = "issuer";
+    var i = 0;
+    while i < 6 {
+        if int_of(text[i]) != int_of(word[i]) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn wipe[&d](data: &!d [byte]) -> [] int {
+    var i = 0;
+    while i < len(data) {
+        data[i] = byte_of(0);
+        i = i + 1;
+    }
+    return 0;
+}
+
+// `issuer`, at the console or under an owner's key (a reader's is refused it by the shell, `reading` in run.cho; an
+// agent's runs only programs). 0 when the issuer was said, 1 when there is none.
+pub fn command[&mc, &mv, &md, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+    var said = 1;
+    region r {
+        // 33 bytes, so that a file longer than a seed is not taken for one
+        let seed = alloc_slice[r](33, byte_of(0));
+        let key = alloc_slice[r](32, byte_of(0));
+        let line = alloc_slice[r](known.issuer_most(), byte_of(0));
+        let print = alloc_slice[r](50, byte_of(0));
+        var state = 0;
+        let got = files.get(vio, dma, k, "ISSUER.BIN", seed);
+        if got == 32 {
+            state = 1;
+        } else if got >= 0 {
+            base.puts(con, k, "ISSUER.BIN is not 32 bytes: it is not used, and the shell does not change it (mend the card on another machine)\r\n");
+        } else if k[37] < 8 {
+            base.puts(con, k, "the generator has not given 32 bytes yet: no issuer is made from less (try again in a moment)\r\n");
+        } else {
+            sshd.draw(k, seed[0..32]);
+            if files.keep(con, vio, dma, k, "ISSUER.BIN", seed, 32) == 0 {
+                state = 2;
+            } else {
+                base.puts(con, k, "no issuer: one is made only where the disk keeps it, since a machine that trusts it must find it the same after a restart\r\n");
+            }
+        }
+        if state != 0 {
+            ed25519.public_key_from_seed(seed[0..32], key);
+        }
+        wipe(seed);
+        if state != 0 {
+            if state == 1 {
+                base.puts(con, k, "issuer (read from ISSUER.BIN)\r\n");
+            } else {
+                base.puts(con, k, "issuer (new, and kept on the disk as ISSUER.BIN)\r\n");
+            }
+            let n = known.issuer_line(key, line);
+            base.puts(con, k, "TrustedUserCAKeys: ");
+            base.puts(con, k, line[15..n]);
+            base.puts(con, k, "\r\nauthorized_keys: ");
+            base.puts(con, k, line[0..n]);
+            known.fingerprint(key, print);
+            base.puts(con, k, "\r\nfingerprint: ");
+            base.puts(con, k, print);
+            base.puts(con, k, "\r\n");
+            said = 0;
+        }
+    }
+    return said;
+}
