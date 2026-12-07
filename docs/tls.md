@@ -681,7 +681,8 @@ time server. Every line was typed over SSH under the owner's key.
 
 **Not shown.** More than one board or one session (a second session, 2026-12-07, is below: "On the board"). OpenSSL 3.5's own
 server answering the board with the hybrid (the runner's is 3.0). A capture by `tcpdump` of the frames on the board's
-own wire: the bytes above are the TCP streams as the Mac received them. A middlebox that mishandles a ClientHello
+own wire on this day: the bytes above are the TCP streams as the Mac received them (one was made on 2026-12-07,
+below). A middlebox that mishandles a ClientHello
 of two segments would fail every `fetch` that offers the group (`--pq off` is the way round it since 0.0.117, below).
 QEMU's times were 47, 15, 15 and 16 ms before the group and 52, 18, 18 and 24 ms after (measured in QEMU, one run
 each).
@@ -753,7 +754,27 @@ among them):
 The hybrid costs the board about 43 ms a handshake against a server on the home network, as on 2026-12-05 (82 against
 46). Measured on one board, in one session, through the Pi 5 that passes its packets on.
 
-**Not shown.** More than one board. A capture of these frames by `tcpdump` (below, if it was made).
+**The frames on the board's own wire** (2026-12-07, the same session, a second run of the same lines). `tcpdump` on
+the Pi 5's Ethernet port, the board's only link, kept every TCP frame to and from the board; the frames of another
+session's work on the board earlier that day were cut away and the rest deleted, and what is kept is the run's
+minute. `tests/tls/hellos_pcap.py` put each connection's streams back together from the frames and read the hellos:
+
+| to | `--pq` | ClientHello (bytes; shares) | the server's answer |
+|---|---|---|---|
+| the hybrid's server | not said | 1,440; 0x11EC 1,216 and 0x001D 32 | ServerHello, 0x11EC 1,120 |
+| the hybrid's server | `off` | 218; 0x001D 32 alone, and no 0x11EC among its groups | alert 40, handshake failure |
+| the hybrid's server | `require` | 1,404; 0x11EC 1,216 alone | ServerHello, 0x11EC 1,120 |
+| the X25519 server | not said | 1,440; both | ServerHello, 0x001D 32 |
+| the X25519 server | `require` | 1,404; 0x11EC alone | HelloRetryRequest for 0x001D, which the board refused |
+| the X25519 server | `off` | 218; 0x001D alone | ServerHello, 0x001D 32 |
+| `api.anthropic.com` (named in the hello) | not said | 1,466; both | ServerHello, 0x11EC 1,120 |
+| `api.anthropic.com` | `require`, twice (`fetch`, and the agent) | 1,430; 0x11EC alone | ServerHello, 0x11EC 1,120 |
+| `www.cloudflare.com` | `require` | 1,431; 0x11EC alone | ServerHello, 0x11EC 1,120 |
+
+Every ClientHello listed 0x11EC, 0x001D, 0x0017, 0x0018 among its groups but the one with `off`. Here the judge is
+the frames, as in QEMU.
+
+**Not shown.** More than one board.
 
 ## What it needs of the tasks before it
 
@@ -783,6 +804,7 @@ The hybrid costs the board about 43 ms a handshake against a server on the home 
 | `reach.py` | what a module reaches from `main` |
 | `relay.py` | `relay.py <port> <to port> <dir>`: passes connections on to this machine's port and keeps each one's bytes both ways |
 | `hellos.py` | `hellos.py <client bytes> <server bytes>`: the key shares of a ClientHello and a ServerHello, and `tls.sh`'s two hybrid checks |
+| `hellos_pcap.py` | `hellos_pcap.py <capture>`: from an Ethernet capture, every TLS connection of the board (10.42.0.168): its name, the ClientHello's size, groups and shares, and the server's key share or alert |
 | `certs.sh` | a root and four certificates, with OpenSSL |
 | `measure.sh` | all of the above, run: `CANCHO=... CANCHO_SRC=<a checkout of cancho> sh tests/tls/measure.sh` |
 
