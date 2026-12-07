@@ -76,6 +76,16 @@ pub fn serve[&mwl, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &nt, &n
                 let end = armline.said(k[p + 4], k[p + 5], k[p + 3], text, at) - 1;
                 k[p + 1] = 2;
                 base.puts(con, k, "\r\narm, for a model: ");
+                if k[e + 4] == 1 {
+                    // a run over SSH, lent the arm by its key's `use:arm` (docs/arm-key.md): which key, as the record has it
+                    base.puts(con, k, "(key ");
+                    var d = 0;
+                    while d < 8 {
+                        base.put_digit(con, k, k[e + 5] >> 28 - d * 4 & 15);
+                        d = d + 1;
+                    }
+                    base.puts(con, k, ") ");
+                }
                 base.puts(con, k, text[0..end]);
                 base.puts(con, k, "\r\n");
                 // the record, in the run that asked (as `run.go_on` sets it while a program is inside): what was asked, and
@@ -131,11 +141,26 @@ pub fn serve[&mwl, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &nt, &n
                 }
                 k[ra + 1] = e;
                 k[ra + 2] = k[table.block_of(e) + 1];
-                if k[p + 2] == 1 {
-                    ledger.note_from(con, vio, dma, k, 0, "arm-pose", asked[0..an], came[0..cn]);
-                } else {
-                    ledger.note_from(con, vio, dma, k, 0, "arm-move", asked[0..an], came[0..cn]);
+                // whose: the console's, or the key the run logged in with (its role and digits, as `run.go_on` puts them while
+                // the run is inside), put back after
+                let role = k[4179];
+                let k1 = k[4184];
+                let k2 = k[4185];
+                var who = 0;
+                if k[e + 4] == 1 {
+                    who = 1;
+                    k[4179] = k[e + 3];
+                    k[4184] = k[e + 5];
+                    k[4185] = k[e + 6];
                 }
+                if k[p + 2] == 1 {
+                    ledger.note_from(con, vio, dma, k, who, "arm-pose", asked[0..an], came[0..cn]);
+                } else {
+                    ledger.note_from(con, vio, dma, k, who, "arm-move", asked[0..an], came[0..cn]);
+                }
+                k[4179] = role;
+                k[4184] = k1;
+                k[4185] = k2;
                 if k[ra] > 0 {
                     k[table.run_of(e)] = k[ra];
                 }

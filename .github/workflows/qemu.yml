@@ -1454,6 +1454,15 @@ jobs:
           test "$(grep -c ' arm-move -30,14,33,-41,44 there ' aout/LOG.TXT)" = 1
           test "$(grep -c ' arm-pose ' aout/LOG.TXT)" = 2
           python3 tests/checklog.py aout/LOG.TXT aout > alog.txt || { cat alog.txt; exit 1; }
+      - name: "a model with a key moves the arm: use:arm (docs/arm-key.md)"
+        # Over SSH, `agent --arm` is lent the arm only when the run's key has `use:arm` on its line of KEYS.TXT, an
+        # owner's or an agent's; without the word it is refused five times and nothing is written. The record names the
+        # key. While the console's run holds the arm, the SSH run is refused it: two runs never take turns. Fourteen checks.
+        run: |
+          rm -f armkey.img; mkfs.fat -F 16 -C armkey.img 16384 > /dev/null
+          ./armkey.sh armkey.img /tmp/sshkey 8851 > armkey.txt 2>&1 || { cat armkey.txt; for n in granted bare agent busy; do grep -v "key:\|card " build/armkey/$n.txt | tail -40 | cut -c1-240; done; exit 1; }
+          cat armkey.txt
+          test "$(grep -c '^ok' armkey.txt)" = 14
       - name: "a model's write: made where it was lent, and nobody asked"
         # docs/agent-write.md, docs/independent.md: tests/model.py follows a plan of calls. Under an agent's key granted
         # the directory the write is made at once, is a line of the record, leaves a version and is undone; a file the

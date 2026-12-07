@@ -16,6 +16,7 @@
 #   MACHINE=virt DISKRW=image SSHKEY=key SSHCMD='write --create --stdin N.TXT' SSHSTDIN=file ./test.sh 'net up' 'net ssh on'
 #                                        OpenSSH's client logs in with that key and runs the command
 #                                        (SSHIN='about\nexit\n' types into a shell session instead)
+#                                        after the second line typed, or after line SSHAT
 #   MACHINE=virt DISKRW=image SSHKEY=key SSHPUT=file:NAME SSHAFTER='sum NAME' ./test.sh 'net up' 'net ssh on'
 #                                        (after the second line given here), and what it answered
 #   XHCI=1 MACHINE=virt ./test.sh pci    with a USB host controller (qemu-xhci) on the PCI bus (pci.cho, docs/usb.md)
@@ -85,7 +86,7 @@ for line in "$@"; do
     case "$line" in "usb read"*) [ -n "${USBKEYS:-}" ] && { sleep 0.5; python3 tests/usb/peer.py keys build/qmp.sock $USBKEYS; } ;; esac
     sleep 1
     typed=$((typed + 1))
-    if [ "$typed" = 2 ] && [ -n "${SSHKEY:-}" ]; then
+    if [ "$typed" = "${SSHAT:-2}" ] && [ -n "${SSHKEY:-}" ]; then
         # OpenSSH's client logs in to the kernel (docs/ssh.md) with the key the image was built to allow.
         # SSHCMD is run as `ssh host command`; SSHIN is typed into a shell session.
         opts="-p 5522 -i $SSHKEY -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=20"
