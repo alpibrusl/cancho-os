@@ -1,12 +1,12 @@
 # Keys an agent never holds, and logins that end
 
-> **Status: design, nothing built.** Asked by the owner on 2026-12-07, after cancho-ssh was compared with OpenSSH
+> **Status: decided 2026-12-07 as proposed (section 8); nothing built.** Asked by the owner on 2026-12-07, after cancho-ssh was compared with OpenSSH
 > for agents: short-lived certificates, and a signer the agent cannot read, designed together. It follows
 > [`ssh-client.md`](ssh-client.md) (program 10, slice a built) and stands beside [`lending.md`](lending.md) (the
 > board's own tokens, decided, step 5 not built). Claims are marked **[read]** (from a source named beside it),
 > **[measured]** (run, with what was run), **[choice]** (a proposal the owner may overturn) or **[to see]** (believed,
 > to be checked by the first run that can). Sections 1 to 3 are what is asked, what there is and what is wrong; 4 the
-> design; 5 what cancho-ssh must gain; 6 how it will be judged; 7 the slices; 8 what the owner is asked; 9 left out.
+> design; 5 what cancho-ssh must gain; 6 how it will be judged; 7 the slices; 8 what the owner decided; 9 left out.
 
 ## 1. What is asked
 
@@ -183,7 +183,11 @@ Each is a change there, with its own gate, judged against OpenSSH:
 Program 10 itself is ssh-client.md's slices b to d; this design changes its slice c (an agent's login is a run's
 certificate, not `--key-in`) and nothing before it.
 
-## 8. What the owner is asked to decide
+## 8. What the owner was asked to decide
+
+Decided on 2026-12-07: all five as proposed. A key per run under the board's CA; `--key-in` stays for the console
+and owners only; a run's certificate lasts an hour at most; OpenSSH certificates into the board not yet (decided
+again when lending.md's step 5 is built); the board signs no key it did not make. The questions as they were put:
 
 1. **A key per run under the board's CA** (proposed), or one fixed key the kernel keeps and signs with. The fixed key
    is simpler and needs no CA on the other machine, but it never ends: the other machine's `authorized_keys` is again
