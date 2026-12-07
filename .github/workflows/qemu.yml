@@ -1569,7 +1569,7 @@ jobs:
           print("wheels go counted: ok")
           PY
           grep -q "^wheels.distance: 1 to 20 cm either way; nothing written$" body-go.txt
-          grep -q "^wheels go: stopped at pulse 1 of 8: a key; no further pulse$" body-go.txt
+          grep -q "^wheels go: stopped at pulse 1 of 9: a key; no further pulse$" body-go.txt
           python3 tests/buswrites.py body-go.log > body-go.judged; tail -2 body-go.judged
           grep -q "^0 writes outside the list$" body-go.judged
           python3 - body-go.judged <<'PY'
