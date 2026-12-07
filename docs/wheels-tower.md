@@ -117,6 +117,28 @@ and a page of its own is not needed for it, only this section once `go` has been
 - **What it prints**: each pulse's line, as `wheels spin` prints it, then `wheels go: N cm commanded, in P pulses of
   M ms at S degrees a second (dead reckoning: not measured)`, or which pulse it stopped at and why.
 
+### 3.6 `wheels go` stops on the wheels' counts
+
+W4 (7.1): asked 5 cm, the robot went about 4, and the wheels' own positions said the same. The clock was wrong, not
+the wheels: a servo speeds up and slows down, and coasts on after torque off. So, at the owner's word, 2026-12-07,
+`wheels go` ends on what the wheels count, not on the clock.
+
+- **The goal**, in steps of each wheel: `cm × 10 / r` radians, at 4,096 steps a turn (`body_rules.go_steps`).
+- **The count.** Each wheel's position (56) is read before a pulse, every cycle during it, and after its stop. What a
+  wheel has turned is the sum of the steps between two reads (`body_rules.step_between`: across 4095 and 0 it is a
+  step, not a turn; a cycle at the speed bound is about 26 steps, far from half a turn), times the wheel's forward
+  sign and the sign of `cm`. Of the two wheels, the one that has turned less is the robot's count.
+- **A pulse ends** when that count reaches the goal less the **coast** (`body_rules.coast_steps`: 100 steps, from W4,
+  where a wheel stopped at 45 °/s went on about 109), or at the time bound, or for every reason of 3.2 and 3.5.
+- **Another pulse** is started only while what is left is more than the coast and 20 steps besides; and never more
+  pulses than `go_plan` gives plus two.
+- **The wrong way.** A wheel whose count goes 20 steps the wrong way ends the pulse and the series:
+  `a wheel turned the wrong way`. A sign in `ROBOT.TXT` that is wrong is found in the first cycles, not after 20 cm.
+- **What it prints**: each pulse's line, then `wheels go: N cm asked; by the wheels' counts 9 turned A and 10 B steps,
+  about X.X cm (the floor is not measured), in P pulses`.
+- **What it does not know**: a wheel that slips turns without the robot moving. The count is the wheels', not the
+  floor's.
+
 ## 4. The tower
 
 ### 4.1 The rule

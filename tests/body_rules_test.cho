@@ -207,3 +207,54 @@ fn test_wheels_go_reads_its_line_and_plans_its_pulses() -> [] int {
     }
     return 0;
 }
+
+fn test_wheels_go_counts_what_the_wheels_turned() -> [] int {
+    // 5 cm at 56 mm: 0.893 radians, 582 steps; 20 cm, 2,328; the sign of cm does not matter
+    test.assert_eq(body_rules.go_steps(5, 56), 582);
+    test.assert_eq(body_rules.go_steps(0 - 5, 56), 582);
+    test.assert_eq(body_rules.go_steps(20, 56), 2328);
+    test.assert_eq(body_rules.step_between(100, 130), 30);
+    test.assert_eq(body_rules.step_between(130, 100), 0 - 30);
+    test.assert_eq(body_rules.step_between(4090, 10), 16);
+    test.assert_eq(body_rules.step_between(10, 4090), 0 - 16);
+    test.assert_eq(body_rules.step_between(0, 2047), 2047);
+    test.assert_eq(body_rules.step_between(0, 2048), 0 - 2048);
+    region a {
+        // forward is 9 negative and 10 positive (W3); W4's first pulse: 9 from 3207 to 3035, 10 from 1199 to 1370
+        let c = alloc_slice[a](7, 0);
+        c[0] = 482; c[1] = 0 - 1; c[2] = 1; c[5] = 0 - 1; c[6] = 0 - 1;
+        body_rules.count_add(c, 3207, 1199);
+        test.assert_eq(body_rules.count_done(c), 0);
+        body_rules.count_add(c, 3035, 1370);
+        test.assert_eq(c[3], 172);
+        test.assert_eq(c[4], 171);
+        test.assert_eq(body_rules.count_done(c), 171);
+        test.assert(body_rules.count_more(c, 582));
+        // and the coast, and the second pulse: 2759 and 1655
+        body_rules.count_add(c, 2926, 1483);
+        body_rules.count_add(c, 2759, 1655);
+        test.assert_eq(c[3], 448);
+        test.assert_eq(c[4], 456);
+        test.assert(body_rules.count_more(c, 582));
+        test.assert(!body_rules.count_more(c, 568));
+        test.assert(!body_rules.count_wrong(c));
+        // across 0, forward for 9 is down: 10 then 4090 is 16 steps forward
+        let d = alloc_slice[a](7, 0);
+        d[1] = 0 - 1; d[2] = 1; d[5] = 0 - 1; d[6] = 0 - 1;
+        body_rules.count_add(d, 10, 4090);
+        body_rules.count_add(d, 4090, 10);
+        test.assert_eq(d[3], 16);
+        test.assert_eq(d[4], 16);
+        // a sign that is wrong: 9 goes up 21 steps
+        body_rules.count_add(d, 4111 - 4096 + 20, 30);
+        test.assert(body_rules.count_wrong(d));
+        // `wheels spin` counts nothing: no signs
+        let s = alloc_slice[a](7, 0);
+        s[5] = 0 - 1; s[6] = 0 - 1;
+        body_rules.count_add(s, 100, 100);
+        body_rules.count_add(s, 900, 50);
+        test.assert_eq(body_rules.count_done(s), 0);
+        test.assert(!body_rules.count_wrong(s));
+    }
+    return 0;
+}
