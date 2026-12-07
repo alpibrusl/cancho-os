@@ -207,3 +207,42 @@ fn test_judge_rules() -> [] int {
     }
     return bad;
 }
+
+fn test_markers_zero_padding() -> [] int {
+    var bad = 0;
+    region r {
+        let pic = alloc_slice[r](8, byte_of(0));
+        pic[0] = byte_of(255);
+        pic[1] = byte_of(216);
+        pic[4] = byte_of(255);
+        pic[5] = byte_of(217);
+        // Zero padding after the last FF D9 is allowed.
+        if uvc_check.markers(pic, 8) != 0 {
+            bad = bad + 1;
+        }
+        // Without the padding, the same picture still passes.
+        if uvc_check.markers(pic, 6) != 0 {
+            bad = bad + 1;
+        }
+
+        let tail = alloc_slice[r](6, byte_of(0));
+        tail[0] = byte_of(255);
+        tail[1] = byte_of(216);
+        tail[2] = byte_of(255);
+        tail[3] = byte_of(217);
+        tail[5] = byte_of(1);
+        // A non-zero byte after the last FF D9 refuses the picture.
+        if uvc_check.markers(tail, 6) != 0 - 3 {
+            bad = bad + 1;
+        }
+
+        let none = alloc_slice[r](8, byte_of(0));
+        none[0] = byte_of(255);
+        none[1] = byte_of(216);
+        // No FF D9 anywhere after the start: refused.
+        if uvc_check.markers(none, 8) != 0 - 3 {
+            bad = bad + 1;
+        }
+    }
+    return bad;
+}

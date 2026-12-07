@@ -446,8 +446,9 @@ second, alternate 2, 144 TDs of 256 bytes each):
 - Each kept picture was rebuilt on the Pi 5 from the console's hex: its size and SHA-256 as the kernel printed them,
   its CRC-32 the same by Python's `zlib`, FF D8 first and FF D9 last, and PIL decodes it at 320 x 240. Two of the three
   were nearly black (a dark room at 21:00); the owner looked at them.
-- Most pictures are refused by `uvc_check.markers` (-43: the camera pads after FF D9, docs/uvc.md section 9), so a
-  camera's first whole picture can take several seconds; with three cameras the run waits for the slowest.
+- Most pictures were refused by `uvc_check.markers` (-43: the camera pads after FF D9, docs/uvc.md section 9), so a
+  camera's first whole picture could take several seconds; with three cameras the run waited for the slowest. #221
+  corrected the rule; the board has not run it yet.
 
 Not shown: the servo adapters with three cameras streaming (the bus was not asked during a run); alternates other
 than 2; a camera unplugged during a run.
