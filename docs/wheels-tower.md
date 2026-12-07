@@ -182,8 +182,8 @@ The stop the owner always has is the robot's power switch. Nothing in the kernel
 - **T0** (adapter 1.1.2): 7 at 1464, 8 at 3181, both mode 0, torque off.
 - **T1**: 30 s windows while the owner moved the head by hand. **8 is the tilt**: 2499 to 3439 (lex-robot's stop at
   2483 agrees). **7 is the pan, and its travel crosses 0**: one window saw it from 1 to 4065, which is the head going
-  through 4095 and 0, not its two ends; another saw 1476 to 2872 without crossing. The owner wrote, from what had
-  been seen without crossing, `tower 7 1516 2832` and `tower 8 2539 3399` into `ROBOT.TXT`.
+  through 4095 and 0, not its two ends; another saw 1476 to 2872 without crossing. At the owner's word, from what had been
+  seen without crossing, the console wrote `tower 7 1516 2832` and `tower 8 2539 3399` into `ROBOT.TXT`.
   `tower range` then said only a lowest and a highest; it now says the arc the head went through, from the parts of
   the turn it was seen in (`body_rules.arc`), says when that arc crosses 0, and says "did not move enough" rather
   than printing a backwards range. A `tower look` across 0 is not designed: until it is, the pan's limits stay
