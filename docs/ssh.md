@@ -102,6 +102,8 @@ measured: ML-KEM's part is one encapsulation.
 ## What it does not do
 
 - **No passwords, no forwarding, no file transfer:** cancho-ssh has none.
+- **The board does not log in anywhere.** cancho-ssh has a client now; [`ssh-client.md`](ssh-client.md) is the design
+  of a program that uses it, and nothing of it is built.
 - **No post-quantum signatures.** Only the key exchange is hybrid (above).
 - **No names.** Any user name is taken; the key decides.
 - **The host key is kept, and a keys file is read, where there is a disk** (permissions.md, slice 2):
