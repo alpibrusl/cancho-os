@@ -1,0 +1,106 @@
+import std.test;
+import body_rules;
+
+// body_rules with no servo under it (docs/wheels-tower.md). The sign-and-magnitude numbers are lex-robot's
+// encode_sign_magnitude's on the same speeds; 512 steps a second is 45 degrees a second of a 4,096-step turn.
+
+fn test_only_the_listed_registers_of_the_listed_servos_may_be_written() -> [] int {
+    var id = 1;
+    while id <= 5 {
+        test.assert(body_rules.may_write(id, 40));
+        test.assert(body_rules.may_write(id, 41));
+        test.assert(body_rules.may_write(id, 42));
+        test.assert(body_rules.may_write(id, 48));
+        test.assert(!body_rules.may_write(id, 46));
+        id = id + 1;
+    }
+    test.assert(body_rules.may_write(7, 42));
+    test.assert(body_rules.may_write(8, 40));
+    test.assert(!body_rules.may_write(7, 46));
+    test.assert(body_rules.may_write(9, 46));
+    test.assert(body_rules.may_write(10, 40));
+    test.assert(!body_rules.may_write(9, 42));
+    test.assert(!body_rules.may_write(10, 47));
+    // the gripper, an id nobody has, the broadcast id, and the EEPROM: never
+    test.assert(!body_rules.may_write(6, 40));
+    test.assert(!body_rules.may_write(11, 40));
+    test.assert(!body_rules.may_write(0, 40));
+    test.assert(!body_rules.may_write(254, 40));
+    test.assert(!body_rules.may_write(9, 33));
+    test.assert(!body_rules.may_write(7, 5));
+    test.assert(!body_rules.may_write(1, 9));
+    test.assert(!body_rules.may_write(3, 55));
+    return 0;
+}
+
+fn test_a_spin_is_refused_for_each_reason_in_order() -> [] int {
+    test.assert_eq(body_rules.spin_rule(20, 0 - 20, 500, 1, 1, 31, 31), body_rules.rule_ok());
+    test.assert_eq(body_rules.spin_rule(45, 0 - 45, 100, 1, 1, 54, 54), body_rules.rule_ok());
+    test.assert_eq(body_rules.spin_rule(0, 0, 1000, 1, 1, 31, 31), body_rules.rule_ok());
+    test.assert_eq(body_rules.spin_rule(46, 0, 500, 1, 1, 31, 31), body_rules.rule_speed());
+    test.assert_eq(body_rules.spin_rule(0, 0 - 46, 500, 1, 1, 31, 31), body_rules.rule_speed());
+    test.assert_eq(body_rules.spin_rule(10, 10, 99, 1, 1, 31, 31), body_rules.rule_time());
+    test.assert_eq(body_rules.spin_rule(10, 10, 1001, 1, 1, 31, 31), body_rules.rule_time());
+    test.assert_eq(body_rules.spin_rule(10, 10, 500, 0, 1, 31, 31), body_rules.rule_not_wheel());
+    test.assert_eq(body_rules.spin_rule(10, 10, 500, 1, 3, 31, 31), body_rules.rule_not_wheel());
+    test.assert_eq(body_rules.spin_rule(10, 10, 500, 1, 1, 55, 31), body_rules.rule_hot());
+    test.assert_eq(body_rules.spin_rule(10, 10, 500, 1, 1, 31, 70), body_rules.rule_hot());
+    test.assert_eq(body_rules.spin_rule(10, 10, 500, 0 - 1, 1, 31, 31), body_rules.rule_no_answer());
+    test.assert_eq(body_rules.spin_rule(10, 10, 500, 1, 1, 31, 0 - 1), body_rules.rule_no_answer());
+    // a wheel that is not one is said before a speed that is too fast
+    test.assert_eq(body_rules.spin_rule(90, 10, 500, 0, 1, 31, 31), body_rules.rule_not_wheel());
+    return 0;
+}
+
+fn test_speeds_become_steps_and_sign_and_magnitude() -> [] int {
+    test.assert_eq(body_rules.steps_of(45), 512);
+    test.assert_eq(body_rules.steps_of(0 - 45), 0 - 512);
+    test.assert_eq(body_rules.steps_of(0), 0);
+    test.assert_eq(body_rules.steps_of(1), 11);
+    test.assert_eq(body_rules.steps_of(10), 114);
+    test.assert_eq(body_rules.sign_magnitude(512), 512);
+    test.assert_eq(body_rules.sign_magnitude(0 - 512), 33280);
+    test.assert_eq(body_rules.sign_magnitude(0), 0);
+    test.assert_eq(body_rules.of_sign_magnitude(33280), 0 - 512);
+    test.assert_eq(body_rules.of_sign_magnitude(512), 512);
+    test.assert_eq(body_rules.of_sign_magnitude(body_rules.sign_magnitude(0 - 114)), 0 - 114);
+    return 0;
+}
+
+fn test_the_tower_creeps_and_a_servo_behind_its_goal_has_stalled() -> [] int {
+    test.assert_eq(body_rules.next_goal(1000, 1100), 1015);
+    test.assert_eq(body_rules.next_goal(1000, 900), 985);
+    test.assert_eq(body_rules.next_goal(1000, 1010), 1010);
+    test.assert_eq(body_rules.next_goal(1000, 1000), 1000);
+    test.assert(!body_rules.stalled(1000, 960));
+    test.assert(body_rules.stalled(1000, 959));
+    test.assert(!body_rules.stalled(1000, 1040));
+    test.assert(body_rules.stalled(1000, 1041));
+    return 0;
+}
+
+fn test_the_tower_limits_are_read_from_robot_txt() -> [] int {
+    let text = "# the tower, found by hand\ntower 7 400 3700\r\ntower 8 2540 3360\nwheels 9 10\ntower 9 1 2\n";
+    region a {
+        let lim = alloc_slice[a](2, 0);
+        test.assert(body_rules.tower_limits(text, len(text), 7, lim));
+        test.assert_eq(lim[0], 400);
+        test.assert_eq(lim[1], 3700);
+        test.assert(body_rules.tower_limits(text, len(text), 8, lim));
+        test.assert_eq(lim[0], 2540);
+        test.assert_eq(lim[1], 3360);
+        test.assert(!body_rules.tower_limits(text, len(text), 3, lim));
+    }
+    test.assert(body_rules.tower_goal_ok(text, len(text), 7, 400));
+    test.assert(body_rules.tower_goal_ok(text, len(text), 7, 3700));
+    test.assert(!body_rules.tower_goal_ok(text, len(text), 7, 399));
+    test.assert(!body_rules.tower_goal_ok(text, len(text), 8, 3361));
+    test.assert(!body_rules.tower_goal_ok(text, len(text), 3, 2000));
+    // only as far as `n`: the line for 8 is not read
+    test.assert(!body_rules.tower_goal_ok(text, 40, 8, 3000));
+    // what is not exactly `tower <id> <low> <high>`, or a range that is backwards or too wide, is no limit
+    let bad = "tower 7 400\ntower 7 3700 400\ntower 7 0 4096\ntower 7 1 2 3\ntowers 7 1 2\ntower 7 1x 2\n";
+    test.assert(!body_rules.tower_goal_ok(bad, len(bad), 7, 1));
+    test.assert(!body_rules.tower_goal_ok("", 0, 7, 1));
+    return 0;
+}

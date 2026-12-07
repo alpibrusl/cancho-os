@@ -1,0 +1,216 @@
+edition 14;
+
+module body_rules;
+
+// body_rules.cho -- what may be written to the robot's servos, and the wheels' and the tower's rules
+// (docs/wheels-tower.md). Pure: no device, no state; every caller that writes asks here first. The numbers are the
+// owner's decisions D1 and D2 of that page (2026-12-07).
+
+// ---- what may be written (section 5) -------------------------------------------------------------------------
+
+// Torque (40), acceleration (41), a goal position (42) and the torque limit (48) of an arm's servos 1 to 5 and of the
+// tower's 7 and 8; torque, acceleration, a goal speed (46) and the torque limit of the wheels 9 and 10. Nothing else,
+// ever: not a mode, an id, a limit or a calibration (they are kept in the servo's EEPROM).
+pub fn may_write(id: int, address: int) -> [] bool {
+    let common = address == 40 || address == 41 || address == 48;
+    if id >= 1 && id <= 5 || id == 7 || id == 8 {
+        return common || address == 42;
+    }
+    if id == 9 || id == 10 {
+        return common || address == 46;
+    }
+    return false;
+}
+
+// ---- the bounds (D2) -----------------------------------------------------------------------------------------
+
+// a wheel's speed, in degrees a second of the wheel: an eighth of a turn a second
+pub fn speed_bound() -> [] int {
+    return 45;
+}
+
+// a pulse, in milliseconds
+pub fn pulse_min() -> [] int {
+    return 100;
+}
+
+pub fn pulse_max() -> [] int {
+    return 1000;
+}
+
+// degrees Celsius, register 63
+pub fn too_hot() -> [] int {
+    return 55;
+}
+
+// a cycle of a pulse or of a tower's move, in milliseconds
+pub fn cycle_ms() -> [] int {
+    return 50;
+}
+
+// how long the wheels are given to say they stopped, in milliseconds
+pub fn stop_ms() -> [] int {
+    return 500;
+}
+
+// the most the tower's goal moves in one cycle, and how far behind its goal a servo may fall before the move ends
+pub fn step_ticks() -> [] int {
+    return 15;
+}
+
+pub fn stall_ticks() -> [] int {
+    return 40;
+}
+
+// what is left inside each end a person found by hand (4.2)
+pub fn margin_ticks() -> [] int {
+    return 40;
+}
+
+// ---- the wheels (section 3) ----------------------------------------------------------------------------------
+
+// The refusals of 3.2, each as a number: 0 none.
+pub fn rule_ok() -> [] int { return 0; }
+pub fn rule_speed() -> [] int { return 1; }
+pub fn rule_time() -> [] int { return 2; }
+pub fn rule_not_wheel() -> [] int { return 3; }
+pub fn rule_hot() -> [] int { return 4; }
+pub fn rule_no_answer() -> [] int { return 5; }
+
+pub fn rule_name(rule: int) -> [] &static [byte] {
+    if rule == rule_speed() { return "wheels.speed: more than 45 degrees a second"; }
+    if rule == rule_time() { return "wheels.time: a pulse is 100 to 1000 ms"; }
+    if rule == rule_not_wheel() { return "wheels.not-a-wheel: servo 9 or 10 does not say it turns at a speed (mode 1)"; }
+    if rule == rule_hot() { return "wheels.hot: a wheel is at 55 degrees C or more"; }
+    if rule == rule_no_answer() { return "wheels.no-answer: servo 9 or 10 did not answer"; }
+    return "ok";
+}
+
+// What is asked, and what the two wheels said of themselves (mode, temperature; a negative mode is no answer).
+pub fn spin_rule(left: int, right: int, ms: int, mode9: int, mode10: int, hot9: int, hot10: int) -> [] int {
+    if mode9 < 0 || mode10 < 0 || hot9 < 0 || hot10 < 0 {
+        return rule_no_answer();
+    }
+    if mode9 != 1 || mode10 != 1 {
+        return rule_not_wheel();
+    }
+    if left > speed_bound() || left < 0 - speed_bound() || right > speed_bound() || right < 0 - speed_bound() {
+        return rule_speed();
+    }
+    if ms < pulse_min() || ms > pulse_max() {
+        return rule_time();
+    }
+    if hot9 >= too_hot() || hot10 >= too_hot() {
+        return rule_hot();
+    }
+    return rule_ok();
+}
+
+// Degrees a second of the wheel to the servo's steps a second (4,096 a turn), rounded half away from zero.
+pub fn steps_of(dps: int) -> [] int {
+    if dps < 0 {
+        return 0 - steps_of(0 - dps);
+    }
+    return (dps * 4096 + 180) / 360;
+}
+
+// A goal speed as register 46 takes it: the magnitude, with the sign in bit 15 (lex-robot's encode_sign_magnitude).
+pub fn sign_magnitude(v: int) -> [] int {
+    if v < 0 {
+        return (0 - v) % 32768 + 32768;
+    }
+    return v % 32768;
+}
+
+// And back, as register 58 gives it.
+pub fn of_sign_magnitude(raw: int) -> [] int {
+    if raw >= 32768 {
+        return 0 - (raw - 32768);
+    }
+    return raw;
+}
+
+// ---- the tower (section 4) -----------------------------------------------------------------------------------
+
+// The next goal of a move from `at` towards `target`: at most step_ticks() nearer.
+pub fn next_goal(at: int, target: int) -> [] int {
+    if target > at + step_ticks() {
+        return at + step_ticks();
+    }
+    if target < at - step_ticks() {
+        return at - step_ticks();
+    }
+    return target;
+}
+
+pub fn stalled(goal: int, present: int) -> [] bool {
+    return goal - present > stall_ticks() || present - goal > stall_ticks();
+}
+
+// The limits of servo `id` of the tower from ROBOT.TXT's text, into `out` (low, high): a line `tower <id> <low> <high>`
+// with 0 <= low < high <= 4095. False if there is none, or the line is not that.
+pub fn tower_limits[&t, &o](text: &t [byte], n: int, id: int, out: &!o [int]) -> [] bool {
+    var at = 0;
+    var found = false;
+    while at < n && at < len(text) {
+        var end = at;
+        while end < n && end < len(text) && int_of(text[end]) != 10 {
+            end = end + 1;
+        }
+        var line_end = end;
+        if line_end > at && int_of(text[line_end - 1]) == 13 {
+            line_end = line_end - 1;
+        }
+        region r {
+            let nums = alloc_slice[r](3, 0);
+            if words(text, at, line_end, nums) && nums[0] == id && nums[1] >= 0 && nums[1] < nums[2] && nums[2] <= 4095 && len(out) >= 2 {
+                out[0] = nums[1];
+                out[1] = nums[2];
+                found = true;
+            }
+        }
+        at = end + 1;
+    }
+    return found;
+}
+
+// `tower <a> <b> <c>` from text[from..to], the three numbers into `nums`; false if it is not exactly that.
+fn words[&t, &o](text: &t [byte], from: int, to: int, nums: &!o [int]) -> [] bool {
+    if to - from < 6 || int_of(text[from]) != 116 || int_of(text[from + 1]) != 111 || int_of(text[from + 2]) != 119
+        || int_of(text[from + 3]) != 101 || int_of(text[from + 4]) != 114 || int_of(text[from + 5]) != 32 {
+        return false;
+    }
+    var at = from + 6;
+    var i = 0;
+    while i < 3 {
+        while at < to && int_of(text[at]) == 32 {
+            at = at + 1;
+        }
+        var digits = 0;
+        var v = 0;
+        while at < to && int_of(text[at]) >= 48 && int_of(text[at]) <= 57 && digits < 5 {
+            v = v * 10 + int_of(text[at]) - 48;
+            at = at + 1;
+            digits = digits + 1;
+        }
+        if digits == 0 || at < to && int_of(text[at]) != 32 {
+            return false;
+        }
+        nums[i] = v;
+        i = i + 1;
+    }
+    while at < to && int_of(text[at]) == 32 {
+        at = at + 1;
+    }
+    return at == to;
+}
+
+// A goal for servo `id` of the tower is refused unless it is inside the limits ROBOT.TXT gives it.
+pub fn tower_goal_ok[&t](text: &t [byte], n: int, id: int, goal: int) -> [] bool {
+    var ok = false;
+    region r {
+        let lim = alloc_slice[r](2, 0);
+        ok = tower_limits(text, n, id, lim) && goal >= lim[0] && goal <= lim[1];
+    }
+    return ok;
+}

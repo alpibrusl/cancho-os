@@ -1,8 +1,8 @@
 # The wheels and the tower: a design
 
-> **Status: design only (2026-12-07). Nothing here is built, and nothing has been written to servos 7 to 10.** Until
-> the owner decides otherwise (section 9, D1), the rule stands: the kernel writes to servos 1 to 5 of an arm and to no
-> other. Every fact below says where it came from: **board** (read on the Pi 4 this day, reads only), **read** (a file
+> **Status: its seven decisions (section 9) accepted as recommended by the owner on 2026-12-07. Built
+> (`src/body.cho`, `src/body_rules.cho`) and run in QEMU; nothing has been written to the real servos 7 to 10 yet.** From D1: the kernel may write to 7, 8, 9 and 10 only through
+> the commands of this page, only the registers of section 5, and only from the console. Every fact below says where it came from: **board** (read on the Pi 4 this day, reads only), **read** (a file
 > of this repository, cancho-robot or lex-robot), or **unverified** (believed, not checked).
 
 ## 1. What is asked
@@ -131,7 +131,8 @@ checks the head camera's cable beyond the limits.
   any packet is built: ids 1 to 5, registers 40, 41, 42, 48; ids 7 and 8, the same four; ids 9 and 10, registers
   40, 41, 46, 48. Anything else returns an error and puts nothing on the bus. Today the list is implicit in its
   two callers; this makes it a check a mutation can fail.
-- **`src/wheels.cho`** and **`src/tower.cho`**: the commands and their loops, as `arm_step` is for the arm. Their
+- **`src/body.cho`** (built as one file: the two share their reads, writes and console checks): the commands and
+  their loops, as `arm_step` is for the arm. Their
   decisions (the checks of 3.2, the encoding of a speed in sign and magnitude, the steps of 4.1, the limits read
   from `ROBOT.TXT`) in **`src/body_rules.cho`**, pure, with host tests and held-out tests as the keyboard's are.
 - **Not in `src/safety.cho`**: it is cancho-robot's, vendored unchanged (D4).
@@ -140,16 +141,21 @@ checks the head camera's cable beyond the limits.
 
 ## 6. QEMU
 
-The simulated servos (`build/servos`, `tests/usb/peer.py`) gain wheel mode at 9 and 10 (a speed that advances the
-position each millisecond, and register 58) and a tower at 7 and 8. The checks, on both backends:
+The simulated servos (`build/servos body`, `BODY=1` of `test.sh`) have wheel mode at 9 and 10 (a speed that
+advances the position at each read of it, and register 58) and a tower at 7 and 8. The checks, on both backends
+(CI's step "the wheels and the tower"):
 
-- `tests/buswrites.py` gains the per-id list of 5; every byte any test puts on the bus is judged against it.
-- A pulse: speeds written, then 0 within `ms` + 100 ms, then torque off; the simulated wheel's position moved and
-  then stopped.
-- A byte at the console during a 1,000 ms pulse: 0 written within one cycle.
-- Each refusal of 3.2 and 4.1 writes nothing.
-- A servo in mode 0 at 9: refused, nothing written. A wheel that never reaches 0: said, torque off.
-- `tower look` with no limits: refused. With limits: steps of at most 15, and a stall ends the move.
+- `tests/buswrites.py` has the per-id list of 5; every byte the body's runs put on the bus is judged against it.
+- A pulse: acceleration, torque limit, speed 0, torque on, the speed, then 0 and torque off, in that order; the
+  simulated wheels moved, and say a speed of 0 after.
+- A byte at the console during a 1,000 ms pulse: the pulse ends in its first cycle.
+- The speed and time refusals of 3.2, and `tower look` with no `ROBOT.TXT`: nothing written.
+- `tower look` outside the limits: refused. Inside them: from where it was to the goal, no step more than 15.
+- Over SSH: refused.
+
+The simulator cannot be a wheel in mode 0, a hot one, one that never says 0, or a stalled tower: those decisions
+are `body_rules`'s, held by its host tests (`tests/body_rules_test.cho`), and the code that acts on them is read,
+not run, until the board.
 
 ## 7. On the board, in order, with the owner there
 
