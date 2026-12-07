@@ -293,6 +293,9 @@ fn wheels_spin[&mwl, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &nt, 
     if why == 2 { base.puts(con, k, "a wheel did not answer; stopped after "); }
     if why == 0 { base.puts(con, k, "ran "); }
     base.put_dec(con, k, ran);
+    if first9 < 0 {
+        return base.puts(con, k, " ms, before the wheels were read\r\n");
+    }
     base.puts(con, k, " ms; 9 from ");
     arm.put_int(con, k, first9);
     base.puts(con, k, " to ");
