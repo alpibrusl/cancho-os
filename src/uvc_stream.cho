@@ -10,46 +10,80 @@ import xhci_iso;
 import usb;
 import uvc_ctl;
 import uvc_frame;
+import uvc_pay;
+import uvc_check;
 
-// uvc_stream.cho -- a camera's isochronous stream on xHCI, counted (docs/usb-isoch.md, M1 to M5; #198). After `uvc`
-// has probed and committed, `run` opens the streaming endpoint (Configure Endpoint, then SET_INTERFACE to the
-// alternate), keeps a ring of one-interval TDs full, reads the events itself for the time it is given, and stops
-// (Stop Endpoint, SET_INTERFACE 0, the endpoint dropped). Every TRB, context and event's meaning is Forge's
-// `xhci_iso` (H1 to H6); every payload's header is `uvc_frame.header`. Nothing of a picture is kept: each payload is
-// copied out only to read its header, and the counts are what is printed.
+// uvc_stream.cho -- cameras' isochronous streams on xHCI, counted (docs/usb-isoch.md, M1 to M5, #198; section 14, #215).
+// After `uvc` has probed and committed each camera, `run` opens each one's streaming endpoint (Configure Endpoint, then
+// SET_INTERFACE to the alternate), keeps a ring of one-interval TDs full for each, reads the events itself for the time it
+// is given, and stops them (Stop Endpoint, SET_INTERFACE 0, the endpoint dropped). Every TRB, context and event's meaning
+// is Forge's `xhci_iso` (H1 to H6); every payload's header is `uvc_frame.header`; with pictures asked, every interval
+// goes to `uvc_pay.take` and every picture is judged as `uvc_check.judge` judges it, its CRC-32 taken after the run.
 //
-// The stream's memory is fixed (D1): the ring at the region's 0x5e000, its buffers from 0x5f000, 64 KB of them. A
-// second `run` uses the same pages again, with a fresh ring (M2: never Set TR Dequeue Pointer).
+// The streams' memory is fixed (D1, section 14): up to `most()` streams, ten pages each from the region's 0x5e000, a
+// page of ring and nine of buffers. A second `run` uses the same pages again, with fresh rings (M2: never Set TR
+// Dequeue Pointer).
 //
-// While it runs it is the only reader of the event ring (M3): an event that is not the stream's is counted and
-// dropped. Interrupts stay masked; the loop is the poll, and nothing else of the kernel runs.
+// While it runs it is the only reader of the event ring (M3): an event goes to the stream whose slot and endpoint it
+// names, and one no stream owns is counted and dropped. Interrupts stay masked; the loop is the poll, and nothing else
+// of the kernel runs.
+
+// how many cameras stream at once (section 14: the robot's three)
+pub fn most() -> [] int {
+    return 3;
+}
 
 fn region_at[&s](k: &!s [int]) -> [] int {
     return k[14] + 0x1020000;
 }
 
-// where the stream's ring is, and its buffers, from the region's first byte
-fn ring_at(start: int) -> [] int {
-    return start + 0x5e000;
+// where stream `i`'s ring is, and its buffers, from the region's first byte
+fn ring_at(start: int, i: int) -> [] int {
+    return start + 0x5e000 + i * 0xa000;
 }
 
-fn buffers_at(start: int) -> [] int {
-    return start + 0x5f000;
+fn buffers_at(start: int, i: int) -> [] int {
+    return ring_at(start, i) + 0x1000;
 }
 
-// D1: 64 KB of buffers (255 TDs of 256 bytes, 64 of 1 KB, 16 of 4 KB)
+// D1 as section 14 cuts it: 36 KB of buffers a stream (144 TDs of 256 bytes)
 fn room() -> [] int {
-    return 0x10000;
+    return 0x9000;
 }
 
-// The counts (`c`), printed at the end:
+// The geometry of the streams, `stride()` words each, filled by the caller (6 and 8 to 13) and by `run` (the rest):
+//   0 tds   1 the slot's size   2 the packet   3 bytes asked an interval   4 the ring   5 the buffers   6 the device's slot
+//   7 dci   8 the streaming interface   9 the alternate   10 the endpoint's address   11 its attributes
+//   12 wMaxPacketSize whole   13 bInterval
+pub fn stride() -> [] int {
+    return 16;
+}
+
+// The counts of a stream (`counts()` words each, stream i's from counts() * i), printed at the end:
 //   0 intervals handed up   1 payloads   2 empty   3 missed   4 in error   5 gaps with no Missed Service event
-//   6 ring-empty events     7 the most events taken one after another with none waited for (how far behind)
-//   8 bytes   9 headers that read   10 headers refused   11 pictures ended (EOF)   12 FID changes
-//   13 events not the stream's   14 events H4 refused   15 Missed Service events   16 the last code H4 refused
-//   17 TDs given back out of order   18 microseconds the loop ran   19 the last FID (-1: none yet)
+//   6 ring-empty events   8 bytes   9 headers that read   10 headers refused   11 pictures ended (EOF)   12 FID changes
+//   14 events H4 refused   15 Missed Service events   16 the last code H4 refused   17 TDs given back out of order
+//   19 the last FID (-1: none yet)
+//   and when pictures are asked for (#199):
+//   20 pictures delivered that uvc_check.judge passed   21 pictures delivered that it refused
+//   22 to 29 pictures dropped, by the reason uvc_frame gives (word 4 of the state block: 22 + reason)
+//   30 intervals uvc_pay.take refused   31 its last refusal
+// The run's own (`t`): 0 events no stream owns   1 the most events taken one after another with none waited for (how
+// far behind)   2 microseconds the loop ran   3 intervals taken after the end, while the rings ran down   4 rings that said
+// they ran empty then   5 microseconds that took
 fn counts() -> [] int {
-    return 20;
+    return 32;
+}
+
+// how many pictures' results a camera's part of `held` holds, three numbers each: the byte count, judge's answer, the
+// CRC-32; after them three more: the last picture that passed judge (kept whole in its `kept`): its byte count, its
+// CRC-32, its number. Camera i's part starts at held_size() * i.
+pub fn results() -> [] int {
+    return 32;
+}
+
+pub fn held_size() -> [] int {
+    return 3 * results() + 3;
 }
 
 fn signed[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], v: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
@@ -119,33 +153,34 @@ fn configure[&f, &mx, &s](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x10a0000,0x10
     return code;
 }
 
-// TD `p` of the ring (the producer's place, q[0]; its cycle q[1]) written to ask `asked` bytes into its buffer; the
-// Link TRB written after the last one, and the cycle turned. `q[2]` is tds, `q[3]` the slot size, `q[4]` the packet.
-fn give[&mx, &q](xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), ring: int, buffers: int, asked: int, q: &!q [int]) -> [mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
+// TD `p` of a ring (the producer's place, q[at]; its cycle q[at + 1]) written to ask `asked` bytes into its buffer; the
+// Link TRB written after the last one, and the cycle turned. `q[at + 2]` is tds, `q[at + 3]` the slot size, `q[at + 4]`
+// the packet.
+fn give[&mx, &q](xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), ring: int, buffers: int, asked: int, q: &!q [int], at: int) -> [mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
     var made = 0;
     region r {
         let o = alloc_slice[r](4, 0);
-        let p = q[0];
-        made = xhci_iso.isoch_trb(o, asked, q[4], xhci_iso.td_buffer(buffers, q[3], p, q[2]), q[1]);
+        let p = q[at];
+        made = xhci_iso.isoch_trb(o, asked, q[at + 4], xhci_iso.td_buffer(buffers, q[at + 3], p, q[at + 2]), q[at + 1]);
         if made == 0 {
             xhci.put_trb(xh, ring + p * 16, o);
-            q[0] = p + 1;
-            if q[0] == q[2] {
-                xhci_trb.link(o, ring, 1, q[1]);
-                xhci.put_trb(xh, ring + q[2] * 16, o);
-                q[0] = 0;
-                q[1] = 1 - q[1];
+            q[at] = p + 1;
+            if q[at] == q[at + 2] {
+                xhci_trb.link(o, ring, 1, q[at + 1]);
+                xhci.put_trb(xh, ring + q[at + 2] * 16, o);
+                q[at] = 0;
+                q[at + 1] = 1 - q[at + 1];
             }
         }
     }
     return made;
 }
 
-// A payload of `n` bytes in TD `i`'s buffer: copied out, its header read, counted.
-fn payload[&mx, &c, &b](xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), at: int, n: int, c: &!c [int], src: &!b [byte]) -> [mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
+// A payload of `n` bytes in a TD's buffer at `from`: copied out, its header read, counted in c from `ca`.
+fn payload[&mx, &c, &b](xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), from: int, n: int, c: &!c [int], ca: int, src: &!b [byte]) -> [mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
     var i = 0;
     while i < n && i < len(src) {
-        let w = xhci.read32(xh, at + i);
+        let w = xhci.read32(xh, from + i);
         var j = 0;
         while j < 4 && i + j < n && i + j < len(src) {
             src[i + j] = byte_of((w >> (j * 8)) & 255);
@@ -157,58 +192,190 @@ fn payload[&mx, &c, &b](xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x100040
         let m = alloc_slice[r](3, 0);
         let h = uvc_frame.header(src, n, m);
         if h < 0 {
-            c[10] = c[10] + 1;
+            c[ca + 10] = c[ca + 10] + 1;
         } else {
-            c[9] = c[9] + 1;
+            c[ca + 9] = c[ca + 9] + 1;
             if m[1] == 1 {
-                c[11] = c[11] + 1;
+                c[ca + 11] = c[ca + 11] + 1;
             }
-            if c[19] >= 0 && m[0] != c[19] {
-                c[12] = c[12] + 1;
+            if c[ca + 19] >= 0 && m[0] != c[ca + 19] {
+                c[ca + 12] = c[ca + 12] + 1;
             }
-            c[19] = m[0];
+            c[ca + 19] = m[0];
         }
     }
     return 0;
 }
 
-// The loop (M4): events read for `us` microseconds; each one of the stream's is H4's, its TDs given back at once.
-// `g` is the geometry: 0 tds, 1 slot, 2 packet, 3 asked, 4 the ring, 5 the buffers, 6 the slot of the device, 7 dci.
-fn pump[&f, &mx, &s, &g, &c](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), st: &!s [int], g: &g [int], c: &!c [int], us: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
-    let tds = g[0];
-    let ring = g[4];
-    let slot = g[6];
-    let dci = g[7];
+// One interval of camera `i` to `uvc_pay.take`: a picture delivered is judged and its result kept; a drop counted by
+// its reason. The camera's state block is sb's at 5 * i, its counts c's at counts() * i, its results held's at
+// held_size() * i; `pic` and `kept` are its own.
+fn took[&b, &p, &q, &m, &c, &e, &o, &k](i: int, sb: &!b [int], pic: &!p [byte], src: &q [byte], n: int, status: int, m: &!m [int], c: &!c [int], held: &!e [int], out: &!o [int], kept: &!k [byte]) -> [] int {
+    let sa = 5 * i;
+    let ca = counts() * i;
+    let ha = held_size() * i;
+    let dropped = sb[sa + 3];
+    let r = uvc_pay.take(sb, sa, pic, 0, src, n, status, m);
+    if sb[sa + 3] > dropped && sb[sa + 4] >= 0 && sb[sa + 4] < 8 {
+        c[ca + 22 + sb[sa + 4]] = c[ca + 22 + sb[sa + 4]] + 1;
+    }
+    if r > 0 {
+        let j = markers_only(sb, sa, pic);
+        let x = c[ca + 20] + c[ca + 21];
+        if x < results() && ha + 3 * x + 2 < len(held) {
+            held[ha + 3 * x] = r;
+            held[ha + 3 * x + 1] = j;
+            held[ha + 3 * x + 2] = 0;
+        }
+        if j == 0 {
+            // kept apart: the next picture is built over this one in `pic`
+            if r <= len(kept) && ha + held_size() <= len(held) {
+                var b = 0;
+                while b < r {
+                    kept[b] = pic[b];
+                    b = b + 1;
+                }
+                held[ha + 3 * results()] = r;
+                held[ha + 3 * results() + 1] = 0;
+                held[ha + 3 * results() + 2] = x + 1;
+            }
+            c[ca + 20] = c[ca + 20] + 1;
+        } else {
+            c[ca + 21] = c[ca + 21] + 1;
+        }
+    } else if (r < 0 && r > 0 - 10) || (r < 0 - 30 && r > 0 - 40) {
+        c[ca + 30] = c[ca + 30] + 1;
+        c[ca + 31] = r;
+    }
+    return r;
+}
+
+// What `uvc_check.judge` answers for a delivered picture, without its CRC-32: the state delivered (3) and whole, and the
+// markers (-41 to -43 as judge says them). Judge's CRC-32 is bitwise, some thousand steps a byte: in the loop it held the
+// loop up to 158 events with three cameras, and a larger picture filled the event ring of 256 and wedged the controller
+// (docs/usb-isoch.md section 14, as built). The CRC-32 is taken after the run, of the picture kept (`checked`).
+fn markers_only[&b, &p](sb: &b [int], sa: int, pic: &p [byte]) -> [] int {
+    let w = uvc_frame.whole(sb, sa, 0);
+    if w != 1 {
+        return w;
+    }
+    if sb[sa] != 3 {
+        return 0 - 5;
+    }
+    let m = uvc_check.markers(pic, sb[sa + 2]);
+    if m < 0 {
+        return 0 - 40 + m;
+    }
+    return 0;
+}
+
+// After the run: the kept picture of the camera whose results start at `ha`, judged again by its markers and given its
+// CRC-32 (uvc_check.crc32) in the tail of `held`. Answers 0, or -1 when nothing was kept or its markers do not hold.
+pub fn checked[&e, &k](held: &!e [int], ha: int, kept: &k [byte]) -> [] int {
+    let tail = ha + 3 * results();
+    let n = held[tail];
+    if n < 1 || n > len(kept) || uvc_check.markers(kept, n) != 0 {
+        return 0 - 1;
+    }
+    held[tail + 1] = uvc_check.crc32(kept, n);
+    return 0;
+}
+
+// `took` with camera `i`'s own picture memory, of the three
+fn took_of[&b, &p0, &p1, &p2, &k0, &k1, &k2, &q, &m, &c, &e, &o](i: int, sb: &!b [int], p0: &!p0 [byte], p1: &!p1 [byte], p2: &!p2 [byte], k0: &!k0 [byte], k1: &!k1 [byte], k2: &!k2 [byte], src: &q [byte], n: int, status: int, m: &!m [int], c: &!c [int], held: &!e [int], out: &!o [int]) -> [] int {
+    if i == 0 {
+        return took(i, sb, p0, src, n, status, m, c, held, out, k0);
+    }
+    if i == 1 {
+        return took(i, sb, p1, src, n, status, m, c, held, out, k1);
+    }
+    return took(i, sb, p2, src, n, status, m, c, held, out, k2);
+}
+
+// 1 when every one of the `many` cameras has `want` pictures that passed judge
+fn all_have[&c](c: &c [int], many: int, want: int) -> [] int {
+    var i = 0;
+    while i < many {
+        if c[counts() * i + 20] < want {
+            return 0;
+        }
+        i = i + 1;
+    }
+    return 1;
+}
+
+// the stream that owns an event of `slot` and `dci`, or -1
+fn owner[&g](g: &g [int], many: int, slot: int, dci: int) -> [] int {
+    var i = 0;
+    while i < many {
+        if g[stride() * i + 6] == slot && g[stride() * i + 7] == dci {
+            return i;
+        }
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+
+// The loop (M4): events read for `us` microseconds; each one is H4's for the stream that owns it, its TDs given back
+// at once. `g` is the `many` streams' geometry (`stride()`).
+//
+// With `want` above 0 every interval is also handed to `uvc_pay.take` (a missed one as `n` 0, status 1), which builds
+// the camera's picture in its `p` with its state block in `sb` (uvc_frame's five words); each picture delivered is
+// judged as `uvc_check.judge` would, less its CRC-32 (`markers_only`), and written in `held`, and the loop ends once every camera has `want` that passed. Each
+// that passed is copied to the camera's `k` (the next is built over it), so `k` holds its last that passed.
+fn pump[&f, &mx, &s, &g, &c, &t, &b, &e, &p0, &p1, &p2, &k0, &k1, &k2](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), st: &!s [int], g: &g [int], many: int, c: &!c [int], t: &!t [int], us: int, p0: &!p0 [byte], p1: &!p1 [byte], p2: &!p2 [byte], k0: &!k0 [byte], k1: &!k1 [byte], k2: &!k2 [byte], sb: &!b [int], held: &!e [int], want: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
     let ev = st[6] + 0x2000;
-    let bell = st[7] + st[10] + slot * 4;
     region r {
-        let q = alloc_slice[r](5, 0);
+        let q = alloc_slice[r](5 * most(), 0);
+        let x = alloc_slice[r](2 * most(), 0);
         let e = alloc_slice[r](4, 0);
         let w = alloc_slice[r](6, 0);
         let src = alloc_slice[r](4096, byte_of(0));
-        // the ring, all but one TD asked (cycle 1). One place is always left free: the producer then writes the Link
-        // TRB (with the next lap's cycle) only after the controller has passed it. With the ring full it was written as
-        // the controller's last TD of a lap completed, before the controller read it: on the board the controller found
-        // the Link TRB not yet its own, and the ring empty, after one lap (docs/usb-isoch.md, "As built")
-        usb.zero(xh, ring);
-        q[0] = 0;
-        q[1] = 1;
-        q[2] = tds;
-        q[3] = g[1];
-        q[4] = g[2];
+        let m = alloc_slice[r](3, 0);
+        let out = alloc_slice[r](1, 0);
+        // each ring, all but one TD asked (cycle 1). One place is always left free: the producer then writes the Link
+        // TRB (with the next lap's cycle) only after the controller has passed it (docs/usb-isoch.md, "As built")
         var i = 0;
-        while i < tds - 1 {
-            give(xh, ring, g[5], g[3], q);
+        while i < many {
+            let gi = stride() * i;
+            usb.zero(xh, g[gi + 4]);
+            q[5 * i] = 0;
+            q[5 * i + 1] = 1;
+            q[5 * i + 2] = g[gi];
+            q[5 * i + 3] = g[gi + 1];
+            q[5 * i + 4] = g[gi + 2];
+            var j = 0;
+            while j < g[gi] - 1 {
+                give(xh, g[gi + 4], g[gi + 5], g[gi + 3], q, 5 * i);
+                j = j + 1;
+            }
             i = i + 1;
         }
-        xhci.write32(xh, bell, dci);
-        var expect = 0;
-        var skipping = 0;
+        // the doorbells once every ring is full, so the streams start together
+        i = 0;
+        while i < many {
+            xhci.write32(xh, st[7] + st[10] + g[stride() * i + 6] * 4, g[stride() * i + 7]);
+            i = i + 1;
+        }
+        // `ending` 1 once the time is up or the pictures are in: from then no TD is given back, and the loop reads on
+        // until each ring has said it ran empty (or 200 ms), so that what the rings still hold (up to 3 x 143 TDs) is
+        // taken before a command waits on the one event ring of 256 (section 14, as built: the first run of three
+        // stopped there)
+        let z = alloc_slice[r](most(), 0);
         var burst = 0;
         var turns = 0;
-        let t = base.now_us(cpu);
-        while base.now_us(cpu) - t < us && turns < 200000000 {
+        let started = base.now_us(cpu);
+        var done = 0;
+        var ending = 0;
+        var emptied = 0;
+        var ended_at = 0;
+        while turns < 2000000000 && (ending == 0 || (emptied < many && base.now_us(cpu) - ended_at < 200000)) {
             turns = turns + 1;
+            if ending == 0 && (base.now_us(cpu) - started >= us || done == 1) {
+                ending = 1;
+                ended_at = base.now_us(cpu);
+                t[2] = ended_at - started;
+            }
             if (xhci.read32(xh, ev + st[2] * 16 + 12) & 1) == st[3] {
                 xhci.get_trb(xh, ev + st[2] * 16, e);
                 st[2] = st[2] + 1;
@@ -219,64 +386,98 @@ fn pump[&f, &mx, &s, &g, &c](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x10a0000,0
                 xhci.write32(xh, st[7] + st[9] + 0x38, ((ev + st[2] * 16) & 0xffffffff) | 8);
                 xhci.write32(xh, st[7] + st[9] + 0x3c, 0);
                 burst = burst + 1;
-                if burst > c[7] {
-                    c[7] = burst;
+                if burst > t[1] {
+                    t[1] = burst;
                 }
-                if xhci_trb.trb_type(e) == 32 && xhci_trb.slot_of(e) == slot && xhci_trb.endpoint_of(e) == dci {
+                var s = 0 - 1;
+                if xhci_trb.trb_type(e) == 32 {
+                    s = owner(g, many, xhci_trb.slot_of(e), xhci_trb.endpoint_of(e));
+                }
+                if s < 0 {
+                    t[0] = t[0] + 1;
+                } else {
+                    let gs = stride() * s;
+                    let ca = counts() * s;
+                    let ring = g[gs + 4];
+                    let tds = g[gs];
+                    let bell = st[7] + st[10] + g[gs + 6] * 4;
+                    let dci = g[gs + 7];
                     let code = xhci_trb.completion_code(e);
-                    let a = xhci_iso.event_intervals(code, xhci_trb.residual(e), xhci_trb.pointer_of(e), ring, tds, expect, g[3], skipping, w);
+                    let a = xhci_iso.event_intervals(code, xhci_trb.residual(e), xhci_trb.pointer_of(e), ring, tds, x[2 * s], g[gs + 3], x[2 * s + 1], w);
                     if a < 0 {
-                        c[14] = c[14] + 1;
-                        c[16] = code;
+                        c[ca + 14] = c[ca + 14] + 1;
+                        c[ca + 16] = code;
                     } else if a == 1 {
-                        c[15] = c[15] + 1;
-                        skipping = 1;
+                        c[ca + 15] = c[ca + 15] + 1;
+                        x[2 * s + 1] = 1;
+                    } else if a == 2 && ending == 1 {
+                        if z[s] == 0 {
+                            z[s] = 1;
+                            emptied = emptied + 1;
+                        }
                     } else if a == 2 {
-                        c[6] = c[6] + 1;
+                        c[ca + 6] = c[ca + 6] + 1;
                         xhci.write32(xh, bell, dci);
+                    } else if a == 0 && ending == 1 {
+                        // taken and not given back: the ring runs down
+                        t[3] = t[3] + 1 + w[0];
+                        x[2 * s] = w[4];
+                        x[2 * s + 1] = w[5];
                     } else if a == 0 {
                         // the TDs before it that gave no event were passed over: each is a missed interval, given back
                         if w[0] > 0 {
-                            c[3] = c[3] + w[0];
-                            if skipping == 0 {
-                                c[5] = c[5] + 1;
+                            c[ca + 3] = c[ca + 3] + w[0];
+                            if x[2 * s + 1] == 0 {
+                                c[ca + 5] = c[ca + 5] + 1;
                             }
                         }
-                        c[0] = c[0] + 1;
+                        c[ca] = c[ca] + 1;
                         if w[3] == 2 {
-                            c[4] = c[4] + 1;
+                            c[ca + 4] = c[ca + 4] + 1;
                         } else if w[2] == 0 {
-                            c[2] = c[2] + 1;
+                            c[ca + 2] = c[ca + 2] + 1;
                         } else {
-                            c[1] = c[1] + 1;
-                            c[8] = c[8] + w[2];
-                            payload(xh, xhci_iso.td_buffer(g[5], g[1], w[1], tds), w[2], c, src);
+                            c[ca + 1] = c[ca + 1] + 1;
+                            c[ca + 8] = c[ca + 8] + w[2];
+                            payload(xh, xhci_iso.td_buffer(g[gs + 5], g[gs + 1], w[1], tds), w[2], c, ca, src);
+                        }
+                        if want > 0 {
+                            var k = 0;
+                            while k < w[0] {
+                                took_of(s, sb, p0, p1, p2, k0, k1, k2, src, 0, 1, m, c, held, out);
+                                k = k + 1;
+                            }
+                            var n = w[2];
+                            if w[3] == 2 {
+                                n = 0;
+                            }
+                            took_of(s, sb, p0, p1, p2, k0, k1, k2, src, n, w[3], m, c, held, out);
+                            done = all_have(c, many, want);
                         }
                         var j = 0;
                         while j <= w[0] {
                             // the producer is one place behind the TD that completed: that place is the free one
-                            var want = expect + j + tds - 1;
-                            while want >= tds {
-                                want = want - tds;
+                            var place = x[2 * s] + j + tds - 1;
+                            while place >= tds {
+                                place = place - tds;
                             }
-                            if q[0] != want {
-                                c[17] = c[17] + 1;
+                            if q[5 * s] != place {
+                                c[ca + 17] = c[ca + 17] + 1;
                             }
-                            give(xh, ring, g[5], g[3], q);
+                            give(xh, ring, g[gs + 5], g[gs + 3], q, 5 * s);
                             j = j + 1;
                         }
                         xhci.write32(xh, bell, dci);
-                        expect = w[4];
-                        skipping = w[5];
+                        x[2 * s] = w[4];
+                        x[2 * s + 1] = w[5];
                     }
-                } else {
-                    c[13] = c[13] + 1;
                 }
             } else {
                 burst = 0;
             }
         }
-        c[18] = base.now_us(cpu) - t;
+        t[4] = emptied;
+        t[5] = base.now_us(cpu) - ended_at;
     }
     return 0;
 }
@@ -287,43 +488,102 @@ fn say[&mc, &s, &r](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,
     return base.puts(con, k, "\r\n");
 }
 
-fn report[&mc, &s, &c](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], c: &c [int]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
-    say(con, k, "  microseconds: ", c[18]);
-    say(con, k, "  intervals: ", c[0]);
-    say(con, k, "  payloads: ", c[1]);
-    say(con, k, "  bytes: ", c[8]);
-    say(con, k, "  empty: ", c[2]);
-    say(con, k, "  missed: ", c[3]);
-    say(con, k, "  in error: ", c[4]);
-    say(con, k, "  missed service events: ", c[15]);
-    say(con, k, "  gaps with no missed service event: ", c[5]);
-    say(con, k, "  ring-empty events: ", c[6]);
-    say(con, k, "  most events in a row: ", c[7]);
-    say(con, k, "  headers read: ", c[9]);
-    say(con, k, "  headers refused: ", c[10]);
-    say(con, k, "  pictures ended: ", c[11]);
-    say(con, k, "  FID changes: ", c[12]);
-    say(con, k, "  events not the stream's: ", c[13]);
-    say(con, k, "  events not understood: ", c[14]);
-    if c[14] > 0 {
-        say(con, k, "  the last of them, code ", c[16]);
-    }
-    return say(con, k, "  TDs given back out of order: ", c[17]);
+// `camera <place>: `, the place as it was typed (bytes `pl[2i]` to `pl[2i + 1]` of the line)
+pub fn camera[&mc, &s, &l, &p](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], line: &l [byte], pl: &p [int], i: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+    base.puts(con, k, "camera ");
+    base.puts(con, k, line[pl[2 * i]..pl[2 * i + 1]]);
+    return base.puts(con, k, ": ");
 }
 
-// The stream, opened, run for `us` microseconds, counted and stopped. `vs` is the streaming interface, `alt` the
-// alternate, and its endpoint as its descriptor says it: `address`, `attributes`, `packet` (wMaxPacketSize whole, bits
-// 12..11 included), `binterval`. Answers 0 when it ran and stopped, or a refusal (printed).
-pub fn run[&f, &mc, &mx, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), k: &!s [int], slot: int, vs: int, alt: int, address: int, attributes: int, packet: int, binterval: int, us: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
-    let x = (packet & 0x7ff) * (((packet >> 11) & 3) + 1);
-    let slot_size = xhci_iso.slot_size(x);
-    let tds = xhci_iso.tds_in_ring(room(), slot_size);
-    if slot_size < 0 || tds < 0 {
-        base.puts(con, k, "refused: the stream's geometry (xhci_iso.slot_size ");
-        signed(con, k, slot_size);
-        base.puts(con, k, ", tds_in_ring ");
-        signed(con, k, tds);
-        return base.puts(con, k, ")\r\n");
+fn report[&mc, &s, &c](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], c: &c [int], ca: int, want: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+    say(con, k, "  intervals: ", c[ca]);
+    say(con, k, "  payloads: ", c[ca + 1]);
+    say(con, k, "  bytes: ", c[ca + 8]);
+    say(con, k, "  empty: ", c[ca + 2]);
+    say(con, k, "  missed: ", c[ca + 3]);
+    say(con, k, "  in error: ", c[ca + 4]);
+    say(con, k, "  missed service events: ", c[ca + 15]);
+    say(con, k, "  gaps with no missed service event: ", c[ca + 5]);
+    say(con, k, "  ring-empty events: ", c[ca + 6]);
+    say(con, k, "  headers read: ", c[ca + 9]);
+    say(con, k, "  headers refused: ", c[ca + 10]);
+    say(con, k, "  pictures ended: ", c[ca + 11]);
+    say(con, k, "  FID changes: ", c[ca + 12]);
+    say(con, k, "  events not understood: ", c[ca + 14]);
+    if c[ca + 14] > 0 {
+        say(con, k, "  the last of them, code ", c[ca + 16]);
+    }
+    say(con, k, "  TDs given back out of order: ", c[ca + 17]);
+    if want > 0 {
+        say(con, k, "  pictures delivered and judged whole: ", c[ca + 20]);
+        say(con, k, "  pictures delivered and refused by uvc_check.judge: ", c[ca + 21]);
+        var why = 0;
+        while why < 8 {
+            if c[ca + 22 + why] > 0 {
+                base.puts(con, k, "  pictures dropped, uvc_frame reason ");
+                base.put_dec(con, k, why);
+                say(con, k, ": ", c[ca + 22 + why]);
+            }
+            why = why + 1;
+        }
+        say(con, k, "  intervals uvc_pay.take refused: ", c[ca + 30]);
+        if c[ca + 30] > 0 {
+            say(con, k, "  its last refusal: ", c[ca + 31]);
+        }
+    }
+    return 0;
+}
+
+// Opens stream `i` (M2: the controller first, then the device). Answers 0, or the refusal (printed): -8 no bandwidth,
+// -2 the endpoint not taken, -3 SET_INTERFACE refused.
+fn start_one[&f, &mc, &mx, &s, &t, &g](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), k: &!s [int], st: &!t [int], g: &g [int], i: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
+    let gi = stride() * i;
+    let slot = g[gi + 6];
+    let dci = g[gi + 7];
+    let ring = g[gi + 4];
+    base.puts(con, k, "stream: alternate ");
+    base.put_dec(con, k, g[gi + 9]);
+    base.puts(con, k, ", endpoint ");
+    usb.hex(con, k, g[gi + 10], 2);
+    base.puts(con, k, " (index ");
+    base.put_dec(con, k, dci);
+    base.puts(con, k, "), ");
+    base.put_dec(con, k, g[gi + 3]);
+    base.puts(con, k, " bytes an interval, ");
+    base.put_dec(con, k, g[gi]);
+    base.puts(con, k, " TDs of ");
+    base.put_dec(con, k, g[gi + 1]);
+    base.puts(con, k, " bytes\r\n");
+    usb.zero(xh, ring);
+    var code = configure(cpu, xh, st, slot, dci, 1, 0, g[gi + 11], g[gi + 10], g[gi + 12], g[gi + 13], ring);
+    if code != 1 && code != 8 {
+        // an endpoint left open by a stream that did not stop: dropped and added again
+        say(con, k, "Configure Endpoint answered ", code);
+        code = configure(cpu, xh, st, slot, dci, 1, 1, g[gi + 11], g[gi + 10], g[gi + 12], g[gi + 13], ring);
+    }
+    say(con, k, "Configure Endpoint: ", code);
+    if code == 8 {
+        base.puts(con, k, "refused: usb-no-bandwidth (the controller has no room for this alternate; ask a lower one)\r\n");
+        return 0 - 8;
+    }
+    if code != 1 {
+        base.puts(con, k, "refused: the controller did not take the endpoint\r\n");
+        return 0 - 2;
+    }
+    if set_alt(cpu, xh, st, slot, g[gi + 8], g[gi + 9]) != 1 {
+        say(con, k, "refused: SET_INTERFACE to the alternate, code ", st[14]);
+        configure(cpu, xh, st, slot, dci, 0, 1, 0, 0, 0, 0, 0);
+        return 0 - 3;
+    }
+    return 0;
+}
+
+// The `many` streams (1 to most()), each opened, run together for `us` microseconds, counted and stopped. `g` is their
+// geometry with words 6 and 8 to 13 filled (see `stride`); `line` and `pl` name them. All open or none: a refusal closes
+// those opened before it. Answers 0 when they ran and stopped, or a refusal (printed).
+pub fn run[&f, &mc, &mx, &s, &g, &l, &pp, &p0, &p1, &p2, &k0, &k1, &k2, &e](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), k: &!s [int], g: &!g [int], many: int, line: &l [byte], pl: &pp [int], us: int, p0: &!p0 [byte], p1: &!p1 [byte], p2: &!p2 [byte], k0: &!k0 [byte], k1: &!k1 [byte], k2: &!k2 [byte], held: &!e [int], want: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
+    if many < 1 || many > most() || len(g) < stride() * many || len(held) < held_size() * many {
+        return base.puts(con, k, "refused: one to three cameras\r\n");
     }
     var answer = 0 - 1;
     region r {
@@ -332,67 +592,87 @@ pub fn run[&f, &mc, &mx, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,
             base.puts(con, k, "no controller is kept: run usb\r\n");
             return 0 - 1;
         }
-        let ring = ring_at(st[6]);
-        let dci = xhci_ctx.index_of(address);
-        let g = alloc_slice[r](8, 0);
-        g[0] = tds;
-        g[1] = slot_size;
-        g[2] = packet & 0x7ff;
-        g[3] = x;
-        g[4] = ring;
-        g[5] = buffers_at(st[6]);
-        g[6] = slot;
-        g[7] = dci;
-        base.puts(con, k, "stream: alternate ");
-        base.put_dec(con, k, alt);
-        base.puts(con, k, ", endpoint ");
-        usb.hex(con, k, address, 2);
-        base.puts(con, k, " (index ");
-        base.put_dec(con, k, dci);
-        base.puts(con, k, "), ");
-        base.put_dec(con, k, x);
-        base.puts(con, k, " bytes an interval, ");
-        base.put_dec(con, k, tds);
-        base.puts(con, k, " TDs of ");
-        base.put_dec(con, k, slot_size);
-        base.puts(con, k, " bytes\r\n");
-        // M2: the controller first, then the device
-        usb.zero(xh, ring);
-        var code = configure(cpu, xh, st, slot, dci, 1, 0, attributes, address, packet, binterval, ring);
-        if code != 1 && code != 8 {
-            // an endpoint left open by a stream that did not stop: dropped and added again
-            say(con, k, "Configure Endpoint answered ", code);
-            code = configure(cpu, xh, st, slot, dci, 1, 1, attributes, address, packet, binterval, ring);
+        var i = 0;
+        while i < many {
+            let gi = stride() * i;
+            let packet = g[gi + 12];
+            let x = (packet & 0x7ff) * (((packet >> 11) & 3) + 1);
+            let slot_size = xhci_iso.slot_size(x);
+            let tds = xhci_iso.tds_in_ring(room(), slot_size);
+            if slot_size < 0 || tds < 0 {
+                camera(con, k, line, pl, i);
+                base.puts(con, k, "refused: the stream's geometry (xhci_iso.slot_size ");
+                signed(con, k, slot_size);
+                base.puts(con, k, ", tds_in_ring ");
+                signed(con, k, tds);
+                return base.puts(con, k, ")\r\n");
+            }
+            g[gi] = tds;
+            g[gi + 1] = slot_size;
+            g[gi + 2] = packet & 0x7ff;
+            g[gi + 3] = x;
+            g[gi + 4] = ring_at(st[6], i);
+            g[gi + 5] = buffers_at(st[6], i);
+            g[gi + 7] = xhci_ctx.index_of(g[gi + 10]);
+            i = i + 1;
         }
-        say(con, k, "Configure Endpoint: ", code);
-        if code == 8 {
-            base.puts(con, k, "refused: usb-no-bandwidth (the controller has no room for this alternate; ask a lower one)\r\n");
+        var opened = 0;
+        var refused = 0;
+        while opened < many && refused == 0 {
+            camera(con, k, line, pl, opened);
+            refused = start_one(cpu, con, xh, k, st, g, opened);
+            if refused == 0 {
+                opened = opened + 1;
+            }
+        }
+        if refused != 0 {
+            // all or none: those opened are closed again, and nothing streams
+            i = 0;
+            while i < opened {
+                let gi = stride() * i;
+                camera(con, k, line, pl, i);
+                base.puts(con, k, "closed again, ");
+                say(con, k, "SET_INTERFACE 0: ", set_alt(cpu, xh, st, g[gi + 6], g[gi + 8], 0));
+                say(con, k, "  endpoint dropped: ", configure(cpu, xh, st, g[gi + 6], g[gi + 7], 0, 1, 0, 0, 0, 0, 0));
+                i = i + 1;
+            }
             usb.keep(xh, st);
-            return 0 - 8;
+            return refused;
         }
-        if code != 1 {
-            base.puts(con, k, "refused: the controller did not take the endpoint\r\n");
-            usb.keep(xh, st);
-            return 0 - 2;
+        let c = alloc_slice[r](counts() * most(), 0);
+        let t = alloc_slice[r](6, 0);
+        let sb = alloc_slice[r](5 * most(), 0);
+        i = 0;
+        while i < many {
+            c[counts() * i + 19] = 0 - 1;
+            i = i + 1;
         }
-        if set_alt(cpu, xh, st, slot, vs, alt) != 1 {
-            say(con, k, "refused: SET_INTERFACE to the alternate, code ", st[14]);
-            configure(cpu, xh, st, slot, dci, 0, 1, 0, 0, 0, 0, 0);
-            usb.keep(xh, st);
-            return 0 - 3;
+        pump(cpu, xh, st, g, many, c, t, us, p0, p1, p2, k0, k1, k2, sb, held, want);
+        // M5, each in turn: stopped, its events left to whoever reads next (usb.command drops them in a box),
+        // alternate 0, dropped
+        i = 0;
+        while i < many {
+            let gi = stride() * i;
+            camera(con, k, line, pl, i);
+            region o {
+                let u = alloc_slice[o](4, 0);
+                xhci_iso.stop_endpoint(u, g[gi + 6], g[gi + 7], st[1]);
+                say(con, k, "Stop Endpoint: ", usb.command(cpu, xh, st, u));
+            }
+            say(con, k, "  SET_INTERFACE 0: ", set_alt(cpu, xh, st, g[gi + 6], g[gi + 8], 0));
+            say(con, k, "  endpoint dropped: ", configure(cpu, xh, st, g[gi + 6], g[gi + 7], 0, 1, 0, 0, 0, 0, 0));
+            report(con, k, c, counts() * i, want);
+            if want > 0 {
+                say(con, k, "  held: ", sb[5 * i]);
+            }
+            i = i + 1;
         }
-        let c = alloc_slice[r](counts(), 0);
-        c[19] = 0 - 1;
-        pump(cpu, xh, st, g, c, us);
-        // M5: stopped, its events left to whoever reads next (usb.command drops them in a box), alternate 0, dropped
-        region o {
-            let t = alloc_slice[o](4, 0);
-            xhci_iso.stop_endpoint(t, slot, dci, st[1]);
-            say(con, k, "Stop Endpoint: ", usb.command(cpu, xh, st, t));
-        }
-        say(con, k, "SET_INTERFACE 0: ", set_alt(cpu, xh, st, slot, vs, 0));
-        say(con, k, "endpoint dropped: ", configure(cpu, xh, st, slot, dci, 0, 1, 0, 0, 0, 0, 0));
-        report(con, k, c);
+        say(con, k, "microseconds: ", t[2]);
+        say(con, k, "most events in a row: ", t[1]);
+        say(con, k, "events no stream owns: ", t[0]);
+        say(con, k, "after the end, intervals taken while the rings ran down: ", t[3]);
+        say(con, k, "  rings that said they ran empty: ", t[4]);
+        say(con, k, "  microseconds it took: ", t[5]);
         usb.keep(xh, st);
         answer = 0;
     }

@@ -17,7 +17,7 @@ Demonstration 2, on the same board on 2026-12-05: one agent brings a tool, anoth
 touch, and a version that wants more is refused by every key that might lend it, with no person in it
 ([`docs/demo/approve-board.mp4`](docs/demo/approve-board.mp4); the typing is [`docs/demo/approve.py`](docs/demo/approve.py)).*
 
-## Where it stands (0.0.115, 2026-12-06)
+## Where it stands (0.0.116, 2026-12-06)
 
 **On a real Raspberry Pi 4** (one board, one card):
 

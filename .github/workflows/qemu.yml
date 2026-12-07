@@ -709,14 +709,18 @@ jobs:
           grep -q "^not a serial adapter: nothing is sent to it" usb-keys.txt
           # the camera's command (uvc.cho, docs/uvc.md): QEMU has no video class device, so a keyboard is read (its device
           # descriptor and configuration, hashed) and refused as not a camera, twice, before anything but GET_DESCRIPTOR
-          # (and `stream`, #198: QEMU has no isochronous device either, so the stream itself is the board's alone)
-          XHCI=1 USBDEV='-device usb-kbd' MACHINE=virt ./test.sh pci usb 'usb cam 5' 'usb cam 5 probe' 'usb cam 9' 'usb cam 5 look' 'usb cam 5 stream' 'usb cam 5 stream 3' 'usb cam 5 stream 0' 'usb cam 5 stream 31' > usb-cam.txt; cat usb-cam.txt
+          # (and `stream`, #198, and `picture`, #199: QEMU has no isochronous device either, so the stream and the
+          # picture are the board's alone). Several places (#215): the same one twice, one not there, four, a word between
+          XHCI=1 USBDEV='-device usb-kbd' MACHINE=virt ./test.sh pci usb 'usb cam 5' 'usb cam 5 probe' 'usb cam 9' 'usb cam 5 look' 'usb cam 5 stream' 'usb cam 5 stream 3' 'usb cam 5 stream 0' 'usb cam 5 stream 31' 'usb cam 5 picture' 'usb cam 5 picture 0' 'usb cam 5 picture 31' 'usb cam 5 5 stream' 'usb cam 5 9 picture' 'usb cam 5 5 5 5' 'usb cam 5 probe 5' > usb-cam.txt; cat usb-cam.txt
           grep -q "^device 0627:0001, high speed" usb-cam.txt
           grep -q "^descriptors: 18 + 34 bytes, sha256 [0-9a-f]\{64\}$" usb-cam.txt
-          test "$(grep -c "^refused: not a video camera (uvc_desc.video_alternates -[0-9]*); nothing but GET_DESCRIPTOR was sent to it" usb-cam.txt)" = 4
-          grep -q "^no device is kept at that place" usb-cam.txt
-          test "$(grep -c "^usb cam <place> \[probe | stream \[seconds\]\] (seconds 1 to 30)$" usb-cam.txt)" = 3
+          test "$(grep -c "^refused: not a video camera (uvc_desc.video_alternates -[0-9]*); nothing but GET_DESCRIPTOR was sent to it" usb-cam.txt)" = 5
+          grep -q "^no device is kept at that place (9): run usb" usb-cam.txt
+          test "$(grep -c "^no device is kept at that place" usb-cam.txt)" = 2
+          test "$(grep -c "^refused: the same camera twice$" usb-cam.txt)" = 1
+          test "$(grep -c "^usb cam <place> \[<place> \[<place>\]\] \[probe | stream \[seconds\] | picture \[count\]\] (a place as usb prints it, 1.1.3; seconds 1 to 30, count 1 to 30)$" usb-cam.txt)" = 7
           ! grep -q "^stream: " usb-cam.txt
+          ! grep -q "^picture begins" usb-cam.txt
           # the Forge modules the camera's command uses, and the three #199 will (cancho-forge PR 172), with their tests
           for t in uvc_budget uvc_ctl uvc_probe; do /tmp/cancho-out/cancho test tests/${t}_test.cho src/$t.cho --std; done
           /tmp/cancho-out/cancho test tests/uvc_desc_test.cho src/uvc_desc.cho src/usb_desc.cho --std
@@ -858,9 +862,9 @@ jobs:
           mkfs.fat -F 32 -s 1 -C tree.img 131072 > /dev/null
           (cd tree && mcopy -s -i ../tree.img * ::)
           printf 'one two\nthree\n' > few.txt && mcopy -i tree.img few.txt ::FEW.TXT
-          # (twenty-five minutes at most: it takes nine here; what the console and the session said is shown if it does not end)
+          # (forty-five minutes at most: it took 14 to 25 here on 2026-12-06, and the cap of 25 cut a run; what the console and the session said is shown if it does not end)
           MACHINE=virt DISKRW=tree.img SSHKEY=/tmp/sshkey SETTLE=60 SSHIN="echo go\\ntell a @FEW.TXT b\\ntell @NOPE.TXT\\ntell @FEW.TXT @FEW.TXT\\ntell @HOSTKEY.BIN\\n--memory 1G build @BUILD.ARG --progress\\necho end\\nexit\\n" ./test.sh 'net up' 'net ssh on' > tree-raw.txt &
-          run=$!; n=0; while kill -0 $run 2> /dev/null && [ $n -lt 300 ]; do sleep 5; n=$((n + 1)); done
+          run=$!; n=0; while kill -0 $run 2> /dev/null && [ $n -lt 540 ]; do sleep 5; n=$((n + 1)); done
           if kill -0 $run 2> /dev/null; then
             echo 'the build did not end; the console is asked what runs, and the session is closed so that what it said is seen:'
             printf 'programs\r' > build/uart.in || true; sleep 5
@@ -1190,12 +1194,14 @@ jobs:
         # with no row writes nothing and connects nowhere; and a file of 3,000 calls with the arguments likeliest to be
         # believed by mistake, lent reading, reaches its end with the kernel still answering, the disk's files as they
         # were and fsck.fat finding nothing; what it was refused is in the record, sixteen lines at most (docs/refused.md).
-        # Thirty-six checks.
+        # And random bytes (docs/random-call.md): operation 37 answers two draws that differ and 256 bytes, the compiler
+        # refuses 257 before it asks, and `/dev/urandom` is refused to a program whose row lends no file.
+        # Thirty-nine checks.
         run: |
           rm -f user.img; mkfs.fat -F 16 -C user.img 16384 > /dev/null
           CANCHO=/tmp/cancho-out/cancho TOOLS=/tmp/cancho-tools ./loaded.sh user.img > loaded.txt 2>&1 || { cat loaded.txt; cat build/loaded/console.txt build/loaded/calls.txt | cut -c1-300; exit 1; }
           cat loaded.txt
-          test "$(grep -c '^ok' loaded.txt)" = 36
+          test "$(grep -c '^ok' loaded.txt)" = 39
       - name: "approve the manifest, not the code: a program file is lent what its row says, once a person said yes"
         # docs/manifest.md (#107). cancho-tools' write, peek and hash as program files with the rows `cancho authority` gives
         # them, and files no compiler made. Before the yes a file with a row does not run and is told what to type;

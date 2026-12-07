@@ -12,6 +12,7 @@ import answers;
 import asks;
 import runs;
 import base;
+import pi_screen;
 import pci;
 import cyw43;
 import usb_dev;
@@ -175,6 +176,10 @@ fn getc[&mwl, &f, &mc, &mi, &mu, &mr, &mv, &md, &s, &n, &a, &b, &w, &t, &g, &h, 
     // (while a line's program typed at the console is away, what is typed is its input, not the shell's: 13c)
     while mmio_read32(con, uart + 0x18) & 16 != 0 || k[4178] != 0 {
         run.loose(k);
+        if pi_screen.due(k, base.uptime_ms(cpu)) {
+            // the screen has something to draw and the serial port has been quiet: the shell's loop draws it (-9)
+            return 0 - 9;
+        }
         if k[4261] != 0 && k[5] >= k[4261] {
             return -6;
         }
@@ -220,6 +225,7 @@ fn getc[&mwl, &f, &mc, &mi, &mu, &mr, &mv, &md, &s, &n, &a, &b, &w, &t, &g, &h, 
             cpu_do(cpu, "wfi");
         }
     }
+    pi_screen.typed(k, base.uptime_ms(cpu));
     return mmio_read32(con, uart) & 255;
 }
 
@@ -512,7 +518,7 @@ fn run[&mwl, &mxh, &f, &mc, &mu, &mt, &mx, &mz, &s, &r, &nv, &nd, &nn, &na, &nb,
         }
         base.puts(con, k, "\r\n(* changes a file: not for a key that may only read)\r\n");
     } else if same(line, n, "about") {
-        base.puts(con, k, "cancho-os 0.0.115: a kernel written in cancho (");
+        base.puts(con, k, "cancho-os 0.0.116: a kernel written in cancho (");
         if k[1] >= 3 {
             base.puts(con, k, "Raspberry Pi ");
             base.put_dec(con, k, k[1]);
@@ -1170,7 +1176,10 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
         base.puts(con, k, "> ");
         while true {
             // a line of BOOT.TXT is typed before anything the console says (docs/boot.md)
-            network.screen_tick(con, fw, dma, px, k);
+            if !pi_screen.held(k, base.uptime_ms(cpu)) {
+                // what the console reads comes first: the screen is drawn once the serial port is quiet (screen.md, 13)
+                network.screen_tick(con, fw, dma, px, k);
+            }
             var c = 0;
             if k[4264] < k[4265] {
                 c = int_of(bootq[k[4264]]);
@@ -1436,8 +1445,9 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                 } else if same(line, n, "heap") {
                     heap_try(con, k, heap);
                 } else if n > 8 && same(line, 8, "usb cam ") {
-                    // the camera's descriptors, and its probe and commit (uvc.cho, docs/uvc.md): console and owner only
-                    uvc.typed(cpu, con, xh, k, line, n);
+                    // the cameras' descriptors, their probe and commit, their streams, pictures (uvc.cho, docs/uvc.md): console
+                    // and owner only. uvc boxes the pictures' memory for this line alone (a region's chunk is 64 KiB)
+                    uvc.typed(cpu, con, xh, heap, k, line, n);
                 } else if n >= 3 && same(line, 3, "usb") && (n == 3 || int_of(line[3]) == 32) {
                     // the xHCI controller reset, and what is plugged in named (usb.cho, docs/usb.md): console and owner only
                     usb_dev.typed(cpu, con, xh, k, pci.place(pc, k), line, n);

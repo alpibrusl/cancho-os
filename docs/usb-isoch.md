@@ -1,6 +1,6 @@
 # Isochronous IN on xHCI: the camera's stream (#195)
 
-> **Status: built and run on one Pi 4** (#198, 2026-12-06; the design accepted the same day, D1 to D4 as recommended):
+> **Status: built and run on one Pi 4** (#198, 2026-12-06; three cameras at once, #215, section 14; the design accepted the same day, D1 to D4 as recommended):
 > section 13. Epic #194: the robot's USB camera takes a picture on cancho-os.
 > This is the part between a camera that is configured (#197) and the pure modules Forge already built
 > (`uvc_pay`, which starts "where a completion has been read into bytes, a length and a status"). It ends in a
@@ -311,7 +311,7 @@ second, D3 SIA, D4 an event every TD. A change to any of them is the owner's to 
 
 ## 11. Not in it
 
-Isochronous OUT; super speed; two cameras; streams; interrupts; a picture decoded; the camera's interrupt endpoint
+Isochronous OUT; super speed; more than three cameras (section 14); streams; interrupts; a picture decoded; the camera's interrupt endpoint
 `0x83` (its status, not needed for a picture); the camera unplugged while it streams (an error interval, then the
 loop's time ends it).
 
@@ -369,6 +369,88 @@ camera `05a3:9230` at 1.1.3 behind the owner's hub; MJPEG 320 x 240 at 5 a secon
 **Not shown yet:** a Missed Service event and the gap after it (section 8's run that waits 20 ms on purpose was not
 built); alternates other than 2; a picture assembled (#199). QEMU has no isochronous device, so CI checks the
 command's refusals and `xhci_iso`'s tests; the stream itself is the board's alone.
+
+## 14. Three cameras at once (#215): the design
+
+The robot has three cameras and needs pictures from all of them in the same seconds, not one after another. Each
+works alone (docs/uvc.md section 9, three places on the Pi 4). This section is what changes so that up to three stream
+together; everything a single stream does (sections 3 to 7, 13) stays, run once per camera.
+
+- **The command.** `usb cam <place> [<place> [<place>]] [probe | stream [seconds] | picture [count]]`: one to three
+  places, each written as `usb` prints it, no place twice. Each camera is looked at, probed and committed in turn (a
+  refusal names its place and nothing streams); then all stream together for the seconds, or until every camera has
+  `count` pictures that passed `uvc_check.judge`. One place is the command of before, with the same output. The
+  kernel's shell line does not change: the places are read in `uvc.typed`.
+- **Memory (D1's region, no growth).** The stream area `0x5e000..0x7e000` (32 pages) is cut in three, ten pages a
+  stream: stream `i`'s ring at `0x5e000 + i * 0xa000` (one page), its buffers the nine pages after it (36 KB: 144 TDs
+  of 256 bytes, `xhci_iso.tds_in_ring`). One stream alone keeps the same cut: 144 TDs is 18 ms of microframes ahead,
+  against 32 ms before; section 13 showed the loop never more than one event behind, so 18 ms is a wide margin.
+  Two pages stay unused before the kept state.
+- **Opening (M2, per camera, in place order).** Configure Endpoint, then SET_INTERFACE, for each. If camera `j` is
+  refused (code 8 is `usb-no-bandwidth`, named with its place), every camera opened before it is closed again
+  (SET_INTERFACE 0, the endpoint dropped) and nothing streams: all or none. Rings are filled and the doorbells rung
+  only once all are open, so their first seconds overlap.
+- **The loop (M3, M4).** One loop reads the one event ring. A transfer event goes to the stream whose slot and
+  endpoint it names (`xhci_trb.slot_of`, `endpoint_of`); an event no stream owns is counted once for the run. Each
+  stream has its own producer place and cycle, `expect` and `skipping`, counts (the 32 of section 13) and picture
+  state block, so H4 and `uvc_pay.take` see exactly what they saw with one camera. The copy buffer for a payload's bytes
+  is shared: a payload is handed to `uvc_pay.take` before the next event is read.
+- **Pictures.** Each stream builds in its own picture memory and keeps its own last whole picture: three of each,
+  boxed for the line (256 KB each, 1.5 MB of the heap; `uvc.typed` is lent the heap to box them, and the kernel's
+  line shrinks to one call). With `picture`, the run ends when every camera has `count` judged whole, or at the time
+  (3 + 2 * count seconds, as one camera); each camera's results and its kept picture are printed after
+  `camera <place>`, in place order.
+- **Stopping (M5).** Every stream is stopped in place order: Stop Endpoint, SET_INTERFACE 0, the drop.
+- **The rate.** Three streams at alternate 2 are 24,000 events a second, three times section 13's. The counts say
+  whether the loop keeps up: "most events in a row" (now for the run) and missed intervals per camera. If it does not,
+  the answer is a faster copy or fewer events (D4), not a larger ring.
+
+What the board must show: three cameras, 10 seconds, each with missed 0 and in error 0; then `picture` with one
+picture from each, rebuilt on the Pi 5 and checked by size, SHA-256, CRC-32 and markers; the servo adapters still
+answer `usb ping` after. Not in it: a fourth camera (the area has room for three of ten pages), alternates other
+than 2, cameras on different controllers.
+
+### As built (#215), and what the board showed
+
+Built as above, with two changes the board forced. Both are about the one event ring of 256 events, which three
+cameras at alternate 2 fill in about 10 ms if the loop stops reading it.
+
+- **The rings run down before anything is stopped.** When the time is up or the pictures are in, the loop gives no TD
+  back and reads on until each stream's ring has said it is empty (200 ms at most). Up to 3 x 143 TDs are still asked
+  at that moment; their events came while Stop Endpoint waited for its answer, and the first run of three ended with
+  "Stop Endpoint: 0" and a board that answered nothing until it was powered off. Measured since: 429 intervals taken,
+  3 rings empty, in about 18 ms.
+- **No CRC-32 in the loop.** `uvc_check.judge` computes the CRC-32 bit by bit, about a thousand steps a byte. Inside the
+  loop it held the loop up to 158 events behind with pictures of 2 KB (3 behind without it), and a larger picture
+  filled the event ring: the board stopped as above, at the first Stop Endpoint, twice. In the loop a delivered
+  picture is now judged as `judge` judges it less the CRC-32 (`uvc_stream.markers_only`: whole, then
+  `uvc_check.markers`); the CRC-32 is taken after the run, of the picture each camera kept (`uvc_stream.checked`).
+  Each picture's line says "whole" or the refusal; only the kept one has a CRC-32.
+
+Nothing here guards against the event ring filling: anything that holds the loop for ~10 ms with three cameras
+would do the same. The counts say how close a run came ("most events in a row").
+
+**What the board showed** (the Pi 4, 2026-12-06, one session, the kernel run from memory over the serial line; the
+cameras `05a3:9230` at 1.1.1 and 1.1.3 behind the owner's hub and at 1.3 on the VL805's own hub; MJPEG 320 x 240 at 5 a
+second, alternate 2, 144 TDs of 256 bytes each):
+
+| run | camera | intervals | missed | in error | pictures whole | most events in a row (the run's) |
+|---|---|---|---|---|---|---|
+| `stream 10` | 1.1.1 / 1.1.3 / 1.3 | 79,978 each | 0 | 0 | - | 3 |
+| `stream 10`, again | 1.1.1 / 1.1.3 / 1.3 | 79,985 / 79,980 / 79,979 | 0 | 0 | - | 3 |
+| `picture 3` (9 s) | 1.1.1 / 1.1.3 / 1.3 | | 0 | 0 | 3 / 3 / 6 | 3 |
+| `picture 2` (7 s) | 1.1.1 / 1.1.3 / 1.3 | | 0 | 0 | 1 / 3 / 4 | 3 |
+
+- Configure Endpoint answered 1 for all three at alternate 2: the VL805 has room for 3 x 256 bytes a microframe, two
+  of them behind one high-speed hub. Stop Endpoint, SET_INTERFACE 0 and the drop answered 1 for each, every run.
+- Each kept picture was rebuilt on the Pi 5 from the console's hex: its size and SHA-256 as the kernel printed them,
+  its CRC-32 the same by Python's `zlib`, FF D8 first and FF D9 last, and PIL decodes it at 320 x 240. Two of the three
+  were nearly black (a dark room at 21:00); the owner looked at them.
+- Most pictures are refused by `uvc_check.markers` (-43: the camera pads after FF D9, docs/uvc.md section 9), so a
+  camera's first whole picture can take several seconds; with three cameras the run waits for the slowest.
+
+Not shown: the servo adapters with three cameras streaming (the bus was not asked during a run); alternates other
+than 2; a camera unplugged during a run.
 
 ## What was read for this document
 
