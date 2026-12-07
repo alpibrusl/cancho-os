@@ -17,8 +17,9 @@ bench, one on each Pi.
 |---|---|---|---|
 | `usb cam <place>` | #196 | GET_DESCRIPTOR only | the camera named, the descriptors' length and SHA-256, the streaming interface and its alternates, the formats |
 | `usb cam <place> probe` | #197 | SET_CONFIGURATION, SET_INTERFACE 0, the probe three times, the commit | each step and its answer, the probe's judgement, the alternate the answer needs |
-| `usb cam <place> picture [count]` | #199 | as `stream`, until `count` pictures (1 to 30, 1 when none is typed) were delivered whole and judged | each picture's size and CRC-32 or why it was refused, the drops by reason; for the last whole one its SHA-256 and its bytes as hex (section 9) |
+| `usb cam <place> picture [count]` | #199 | as `stream`, until `count` pictures (1 to 30, 1 when none is typed) were delivered whole and judged | each picture's size and "whole" or why it was refused, the drops by reason; for the last whole one its CRC-32, SHA-256 and its bytes as hex (section 9) |
 | `usb cam <place> stream [seconds]` | #198 | the probe's six steps, then SET_INTERFACE 2, the stream for 1 to 30 seconds (1 when none is typed), SET_INTERFACE 0 | the probe's lines, then the stream's counts (docs/usb-isoch.md, "As built") |
+| `usb cam <place> <place> [<place>] ...` | #215 | the same, for up to three cameras: each looked at and probed in turn, then all streaming together | each camera's lines after `camera <place>` (docs/usb-isoch.md section 14) |
 
 `<place>` is written as `usb` prints it (`1.1.3`). The two words fit docs/usb-isoch.md's M8, `usb cam <place>
 [alternate]`, which #199 turns into the picture: there a number after the place, here the word `probe`.
@@ -229,4 +230,5 @@ second, 40 frames):
 probe and commit taken, a 3-second stream (23,987 to 23,994 intervals, none missed, no ring-empty event, every header
 read, 9 pictures ended), and `picture 3` (2, 3 and 3 passed `judge`; 1.1.1 ran out of its 9 seconds at 2). Each
 printed picture was rebuilt on the Pi 5: size, SHA-256, CRC-32 and markers equal, decoded as 320 x 240 (mean brightness
-108.5, 118.0 and 47.3). One camera streams at a time: two at once is not in this design (docs/usb-isoch.md section 11).
+108.5, 118.0 and 47.3). Three at once came after, as its own design: docs/usb-isoch.md section 14 (#215). There the CRC-32 of `judge` is taken
+after the run, not in the loop: bit by bit it held three streams up long enough to fill the event ring.

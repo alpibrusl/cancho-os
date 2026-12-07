@@ -710,13 +710,15 @@ jobs:
           # the camera's command (uvc.cho, docs/uvc.md): QEMU has no video class device, so a keyboard is read (its device
           # descriptor and configuration, hashed) and refused as not a camera, twice, before anything but GET_DESCRIPTOR
           # (and `stream`, #198, and `picture`, #199: QEMU has no isochronous device either, so the stream and the
-          # picture are the board's alone)
-          XHCI=1 USBDEV='-device usb-kbd' MACHINE=virt ./test.sh pci usb 'usb cam 5' 'usb cam 5 probe' 'usb cam 9' 'usb cam 5 look' 'usb cam 5 stream' 'usb cam 5 stream 3' 'usb cam 5 stream 0' 'usb cam 5 stream 31' 'usb cam 5 picture' 'usb cam 5 picture 0' 'usb cam 5 picture 31' > usb-cam.txt; cat usb-cam.txt
+          # picture are the board's alone). Several places (#215): the same one twice, one not there, four, a word between
+          XHCI=1 USBDEV='-device usb-kbd' MACHINE=virt ./test.sh pci usb 'usb cam 5' 'usb cam 5 probe' 'usb cam 9' 'usb cam 5 look' 'usb cam 5 stream' 'usb cam 5 stream 3' 'usb cam 5 stream 0' 'usb cam 5 stream 31' 'usb cam 5 picture' 'usb cam 5 picture 0' 'usb cam 5 picture 31' 'usb cam 5 5 stream' 'usb cam 5 9 picture' 'usb cam 5 5 5 5' 'usb cam 5 probe 5' > usb-cam.txt; cat usb-cam.txt
           grep -q "^device 0627:0001, high speed" usb-cam.txt
           grep -q "^descriptors: 18 + 34 bytes, sha256 [0-9a-f]\{64\}$" usb-cam.txt
           test "$(grep -c "^refused: not a video camera (uvc_desc.video_alternates -[0-9]*); nothing but GET_DESCRIPTOR was sent to it" usb-cam.txt)" = 5
-          grep -q "^no device is kept at that place" usb-cam.txt
-          test "$(grep -c "^usb cam <place> \[probe | stream \[seconds\] | picture \[count\]\] (seconds 1 to 30, count 1 to 30)$" usb-cam.txt)" = 5
+          grep -q "^no device is kept at that place (9): run usb" usb-cam.txt
+          test "$(grep -c "^no device is kept at that place" usb-cam.txt)" = 2
+          test "$(grep -c "^refused: the same camera twice$" usb-cam.txt)" = 1
+          test "$(grep -c "^usb cam <place> \[<place> \[<place>\]\] \[probe | stream \[seconds\] | picture \[count\]\] (a place as usb prints it, 1.1.3; seconds 1 to 30, count 1 to 30)$" usb-cam.txt)" = 7
           ! grep -q "^stream: " usb-cam.txt
           ! grep -q "^picture begins" usb-cam.txt
           # the Forge modules the camera's command uses, and the three #199 will (cancho-forge PR 172), with their tests
