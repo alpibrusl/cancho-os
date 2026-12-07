@@ -972,3 +972,37 @@ fn test_a_key_holds_what_a_row_wants_only_when_it_has_as_much() -> [] int {
     }
     return 0;
 }
+
+// `use:arm` (docs/arm-key.md): held by an owner's or an agent's line that has the word, never by a reader's, and not by
+// an owner's line without it. Only `use:arm`: no other part, and nothing longer.
+fn test_use_arm_is_held_only_where_it_is_written() -> [] int {
+    region a {
+        let key = alloc_slice[a](32, byte_of(0));
+        let gr = alloc_slice[a](keys.grant_room(), 0);
+        key_of(0, key);
+        let owner = "owner ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGMWNj3sFySrryCSjZvn0dvpRf0Si+unjANlZd87qhEp use:arm\n";
+        test.assert(keys.uses_arm(owner, len(owner), key, 0));
+        let bare = "owner ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGMWNj3sFySrryCSjZvn0dvpRf0Si+unjANlZd87qhEp\n";
+        test.assert(!keys.uses_arm(bare, len(bare), key, 0));
+        let agent = "agent mover ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGMWNj3sFySrryCSjZvn0dvpRf0Si+unjANlZd87qhEp read:WORK use:arm\n";
+        test.assert(keys.uses_arm(agent, len(agent), key, 0));
+        // an agent's `use:arm` is one of its grants, and lends no file, machine or port
+        test.assert_eq(keys.grants_for(agent, len(agent), key, gr, 0), 2);
+        test.assert(keys.covers(gr, 1, "WORK/a"));
+        test.assert(!keys.covers(gr, 1, "arm"));
+        test.assert(!keys.net_allows(gr, "arm", 1));
+        let reader = "reader ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGMWNj3sFySrryCSjZvn0dvpRf0Si+unjANlZd87qhEp use:arm\n";
+        test.assert(!keys.uses_arm(reader, len(reader), key, 0));
+        let other = "owner ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGMWNj3sFySrryCSjZvn0dvpRf0Si+unjANlZd87qhEp use:servo use:arms use:arm/1\n";
+        test.assert(!keys.uses_arm(other, len(other), key, 0));
+        // another key's line lends this one nothing
+        let theirs = alloc_slice[a](32, byte_of(7));
+        test.assert(!keys.uses_arm(owner, len(owner), theirs, 0));
+        // a line that has ended lends it no more; one that holds through the day does
+        let ends = "owner ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGMWNj3sFySrryCSjZvn0dvpRf0Si+unjANlZd87qhEp use:arm until:2026-11-30\n";
+        test.assert(keys.uses_arm(ends, len(ends), key, 1796083199));
+        test.assert(!keys.uses_arm(ends, len(ends), key, 1796083200));
+        test.assert(!keys.uses_arm(ends, len(ends), key, 0));
+    }
+    return 0;
+}

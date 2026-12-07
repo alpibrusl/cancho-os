@@ -176,8 +176,11 @@ fn getc[&mwl, &f, &mc, &mi, &mu, &mr, &mv, &md, &s, &n, &a, &b, &w, &t, &g, &h, 
     // (while a line's program typed at the console is away, what is typed is its input, not the shell's: 13c)
     while mmio_read32(con, uart + 0x18) & 16 != 0 || k[4178] != 0 {
         run.loose(k);
-        if pi_screen.due(k, base.uptime_ms(cpu)) {
-            // the screen has something to draw and the serial port has been quiet: the shell's loop draws it (-9)
+        if pi_screen.due(k, base.uptime_ms(cpu)) && mmio_read32(con, uart + 0x18) & 16 != 0 {
+            // the screen has something to draw and the serial port has been quiet: the shell's loop draws it (-9).
+            // Not while a character waits: then a console program that is away has input, the screen will not draw
+            // (`pi_screen.tick` stops for a waiting character), and answering -9 would never let the program have its
+            // turn to read it (2026-12-07: `write --stdin KEYS.TXT` stopped the board after one character)
             return 0 - 9;
         }
         if k[4261] != 0 && k[5] >= k[4261] {

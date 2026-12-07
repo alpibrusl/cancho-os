@@ -1,0 +1,122 @@
+edition 7;
+module known;
+import ssh_known as hosts;
+import sshd_keys as keys;
+import ssh_sha256 as sha;
+
+// known.cho -- KNOWN.TXT, the hosts the board's client trusts (docs/ssh-client.md, section 4.2). Pure, as `inet` and
+// `fat` are: given the file's text it says which Ed25519 keys a host has, and given a key it says the fingerprint and
+// the line to add, with no capability and no trap on any bytes. The file is OpenSSH's `known_hosts`, read by
+// cancho-ssh's `ssh_known` (taken at build time from its `examples/ssh`, decision 4 of section 7); its tests are
+// against what `ssh-keygen` makes of the same files and keys (tests/known_test.cho).
+
+// The longest host this reads or writes: a name of the DNS.
+pub fn host_most() -> [] int {
+    return 253;
+}
+
+// The room `line_of` needs: the longest name (`[host]:65535`), a space, the key as OpenSSH writes it, the line end.
+pub fn line_most() -> [] int {
+    return host_most() + 8 + 1 + 80 + 1;
+}
+
+// May `host` be looked up or written: 1 to 253 letters, digits, dots, hyphens and underscores? Anything else (a
+// space, a comma, a bracket, a `|`, a line end) would change what a line of the file means.
+pub fn host_ok[&h](host: &h [byte]) -> [] bool {
+    if len(host) == 0 || len(host) > host_most() {
+        return false;
+    }
+    var ok = true;
+    var i = 0;
+    while i < len(host) {
+        let c = int_of(host[i]);
+        let letter = c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z';
+        let digit = c >= '0' && c <= '9';
+        if !(letter || digit || c == '.' || c == '-' || c == '_') {
+            ok = false;
+        }
+        i = i + 1;
+    }
+    return ok;
+}
+
+pub fn port_ok(port: int) -> [] bool {
+    return port >= 1 && port <= 65535;
+}
+
+// The Ed25519 keys `text` lists for `host` at `port`, into `list`, 32 bytes each: answers how many, or -1 when the
+// host or the port may not be looked up. `hashed[0]` is how many lines had a hashed name (not matched: said).
+pub fn keys_for[&t, &h, &l, &c](text: &t [byte], host: &h [byte], port: int, list: &!l [byte], hashed: &!c [int]) -> [] int {
+    hashed[0] = 0;
+    if !host_ok(host) || !port_ok(port) {
+        return -1;
+    }
+    var n = 0;
+    region r {
+        let name = alloc_slice[r](host_most() + 8, byte_of(0));
+        let m = hosts.name_of(host, port, name);
+        n = hosts.keys_for(text, name[0..m], list, hashed);
+    }
+    return n;
+}
+
+// Base64 of `data` without padding, into `out`: answers how many characters.
+fn base64[&d, &o](data: &d [byte], out: &!o [byte]) -> [] int {
+    let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    var n = 0;
+    var i = 0;
+    while i < len(data) {
+        let a = int_of(data[i]);
+        var b = 0;
+        var c = 0;
+        if i + 1 < len(data) {
+            b = int_of(data[i + 1]);
+        }
+        if i + 2 < len(data) {
+            c = int_of(data[i + 2]);
+        }
+        out[n] = alphabet[a >> 2];
+        out[n + 1] = alphabet[(a & 3) << 4 | b >> 4];
+        n = n + 2;
+        if i + 1 < len(data) {
+            out[n] = alphabet[(b & 15) << 2 | c >> 6];
+            n = n + 1;
+        }
+        if i + 2 < len(data) {
+            out[n] = alphabet[c & 63];
+            n = n + 1;
+        }
+        i = i + 3;
+    }
+    return n;
+}
+
+// The fingerprint OpenSSH shows for the Ed25519 public key `key[0..32]`, `SHA256:` and 43 characters, into `out`
+// (at least 50 bytes): answers 50. It is the digest of the key's blob, not of the key.
+pub fn fingerprint[&k, &o](key: &k [byte], out: &!o [byte]) -> [] int {
+    region r {
+        let blob = alloc_slice[r](51, byte_of(0));
+        let digest = alloc_slice[r](32, byte_of(0));
+        blob[3] = byte_of(11);
+        copy_into(blob[4..15], "ssh-ed25519");
+        blob[18] = byte_of(32);
+        copy_into(blob[19..51], key[0..32]);
+        sha.digest(blob, digest);
+        copy_into(out[0..7], "SHA256:");
+        base64(digest, out[7..50]);
+    }
+    return 50;
+}
+
+// The line of KNOWN.TXT that trusts `key[0..32]` for `host` at `port`, with its line end, into `out` (at least
+// `line_most()` bytes): answers its length, or -1 when the host or the port may not be written.
+pub fn line_of[&h, &k, &o](host: &h [byte], port: int, key: &k [byte], out: &!o [byte]) -> [] int {
+    if !host_ok(host) || !port_ok(port) || len(out) < line_most() {
+        return -1;
+    }
+    let m = hosts.name_of(host, port, out);
+    out[m] = byte_of(' ');
+    let n = m + 1 + keys.line_of(key, out[m + 1..len(out)]);
+    out[n] = byte_of('\n');
+    return n + 1;
+}

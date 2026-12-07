@@ -152,6 +152,12 @@ pub fn asked_at() -> [] int {
     return running_at() + 4;
 }
 
+// The number (word 1 of its entry) of the run the arm is the run's for (docs/arm-key.md, section 2): the first that dialed
+// it, until that run ends; 0 none. A number is never given twice, so one that ended holds nothing.
+pub fn arm_at() -> [] int {
+    return running_at() + 5;
+}
+
 pub fn saved_at() -> [] int {
     return running_at() + 8;
 }
