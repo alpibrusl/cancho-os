@@ -104,3 +104,64 @@ fn test_the_tower_limits_are_read_from_robot_txt() -> [] int {
     test.assert(!body_rules.tower_goal_ok("", 0, 7, 1));
     return 0;
 }
+
+// Positions seen into the 64 parts, as `tower range` keeps them.
+fn see[&l, &h, &v](lo: &!l [int], hi: &!h [int], values: &v [int]) -> [] int {
+    var p = 0;
+    while p < body_rules.parts() {
+        lo[p] = 0 - 1;
+        hi[p] = 0 - 1;
+        p = p + 1;
+    }
+    var i = 0;
+    while i < len(values) {
+        let b = body_rules.part_of(values[i]);
+        if lo[b] < 0 || values[i] < lo[b] { lo[b] = values[i]; }
+        if values[i] > hi[b] { hi[b] = values[i]; }
+        i = i + 1;
+    }
+    return 0;
+}
+
+fn test_the_tower_travel_is_one_arc_even_across_0() -> [] int {
+    region a {
+        let lo = alloc_slice[a](64, 0);
+        let hi = alloc_slice[a](64, 0);
+        let out = alloc_slice[a](3, 0);
+        // the tilt on the board, 2026-12-07: 2499 to 3439, swept with gaps of a part or two between reads
+        let tilt = alloc_slice[a](10, 0);
+        tilt[8] = 3420;
+        tilt[9] = 2510;
+        tilt[0] = 2499; tilt[1] = 2600; tilt[2] = 2750; tilt[3] = 2900; tilt[4] = 3050; tilt[5] = 3200; tilt[6] = 3350; tilt[7] = 3439;
+        see(lo, hi, tilt);
+        test.assert_eq(body_rules.arc(lo, hi, out), 0);
+        test.assert_eq(out[0], 2499);
+        test.assert_eq(out[1], 3439);
+        test.assert_eq(out[2], 0);
+        // the pan on the board: through 4095 and 0, its lowest 1 and highest 4065, its stops between 1700 and 3400
+        let pan = alloc_slice[a](10, 0);
+        pan[0] = 3460; pan[1] = 3600; pan[2] = 3800; pan[3] = 4000; pan[4] = 4065; pan[5] = 1; pan[6] = 300; pan[7] = 800; pan[8] = 1300; pan[9] = 1690;
+        see(lo, hi, pan);
+        test.assert_eq(body_rules.arc(lo, hi, out), 0);
+        test.assert_eq(out[0], 3460);
+        test.assert_eq(out[1], 1690);
+        test.assert_eq(out[2], 1);
+        // nothing moved: one part, a "range" of nothing
+        let still = alloc_slice[a](3, 1464);
+        see(lo, hi, still);
+        test.assert_eq(body_rules.arc(lo, hi, out), 0);
+        test.assert_eq(out[0], 1464);
+        test.assert_eq(out[1], 1464);
+        test.assert_eq(out[2], 0);
+        // nothing seen; a whole turn
+        let none = alloc_slice[a](0, 0);
+        see(lo, hi, none);
+        test.assert_eq(body_rules.arc(lo, hi, out), 0 - 1);
+        let all = alloc_slice[a](64, 0);
+        var p = 0;
+        while p < 64 { all[p] = p * 64 + 10; p = p + 1; }
+        see(lo, hi, all);
+        test.assert_eq(body_rules.arc(lo, hi, out), 0 - 2);
+    }
+    return 0;
+}

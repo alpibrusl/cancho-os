@@ -214,3 +214,54 @@ pub fn tower_goal_ok[&t](text: &t [byte], n: int, id: int, goal: int) -> [] bool
     }
     return ok;
 }
+
+// ---- the tower's travel, found by hand (4.2) -----------------------------------------------------------------
+
+// A turn cut into 64 parts of 64 ticks. `lo[b]` and `hi[b]` are the lowest and highest position seen in part b
+// (-1 when none was). The travel is the turn less its largest stretch of parts never seen: a head that went across
+// 0 (4095 to 0) is seen as one arc, not as "from 1 to 4065". Into `out`: where the arc begins, where it ends, and 1
+// if it crosses 0. Answers 0, or -1 if nothing was seen, -2 if every part was (a whole turn: no end found).
+pub fn parts() -> [] int {
+    return 64;
+}
+
+pub fn part_of(position: int) -> [] int {
+    return position / 64 % 64;
+}
+
+pub fn arc[&b, &h, &o](lo: &b [int], hi: &h [int], out: &!o [int]) -> [] int {
+    var seen = 0;
+    var p = 0;
+    while p < parts() {
+        if lo[p] >= 0 { seen = seen + 1; }
+        p = p + 1;
+    }
+    if seen == 0 { return 0 - 1; }
+    if seen == parts() { return 0 - 2; }
+    // the longest run of unseen parts, going round: it starts after a seen part
+    var best_start = 0;
+    var best_len = 0;
+    p = 0;
+    while p < parts() {
+        if lo[p] >= 0 && lo[(p + 1) % parts()] < 0 {
+            var n = 0;
+            while lo[(p + 1 + n) % parts()] < 0 {
+                n = n + 1;
+            }
+            if n > best_len {
+                best_len = n;
+                best_start = (p + 1) % parts();
+            }
+        }
+        p = p + 1;
+    }
+    let first = (best_start + best_len) % parts();
+    let last = (best_start + parts() - 1) % parts();
+    out[0] = lo[first];
+    out[1] = hi[last];
+    out[2] = 0;
+    if first > last {
+        out[2] = 1;
+    }
+    return 0;
+}
