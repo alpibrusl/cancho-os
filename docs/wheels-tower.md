@@ -197,8 +197,8 @@ The stop the owner always has is the robot's power switch. Nothing in the kernel
 - **W1, W2** (the kernel with `temp`, 0.0.117, robot raised): `wheels spin 45 0 1000` turned 9 alone, 1119 to
   1493; `wheels spin 0 45 1000` turned 10 alone, 686 to 1062. With the same sign the owner saw the wheels turn
   opposite ways, the robot turning in place: **the two wheels are mounted mirror-wise**.
-- **W3**: `wheels spin 45 -45 1000`: 9 from 2069 to 2431, 10 from 1669 to 1297, and the owner saw **the robot go
-  backward**. So **forward is 9 negative, 10 positive** (`wheels spin -s s`). Not yet in `ROBOT.TXT`: its line for
+- **W3**: `wheels spin 45 -45 1000`: 9 from 2069 to 2431, 10 from 1669 to 1297, and **the robot went backward on the floor**: it was not raised for this pulse,
+  against W3's row (the owner said so after). One second at 45 degrees a second, a few centimetres; nothing was hit. So **forward is 9 negative, 10 positive** (`wheels spin -s s`). Not yet in `ROBOT.TXT`: its line for
   the signs is `wheels go`'s to define (3.4). `temp` right after: 61.3 °C, no under-voltage now or since boot.
 - Not yet: W4 (`wheels go`, on the floor), T4.
 
