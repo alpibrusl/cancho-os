@@ -1523,14 +1523,14 @@ jobs:
           python3 - body-go.txt <<'PY'
           import re, sys
           t = open(sys.argv[1]).read()
-          # 3.6: 3 cm at 50 mm is 391 steps of each wheel, a pulse ended at 291 (the goal less the coast); -5 cm is 652,
-          # one pulse ended by the clock and one by the count (a third if the runner is slow: a simulated wheel moves at
-          # each read). The simulated wheels do not coast.
-          for cm, goal, pulses in ((3, 391, "1 pulse"), (-5, 652, "[23] pulses")):
+          # 3.6: 3 cm at 50 mm is 391 steps of each wheel: a fast pulse ended at 291 (the goal less the coast), then a slow
+          # one at 376; -5 cm is 652: fast pulses (one ended by the clock), then a slow one. The simulated wheels do not
+          # coast, and move at each read, so a slow runner may need one more fast pulse.
+          for cm, goal, pulses in ((3, 391, "2 pulses"), (-5, 652, "[34] pulses")):
               m = re.search(r"^wheels go: %d cm asked; by the wheels' counts 9 turned (\d+) and 10 (\d+) steps of %d, about -?\d+\.\d cm \(the floor is not measured\), in %s$" % (cm, goal, pulses), t, re.M)
               assert m, (cm, "no count")
               for a in map(int, m.groups()):
-                  assert goal - 100 <= a <= goal + 40, (cm, a)
+                  assert goal - 30 <= a <= goal + 40, (cm, a)
           assert "reached its count after" in t, "no pulse ended on its count"
           print("wheels go counted: ok")
           PY
@@ -1541,16 +1541,19 @@ jobs:
           python3 - body-go.judged <<'PY'
           import sys
           w = [tuple(map(int, l.split()[1:])) for l in open(sys.argv[1]) if l.startswith("write ")]
-          back, fwd = 512 + 32768, 512
-          for wheel, first, rest in ((9, back, fwd), (10, fwd, back)):
+          F, S, B = 512, 171, 32768
+          for wheel, back in ((9, True), (10, False)):
               seq = [(a, v) for i, a, v in w if i == wheel]
-              # go 3: one pulse; go -5: two or three the other way; go 20: one, ended by a key
-              assert len(seq) % 7 == 0 and len(seq) // 7 in (4, 5), (wheel, seq)
-              speeds = [first] + [rest] * (len(seq) // 7 - 1)
-              want = []
-              for s in speeds:
-                  want += [(41, 20), (48, 300), (46, 0), (40, 1), (46, s), (46, 0), (40, 0)]
-              assert seq == want, (wheel, seq)
+              assert len(seq) % 7 == 0 and 6 <= len(seq) // 7 <= 8, (wheel, seq)
+              speeds = [seq[j + 4][1] for j in range(0, len(seq), 7)]
+              for j, s in enumerate(speeds):
+                  assert seq[j * 7:j * 7 + 7] == [(41, 20), (48, 300), (46, 0), (40, 1), (46, s), (46, 0), (40, 0)], (wheel, j, seq)
+              def way(v, first):
+                  return v + (B if first == back else 0)
+              # go 3 (the way back for 9): fast, slow; go -5: fast, ..., slow; go 20: fast, ended by a key
+              assert speeds[:2] == [way(F, True), way(S, True)], (wheel, speeds)
+              assert speeds[-2:] == [way(S, False), way(F, False)], (wheel, speeds)
+              assert all(s == way(F, False) for s in speeds[2:-2]), (wheel, speeds)
           print("wheels go wrote: ok")
           PY
           MACHINE=virt SSHKEY=/tmp/sshkey SSHCMD='wheels spin 10 10 500' ./test.sh 'net up' 'net ssh on' | tr -d '\r' > body-ssh.txt

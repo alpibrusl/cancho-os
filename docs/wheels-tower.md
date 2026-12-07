@@ -130,8 +130,15 @@ the wheels: a servo speeds up and slows down, and coasts on after torque off. So
   sign and the sign of `cm`. Of the two wheels, the one that has turned less is the robot's count.
 - **A pulse ends** when that count reaches the goal less the **coast** (`body_rules.coast_steps`: 100 steps, from W4,
   where a wheel stopped at 45 °/s went on about 109), or at the time bound, or for every reason of 3.2 and 3.5.
-- **Another pulse** is started only while what is left is more than the coast and 20 steps besides; and never more
-  pulses than `go_plan` gives plus two.
+- **Another pulse** is started while what is left is more than the coast and 20 steps besides (fast), or more than 20
+  (slow, below); never more pulses than `go_plan` gives plus three.
+- **A slow last pulse.** W4 on the counts (7.1): one pulse of 1,000 ms counted 490 of 582 steps; the servo ran at
+  about 376 steps a second, not the 512 it was given, and coasted 114. The 92 left were under the coast and the
+  slack, so nothing more was done. Now, when what is left is more than the slack (20) but not more than the coast
+  and the slack, one pulse at a **slow speed** (`body_rules.slow_speed`, 15 °/s) ends at the goal less a **slow
+  coast** (`body_rules.slow_coast`, 15 steps: a ninth of the fast coast, as a coast goes with the square of the speed;
+  unverified on the board). `body_rules.go_speed` says which, from the goal and the count: the speed bound, the slow
+  speed, or 0 for done.
 - **The wrong way.** A wheel whose count goes 20 steps the wrong way ends the pulse and the series:
   `a wheel turned the wrong way`. A sign in `ROBOT.TXT` that is wrong is found in the first cycles, not after 20 cm.
 - **What it prints**: each pulse's line, then `wheels go: N cm asked; by the wheels' counts 9 turned A and 10 B steps,

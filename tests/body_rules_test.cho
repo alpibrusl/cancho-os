@@ -258,3 +258,19 @@ fn test_wheels_go_counts_what_the_wheels_turned() -> [] int {
     }
     return 0;
 }
+
+fn test_wheels_go_ends_with_a_slow_pulse() -> [] int {
+    // W4 on the counts: 490 of 582 left 92, under the fast coast and the slack: now a slow pulse
+    test.assert_eq(body_rules.go_speed(582, 0), 45);
+    test.assert_eq(body_rules.go_speed(582, 461), 45);
+    test.assert_eq(body_rules.go_speed(582, 462), 15);
+    test.assert_eq(body_rules.go_speed(582, 490), 15);
+    test.assert_eq(body_rules.go_speed(582, 561), 15);
+    test.assert_eq(body_rules.go_speed(582, 562), 0);
+    test.assert_eq(body_rules.go_speed(582, 600), 0);
+    // a goal under the fast coast begins slow
+    test.assert_eq(body_rules.go_speed(116, 0), 15);
+    test.assert_eq(body_rules.go_stop(582, 45), 482);
+    test.assert_eq(body_rules.go_stop(582, 15), 567);
+    return 0;
+}
