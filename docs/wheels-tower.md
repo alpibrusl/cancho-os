@@ -264,7 +264,7 @@ The stop the owner always has is the robot's power switch. Nothing in the kernel
 - **W4 on the counts, then with a slow last pulse** (3.6): one fast pulse counted 490 of 582 and left 92; with the
   slow pulse, `wheels go 5` was one fast pulse of 1,000 ms and one slow one that reached its count after 703 ms:
   **9 turned 591 and 10 589 steps of 582, about 5.1 cm** by the wheels. The slow coast was about 22 steps over its
-  stop, near the 15 assumed.
+  stop, near the 15 assumed. **The owner saw the robot go forward, straight, about 5 cm.** W4 is done.
 - Not yet: T4.
 
 ## 8. What comes after
