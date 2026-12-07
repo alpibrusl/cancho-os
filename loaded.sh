@@ -21,6 +21,8 @@
 #   each of the four with its row, approved at the console (docs/manifest.md); before the yes HASH does not run;
 #   PEEK   of HOSTKEY.BIN: refused, as it is to everything; WRITE, which has no row: lent nothing of the disk;
 #   CLOCK  asks the time twice; DIAL asks for a connection and is answered -13;
+#   RANDOM random bytes, operation 37 (docs/random-call.md): two draws of 32 that differ, 256 answered, 257 refused with
+#          nothing written; and `/dev/urandom`, a path its row does not lend it (it has no row), refused;
 #   FUZZ   3,000 calls with the arguments likeliest to be believed by mistake: it ends, the kernel goes on, and
 #          afterwards every file of the disk has the bytes it had and another system's checker finds nothing wrong.
 # Exit 0 if all of that held.
@@ -44,7 +46,7 @@ for t in hash list peek seek; do
         | sed -n -e 's/.*{ "name": "\([a-z_]*\)", "argument": null,.*/\1/p' -e 's/.*{ "name": "\([a-z_]*\)", "argument": \("[^"]*"\),.*/\1 \2/p' > $D/$(echo $t | tr a-z A-Z).ROW
     [ -s $D/$(echo $t | tr a-z A-Z).ROW ] || { echo "loaded.sh: no row could be read for $t" >&2; exit 1; }
 done
-for t in hello loops reach clock; do
+for t in hello loops reach clock random; do
     "$CANCHO" build tests/loaded/$t.cho --std --target aarch64-none-elf --program --emit obj -o $D/$t.o || exit 1
     ld.lld -T board/program.ld $D/$t.o -o $D/$(echo $t | tr a-z A-Z).ELF || exit 1
 done
@@ -101,7 +103,7 @@ taken $D/before || exit 1
 python3 -I tests/approval.py $D/HASH.ELF $D/HASH.ROW | cut -c1-16 > $D/hash.digits
 MACHINE=virt DISKRW="$DISK" SETTLE=240 ./test.sh 'HASH.ELF BIG.BIN' 'approve HASH.ELF' "$(yes HASH)" "$(yes LIST)" "$(yes PEEK)" "$(yes SEEK)" "$(yes FUZZ)" 'approve' 'hash BIG.BIN' 'HASH.ELF BIG.BIN' 'list .' 'LIST.ELF .' 'peek NOTE.TXT' 'PEEK.ELF NOTE.TXT' \
     'seek 399 NOTE.TXT WORK/COPY.TXT' 'SEEK.ELF 399 NOTE.TXT WORK/COPY.TXT' 'PEEK.ELF HOSTKEY.BIN' 'WRITE.ELF --create --stdin NEW.TXT' 'made by a program of the card' '^D' \
-    'CLOCK.ELF' 'start DIAL.ELF' 'start FUZZ.ELF' 'fail wait 15000' 'programs' 'list .' 'echo and the kernel went on' | tr -d '\r' > $D/calls.txt
+    'CLOCK.ELF' 'RANDOM.ELF' 'start DIAL.ELF' 'start FUZZ.ELF' 'fail wait 15000' 'programs' 'list .' 'echo and the kernel went on' | tr -d '\r' > $D/calls.txt
 taken $D/after || exit 1
 mcopy -o -i "$DISK" ::LOG.TXT $D/log.txt || exit 1
 if command -v fsck.fat > /dev/null; then fsck.fat -n "$DISK" > $D/checker.txt 2>&1; echo "checker $?" >> $D/checker.txt
@@ -189,6 +191,13 @@ held('WRITE as a program file with no row writes nothing: it is lent nothing of 
      objs and objs[-1].get('ok') is False and objs[-1]['error']['detail'].get('errno') == 13, body)
 body, objs = after('CLOCK.ELF')
 held('CLOCK: the time asked twice, and it went on', body == 'the clock went on\n', body)
+body, objs = after('RANDOM.ELF')
+lines = body.splitlines()
+draws = [l for l in lines if re.fullmatch(r'[0-9a-f]{64}', l)]
+held('RANDOM: two draws of 32 bytes, both answered, and they differ',
+     'first 0' in lines and 'second 0' in lines and len(draws) == 2 and draws[0] != draws[1], body)
+held('RANDOM: 256 bytes answered; 257 refused (-22) with not one of them written', '256 0' in lines and '257 -22' in lines and '257 untouched' in lines, body)
+held('RANDOM: `/dev/urandom` is a path, refused to a program whose row lends no file', 'urandom refused' in lines and 'urandom OPENED' not in lines, body)
 dial, fuzz = listed(0, 'DIAL.ELF'), listed(0, 'FUZZ.ELF')
 held('DIAL: a connection out is refused to a program nobody has vouched for (-13)', dial.get('state') == 'ended' and dial.get('value') == 13, dial)
 held('FUZZ: 3,000 calls with the arguments likeliest to be believed by mistake, and it reached its end', fuzz.get('state') == 'ended' and fuzz.get('value') == 90, fuzz)

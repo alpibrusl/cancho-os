@@ -13,7 +13,7 @@ env:
   # cancho's bare-metal target (`--target aarch64-none-elf`, alpibrusl/cancho#826) is on its main branch
   CANCHO_REF: main
   # cancho-ssh (docs/ssh.md) is taken at one commit: a newer one is a change to try, not to drift into
-  SSH_REF: 6357f224429e130ab51f75c217ff5a13abc88ee4
+  SSH_REF: 53b2af8bb77b4dc8ccf1068c93ce9f461158c166
   # cancho-tools (docs/tools.md), the same way
   TOOLS_REF: 658b86353d0403945eb5b50984c612633d2cddb0
   # cancho-agent (docs/agent.md), the same way
@@ -87,6 +87,7 @@ jobs:
           /tmp/cancho-out/cancho test tests/fat_test.cho src/fat.cho --std
           # the record: lines Python's hashlib chained, and every damage to them (nothing traps)
           /tmp/cancho-out/cancho test tests/record_test.cho src/record.cho /tmp/cancho-ssh/src/sha256.cho --std
+          /tmp/cancho-out/cancho test tests/known_test.cho src/known.cho /tmp/cancho-ssh/examples/ssh/known.cho /tmp/cancho-ssh/examples/sshd/keys.cho /tmp/cancho-ssh/src/sha256.cho --std
           # BOOT.TXT: which lines are run at the start, and every damage to the file (nothing traps)
           /tmp/cancho-out/cancho test tests/boot_test.cho src/boot.cho --std
           # the gateway, datagrams, names and a given address
@@ -349,19 +350,22 @@ jobs:
         run: |
           for img in fat32 fat16; do
             cp $img.img d-$img.img
-            MACHINE=virt DISKRW=d-$img.img ./test.sh 'mkdir SRC' 'write --create --stdin SRC/A.TXT' one '^D' "write --if-sha256 $(printf 'one\n' | sha256sum | cut -d' ' -f1) --stdin SRC/A.TXT" two '^D' 'copy BIG.BIN SRC/B.BIN' 'mkdir SRC/DEEP' 'copy SRC/B.BIN SRC/DEEP/C.BIN' ls 'ls SRC' 'cat OLD/00000001.V' 'write --create --stdin OLD/X' y '^D' 'copy SRC/A.TXT OLD/Y' 'write --create --stdin SRC/../HOSTKEY.BIN' x '^D' 'cat SRC/../HOSTKEY.BIN' 'cat NOPE/A.TXT' 'remove SRC' record > d-$img.txt; tail -24 d-$img.txt
+            MACHINE=virt DISKRW=d-$img.img ./test.sh 'mkdir SRC' 'write --create --stdin SRC/A.TXT' one '^D' "write --if-sha256 $(printf 'one\n' | sha256sum | cut -d' ' -f1) --stdin SRC/A.TXT" two '^D' 'copy BIG.BIN SRC/B.BIN' 'mkdir SRC/DEEP' 'copy SRC/B.BIN SRC/DEEP/C.BIN' ls 'ls SRC' 'cat OLD/00000001.V' 'write --create --stdin OLD/X' y '^D' 'copy SRC/A.TXT OLD/Y' 'copy SRC/A.TXT KNOWN.TXT' 'write --create --stdin KNOWN.TXT' z '^D' 'write --create --stdin SRC/../HOSTKEY.BIN' x '^D' 'cat SRC/../HOSTKEY.BIN' 'cat NOPE/A.TXT' 'remove SRC' record > d-$img.txt; tail -24 d-$img.txt
             test "$(grep -c "^made: a directory" d-$img.txt)" = 2
             grep -Eq "^[0-9]+[[:space:]]+[0-9]+[[:space:]]+SRC/$" d-$img.txt
             grep -Eq "^[0-9]+[[:space:]]+[0-9]+[[:space:]]+SRC/DEEP/$" d-$img.txt
             grep -q "^1[[:space:]]one" d-$img.txt
-            grep -q "^that name is the kernel's" d-$img.txt
+            test "$(grep -c "^that name is the kernel's" d-$img.txt)" = 2
             grep -q '"rule":"io.permission-denied".*"path":"OLD/X"' d-$img.txt
+            # KNOWN.TXT is the kernel's (docs/ssh-client.md, 4.2): neither the shell nor a tool writes it
+            grep -q '"rule":"io.permission-denied".*"path":"KNOWN.TXT"' d-$img.txt
+            if mdir -b -i d-$img.img ::KNOWN.TXT; then exit 1; fi
             grep -q '"rule":"path.dotdot"' d-$img.txt
             grep -q "^peek: path.dotdot" d-$img.txt
             grep -q "^peek: io.not-found" d-$img.txt
             grep -q "^that is a directory" d-$img.txt
-            # (seven lines: the six changes, and the write under OLD that was refused, since 0.0.73: docs/refused.md)
-            grep -q "^the record: 7 lines, each following from the one before" d-$img.txt
+            # (eight lines: the six changes, and the writes under OLD and to KNOWN.TXT that were refused, since 0.0.73: docs/refused.md)
+            grep -q "^the record: 8 lines, each following from the one before" d-$img.txt
             fsck.fat -n d-$img.img
             mcopy -i d-$img.img ::SRC/DEEP/C.BIN dc.out && cmp dc.out big.bin
             mcopy -i d-$img.img ::SRC/A.TXT da.out && test "$(cat da.out)" = two
@@ -1194,12 +1198,14 @@ jobs:
         # with no row writes nothing and connects nowhere; and a file of 3,000 calls with the arguments likeliest to be
         # believed by mistake, lent reading, reaches its end with the kernel still answering, the disk's files as they
         # were and fsck.fat finding nothing; what it was refused is in the record, sixteen lines at most (docs/refused.md).
-        # Thirty-six checks.
+        # And random bytes (docs/random-call.md): operation 37 answers two draws that differ and 256 bytes, the compiler
+        # refuses 257 before it asks, and `/dev/urandom` is refused to a program whose row lends no file.
+        # Thirty-nine checks.
         run: |
           rm -f user.img; mkfs.fat -F 16 -C user.img 16384 > /dev/null
           CANCHO=/tmp/cancho-out/cancho TOOLS=/tmp/cancho-tools ./loaded.sh user.img > loaded.txt 2>&1 || { cat loaded.txt; cat build/loaded/console.txt build/loaded/calls.txt | cut -c1-300; exit 1; }
           cat loaded.txt
-          test "$(grep -c '^ok' loaded.txt)" = 36
+          test "$(grep -c '^ok' loaded.txt)" = 39
       - name: "approve the manifest, not the code: a program file is lent what its row says, once a person said yes"
         # docs/manifest.md (#107). cancho-tools' write, peek and hash as program files with the rows `cancho authority` gives
         # them, and files no compiler made. Before the yes a file with a row does not run and is told what to type;
@@ -1448,6 +1454,15 @@ jobs:
           test "$(grep -c ' arm-move -30,14,33,-41,44 there ' aout/LOG.TXT)" = 1
           test "$(grep -c ' arm-pose ' aout/LOG.TXT)" = 2
           python3 tests/checklog.py aout/LOG.TXT aout > alog.txt || { cat alog.txt; exit 1; }
+      - name: "a model with a key moves the arm: use:arm (docs/arm-key.md)"
+        # Over SSH, `agent --arm` is lent the arm only when the run's key has `use:arm` on its line of KEYS.TXT, an
+        # owner's or an agent's; without the word it is refused five times and nothing is written. The record names the
+        # key. While the console's run holds the arm, the SSH run is refused it: two runs never take turns. Fourteen checks.
+        run: |
+          rm -f armkey.img; mkfs.fat -F 16 -C armkey.img 16384 > /dev/null
+          ./armkey.sh armkey.img /tmp/sshkey 8851 > armkey.txt 2>&1 || { cat armkey.txt; for n in granted bare agent busy; do grep -v "key:\|card " build/armkey/$n.txt | tail -40 | cut -c1-240; done; exit 1; }
+          cat armkey.txt
+          test "$(grep -c '^ok' armkey.txt)" = 14
       - name: "a model's write: made where it was lent, and nobody asked"
         # docs/agent-write.md, docs/independent.md: tests/model.py follows a plan of calls. Under an agent's key granted
         # the directory the write is made at once, is a line of the record, leaves a version and is undone; a file the

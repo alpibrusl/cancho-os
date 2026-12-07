@@ -1,0 +1,109 @@
+edition 16;
+
+// random.cho -- a program of the card asks for random bytes (docs/random-call.md): operation 37, `random_bytes`. It draws
+// 32 bytes twice and prints both in hex, then asks for 256 (the most) and for 257 (refused before the kernel is asked),
+// and last opens `/dev/urandom`, a path its row does not lend: the kernel answers that by the row, as any path.
+
+fn hex_of(v: int) -> [] byte {
+    if v < 10 {
+        return byte_of('0' + v);
+    }
+    return byte_of('a' + v - 10);
+}
+
+fn put_hex[&o, &b](io: &!o Io, b: &b [byte]) -> [io_write] int {
+    region r {
+        let line = alloc_slice[r](len(b) * 2 + 1, byte_of(10));
+        var i = 0;
+        while i < len(b) {
+            line[i * 2] = hex_of(int_of(b[i]) >> 4);
+            line[i * 2 + 1] = hex_of(int_of(b[i]) & 15);
+            i = i + 1;
+        }
+        write_bytes(io, line);
+    }
+    return 0;
+}
+
+fn said[&o](io: &!o Io, what: &static [byte], answer: int) -> [io_write] int {
+    write_bytes(io, what);
+    if answer == 0 {
+        write_bytes(io, " 0\n");
+    } else if answer == 0 - 22 {
+        write_bytes(io, " -22\n");
+    } else if answer == 0 - 19 {
+        write_bytes(io, " -19\n");
+    } else if answer == 0 - 13 {
+        write_bytes(io, " -13\n");
+    } else if answer < 0 {
+        write_bytes(io, " refused\n");
+    } else {
+        write_bytes(io, " positive\n");
+    }
+    return 0;
+}
+
+fn draw[&c, &o](clock: &c Clock, io: &!o Io) -> [random, io_write] int {
+    var status = 0;
+    region r {
+        let a = alloc_slice[r](32, byte_of(0));
+        let b = alloc_slice[r](32, byte_of(0));
+        let x = random_bytes(clock, a);
+        let y = random_bytes(clock, b);
+        said(io, "first", x);
+        said(io, "second", y);
+        if x == 0 && y == 0 {
+            put_hex(io, a);
+            put_hex(io, b);
+        } else {
+            status = 1;
+        }
+        let most = alloc_slice[r](256, byte_of(0));
+        said(io, "256", random_bytes(clock, most));
+        let over = alloc_slice[r](257, byte_of(7));
+        said(io, "257", random_bytes(clock, over));
+        var kept = true;
+        var i = 0;
+        while i < 257 {
+            if int_of(over[i]) != 7 {
+                kept = false;
+            }
+            i = i + 1;
+        }
+        if kept {
+            write_bytes(io, "257 untouched\n");
+        } else {
+            write_bytes(io, "257 WRITTEN\n");
+        }
+    }
+    return status;
+}
+
+fn main(world: World) -> [] int {
+    let Split { io, ffi, fs, heap, args, out, ports, clock, signals, exec, tty, camera, mic, speaker, mmio, cpu } = split(world);
+    release(ffi); release(heap); release(args); release(out); release(ports); release(signals); release(exec);
+    release(tty); release(camera); release(mic); release(speaker); release(mmio); release(cpu);
+    var status = 1;
+    borrow mut io as &!o in {
+        borrow clock as &c in {
+            status = draw(c, o);
+        }
+        // the path: refused by the row, which lends no file
+        borrow fs as &f in {
+            match open_read(f, "/dev/urandom") {
+                Opened::Failed(reason) => {
+                    write_bytes(o, "urandom refused\n");
+                }
+                Opened::Ok(opened) => {
+                    write_bytes(o, "urandom OPENED\n");
+                    file_close(opened);
+                }
+            }
+        }
+        flush_out(o);
+    }
+    release(io);
+    release(clock);
+    release(fs);
+    return status;
+}

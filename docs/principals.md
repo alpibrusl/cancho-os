@@ -16,7 +16,7 @@
 - **Where things are is whatever was typed.** Tests and the demo use `WORK`, `WORK/OUT`, `DOCS`. Nothing says
   where an agent's things go.
 - **The kernel's own files sit at the top**, among everything else, each guarded by its name: `KEYS.TXT`,
-  `BOOT.TXT`, `APPROVED.TXT`, `LOG.TXT`, `HOSTKEY.BIN`, the directory `OLD` (`kept_name`, `boot_name`, `secret`
+  `BOOT.TXT`, `APPROVED.TXT`, `KNOWN.TXT`, `LOG.TXT`, `HOSTKEY.BIN`, the directory `OLD` (`kept_name`, `boot_name`, `secret`
   in `src/files.cho`). So do program files and their rows (`NAME.ELF`, `NAME.ROW`).
 - **The firmware's files are at the top too** and cannot be anywhere else: `KERNEL8.IMG`, `CONFIG.TXT`,
   `CMDLINE.TXT`, `start4.elf`, the device trees. The firmware reads them before any kernel runs.
