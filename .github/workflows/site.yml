@@ -1,0 +1,15 @@
+name: site
+# The README and the site name the kernel's version and no other (scripts/site-version.sh). Seconds, no build.
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: README.md and docs/index.html name the kernel's version
+        run: sh scripts/site-version.sh
