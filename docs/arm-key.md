@@ -1,6 +1,6 @@
 # A model with a key moves the arm: `use:arm`
 
-> **Designed 2026-12-06; approved and built 2026-12-07, in QEMU (section 7). Not yet on the board.**
+> **Designed 2026-12-06; approved and built 2026-12-07; shown in QEMU and on the real arm (section 7).**
 > Builds on docs/demo-arm.md section 11 (`agent --arm`, the console's) and docs/principals.md (`use:<part>`,
 > designed and not built).
 
@@ -96,3 +96,30 @@ rule taken out, the `bare` and `busy` checks fail (see the PR).
 - **The API key never on the card or the console.** In QEMU the model is plain HTTP, and `--key-in` is only for TLS.
   That is the board run's to show (section 5, item 2), with `grep` over the console's record and the card.
 - An agent key's `use:arm` takes one of its four grants. To reach its model the line also needs a `net:` for it.
+
+**On the real arm** (2026-12-07, the Pi 4, the owner at the arm; this branch with cancho-os PR 226's console fix, run
+from memory, the card's kernel untouched). At the console: `usb bus 1.1.2`, then `write --create --stdin KEYS.TXT` with
+one line, the owner's key and `use:arm` (95 bytes). Then over SSH, the Anthropic key only on the session's input:
+
+```
+agent --arm --format text https://api.anthropic.com/v1/messages --roots ROOTS.PEM --key-in claude-haiku-5-5 Read the pose, roll joint 5 by 10 degrees and back, read the pose again, and say where joint 5 ended and if any move was refused.
+```
+
+| the model (Haiku) | the core | the wrist (joint 5) |
+|---|---|---|
+| `arm_pose` | read | 9.4 |
+| `arm_move` 3 -102 97 -94 19 | there, goals written in 1 cycle | 19 |
+| `arm_move` 3 -102 97 -94 9 | there, goals written in 1 cycle | |
+| `arm_pose` | read | 9.5 |
+
+Haiku answered that joint 5 rolled from 9.4° to 19° and back, ended where it started within a tenth of a degree, and
+that no move was refused. Servo 5 ended at tick 2155, where it began. Servo 1 moved 3 ticks, from 1951 to 1954: the
+model asked joint 1 for 3, the whole degree nearest its 2.9. The four record lines name the owner's key, and the
+console showed its digits for each request. The Anthropic key's prefix appears neither in the console's whole recording
+on the Pi 5 nor in `LOG.TXT`. Other files of the card were not searched.
+
+Two things found on the way:
+- **The SSH command is at most 256 bytes** (cancho-ssh, `slot.command_cap`): a 287-byte line was refused with "exec
+  request failed". The question was shortened to fit.
+- **`write --stdin` at the console stopped the board** after one character, with the screen on: a 0.0.116 defect, fixed
+  in PR 226 (docs/screen.md, section 13). With the fix the same line was written whole.
