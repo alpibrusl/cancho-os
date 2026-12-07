@@ -679,7 +679,7 @@ time server. Every line was typed over SSH under the owner's key.
   the connection, `tls=TLSv1.3` and `kex=X25519MLKEM768`. Those frames were not captured (they leave through the
   second machine, not the Mac): there the judge is the server's word, not a capture.
 
-**Not shown.** More than one board or one session. The real model's machine with the hybrid. OpenSSL 3.5's own
+**Not shown.** More than one board or one session (a second session, 2026-12-07, is below: "On the board"). OpenSSL 3.5's own
 server answering the board with the hybrid (the runner's is 3.0). A capture by `tcpdump` of the frames on the board's
 own wire: the bytes above are the TCP streams as the Mac received them. A middlebox that mishandles a ClientHello
 of two segments would fail every `fetch` that offers the group (`--pq off` is the way round it since 0.0.117, below).
@@ -718,7 +718,42 @@ backends). `tests/tls/hybrid.go` runs twice: on port+11 with the hybrid alone, a
 - The claims of the other pages name the group they agreed on: X25519 where the server's OpenSSL has no ML-KEM
   (CI's), X25519MLKEM768 where it has (OpenSSL 3.5 or later).
 
-**Not shown.** Any of this on the real Pi 4: the board still runs 0.0.106's client, which offers and does not say.
+**On the board** (the real Pi 4, 2026-12-07, one board, a second session; 0.0.117 as this branch built it with cancho's
+own backend, after `./tls.sh` had passed in QEMU, sent with `board/send.py` over the console and run from memory). The
+setup was the one above: the Mac's `hybrid.go`, on one port with X25519MLKEM768 alone and on another with X25519
+alone, the test root at `ROOTS/CA.PEM`, the date from `net time`; and the public hosts against `ROOTS.PEM`, the card's
+copy of GTS Root R4. Every line was typed over SSH under the owner's key.
+
+| `fetch` to | `--pq` | what the board said |
+|---|---|---|
+| the hybrid's server | not said | the page, `group X25519MLKEM768` |
+| the hybrid's server | `off` | `refused: tls.tls-alert` (no group in common) |
+| the hybrid's server | `require` | the page, `group X25519MLKEM768` |
+| the X25519 server | not said | the page, `group X25519` |
+| the X25519 server | `require` | `refused: tls.tls-pq-required` |
+| the X25519 server | `off` | the page, `group X25519` |
+| `api.anthropic.com` | not said, and `require` | its 404 for `/`, `group X25519MLKEM768` |
+| `www.cloudflare.com/cdn-cgi/trace` | `require` | its page, `group X25519MLKEM768` |
+
+**The real model's machine, with the hybrid.** `agent https://api.anthropic.com/v1/messages --roots ROOTS.PEM --key-in
+--pq require` with a key that is not one (the words `not-a-real-key` as its input: no real key was typed for this) had
+the `tls` line `{"ms":147,"group":"X25519MLKEM768"}` and then the service's own `401 authentication_error`
+(`agent.model-refused`): the request went over the hybrid to the machine that answers the model, and was refused
+for its key. A question answered by the model over it is not shown here: that needs the owner's key.
+
+Ten handshakes each, as the board's clock counted them (ms; the first `fetch` after the start took 1,351 ms and is not
+among them):
+
+| to | group | times | median |
+|---|---|---|---|
+| the hybrid's server, `--pq require` | X25519MLKEM768 | 82 72 77 83 84 84 84 77 74 78 | 80 |
+| the X25519 server, `--pq off` | X25519 | 38 34 37 31 41 31 50 69 33 40 | 37.5 |
+| `api.anthropic.com`, not said | X25519MLKEM768 | 168 144 141 382 158 155 148 175 151 194 | 156.5 |
+
+The hybrid costs the board about 43 ms a handshake against a server on the home network, as on 2026-12-05 (82 against
+46). Measured on one board, in one session, through the Pi 5 that passes its packets on.
+
+**Not shown.** More than one board. A capture of these frames by `tcpdump` (below, if it was made).
 
 ## What it needs of the tasks before it
 

@@ -28,9 +28,10 @@ touch, and a version that wants more is refused by every key that might lend it,
   not kept here ([`docs/wifi.md`](docs/wifi.md));
 - keeps files with their versions and a record of every change, each line chained to the one before;
 - takes a new kernel over SSH and restarts into it, and has built its own kernel once;
-- speaks the post-quantum hybrids, seen in one session: SSH's `mlkem768x25519-sha256` with OpenSSH 10, and TLS from
-  a program with X25519MLKEM768 (beside X25519), to a server that has no other group and to `www.cloudflare.com`;
-  a handshake took a median 82 ms against 46 with X25519 alone ([`docs/tls.md`](docs/tls.md), "The hybrid group").
+- speaks the post-quantum hybrids, seen in two sessions: SSH's `mlkem768x25519-sha256` with OpenSSH 10, new keys
+  inside a session included, and TLS from a program with X25519MLKEM768 to a server that has no other group, to
+  `www.cloudflare.com` and to `api.anthropic.com`, turned off or required with `--pq`; a handshake took a median 80 ms
+  against 37.5 with X25519 alone ([`docs/tls.md`](docs/tls.md), "Off, offer, require").
   The login's signatures are Ed25519 still;
 - runs each program in a block of memory of its own: one that traps or runs out of memory ends alone;
 - runs a model's loop that reads and writes only what its line was lent (the recording above);
