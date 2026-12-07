@@ -30,15 +30,17 @@
 
 ### 3.1 A thousand commands, judged by someone else
 
-The question "was every refusal right" cannot be answered by the function that refused. The oracle is **lex-robot's
-guard**, which `src/safety.cho` is held to on the same poses (its header): another program, another language.
+The question "was every refusal right" cannot be answered by the function that refused. The oracle is a short
+check written for the test, in another language, from what the robot says about itself, and only for the rules the
+recording will claim (docs/demo-arm.md 6.2): each joint's range as its own servo's registers 9 to 12 give it, and the
+jump rule. Workspace and collisions are not judged by it: their geometry is an estimate until 3.5 measures it.
 
 - A test generates 1,000 five-angle requests from a fixed seed: a third inside each joint's range, a third outside
-  one joint, a third inside every range but at poses the guard calls a collision or out of the workspace.
+  one joint, a third inside every range but a jump from the start pose.
 - QEMU runs each as `arm step` against the simulated servos, from the same start pose; `tests/buswrites.py` keeps
   the bus's bytes.
-- The guard judges the same requests from the same start.
-- **Pass**: for each request the kernel's verdict (made, or refused with rule R) is the guard's; a refused request
+- The oracle judges the same requests from the same start.
+- **Pass**: for each request the kernel's verdict (made, or refused with rule R) is the oracle's, for the rules it judges; a refused request
   put **zero** writing packets on the bus; a made one put only WRITEs of registers 40 and 42 to ids 1 to 5.
 - The generator and the comparison are a test, so Python is allowed (as `buswrites.py`); nothing of it is in the
   kernel. The seed and the counts go in CI's log, not the requests.
@@ -109,8 +111,6 @@ another machine (not the board), is the second reader the positions had (docs/us
    floor in front of the wheels. Proposed: one of the three cameras already on the bench, on a stand, plugged into
    the Mac or the Pi 5, not the board.
 2. **The marker**: a printed square on the gripper. Proposed: yes; it is taken off for the recording.
-3. **The oracle**: lex-robot's guard, as proposed in 3.1, or a second implementation written for the test.
-4. **Training is a separate document.** The same front camera, with the head camera and leader arms for
-   teleoperation, is what a learned policy needs; that policy is then one more "any model" whose commands pass
-   through 3.4. Recording episodes needs pictures and positions together at 30 Hz, which the board does not stream
-   today; until it does, episodes are recorded on Linux with lerobot, and only the policy's commands come to the board.
+3. **The oracle**: written for the test (3.1). lex-robot is deprecated and is not used (owner, 2026-12-08).
+4. **Training is a separate document.** There are no leader arms and no person to move the robot: training is
+   the robot's own, inside this envelope, with the front camera as its judge (docs/self-training.md, to be written).
