@@ -268,7 +268,12 @@ fn wheels_spin[&mwl, &mw, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, 
         right = v[1];
         ms = v[2];
     }
-    pulse(cpu, con, fw, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, left, right, ms);
+    region r {
+        let count = alloc_slice[r](7, 0);
+        count[5] = 0 - 1;
+        count[6] = 0 - 1;
+        pulse(cpu, con, fw, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, left, right, ms, count);
+    }
     return 0;
 }
 
@@ -295,9 +300,7 @@ fn wheels_go[&mwl, &mw, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &n
         s10 = w[1];
         radius = w[2];
     }
-    var speed = 0;
     var pulses = 0;
-    var each = 0;
     region r {
         let out = alloc_slice[r](3, 0);
         if body_rules.go_plan(cm, radius, out) != 0 {
@@ -305,51 +308,80 @@ fn wheels_go[&mwl, &mw, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &n
             base.put_dec(con, k, body_rules.go_most_cm());
             return base.puts(con, k, " cm either way; nothing written\r\n");
         }
-        speed = out[0];
         pulses = out[1];
-        each = out[2];
     }
     var dir = 1;
     if cm < 0 {
         dir = 0 - 1;
     }
+    // 3.6: pulses at the speed bound, each ended when the wheels have counted the goal less the coast
+    let goal = body_rules.go_steps(cm, radius);
     var i = 0;
     var why = 0;
-    while i < pulses && why == 0 {
-        why = pulse(cpu, con, fw, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, s9 * dir * speed, s10 * dir * speed, each);
-        i = i + 1;
+    var done = 0;
+    var a9 = 0;
+    var a10 = 0;
+    region r {
+        let count = alloc_slice[r](7, 0);
+        count[0] = goal - body_rules.coast_steps();
+        count[1] = s9 * dir;
+        count[2] = s10 * dir;
+        count[5] = read(cpu, con, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, 9, 56, 2);
+        count[6] = read(cpu, con, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, 10, 56, 2);
+        if count[5] < 0 || count[6] < 0 {
+            return base.puts(con, k, "wheels.no-answer: servo 9 or 10 did not answer; nothing written\r\n");
+        }
+        while (why == 0 || why == 5) && i < pulses + 2 && (i == 0 || body_rules.count_more(count, goal)) {
+            why = pulse(cpu, con, fw, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, s9 * dir * body_rules.speed_bound(), s10 * dir * body_rules.speed_bound(), body_rules.pulse_max(), count);
+            i = i + 1;
+        }
+        done = body_rules.count_done(count);
+        a9 = count[3];
+        a10 = count[4];
     }
     base.puts(con, k, "wheels go: ");
-    if why == 0 {
+    if why == 0 || why == 5 {
         arm.put_int(con, k, cm);
-        base.puts(con, k, " cm commanded, in ");
-        base.put_dec(con, k, pulses);
-        if pulses == 1 {
-            base.puts(con, k, " pulse of ");
-        } else {
-            base.puts(con, k, " pulses of ");
+        base.puts(con, k, " cm asked; by the wheels' counts 9 turned ");
+        arm.put_int(con, k, a9);
+        base.puts(con, k, " and 10 ");
+        arm.put_int(con, k, a10);
+        base.puts(con, k, " steps of ");
+        base.put_dec(con, k, goal);
+        base.puts(con, k, ", about ");
+        // millimetres: steps × 2π r / 4,096, said in centimetres with one place
+        let mm = (done * radius * 6283 + 2048000) / 4096000;
+        if dir < 0 {
+            base.puts(con, k, "-");
         }
-        base.put_dec(con, k, each);
-        base.puts(con, k, " ms at ");
-        base.put_dec(con, k, speed);
-        return base.puts(con, k, " degrees a second (dead reckoning: not measured)\r\n");
+        base.put_dec(con, k, mm / 10);
+        base.puts(con, k, ".");
+        base.put_dec(con, k, mm % 10);
+        base.puts(con, k, " cm (the floor is not measured), in ");
+        base.put_dec(con, k, i);
+        if i == 1 {
+            return base.puts(con, k, " pulse\r\n");
+        }
+        return base.puts(con, k, " pulses\r\n");
     }
     base.puts(con, k, "stopped at pulse ");
     base.put_dec(con, k, i);
     base.puts(con, k, " of ");
-    base.put_dec(con, k, pulses);
+    base.put_dec(con, k, pulses + 2);
     if why < 0 { base.puts(con, k, ": it was refused"); }
     if why == 1 { base.puts(con, k, ": a key"); }
     if why == 2 { base.puts(con, k, ": a wheel did not answer"); }
     if why == 3 { base.puts(con, k, ": a write was not taken"); }
     if why == 4 { base.puts(con, k, ": the board went over its bound"); }
+    if why == 6 { base.puts(con, k, ": a wheel turned the wrong way (a sign in ROBOT.TXT?)"); }
     return base.puts(con, k, "; no further pulse\r\n");
 }
 
 // One pulse of 3.3, every check of 3.2 first. What it answers: -1 refused before anything was written (and said
-// why), 0 it ran its time, 1 stopped by a key, 2 a wheel did not answer, 3 a write was not taken, 4 the
-// board went over its bound (docs/temperature.md).
-fn pulse[&mwl, &mw, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &nt, &ng, &nh](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), fw: &!mw Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4"), bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), xh: &!mxh Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), k: &!s [int], vio: &!nv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!nd Mmio("0x810000..0x820000,0x40810000..0x40820000"), ns: &!nn [int], nframe: &!na [byte], nreply: &!nb [byte], nwire: &!nw [byte], ntcp: &!nt [int], nbufs: &!ng [byte], ninbox: &!nh [byte], left: int, right: int, ms: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
+// why), 0 it ran its time, 1 stopped by a key, 2 a wheel did not answer, 3 a write was not taken, 4 the board went over
+// its bound (docs/temperature.md), 5 the wheels
+// reached count[0] (3.6), 6 a wheel turned the wrong way. `count`: body_rules.count_add's seven words.
+fn pulse[&mwl, &mw, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &nt, &ng, &nh, &c](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), fw: &!mw Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4"), bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), xh: &!mxh Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), k: &!s [int], vio: &!nv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!nd Mmio("0x810000..0x820000,0x40810000..0x40820000"), ns: &!nn [int], nframe: &!na [byte], nreply: &!nb [byte], nwire: &!nw [byte], ntcp: &!nt [int], nbufs: &!ng [byte], ninbox: &!nh [byte], left: int, right: int, ms: int, count: &!c [int]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
     var rule = 0;
     // 3.2: what the two wheels say of themselves, before anything is written
     let mode9 = read(cpu, con, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, 9, 33, 1);
@@ -405,14 +437,29 @@ fn pulse[&mwl, &mw, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &nt, &
                         temp.refresh(fw, dma, k, asked);
                         if temp.hot(k) { why = 4; }
                     }
-                    next = next + body_rules.cycle_ms();
-                    wait_until(cpu, next);
+                    body_rules.count_add(count, at9, at10);
+                    if why == 0 && count[1] != 0 && body_rules.count_wrong(count) {
+                        why = 6;
+                    } else if why == 0 && count[1] != 0 && body_rules.count_done(count) >= count[0] {
+                        why = 5;
+                    } else if why == 0 {
+                        next = next + body_rules.cycle_ms();
+                        wait_until(cpu, next);
+                    }
                 }
             }
         }
     }
     let ran = base.uptime_ms(cpu) - start;
     wheels_stop(cpu, con, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, true);
+    if count[1] != 0 {
+        // where each wheel came to rest: the coast, counted too (3.6)
+        let r9 = read(cpu, con, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, 9, 56, 2);
+        let r10 = read(cpu, con, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, 10, 56, 2);
+        if r9 >= 0 && r10 >= 0 {
+            body_rules.count_add(count, r9, r10);
+        }
+    }
     if failed != 0 {
         base.puts(con, k, "wheels spin: a write was not taken; stopped\r\n");
         return 3;
@@ -421,6 +468,8 @@ fn pulse[&mwl, &mw, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &nt, &
     if why == 1 { base.puts(con, k, "stopped by a key after "); }
     if why == 2 { base.puts(con, k, "a wheel did not answer; stopped after "); }
     if why == 4 { base.puts(con, k, "the board went over its bound; stopped after "); }
+    if why == 5 { base.puts(con, k, "reached its count after "); }
+    if why == 6 { base.puts(con, k, "a wheel turned the wrong way; stopped after "); }
     if why == 0 { base.puts(con, k, "ran "); }
     base.put_dec(con, k, ran);
     if first9 < 0 {

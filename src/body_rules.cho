@@ -412,3 +412,72 @@ pub fn go_plan[&o](cm: int, r: int, out: &!o [int]) -> [] int {
     out[2] = (total + pulses / 2) / pulses;
     return 0;
 }
+
+// ---- wheels go on the wheels' counts (3.6) -------------------------------------------------------------------
+
+// How far a wheel goes on after it is stopped from the speed bound, in steps (W4: about 109).
+pub fn coast_steps() -> [] int {
+    return 100;
+}
+
+// What is left that is not worth another pulse, beyond the coast; and how far the wrong way ends a series.
+pub fn go_slack() -> [] int {
+    return 20;
+}
+
+// The steps of one wheel for `cm` (either sign) at a radius of `r` mm: cm × 10 / r radians, 4,096 steps a turn.
+pub fn go_steps(cm: int, r: int) -> [] int {
+    var c = cm;
+    if c < 0 {
+        c = 0 - c;
+    }
+    if r < 1 {
+        return 0;
+    }
+    return (c * 409600000000 / (r * 6283185) + 5) / 10;
+}
+
+// From position a to position b, the short way: across 4095 and 0 it is a step, not a turn.
+pub fn step_between(a: int, b: int) -> [] int {
+    var d = (b - a) % 4096;
+    if d < 0 {
+        d = d + 4096;
+    }
+    if d >= 2048 {
+        d = d - 4096;
+    }
+    return d;
+}
+
+// The count of a `wheels go`, in seven words: [0] the count a pulse stops at, [1] [2] wheel 9's and 10's sign forward
+// (0: none, as for `wheels spin`), [3] [4] what each has turned that way, [5] [6] where each was last read (-1 not
+// yet). A new reading of the two positions is added.
+pub fn count_add[&o](count: &!o [int], at9: int, at10: int) -> [] int {
+    if count[5] >= 0 {
+        count[3] = count[3] + count[1] * step_between(count[5], at9);
+    }
+    if count[6] >= 0 {
+        count[4] = count[4] + count[2] * step_between(count[6], at10);
+    }
+    count[5] = at9;
+    count[6] = at10;
+    return 0;
+}
+
+// The robot's count: the wheel that has turned less.
+pub fn count_done[&o](count: &o [int]) -> [] int {
+    if count[3] < count[4] {
+        return count[3];
+    }
+    return count[4];
+}
+
+// A wheel that has gone go_slack() steps the wrong way.
+pub fn count_wrong[&o](count: &o [int]) -> [] bool {
+    return count[3] < 0 - go_slack() || count[4] < 0 - go_slack();
+}
+
+// Another pulse is worth starting while what is left is more than the coast and the slack.
+pub fn count_more[&o](count: &o [int], goal: int) -> [] bool {
+    return goal - count_done(count) > coast_steps() + go_slack();
+}
