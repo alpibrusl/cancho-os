@@ -1,0 +1,213 @@
+# Keys an agent never holds, and logins that end
+
+> **Status: decided 2026-12-07 as proposed (section 8); nothing built.** Asked by the owner on 2026-12-07, after cancho-ssh was compared with OpenSSH
+> for agents: short-lived certificates, and a signer the agent cannot read, designed together. It follows
+> [`ssh-client.md`](ssh-client.md) (program 10, slice a built) and stands beside [`lending.md`](lending.md) (the
+> board's own tokens, decided, step 5 not built). Claims are marked **[read]** (from a source named beside it),
+> **[measured]** (run, with what was run), **[choice]** (a proposal the owner may overturn) or **[to see]** (believed,
+> to be checked by the first run that can). Sections 1 to 3 are what is asked, what there is and what is wrong; 4 the
+> design; 5 what cancho-ssh must gain; 6 how it will be judged; 7 the slices; 8 what the owner decided; 9 left out.
+
+## 1. What is asked
+
+An agent on the board logs in to another machine and runs a command there, with nobody asked at the time
+(docs/independent.md). Three things must then hold:
+
+1. **The agent never holds a private key.** Not in its memory, not in its input, not in a file it can read. A model
+   that obeys a hostile note can send anywhere it is lent whatever it holds; it must hold nothing worth sending.
+2. **What it was lent ends by itself.** On the other machine too, which runs stock OpenSSH and does not ask the board.
+3. **A new machine needs no person.** Trusting a host today is `known`'s two steps (ssh-client.md, 4.2), which an agent
+   cannot take.
+
+## 2. What there is
+
+- **Program 10 takes the key as input** (ssh-client.md 4.3, decision 2): 64 hexadecimal digits each run, wiped after.
+  The program holds the seed for the whole connection: cancho-ssh's client keeps it in its state and signs with it
+  (`src/auth_client.cho`: `ed25519.sign_with_public(bytes[slot.b_seed()..], ...)`) **[read]**. So whoever starts an
+  agent's run holds the key, and ssh-client.md section 8 leaves that to `docs/sealed.md`, which is not written.
+- **`KNOWN.TXT`** holds host keys one by one (ssh-client.md 4.2; `src/known.cho`, slice a, merged as `6dbc01a`).
+- **`HOSTKEY.BIN`** is the one key the kernel keeps: drawn once from the generator, never shown, copied or changed
+  (`secret` in `src/files.cho`) **[read]**. It signs the board's side of every SSH exchange.
+- **Grants that end**: `until:` in `KEYS.TXT`, and a grant does not hold on a board that has not been told the date
+  (docs/lending.md, section 6) **[read]**. The date is believed, not proved, and may not go back before the record's
+  last line (`ledger.last_change`, docs/clock.md) **[read]**.
+- **Lending inside the board is decided**: cancho-db's token, a chain of signed blocks down to a line of `KEYS.TXT`
+  (lending.md, sections 4 and 9, step 5 not built) **[read]**. It is the board's own format; no machine running
+  OpenSSH reads it.
+- **What OpenSSH has for this** **[read]**, from openssh-portable's `PROTOCOL` and `PROTOCOL.agent` at `master`:
+  - **Certificates** (`ssh-ed25519-cert-v01@openssh.com`): a public key signed by a CA key, with a serial, a key ID,
+    principals, a validity window, critical options (`force-command`, `source-address`) and extensions
+    (`permit-pty`, ...). A server trusts a CA with `TrustedUserCAKeys`; a client trusts a host CA with a
+    `@cert-authority` line in `known_hosts`. Its format is now `draft-miller-ssh-cert` (not read here: ietf.org is
+    not reachable from where this was written). The layout below is **[measured]** instead: a certificate made by
+    `ssh-keygen -s ca -I run-41 -n agent-builds,reader -V +15m -O source-address=10.0.0.0/8 -O force-command=hash -z 41`
+    (OpenSSH 9.6p1), read back field by field: type, a 32-byte nonce, the 32-byte key, serial (u64), type (u32, 1 for a
+    user), key ID, principals (strings in a string), valid after and before (u64 seconds), critical options and
+    extensions (name, then the value as a string inside a string), reserved, the CA key (51 bytes), the signature (83);
+    507 bytes, nothing after. It was valid from 16:51:00 for a certificate made at about 16:52:27: `ssh-keygen` starts
+    a certificate a little in the past.
+  - **The agent** (`ssh-agent`): a process that holds keys and signs on request, so the client never holds them.
+    `session-bind@openssh.com` lets the agent check where a signature will be used: the client gives it the server's
+    host key, the session identifier and **the server's own signature over that identifier**, which the agent
+    verifies before it signs for that session.
+  - **`publickey-hostbound-v00@openssh.com`**: the login request also carries the server's host key, inside what is
+    signed, so the signature is good for that server only. The server advertises it in `ext-info`.
+
+## 3. What is wrong
+
+- **A key on input is a key somebody holds.** For an agent's run that somebody is the agent's starter, which is
+  where a hostile note can reach. The board never sees the key leak: it was never the board's.
+- **A key does not end.** Taking an agent's access away from ten machines is ten `authorized_keys` edited, by a
+  person, or a key that keeps working.
+- **Trust in a host is one host at a time**, and taking it needs a person (`known`'s second step).
+
+## 4. The design
+
+### 4.1 The board is a certificate authority for its own runs
+
+**[choice]** A second key the kernel keeps: **`ISSUER.BIN`**, an Ed25519 seed drawn once from the generator as
+`HOSTKEY.BIN` is, a kernel's name (`secret`: never shown, copied, changed or lent). Its public key is what another
+machine trusts, once: `TrustedUserCAKeys` in its `sshd_config`, or a `cert-authority` line in one user's
+`authorized_keys`. `issuer` prints the line to paste, and the fingerprint.
+
+### 4.2 A run logs in with a key made for it
+
+When program 10 starts a login for a run, **the kernel** makes a fresh Ed25519 key from the pool, and a certificate
+for it signed by `ISSUER.BIN`:
+
+| field | value |
+|---|---|
+| serial | the run's number (docs/runs.md: the number of the first line of the record it caused) |
+| key ID | `<board>:<program>:<run>`, so the other machine's log names the run |
+| principals | the user names the run's grant names (4.4), and nothing else |
+| valid | from one minute before the board's date to the end the grant allows, at most an hour **[choice]** |
+| critical options | `source-address` the board's own address (k[4154]); `force-command` when the grant names one |
+| extensions | `permit-pty` only when the line asked for a terminal; never forwarding, agent or X11 |
+
+The key's seed lives in the kernel's memory for the run and is written over when the run ends. **No program and no
+person ever has it**, and a certificate stolen with it would end within the hour anyway. The other machine needs no
+change when a run ends or an agent's grant is taken away: the next run simply gets no certificate.
+OpenSSH's `sshd` logs the certificate's key ID and serial at login **[to see]**: the remote log and the board's record
+then name the same run.
+
+### 4.3 The kernel signs; the program asks, bound to one server
+
+cancho-ssh's client gains a way to run without a seed (section 5): where it signs today, it asks its host instead
+(`want_signature`, the bytes to sign), as it already asks whether to trust a host key (`want_host_key`). In program 10,
+the host is the kernel, through one lent function, `ksys.login_sign`. It signs only if all of these hold:
+
+1. The bytes are a `USERAUTH_REQUEST` for `publickey` (or `publickey-hostbound-v00@openssh.com`) with this run's
+   certificate, preceded by a session identifier.
+2. The program also gives **the server's host key and the server's signature over that session identifier**
+   (`session-bind@openssh.com`'s three values). The kernel verifies that signature, so the identifier is one this
+   server made.
+3. That host key is trusted for a host the run is granted: in `KNOWN.TXT` (one by one, or by a CA, 4.5) for the host
+   and port of an `ssh:` grant (ssh-client.md 4.4).
+4. The user name in the request is one of the certificate's principals.
+5. The run has asked fewer than eight signatures **[choice]**: a login is one, and a client that fails eight times is
+   not logging in.
+
+A program that obeys a hostile note can then make the kernel sign only for a server the run was granted, as a user
+it was granted. Where the server offers `publickey-hostbound`, the signature names the server too, so it is good
+nowhere else even in principle.
+
+### 4.4 Who may, and the grant
+
+`ssh:<host>:<port>` (ssh-client.md 4.4, decision 3) gains the user name: **`ssh:<user>@<host>:<port>`**, and an
+optional command, **`ssh:<user>@<host>:<port>:<command>`**, which becomes `force-command` **[choice]**. A grant
+without a user is no login. The console and an owner's key name any user; an agent names what its grants list.
+`--key-in` stays for the console and an owner who bring a key of their own (ssh-client.md decision 2); an agent's
+key cannot use it **[choice]**, so under an agent's key every login is a run's certificate.
+
+### 4.5 Trusting a fleet of hosts
+
+`KNOWN.TXT` takes OpenSSH's `@cert-authority <names> ssh-ed25519 <key>` lines, `<names>` a pattern such as
+`*.lab.example`. cancho-ssh's client then accepts a host certificate (`ssh-ed25519-cert-v01@openssh.com` as the host
+key algorithm), and the kernel accepts it when the CA signed it, it is a host certificate (type 2), one of its
+principals is the host as typed, and the board's date is inside its window. `known --ca <names>` adds one in `known`'s
+two steps; `@revoked` lines are read too. An agent then reaches a new machine of a trusted fleet with nobody asked.
+
+### 4.6 The date
+
+A certificate means nothing without the date. **[choice]** With the date unknown the board makes no certificate and
+accepts none (a plain host key in `KNOWN.TXT` still works). The date may not go back before the record's last line,
+so it cannot be pulled back to make an old certificate good again; it can be pushed forward, which only makes
+certificates end early. The other machine judges the board's certificates by its own clock, which is the point.
+
+### 4.7 What is recorded
+
+`issue <run> <serial> <principals> <until> <fingerprint of the run's key>` when a certificate is made; `ssh-sign <run>
+<user>@<host>:<port> <fingerprint of the server's key>` for each signature; `ssh-refused <run> sign.<rule>` for each
+refused one, through `table.refuse` like other refusals (docs/refused.md). The key's seed is in none of them.
+
+## 5. What cancho-ssh must gain
+
+Each is a change there, with its own gate, judged against OpenSSH:
+
+1. **`ssh_cert`**, pure: read, check and make Ed25519 certificates (the layout of section 2), with no trap on any bytes.
+2. **The client without a seed**: `want_signature`, with what is to be signed, the server's host key and its
+   signature over the session identifier; `sign_given(64 bytes)`. The client with a seed stays as it is.
+3. **The client presents a certificate**: the certificate's algorithm and blob in the login, the plain key's signature.
+4. **The client accepts a host certificate**: offers the certificate algorithm, and gives the host the certificate's
+   fields at `want_host_key`.
+5. **`ext-info` and `publickey-hostbound`**: the client uses the bound method where the server offers it.
+6. Later, for the board's server: a host certificate offered (4.5's other side), and user certificates read at
+   `want_auth` (section 8, question 4).
+
+## 6. How it will be judged (written before the code)
+
+- **The certificate format**: vectors made by `ssh-keygen -s` and read by `ssh-keygen -L`, both ways: what `ssh_cert`
+  makes, `ssh-keygen -L` reads; what `ssh-keygen -s` makes, `ssh_cert` reads; every byte changed, nothing traps.
+- **A real server**: OpenSSH's `sshd` in CI with `TrustedUserCAKeys` set to `issuer`'s line logs the run in, and refuses
+  a certificate whose window has passed, a principal it does not list, and a source address that is not the board's.
+  Its log names the run's key ID **[to see]**.
+- **The hostile program**: a test program that, under an agent's key, asks the kernel to sign for a host it is not
+  granted, for a user it is not granted, with a session identifier the server did not sign, and a ninth time: each
+  refused and each a record line. It becomes a property of `./agentic.sh` ("a key the agent cannot send"), with its
+  baseline changed in the same commit.
+- **The secret**: the run key's seed and `ISSUER.BIN`'s are searched for on the card and in every frame, as
+  `./tls.sh` searches for its secrets.
+- **Host CAs**: an OpenSSH `sshd` with a `HostCertificate`: accepted under a `@cert-authority` line, refused with a
+  principal that is not the host, refused after its window, refused when `@revoked`.
+
+## 7. Slices
+
+| | what | where | shown by |
+|---|---|---|---|
+| a | `ssh_cert`: read, check, make | cancho-ssh | vectors from `ssh-keygen`, both ways |
+| b | the client without a seed, presenting a certificate, `publickey-hostbound` | cancho-ssh | its gate: OpenSSH's `sshd` with `TrustedUserCAKeys` |
+| c | `ISSUER.BIN`, `issuer`, run keys and certificates, `ksys.login_sign` and its five rules, the record | cancho-os | `./sshout.sh` against OpenSSH's `sshd`; the hostile program; the secret searched for |
+| d | host certificates and `@cert-authority` in `KNOWN.TXT` | both | an `sshd` with a `HostCertificate` |
+| e | the real Pi 4 | cancho-os | docs/pi4.md, one board, one session |
+
+Program 10 itself is ssh-client.md's slices b to d; this design changes its slice c (an agent's login is a run's
+certificate, not `--key-in`) and nothing before it.
+
+## 8. What the owner was asked to decide
+
+Decided on 2026-12-07: all five as proposed. A key per run under the board's CA; `--key-in` stays for the console
+and owners only; a run's certificate lasts an hour at most; OpenSSH certificates into the board not yet (decided
+again when lending.md's step 5 is built); the board signs no key it did not make. The questions as they were put:
+
+1. **A key per run under the board's CA** (proposed), or one fixed key the kernel keeps and signs with. The fixed key
+   is simpler and needs no CA on the other machine, but it never ends: the other machine's `authorized_keys` is again
+   what must be edited to take access away.
+2. **`--key-in` for the console and owners only** (proposed), or removed. Removing it means the board can only log in
+   where its CA is trusted.
+3. **How long a run's certificate lasts at most**: an hour (proposed), or the day lending.md allows a lent key.
+4. **OpenSSH certificates into the board**: a `KEYS.TXT` line that trusts a CA, a certificate's principal naming a line
+   of `KEYS.TXT` and lending at most what it lends. Proposed: **not yet**. lending.md's token is the board's decided
+   way to lend; doing both before either is built makes two ways to be wrong. It is the natural carrier for lending.md's
+   section 10 ("a key the board does not know presenting its own token"), and can be decided when step 5 is built.
+5. **The board as a CA for keys it does not hold** (a `cert` command for an agent on another machine). Proposed:
+   **no**. Signing other people's keys is a promise about them; the board signs only keys it made and will wipe.
+
+## 9. Left out
+
+- **Forwarding the signer** (OpenSSH's agent forwarding): never. A server the board logs in to cannot ask the board to
+  sign anything.
+- **Revocation lists** (KRL): a certificate that lasts an hour is revoked by waiting; `@revoked` is read for hosts only.
+- **FIDO keys**, RSA and ECDSA CAs, certificates in other formats.
+- **Post-quantum signatures**: certificates are signed by Ed25519, as everything in SSH is; OpenSSH has no other yet.
+- **Where a person's own key is kept** on the board (docs/sealed.md): this design removes the need for agents; for a
+  person's key it is still input, every time.
