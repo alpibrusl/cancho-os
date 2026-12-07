@@ -639,10 +639,10 @@ answered `tls.tls-alert`.
 
 **What was built.** One call: `tls_client.start_pq(..., 1)`, "offer". The ClientHello lists the hybrid first and
 carries two shares, the hybrid's 1,216 bytes and X25519's 32; the server takes one. A server without ML-KEM is
-answered as before. There is no word on `fetch` or `agent` to turn it off or to require it, and the record's line of
-a connection does not say which group was agreed: neither is built.
+answered as before. Since 0.0.117 a word turns it off or requires it, and the claim says which group was agreed
+("Off, offer, require", below).
 
-**How it is shown** (`./tls.sh`, two checks of its forty-five, in QEMU's virt machine, counted in CI on both
+**How it is shown** (`./tls.sh`, two checks of its forty-five then, in QEMU's virt machine, counted in CI on both
 backends).
 
 - `tests/tls/hybrid.go` is Go's `crypto/tls` (1.24 or later) with X25519MLKEM768 as its only group. `fetch` gets
@@ -679,12 +679,105 @@ time server. Every line was typed over SSH under the owner's key.
   the connection, `tls=TLSv1.3` and `kex=X25519MLKEM768`. Those frames were not captured (they leave through the
   second machine, not the Mac): there the judge is the server's word, not a capture.
 
-**Not shown.** More than one board or one session. The real model's machine with the hybrid. OpenSSL 3.5's own
-server answering the board with the hybrid (the runner's is 3.0). A capture by `tcpdump` of the frames on the board's
-own wire: the bytes above are the TCP streams as the Mac received them. A middlebox that mishandles a ClientHello
-of two segments would still fail every `fetch`, and there is still no way to turn the group off short of a build.
-The record's line of a connection does not say which group was agreed. QEMU's times were 47, 15, 15 and 16 ms before
-the group and 52, 18, 18 and 24 ms after (measured in QEMU, one run each).
+**Not shown.** More than one board or one session (a second session, 2026-12-07, is below: "On the board"). A capture by
+`tcpdump` of the frames on the board's own wire on this day: the bytes above are the TCP streams as the Mac received
+them (one was made on 2026-12-07, below). A middlebox that mishandles a ClientHello
+of two segments would fail every `fetch` that offers the group (`--pq off` is the way round it since 0.0.117, below).
+QEMU's times were 47, 15, 15 and 16 ms before the group and 52, 18, 18 and 24 ms after (measured in QEMU, one run
+each).
+
+### Off, offer, require (0.0.117, in QEMU)
+
+The two things the section above left unbuilt, built: a word to change what the client does about the hybrid, and a
+way to see which group a connection agreed on.
+
+- **`--pq off|offer|require`** on `fetch` and on `agent https://...` (among `--roots` and `--key-in`), `offer` when not
+  said, any other word the usage (status 2, nothing connected to). `tlsconn.pq_of` reads it and `tlsconn.handshake`
+  passes it to `tls_client.start_pq`: `off` is the ClientHello of before the group to the byte; `require` sends the
+  hybrid's share alone and is refused `tls.tls-pq-required` by a server that answers without it. `require` still lists
+  X25519 among the supported groups, so that such a server says so with a HelloRetryRequest the client can name,
+  and not with an alert that says nothing (cancho `docs/mlkem.md`, section 7.4).
+- **The group, in the claim.** `fetch`'s line on the error stream ends `handshake <n> ms, group X25519MLKEM768` (or
+  `X25519`, `secp256r1`, `secp384r1`); the agent's `tls` line has `"group"`, and its text form the same words.
+  `tlsconn.group_name` reads it from the engine's state once the handshake is done.
+- **Not in the record.** LOG.TXT's line for a connection is the kernel's, and the kernel lends a connection and never
+  sees inside it: TLS is the program's. Putting the group there would take a call by which the program tells the
+  kernel, and the kernel would be writing down what a program said, not what it saw. Not built; the claim line is
+  where the group is said.
+
+**How it is shown** (`./tls.sh`, seven checks more, fifty-two in all, in QEMU's virt machine, counted in CI on both
+backends). `tests/tls/hybrid.go` runs twice: on port+11 with the hybrid alone, and on port+12 with X25519 alone.
+
+- `--pq off` to the hybrid's server is refused by TLS (there is no group in common), and in the frames its
+  ClientHello names no 0x11EC at all and carries X25519's 32-byte share.
+- `--pq require` to the same server gets its page, the claim names X25519MLKEM768, and its ClientHello has the
+  hybrid's 1,216-byte share and no X25519 share.
+- The default to the X25519 server gets that page and the claim names X25519; `--pq require` there is refused
+  `tls.tls-pq-required`, and so is the agent's (`agent.tls-refused`, its detail that rule).
+- `--pq maybe` is the usage, and the frames have no connection asked of its port.
+- The claims of the other pages name the group they agreed on: X25519 where the server's OpenSSL has no ML-KEM
+  (CI's), X25519MLKEM768 where it has (OpenSSL 3.5 or later).
+
+**OpenSSL's own server with the hybrid, in CI.** The job `hybrids` runs `./tls.sh` on Ubuntu 26.04, whose OpenSSL is 3.5,
+with `PQ_SERVERS=1`: the two pages its `s_server` serves must then name X25519MLKEM768 in the claim (the main job's
+runner has OpenSSL 3.0 and either group is taken there). The kernel is the main job's, built natively.
+
+**On the board** (the real Pi 4, 2026-12-07, one board, a second session; 0.0.117 as this branch built it with cancho's
+own backend, after `./tls.sh` had passed in QEMU, sent with `board/send.py` over the console and run from memory). The
+setup was the one above: the Mac's `hybrid.go`, on one port with X25519MLKEM768 alone and on another with X25519
+alone, the test root at `ROOTS/CA.PEM`, the date from `net time`; and the public hosts against `ROOTS.PEM`, the card's
+copy of GTS Root R4. Every line was typed over SSH under the owner's key.
+
+| `fetch` to | `--pq` | what the board said |
+|---|---|---|
+| the hybrid's server | not said | the page, `group X25519MLKEM768` |
+| the hybrid's server | `off` | `refused: tls.tls-alert` (no group in common) |
+| the hybrid's server | `require` | the page, `group X25519MLKEM768` |
+| the X25519 server | not said | the page, `group X25519` |
+| the X25519 server | `require` | `refused: tls.tls-pq-required` |
+| the X25519 server | `off` | the page, `group X25519` |
+| `api.anthropic.com` | not said, and `require` | its 404 for `/`, `group X25519MLKEM768` |
+| `www.cloudflare.com/cdn-cgi/trace` | `require` | its page, `group X25519MLKEM768` |
+
+**The real model's machine, with the hybrid.** `agent https://api.anthropic.com/v1/messages --roots ROOTS.PEM --key-in
+--pq require` with a key that is not one (the words `not-a-real-key` as its input: no real key was typed for this) had
+the `tls` line `{"ms":147,"group":"X25519MLKEM768"}` and then the service's own `401 authentication_error`
+(`agent.model-refused`): the request went over the hybrid to the machine that answers the model, and was refused
+for its key. A question answered by the model over it is not shown here: that needs the owner's key.
+
+Ten handshakes each, as the board's clock counted them (ms; the first `fetch` after the start took 1,351 ms and is not
+among them):
+
+| to | group | times | median |
+|---|---|---|---|
+| the hybrid's server, `--pq require` | X25519MLKEM768 | 82 72 77 83 84 84 84 77 74 78 | 80 |
+| the X25519 server, `--pq off` | X25519 | 38 34 37 31 41 31 50 69 33 40 | 37.5 |
+| `api.anthropic.com`, not said | X25519MLKEM768 | 168 144 141 382 158 155 148 175 151 194 | 156.5 |
+
+The hybrid costs the board about 43 ms a handshake against a server on the home network, as on 2026-12-05 (82 against
+46). Measured on one board, in one session, through the Pi 5 that passes its packets on.
+
+**The frames on the board's own wire** (2026-12-07, the same session, a second run of the same lines). `tcpdump` on
+the Pi 5's Ethernet port, the board's only link, kept every TCP frame to and from the board; the frames of another
+session's work on the board earlier that day were cut away and the rest deleted, and what is kept is the run's
+minute. `tests/tls/hellos_pcap.py` put each connection's streams back together from the frames and read the hellos:
+
+| to | `--pq` | ClientHello (bytes; shares) | the server's answer |
+|---|---|---|---|
+| the hybrid's server | not said | 1,440; 0x11EC 1,216 and 0x001D 32 | ServerHello, 0x11EC 1,120 |
+| the hybrid's server | `off` | 218; 0x001D 32 alone, and no 0x11EC among its groups | alert 40, handshake failure |
+| the hybrid's server | `require` | 1,404; 0x11EC 1,216 alone | ServerHello, 0x11EC 1,120 |
+| the X25519 server | not said | 1,440; both | ServerHello, 0x001D 32 |
+| the X25519 server | `require` | 1,404; 0x11EC alone | HelloRetryRequest for 0x001D, which the board refused |
+| the X25519 server | `off` | 218; 0x001D alone | ServerHello, 0x001D 32 |
+| `api.anthropic.com` (named in the hello) | not said | 1,466; both | ServerHello, 0x11EC 1,120 |
+| `api.anthropic.com` | `require`, twice (`fetch`, and the agent) | 1,430; 0x11EC alone | ServerHello, 0x11EC 1,120 |
+| `www.cloudflare.com` | `require` | 1,431; 0x11EC alone | ServerHello, 0x11EC 1,120 |
+
+Every ClientHello listed 0x11EC, 0x001D, 0x0017, 0x0018 among its groups but the one with `off`. Here the judge is
+the frames, as in QEMU.
+
+**Not shown.** More than one board.
 
 ## What it needs of the tasks before it
 
@@ -714,6 +807,7 @@ the group and 52, 18, 18 and 24 ms after (measured in QEMU, one run each).
 | `reach.py` | what a module reaches from `main` |
 | `relay.py` | `relay.py <port> <to port> <dir>`: passes connections on to this machine's port and keeps each one's bytes both ways |
 | `hellos.py` | `hellos.py <client bytes> <server bytes>`: the key shares of a ClientHello and a ServerHello, and `tls.sh`'s two hybrid checks |
+| `hellos_pcap.py` | `hellos_pcap.py <capture>`: from an Ethernet capture, every TLS connection of the board (10.42.0.168): its name, the ClientHello's size, groups and shares, and the server's key share or alert |
 | `certs.sh` | a root and four certificates, with OpenSSL |
 | `measure.sh` | all of the above, run: `CANCHO=... CANCHO_SRC=<a checkout of cancho> sh tests/tls/measure.sh` |
 

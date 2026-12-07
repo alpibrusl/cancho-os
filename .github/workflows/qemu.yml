@@ -60,6 +60,15 @@ jobs:
         run: |
           ssh-keygen -q -t ed25519 -N "" -C "cancho-os CI" -f /tmp/sshkey
           AGENT=/tmp/cancho-agent SSH=/tmp/cancho-ssh TOOLS=/tmp/cancho-tools COMPILER=/tmp/cancho AUTHORIZED=/tmp/sshkey.pub CANCHO=/tmp/cancho-out/cancho BACKEND=${{ matrix.backend }} ./build.sh
+      - name: the kernel for the job of the hybrids, with the key made above (it logs in to nothing but this CI's QEMU)
+        if: matrix.backend == 'native'
+        run: mkdir -p /tmp/for-hybrids && cp build/kernel-virt.elf /tmp/sshkey /tmp/sshkey.pub /tmp/for-hybrids/
+      - if: matrix.backend == 'native'
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-for-hybrids
+          path: /tmp/for-hybrids/
+          retention-days: 3
       - name: the network stack, on this machine
         # src/inet.cho holds no hardware, so its tests run here: published checksum vectors, packets a
         # second implementation built, and every one-byte damage to a packet (nothing traps)
@@ -375,6 +384,31 @@ jobs:
             mcopy -i d-$img.img ::SRC/A.TXT da.out && test "$(cat da.out)" = two
             mcopy -i d-$img.img ::LOG.TXT dlog.out && python3 tests/checklog.py dlog.out
           done
+      - name: the issuer
+        # docs/ssh-certificates.md, 7.1. `issuer` makes ISSUER.BIN once and reads it after; what it prints is what
+        # ssh-keygen reads, the file is 32 bytes on the card, and neither the shell nor a tool reads or copies it.
+        run: |
+          cp fat32.img i.img
+          MACHINE=virt DISKRW=i.img ./test.sh time issuer issuer 'peek ISSUER.BIN' 'hash ISSUER.BIN' 'copy ISSUER.BIN X.BIN' 'write --create --stdin ISSUER.BIN' x '^D' 'remove ISSUER.BIN' record > i.txt; tail -30 i.txt
+          test "$(grep -c "^issuer (new, and kept on the disk as ISSUER.BIN)" i.txt)" = 1
+          test "$(grep -c "^issuer (read from ISSUER.BIN)" i.txt)" = 1
+          test "$(grep -c "^TrustedUserCAKeys: ssh-ed25519 " i.txt)" = 2
+          test "$(grep "^TrustedUserCAKeys: " i.txt | sort -u | wc -l)" = 1
+          test "$(grep "^authorized_keys: cert-authority ssh-ed25519 " i.txt | sort -u | wc -l)" = 1
+          grep "^TrustedUserCAKeys: " i.txt | head -1 | sed 's/^TrustedUserCAKeys: //; s/\r$//' > ca.pub
+          test "$(grep "^authorized_keys: " i.txt | head -1 | sed 's/^authorized_keys: //; s/\r$//')" = "cert-authority $(cat ca.pub)"
+          test "$(ssh-keygen -lf ca.pub | cut -d' ' -f2)" = "$(grep "^fingerprint: " i.txt | head -1 | sed 's/^fingerprint: //; s/\r$//')"
+          grep -q "the host key and the issuer's are kept by the kernel" i.txt
+          grep -q '"rule":"io.permission-denied".*"path":"ISSUER.BIN"' i.txt
+          mcopy -i i.img ::ISSUER.BIN i.bin && test "$(stat -c %s i.bin)" = 32
+          if mdir -b -i i.img ::X.BIN; then exit 1; fi
+          mcopy -i i.img ::LOG.TXT ilog.out && python3 tests/checklog.py ilog.out
+          test "$(grep -c " keep ISSUER.BIN " ilog.out)" = 1
+          # peek, hash and write were refused, each a line of the record (docs/refused.md)
+          test "$(grep -c " refused-read ISSUER.BIN " ilog.out)" = 3
+          fsck.fat -n i.img
+          # the seed is in none of what was printed
+          if grep -qi "$(od -An -tx1 i.bin | tr -d ' \n')" i.txt; then exit 1; fi
       - name: long names
         # docs/storage.md, "Long names". The volumes here were made by Linux's tools; the kernel makes files and a
         # directory whose names are longer than eight and three, and Linux's tools must find them under those
@@ -1335,7 +1369,7 @@ jobs:
           rm -f tls.img; mkfs.fat -F 16 -C tls.img 16384 > /dev/null
           ./tls.sh tls.img /tmp/sshkey /tmp/agentkey 8820 > tls.txt 2>&1 || { cat tls.txt; cut -c1-300 build/tls/out/*.out; exit 1; }
           cat tls.txt
-          test "$(grep -c '^ok' tls.txt)" = 45
+          test "$(grep -c '^ok' tls.txt)" = 52
           fsck.fat -n tls.img
           rm -rf tout; mkdir -p tout
           mcopy -i tls.img ::LOG.TXT tout/LOG.TXT
@@ -1702,3 +1736,36 @@ jobs:
           grep -q "^ssh, another key: .*Permission denied" eping.txt
           grep -q "^a page from linux, for cancho-os" eping.txt
           grep -q "^no connection to 10.0.0.1 port 8098: refused, or no answer" eping.txt
+  hybrids:
+    # The post-quantum hybrids against the runner's own tools, where the main job has to use other ones (its OpenSSL is
+    # 3.0 and its OpenSSH 9.6, neither with ML-KEM): Ubuntu 26.04's OpenSSL 3.5 serves tls.sh's pages, which must then
+    # be agreed on X25519MLKEM768 (PQ_SERVERS=1), and its OpenSSH 10 logs in by mlkem768x25519-sha256 by default and
+    # asks for new keys inside a session (tests/openssh_pq.py). The kernel is the main job's, built by cancho's own
+    # backend, so that the compiler is not built twice.
+    name: the hybrids, with OpenSSL 3.5 and OpenSSH 10
+    needs: boot
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kernel-for-hybrids
+          path: /tmp/for-hybrids
+      - name: tools
+        run: sudo apt-get update && sudo apt-get install -y qemu-system-arm openssh-client dosfstools mtools openssl curl python3-cryptography golang-go
+      - name: the versions this job is for
+        run: |
+          openssl version; ssh -V; go version
+          openssl version | grep -Eq '^OpenSSL (3\.([5-9]|[1-9][0-9])|[4-9])\.'
+          ssh -V 2>&1 | grep -Eq '^OpenSSH_([1-9][0-9])\.'
+          mkdir -p build && cp /tmp/for-hybrids/kernel-virt.elf build/
+          cp /tmp/for-hybrids/sshkey /tmp/for-hybrids/sshkey.pub /tmp/ && chmod 600 /tmp/sshkey
+      - name: SSH, with OpenSSH's own hybrid
+        run: python3 tests/openssh_pq.py /tmp/sshkey
+      - name: TLS, with OpenSSL's own hybrid serving the pages
+        run: |
+          ssh-keygen -q -t ed25519 -N "" -C "an agent" -f /tmp/agentkey
+          rm -f tls.img; mkfs.fat -F 16 -C tls.img 16384 > /dev/null
+          PQ_SERVERS=1 ./tls.sh tls.img /tmp/sshkey /tmp/agentkey 8820 > tls.txt 2>&1 || { cat tls.txt; cut -c1-300 build/tls/out/*.out; exit 1; }
+          cat tls.txt
+          test "$(grep -c '^ok' tls.txt)" = 52

@@ -391,7 +391,7 @@ pub fn fetch[&h, &i, &g, &f, &k, &o](heap: &!h Heap, io: &!i Io, args: &g Args, 
         return tlsconn.fetch(heap, io, args, fs, clk, up);
     }
     if arg_count(args) < 3 || arg_count(args) > 4 {
-        write_bytes(io, "fetch <host> <port> [path]\nfetch https://<host>[:<port>][/<path>] --roots <file> [--post <file>] [--header-in]\n");
+        write_bytes(io, "fetch <host> <port> [path]\nfetch https://<host>[:<port>][/<path>] --roots <file> [--post <file>] [--header-in] [--pq off|offer|require]\n");
         return 2;
     }
     let host = arg(args, 1);

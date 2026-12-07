@@ -4,6 +4,7 @@ module tlsconn;
 
 import tls_client;
 import tls_record;
+import tls_slot;
 import x509_verify;
 
 // tlsconn.cho -- TLS for a program, over a connection the kernel lends it (docs/tls.md, "The first slice"). cancho's
@@ -136,18 +137,73 @@ fn why[&i](ints: &i [int]) -> [] int {
     return tls_record.peer_closed();
 }
 
+// The post-quantum hybrid group X25519MLKEM768 (cancho docs/mlkem.md, section 7.4), as `--pq` names it: `off` (the
+// ClientHello of before the group, to the byte), `offer` (the default: a share of it beside X25519's, and whichever the
+// server takes) or `require` (its share alone; a server that answers without it is `tls-pq-required`). -1 for any
+// other word.
+pub fn pq_off() -> [] int {
+    return 0;
+}
+
+pub fn pq_offer() -> [] int {
+    return 1;
+}
+
+pub fn pq_require() -> [] int {
+    return 2;
+}
+
+pub fn pq_of[&w](word: &w [byte]) -> [] int {
+    if same(word, "off") {
+        return pq_off();
+    }
+    if same(word, "offer") {
+        return pq_offer();
+    }
+    if same(word, "require") {
+        return pq_require();
+    }
+    return 0 - 1;
+}
+
+// The group the established connection agreed on, by its name (RFC 8446, 4.2.7; cancho docs/mlkem.md for 0x11EC).
+pub fn group_name[&i](ints: &i [int]) -> [] &static [byte] {
+    return name_of(group_of(ints));
+}
+
+// The same, as its number.
+pub fn group_of[&i](ints: &i [int]) -> [] int {
+    return ints[tls_slot.i_group()];
+}
+
+pub fn name_of(g: int) -> [] &static [byte] {
+    if g == 0x11EC {
+        return "X25519MLKEM768";
+    }
+    if g == 0x001D {
+        return "X25519";
+    }
+    if g == 0x0017 {
+        return "secp256r1";
+    }
+    if g == 0x0018 {
+        return "secp384r1";
+    }
+    return "another";
+}
+
 // The handshake, as `host` (the name the certificate must carry, and the server's name in the hello), the chain checked
-// against `store` at `now` (seconds since 1970) with 96 `random` bytes. 0 when the connection is established, or the
-// engine's word for why not (`refusal` says it as a rule).
-pub fn handshake[&c, &i, &b, &w, &a, &s, &h, &r](conn: &!c Conn, ints: &!i [int], bytes: &!b [byte], wire: &!w [byte], at: &!a [int], store: &s [byte], host: &h [byte], random: &r [byte], now: int) -> [conn_read, conn_write] int {
+// against `store` at `now` (seconds since 1970) with 96 `random` bytes, the hybrid group as `pq` says (`pq_of`). 0 when
+// the connection is established (`group_name` says on what), or the engine's word for why not (`refusal` says it as a
+// rule).
+pub fn handshake[&c, &i, &b, &w, &a, &s, &h, &r](conn: &!c Conn, ints: &!i [int], bytes: &!b [byte], wire: &!w [byte], at: &!a [int], store: &s [byte], host: &h [byte], random: &r [byte], now: int, pq: int) -> [conn_read, conn_write] int {
     at[0] = 0;
     at[1] = 0;
     at[2] = 0;
     at[3] = 0;
-    // The post-quantum hybrid group, offered (cancho docs/mlkem.md, section 7.4): a share of X25519MLKEM768 beside
-    // X25519's, and whichever the server takes. `tls_client.start` alone is the ClientHello of before the group.
+    // `tls_client.start` alone is the ClientHello of before the group: `start_pq` with 0 is that hello to the byte.
     let none = host[0..0];
-    let code = tls_client.start_pq(ints, bytes, host, random, now, none, none, 0, 0, 0, false, none, 1);
+    let code = tls_client.start_pq(ints, bytes, host, random, now, none, none, 0, 0, 0, false, none, pq);
     if code != 0 {
         return code;
     }
@@ -357,7 +413,7 @@ pub fn refusal(code: int) -> [] &static [byte] {
     return tls_record.refusal_tag(code);
 }
 
-// ---- fetch https://<host>[:<port>][/<path>] --roots <file> -----------------------------------------------------------
+// ---- fetch https://<host>[:<port>][/<path>] --roots <file> [--pq off|offer|require] -----------------------------------
 
 // Does the line ask for a page over TLS: is one of its words a URL that begins with `https://`?
 pub fn asked[&g](args: &g Args) -> [args] bool {
@@ -376,13 +432,15 @@ pub fn asked[&g](args: &g Args) -> [args] bool {
 // rule 1), no roots (`tls.no-roots`: there is no store every program trusts), no random bytes (`tls.no-random`), a body
 // that cannot be read (`fetch.no-body`), input that is not header lines (`fetch.header`). Then the engine's refusals
 // (`tls.x509-expired`, ...). When the chain held, a line on the error stream says what that means, before the first
-// byte of the answer: that it held at the date the board believes, and no more (rule 2). `--post <file>` sends the file
-// as the body of a POST; `--header-in` adds the lines of the program's input to the request's headers.
+// byte of the answer: that it held at the date the board believes, and no more (rule 2), the handshake's time and the
+// group it agreed on. `--post <file>` sends the file as the body of a POST; `--header-in` adds the lines of the
+// program's input to the request's headers; `--pq off|offer|require` is the hybrid group (`pq_of`; `offer` if not said).
 pub fn fetch[&h, &i, &g, &f, &k, &o](heap: &!h Heap, io: &!i Io, args: &g Args, fs: &f Fs(""), clk: &k Clock, up: &o Out("")) -> [heap, io_read, io_write, err_write, args, fs_read(""), file_read, clock, net_out(""), conn_read, conn_write] int {
     var url = 0;
     var file = 0;
     var post = 0;
     var header_in = false;
+    var pq_at = 0;
     var bad = false;
     var w = 1;
     while w < arg_count(args) && !bad {
@@ -391,6 +449,9 @@ pub fn fetch[&h, &i, &g, &f, &k, &o](heap: &!h Heap, io: &!i Io, args: &g Args, 
             w = w + 2;
         } else if same(arg(args, w), "--post") && w + 1 < arg_count(args) && post == 0 {
             post = w + 1;
+            w = w + 2;
+        } else if same(arg(args, w), "--pq") && w + 1 < arg_count(args) && pq_at == 0 {
+            pq_at = w + 1;
             w = w + 2;
         } else if same(arg(args, w), "--header-in") && !header_in {
             header_in = true;
@@ -402,8 +463,12 @@ pub fn fetch[&h, &i, &g, &f, &k, &o](heap: &!h Heap, io: &!i Io, args: &g Args, 
             bad = true;
         }
     }
-    if bad || url == 0 || file == 0 {
-        write_bytes(io, "fetch https://<host>[:<port>][/<path>] --roots <file> [--post <file>] [--header-in]\n");
+    var pq = pq_offer();
+    if pq_at != 0 {
+        pq = pq_of(arg(args, pq_at));
+    }
+    if bad || url == 0 || file == 0 || pq < 0 {
+        write_bytes(io, "fetch https://<host>[:<port>][/<path>] --roots <file> [--post <file>] [--header-in] [--pq off|offer|require]\n");
         return 2;
     }
     let u = arg(args, url);
@@ -509,7 +574,7 @@ pub fn fetch[&h, &i, &g, &f, &k, &o](heap: &!h Heap, io: &!i Io, args: &g Args, 
                                     borrow store as &sr in { borrow body as &dr in {
                                         let roots_of = contents(sr)[0..used];
                                         let t0 = clock_ms(clk);
-                                        let code = handshake(ch, contents(iw), contents(bw), contents(ww), at, roots_of, host, random, now);
+                                        let code = handshake(ch, contents(iw), contents(bw), contents(ww), at, roots_of, host, random, now, pq);
                                         let ms = clock_ms(clk) - t0;
                                         if code != 0 {
                                             write_bytes(io, "refused: tls.");
@@ -518,7 +583,7 @@ pub fn fetch[&h, &i, &g, &f, &k, &o](heap: &!h Heap, io: &!i Io, args: &g Args, 
                                             write_bytes(io, host);
                                             write_bytes(io, "\n");
                                         } else {
-                                            claim(io, host, arg(args, file), now, ms, into);
+                                            claim(io, host, arg(args, file), now, ms, group_name(contents(iw)), into);
                                             let ask = request(into, host, u[p..len(u)], post != 0, length, extra[0..extras], text);
                                             var got = send_all(ch, contents(iw), contents(bw), contents(ww), into[0..ask]);
                                             // (the lines of the input were in it: it is written over before anything is read into it)
@@ -618,7 +683,7 @@ pub fn draw[&f, &r](fs: &f Fs(""), random: &!r [byte]) -> [fs_read(""), file_rea
 }
 
 // Rule 2 (docs/tls.md): what the connection may claim, on the error stream, before the answer.
-fn claim[&i, &h, &f, &t](io: &!i Io, host: &h [byte], file: &f [byte], now: int, ms: int, text: &!t [byte]) -> [err_write] int {
+fn claim[&i, &h, &f, &t](io: &!i Io, host: &h [byte], file: &f [byte], now: int, ms: int, group: &static [byte], text: &!t [byte]) -> [err_write] int {
     write_err(io, "tls: ");
     write_err(io, host);
     write_err(io, " showed a chain to a root of ");
@@ -629,7 +694,9 @@ fn claim[&i, &h, &f, &t](io: &!i Io, host: &h [byte], file: &f [byte], now: int,
     write_err(io, " UTC, the date the board believes; handshake ");
     let m = number(ms, text);
     write_err(io, text[0..m]);
-    write_err(io, " ms\n");
+    write_err(io, " ms, group ");
+    write_err(io, group);
+    write_err(io, "\n");
     return 0;
 }
 
