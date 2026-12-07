@@ -25,7 +25,8 @@ lent one directory to read and one to write ([`docs/demo-injection.md`](docs/dem
 - a model's run that reaches only what it was lent;
 - the robot over USB ([`usb.md`](docs/usb.md)): two SO-101 arms read; a wrist moved by what the safety core
   approved, by a script and by a real model ([`demo-arm.md`](docs/demo-arm.md)); the wheels driven a set distance
-  and the tower turned ([`wheels-tower.md`](docs/wheels-tower.md));
+  and the tower turned ([`wheels-tower.md`](docs/wheels-tower.md)); a picture from its USB camera
+  ([`uvc.md`](docs/uvc.md));
 - its own temperature and supply; above a bound no servo is written ([`temperature.md`](docs/temperature.md));
 - the console on a monitor ([`screen.md`](docs/screen.md)).
 
