@@ -20,7 +20,7 @@ A call of a program that the kernel refused **because of authority**:
 | the key's grants do not cover the name (an agent's key) | `ksys.may` |
 | the program file's row does not cover it (docs/manifest.md) | `loaded.row_may` |
 | the name is the host key's, which is no program's | `ksys.named` |
-| the name is the kernel's to write (`LOG.TXT`, `APPROVED.TXT`, `OLD`, what the board starts from) | `ksys`, where a draft is stored |
+| the name is the kernel's to write (`LOG.TXT`, `APPROVED.TXT`, `KNOWN.TXT`, `OLD`, what the board starts from) | `ksys`, where a draft is stored |
 
 Not a file that is not there, a wrong argument, or a call a program is not lent at all (a write by a program whose row
 does not write is answered 30 before any name is looked at): those say nothing of what was reached for that the
