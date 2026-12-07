@@ -361,7 +361,7 @@ fn kept_top[&t](text: &t [byte], from: int, to: int) -> [] bool {
     while end < to && int_of(text[end]) != 47 {
         end = end + 1;
     }
-    return same_name(text, from, end, "OLD") || same_name(text, from, end, "LOG.TXT") || same_name(text, from, end, "APPROVED.TXT") || same_name(text, from, end, "KEYS.TXT") || same_name(text, from, end, "BOOT.TXT") || same_name(text, from, end, "HOSTKEY.BIN") || same_name(text, from, end, "KERNEL8.IMG") || same_name(text, from, end, "CONFIG.TXT");
+    return same_name(text, from, end, "OLD") || same_name(text, from, end, "LOG.TXT") || same_name(text, from, end, "APPROVED.TXT") || same_name(text, from, end, "KNOWN.TXT") || same_name(text, from, end, "KEYS.TXT") || same_name(text, from, end, "BOOT.TXT") || same_name(text, from, end, "HOSTKEY.BIN") || same_name(text, from, end, "KERNEL8.IMG") || same_name(text, from, end, "CONFIG.TXT");
 }
 
 fn same_name[&t](text: &t [byte], from: int, to: int, word: &static [byte]) -> [] bool {
@@ -426,6 +426,16 @@ fn grant_word[&t, &g](text: &t [byte], at: int, end: int, gr: &!g [int], e: int)
     } else if is(text, at, end, "answer:install:") {
         kind = 11;
         from = at + 15;
+    } else if is(text, at, end, "use:arm") && end - at == 7 {
+        // a part of the robot a model may move (docs/arm-key.md): kind 13, and only the arm. Read by `uses_arm`; no
+        // other function reads kind 13, so it lends no file, machine or port
+        let base = 1 + e * 64;
+        gr[base] = 13;
+        gr[base + 1] = 3;
+        gr[base + 2] = 97;
+        gr[base + 3] = 114;
+        gr[base + 4] = 109;
+        return true;
     } else if is(text, at, end, "answer:approve:") {
         // the yes to a program file's row (docs/lending.md, section 5): kind 12, which `covers` does not read
         kind = 12;
@@ -713,6 +723,67 @@ pub fn grants_for[&t, &k, &g](text: &t [byte], n: int, key: &k [byte], gr: &!g [
         }
     }
     return gr[0];
+}
+
+// Does the key `key` (its 32 bytes) hold `use:arm` (docs/arm-key.md)? True when an `owner` or `agent` line of KEYS.TXT
+// (`text[0..n]`) with that key has the word among its grants, and the line has not ended (`until:`, as `grants_for`
+// reads it). An owner's key does not hold it without the word. A `reader` line never does. Never traps.
+pub fn uses_arm[&t, &k](text: &t [byte], n: int, key: &k [byte], now: int) -> [] bool {
+    if n < 0 || n > len(text) || len(key) < 32 {
+        return false;
+    }
+    var yes = false;
+    var from = 0;
+    region r {
+        let found = alloc_slice[r](32, byte_of(0));
+        let one = alloc_slice[r](65, 0);
+        while from < n {
+            var to = from;
+            while to < n && int_of(text[to]) != 10 {
+                to = to + 1;
+            }
+            var end = to;
+            if end > from && int_of(text[end - 1]) == 13 {
+                end = end - 1;
+            }
+            let role = line(text, from, end, found);
+            if (role == owner() || role == agent()) && !repeated(text, from, end) {
+                var same = true;
+                var b = 0;
+                while b < 32 {
+                    same = same && int_of(found[b]) == int_of(key[b]);
+                    b = b + 1;
+                }
+                var at = past_key(text, from, end);
+                var going = same;
+                var has = false;
+                var ends = 0 - 2;
+                while going && at < end {
+                    while at < end && (int_of(text[at]) == 32 || int_of(text[at]) == 9) {
+                        at = at + 1;
+                    }
+                    var stop = at;
+                    while stop < end && int_of(text[stop]) != 32 && int_of(text[stop]) != 9 {
+                        stop = stop + 1;
+                    }
+                    if stop > at && is(text, at, stop, "until:") {
+                        ends = until_word(text, at, stop);
+                        going = false;
+                    } else {
+                        one[0] = 0;
+                        going = stop > at && grant_word(text, at, stop, one, 0);
+                        has = has || going && one[1] == 13;
+                    }
+                    at = stop;
+                }
+                if has && !(ends != 0 - 2 && (ends < 0 || now <= 0 || now > ends)) {
+                    yes = true;
+                }
+            }
+            from = to + 1;
+        }
+    }
+    return yes;
 }
 
 // May a key with the grants `gr` give the line `put <name> <bytes> <sha256>` (docs/demo-approve.md, 5.1)? It may when

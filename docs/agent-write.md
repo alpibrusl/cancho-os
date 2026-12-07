@@ -25,7 +25,7 @@ And `BOOT.TXT` survived because nothing can be written at all, which docs/agenti
 
 Everything a write needs is there for the tools an agent uses over SSH: a program makes a draft in memory and renames
 it; the rename is the one write, by `files.store_as`; what the name held is kept in `OLD`; the record has the line
-and the SHA-256; `undo <line>` puts it back. A name that is the kernel's to write (`LOG.TXT`, `APPROVED.TXT`, `OLD`, what the
+and the SHA-256; `undo <line>` puts it back. A name that is the kernel's to write (`LOG.TXT`, `APPROVED.TXT`, `KNOWN.TXT`, `OLD`, what the
 board starts from: docs/refused.md) is refused a program under any key, and that refusal is a line of the record.
 
 ## 2. The rule

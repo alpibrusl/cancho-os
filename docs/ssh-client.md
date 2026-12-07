@@ -1,6 +1,6 @@
 # The board logs in to another machine
 
-> **Status: design, nothing built.** Slice 6 of cancho-ssh's `docs/client.md`, whose slices 1 to 5 are merged there
+> **Status: decided 2026-12-07 as proposed (section 7); slice (a) built, b to e not.** Slice 6 of cancho-ssh's `docs/client.md`, whose slices 1 to 5 are merged there
 > (cancho-ssh `53b2af8`): a client with one Ed25519 key, the hybrid key exchange, `exec` or `shell`, re-keys either side
 > starts, judged against OpenSSH, Dropbear, asyncssh and paramiko, and built for `aarch64-none-elf` and run under
 > qemu. Written after reading, in this repository at `13a2c9b`: `docs/ssh.md`, `docs/network-out.md`, `docs/tls.md`
@@ -150,13 +150,17 @@ record says which board key ran it, and the remote machine's own log says which 
 
 | | what | shown by |
 |---|---|---|
-| a | `ssh_known` and the fingerprint available to the kernel (build.sh takes `examples/ssh/known.cho` and `examples/sshd/keys.cho` as it takes the server's files, or cancho-ssh moves `ssh_known` into `src/`: decision 4); `KNOWN.TXT` a kernel's name | `tests/known_test.cho`; the shell refuses to write it |
+| a | `ssh_known` and the fingerprint available to the kernel (build.sh takes `examples/ssh/known.cho` and `examples/sshd/keys.cho` as it takes the server's files: decision 4); `KNOWN.TXT` a kernel's name. **Built**: `src/known.cho` (pure: a host's keys, the fingerprint, the line to add) | `tests/known_test.cho` (against `ssh-keygen -F` and `-lf`, and each byte of the file changed to seven values, and the file cut there: nothing traps); CI's `directories` step: the shell and `write` refuse `KNOWN.TXT`, a `refused-write` line, no file |
 | b | `known <host>[:<port>]` and its second step, `--no`, the listing, versions and record lines | `./sshout.sh`'s first part |
 | c | program 10, `ssh ... --key-in`, for the console and an owner's key; `--known` from the file | `./sshout.sh`; the secret not on the card or in a frame |
 | d | `ssh:` grants for agents; the refusals and record lines | `./sshout.sh`'s second part; `filter-dump` |
 | e | the real Pi 4 | docs/pi4.md, one board, one session |
 
-## 7. What the owner is asked to decide
+## 7. What the owner was asked to decide
+
+Decided on 2026-12-07: all four as proposed. The console and an owner's key write `KNOWN.TXT`; the key is 64
+hexadecimal digits of input; `ssh:<host>:<port>` is a grant of its own; `ssh_known` is taken from cancho-ssh's example
+at build time. The questions as they were put:
 
 1. **Who writes `KNOWN.TXT`**: the console and an owner's key (as `approve`, proposed), or the console only (as
    `BOOT.TXT` and `purge`). The console only is safer against a stolen owner's key; it also means trusting a new host

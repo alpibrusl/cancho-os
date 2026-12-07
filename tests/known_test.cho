@@ -1,0 +1,181 @@
+import std.test;
+import known;
+
+// `known` against what OpenSSH makes of the same things (docs/ssh-client.md, section 5). The keys were made by
+// `ssh-keygen -t ed25519`; the fingerprints are what `ssh-keygen -lf` printed for them; the file is a `known_hosts`
+// with a hashed line made by `ssh-keygen -H`, and the keys each name has are those `ssh-keygen -F <name>` found in it.
+
+fn one() -> [] &static [byte] {
+    return "17d2b75d17af1c50d210fd1c2d00dbe02f3f403e6431513d73a62c401c1a8534";
+}
+
+fn two() -> [] &static [byte] {
+    return "79803987eaf248e7b96d3304e8b14df80103d89633e60a7dbe3ae0be4518da2f";
+}
+
+fn three() -> [] &static [byte] {
+    return "934b47f12e6d15075452b3f947918ac99045ee802d8f910b07022fabb51c17b6";
+}
+
+fn file() -> [] &static [byte] {
+    return "pi.local ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBfSt10XrxxQ0hD9HC0A2+AvP0A+ZDFRPXOmLEAcGoU0\n[pi.local]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHmAOYfq8kjnuW0zBOixTfgBA9iWM+YKfb464L5FGNov a comment\n10.0.0.7,build.example.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJNLR/EubRUHVFKz+UeRismQRe6ALY+RCwcCL6u1HBe2\n10.0.0.7 ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQDW9NIvQ9loPqqWbI4zphmFbzvBqvefNa6tug1JMAZhaj+RBwkh+boLrF577W4+K7MB1zZHfIsDPiwF7om/BMZ6JCHBkqc+lAFYTKsJ6CW/gTqcLl1dItXbkMHwF7YzMB6XkTUwm/0OSlJ+R9QNwgASniMoa95BDk1QVNAYcjk5ZoQ/0ZuMjEjlTC+ChKCHgGg/Fu9ig4OEjFgo7at0NDVBFO0nCGSIXQKrl3MHe0F5KZ33OJBNemMub2WoEsKRtJ1Scwq2zerVAhjB0WtdDsp4oZjLiuNWKwagazzvROz7l201lSML37Hheij94dKtPItvyXQeaWIWko3ciyQQZDO5\npi.local ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJNLR/EubRUHVFKz+UeRismQRe6ALY+RCwcCL6u1HBe2\n|1|Kdwe0IpxcgOswpDkYRvl7a5yd84=|kxX16seMvp4752kGanPZQ4jH/wg= ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBfSt10XrxxQ0hD9HC0A2+AvP0A+ZDFRPXOmLEAcGoU0\n";
+}
+
+fn nibble(c: int) -> [] int {
+    if c >= 'a' {
+        return c - 'a' + 10;
+    }
+    return c - '0';
+}
+
+fn bytes_of[&h, &o](hex: &h [byte], out: &!o [byte]) -> [] int {
+    var i = 0;
+    while i < 32 {
+        out[i] = byte_of(nibble(int_of(hex[2 * i])) << 4 | nibble(int_of(hex[2 * i + 1])));
+        i = i + 1;
+    }
+    return 32;
+}
+
+fn same[&x, &y](x: &x [byte], y: &y [byte]) -> [] bool {
+    if len(x) != len(y) {
+        return false;
+    }
+    var ok = true;
+    var i = 0;
+    while i < len(x) {
+        ok = ok && int_of(x[i]) == int_of(y[i]);
+        i = i + 1;
+    }
+    return ok;
+}
+
+// Does `list[at * 32..]` hold the key `hex`?
+fn holds[&l, &h](list: &l [byte], at: int, hex: &h [byte]) -> [] bool {
+    var ok = true;
+    region r {
+        let key = alloc_slice[r](32, byte_of(0));
+        bytes_of(hex, key);
+        ok = same(list[at * 32..at * 32 + 32], key);
+    }
+    return ok;
+}
+
+fn test_the_keys_a_host_has_are_those_ssh_keygen_finds() -> [] int {
+    region r {
+        let list = alloc_slice[r](32 * 4, byte_of(0));
+        let hashed = alloc_slice[r](1, 0);
+        // pi.local: two lines, the first key and the third
+        test.assert_eq(known.keys_for(file(), "pi.local", 22, list, hashed), 2);
+        test.assert(holds(list, 0, one()) && holds(list, 1, three()));
+        test.assert_eq(hashed[0], 1);
+        // [pi.local]:2222, written with a comment after the key
+        test.assert_eq(known.keys_for(file(), "pi.local", 2222, list, hashed), 1);
+        test.assert(holds(list, 0, two()));
+        // one of two names on a line; the RSA key of the same address is not read
+        test.assert_eq(known.keys_for(file(), "10.0.0.7", 22, list, hashed), 1);
+        test.assert(holds(list, 0, three()));
+        test.assert_eq(known.keys_for(file(), "build.example.org", 22, list, hashed), 1);
+        test.assert(holds(list, 0, three()));
+        // nobody, and an address at a port no line names
+        test.assert_eq(known.keys_for(file(), "nobody", 22, list, hashed), 0);
+        test.assert_eq(known.keys_for(file(), "10.0.0.7", 2222, list, hashed), 0);
+        // ssh-keygen -F finds hashme.example on the hashed line; this does not match a hashed name, and counts it
+        test.assert_eq(known.keys_for(file(), "hashme.example", 22, list, hashed), 0);
+        test.assert_eq(hashed[0], 1);
+        // a list with room for one key takes one
+        test.assert_eq(known.keys_for(file(), "pi.local", 22, list[0..32], hashed), 1);
+        test.assert(holds(list, 0, one()));
+    }
+    return 0;
+}
+
+fn test_a_host_or_port_that_would_change_the_line_is_refused() -> [] int {
+    region r {
+        let list = alloc_slice[r](64, byte_of(0));
+        let hashed = alloc_slice[r](1, 0);
+        test.assert_eq(known.keys_for(file(), "", 22, list, hashed), -1);
+        test.assert_eq(known.keys_for(file(), "pi.local,10.0.0.7", 22, list, hashed), -1);
+        test.assert_eq(known.keys_for(file(), "pi.local ssh-ed25519", 22, list, hashed), -1);
+        test.assert_eq(known.keys_for(file(), "[pi.local]:2222", 22, list, hashed), -1);
+        test.assert_eq(known.keys_for(file(), "|1|Kdwe0IpxcgOswpDkYRvl7a5yd84=", 22, list, hashed), -1);
+        test.assert_eq(known.keys_for(file(), "pi.local\n10.0.0.7", 22, list, hashed), -1);
+        test.assert_eq(known.keys_for(file(), "pi.local", 0, list, hashed), -1);
+        test.assert_eq(known.keys_for(file(), "pi.local", 65536, list, hashed), -1);
+        test.assert_eq(known.keys_for(file(), "pi.local", -22, list, hashed), -1);
+        let long = alloc_slice[r](254, byte_of('a'));
+        test.assert_eq(known.keys_for(file(), long, 22, list, hashed), -1);
+        test.assert_eq(known.keys_for(file(), long[0..253], 22, list, hashed), 0);
+    }
+    return 0;
+}
+
+fn test_the_fingerprint_is_what_ssh_keygen_prints() -> [] int {
+    region r {
+        let key = alloc_slice[r](32, byte_of(0));
+        let out = alloc_slice[r](50, byte_of(0));
+        bytes_of(one(), key);
+        test.assert_eq(known.fingerprint(key, out), 50);
+        test.assert(same(out, "SHA256:iHcxWe0h7tut3b4qdw6SxKv7cYbs7J+cxKgAHES6Uwg"));
+        bytes_of(two(), key);
+        known.fingerprint(key, out);
+        test.assert(same(out, "SHA256:ubMJ9XTDdMocLPgTIXFleSYrOB7dDCdhWTwyJKlAY0k"));
+        bytes_of(three(), key);
+        known.fingerprint(key, out);
+        test.assert(same(out, "SHA256:1Yj2LLTBrqzX68T7U77SqF8I/AkkgV/4OM04lah9ybY"));
+    }
+    return 0;
+}
+
+fn test_the_line_added_is_the_line_ssh_keygen_finds() -> [] int {
+    region r {
+        let key = alloc_slice[r](32, byte_of(0));
+        let out = alloc_slice[r](known.line_most(), byte_of(0));
+        bytes_of(two(), key);
+        let n = known.line_of("pi.local", 2222, key, out);
+        test.assert(same(out[0..n], "[pi.local]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHmAOYfq8kjnuW0zBOixTfgBA9iWM+YKfb464L5FGNov\n"));
+        bytes_of(one(), key);
+        let m = known.line_of("pi.local", 22, key, out);
+        test.assert(same(out[0..m], "pi.local ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBfSt10XrxxQ0hD9HC0A2+AvP0A+ZDFRPXOmLEAcGoU0\n"));
+        // and what it wrote, read back, is the key
+        let list = alloc_slice[r](32, byte_of(0));
+        let hashed = alloc_slice[r](1, 0);
+        test.assert_eq(known.keys_for(out[0..m], "pi.local", 22, list, hashed), 1);
+        test.assert(holds(list, 0, one()));
+        test.assert_eq(known.line_of("a b", 22, key, out), -1);
+        test.assert_eq(known.line_of("pi.local", 70000, key, out), -1);
+        test.assert_eq(known.line_of("pi.local", 22, key, out[0..known.line_most() - 1]), -1);
+        let long = alloc_slice[r](253, byte_of('z'));
+        test.assert(known.line_of(long, 65535, key, out) == 253 + 8 + 1 + 80 + 1);
+    }
+    return 0;
+}
+
+fn test_no_damage_to_the_file_makes_it_trap() -> [] int {
+    region r {
+        let text = alloc_slice[r](len(file()), byte_of(0));
+        var i = 0;
+        while i < len(text) {
+            text[i] = file()[i];
+            i = i + 1;
+        }
+        let list = alloc_slice[r](32 * 3, byte_of(0));
+        let hashed = alloc_slice[r](1, 0);
+        var at = 0;
+        while at < len(text) {
+            let kept = text[at];
+            var v = 0;
+            while v < 256 {
+                text[at] = byte_of(v);
+                let a = known.keys_for(text, "pi.local", 22, list, hashed);
+                test.assert(a >= 0 && a <= 3);
+                let cut = known.keys_for(text[0..at], "10.0.0.7", 22, list, hashed);
+                test.assert(cut >= 0 && cut <= 3);
+                v = v + 37;
+            }
+            text[at] = kept;
+            at = at + 1;
+        }
+    }
+    return 0;
+}

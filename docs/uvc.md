@@ -209,9 +209,10 @@ second, 40 frames):
 
 - **The camera pads its pictures.** Every Linux frame's length is a multiple of 8, and only 6 of 40 end exactly with
   FF D9: the rest have FF D9 and then zeros. The kernel's pictures are the same (every length a multiple of 8; 10 of
-  75, 26 of 193 in a longer run, end exactly with FF D9). `uvc_check.markers` (Forge's, held-out tested) asks for FF D9
-  as the last two bytes, so it refuses most of this camera's whole pictures. That is a correction for Forge, not for
-  the kernel: the rule should be FF D9 followed by nothing but zeros.
+  75, 26 of 193 in a longer run, end exactly with FF D9). `uvc_check.markers` (Forge's, held-out tested) asked for FF D9
+  as the last two bytes, so it refused most of this camera's whole pictures (the counts below). Since #221 it takes the
+  last FF D9 followed by nothing but zeros: Forge's correction (cancho-forge PR 174, sections 63 and 64), measured in
+  tests only, not yet on the board.
 - **The room was dark.** Every picture of the evening was 2.1 to 2.4 KB, and its mean brightness 0.5 to 1.1 out of 255;
   Linux's frames on the other camera, 0.4. The pictures are whole and right; there was nothing to see.
   With the light on, the same command: 81 delivered, 10 passed, 71 refused (-43), 1 dropped (reason 7), none missed;
