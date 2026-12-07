@@ -80,7 +80,9 @@ Rules of the road
   `SSH=`) by build.sh: change it there, never copy it here. `src/sshd.cho` is the loop and must keep its two
   rules (read the connection only when nothing else moved; keep what `feed` and `tcp_write` did not take).
   Its first key exchange is `mlkem768x25519-sha256` since 0.0.104 (docs/ssh.md, "The hybrid key exchange"); `tests/hybrid.py`
-  is the judge, with asyncssh, because OpenSSH on CI's runner has no hybrid: a change to the exchange is tried with it.
+  is the judge, with asyncssh, because OpenSSH on the main job's runner has no hybrid: a change to the exchange is tried with it.
+  The `hybrids` job (Ubuntu 26.04, the main job's native kernel) is the other judge: `tests/openssh_pq.py` with OpenSSH 10
+  (its default exchange, and new keys inside a session) and `PQ_SERVERS=1 ./tls.sh` with OpenSSL 3.5's s_server.
   A real person's public key goes into an image, never into the repository: `AUTHORIZED=` writes
   `build/authorized.cho`, and `build/` is ignored. SSH must refuse to start without a generator.
 - The firmware's mailbox (`fw`, docs/genet.md) can set things as well as answer: the kernel asks four tags
@@ -324,7 +326,9 @@ Rules of the road
   same over `tlsconn` (docs/agent.md, 12): the API is the URL's path, the key one line of input, never a file until
   docs/sealed.md is decided. The client offers X25519MLKEM768 beside X25519 since 0.0.105 (`tls_client.start_pq(..., 1)` in `tlsconn.handshake`;
   `tls_client.start` alone is the hello of before the group): `tests/tls/hybrid.go`, Go's crypto/tls with that group only, is its judge,
-  because the runner's OpenSSL has no ML-KEM. `./tls.sh` is the judge (forty-five checks, counted in CI): its
+  because the runner's OpenSSL has no ML-KEM. `--pq off|offer|require` on `fetch` and `agent` is the one way to change that
+  (`tlsconn.pq_of`, offer if not said), and the claim line names the group agreed (`tlsconn.group_name`); the record does not,
+  since the kernel never sees inside a handshake. `./tls.sh` is the judge (fifty-two checks, counted in CI): its
   servers for a request are Python's `ssl` (tests/tls/echo.py, and tests/tls/claude.py, a model that is a script), and it
   searches the whole card and every frame for each secret.
 - BOOT.TXT (docs/boot.md): `src/boot.cho` (pure) holds the list of lines the kernel may type to itself at its

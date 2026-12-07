@@ -35,6 +35,11 @@
 # The hybrid group (docs/tls.md, "The hybrid group"): tests/tls/hybrid.go, Go's crypto/tls (1.24 or later), on port+11,
 # has X25519MLKEM768 and no other group. The page from it; and in the frames, the board's ClientHello to it carries a
 # 1,216-byte share of group 0x11EC and the server's ServerHello answers with 1,120 bytes of the same group.
+# `--pq` (docs/tls.md, "Off, offer, require"): the same program on port+12 has X25519 and no other group. `--pq off`
+# to port+11 is refused and its ClientHello names no 0x11EC; `--pq require` there gets the page and its ClientHello
+# has the hybrid's share alone; to port+12 the default gets the page on X25519 and says so, `--pq require` is refused
+# (tls.tls-pq-required), and so is the agent's; `--pq maybe` is the usage, with no connection asked of port+13.
+# PQ_SERVERS=1 says this machine's OpenSSL has ML-KEM (3.5 or later): the two pages must then name X25519MLKEM768.
 # Prints `ok` or `FAILS` a check, and the handshakes' times as the board's clock counted them (QEMU's, not a board's).
 # Exit 0 if every check held.
 set -u
@@ -85,9 +90,10 @@ if ! go build -o "$W/hybrid" tests/tls/hybrid.go > "$W/hybrid-build.log" 2>&1; t
     exit 1
 fi
 "$W/hybrid" $((PORT + 11)) "$W/pki/good.pem" "$W/pki/good.key" > "$W/s_server-$((PORT + 11)).log" 2>&1 & SERVERS="$SERVERS $!"
+"$W/hybrid" $((PORT + 12)) "$W/pki/good.pem" "$W/pki/good.key" 127.0.0.1 x25519 > "$W/s_server-$((PORT + 12)).log" 2>&1 & SERVERS="$SERVERS $!"
 python3 tests/tls/claude.py $((PORT + 8)) "$W/pki/good.pem" "$W/pki/good.key" "$W/got" "$W/apikey" "$W/hello-file.txt" > "$W/claude.log" 2>&1 & SERVERS="$SERVERS $!"
 # every server listening before the board is started, or the test says which did not and why
-for p in $PORT $((PORT + 1)) $((PORT + 2)) $((PORT + 3)) $((PORT + 4)) $((PORT + 5)) $((PORT + 6)) $((PORT + 8)) $((PORT + 11)); do
+for p in $PORT $((PORT + 1)) $((PORT + 2)) $((PORT + 3)) $((PORT + 4)) $((PORT + 5)) $((PORT + 6)) $((PORT + 8)) $((PORT + 11)) $((PORT + 12)); do
     n=0
     until python3 -I -c "import socket,sys; socket.create_connection(('127.0.0.1', int(sys.argv[1])), 1).close()" "$p" 2>/dev/null; do
         n=$((n + 1))
@@ -131,6 +137,11 @@ as "$OWNER" noroots fetch "$(url $((PORT + 5)) hello.txt)" --roots ROOTS/NONE.PE
 as "$OWNER" hello fetch "$(url "$PORT" hello.txt)" --roots ROOTS/CA.PEM
 as "$OWNER" page fetch "$(url "$PORT" page.txt)" --roots ROOTS/CA.PEM
 as "$OWNER" hybrid fetch "$(url $((PORT + 11)) x)" --roots ROOTS/CA.PEM
+as "$OWNER" hybrid-off fetch "$(url $((PORT + 11)) x)" --roots ROOTS/CA.PEM --pq off
+as "$OWNER" hybrid-require fetch "$(url $((PORT + 11)) x)" --pq require --roots ROOTS/CA.PEM
+as "$OWNER" classic fetch "$(url $((PORT + 12)) x)" --roots ROOTS/CA.PEM
+as "$OWNER" classic-require fetch "$(url $((PORT + 12)) x)" --roots ROOTS/CA.PEM --pq require
+as "$OWNER" pq-bad fetch "$(url $((PORT + 13)) x)" --roots ROOTS/CA.PEM --pq maybe
 as "$OWNER" ended fetch "$(url $((PORT + 1)) hello.txt)" --roots ROOTS/CA.PEM
 as "$OWNER" othername fetch "$(url $((PORT + 2)) hello.txt)" --roots ROOTS/CA.PEM
 as "$OWNER" unknown fetch "$(url $((PORT + 3)) hello.txt)" --roots ROOTS/CA.PEM
@@ -151,6 +162,7 @@ as_in "$OWNER" m-noroots "$W/apikey" agent --in . "$N" --roots ROOTS/NONE.PEM --
 as "$OWNER" m-nokey agent --in . "$N" --roots ROOTS/CA.PEM --key-in reads "$Q"
 as_in "$OWNER" m-usage "$W/apikey" agent --in . "https://10.0.0.1:$((PORT + 9))/v2/other" --roots ROOTS/CA.PEM --key-in reads "$Q"
 as_in "$AGENT" m-agent "$W/apikey" agent "$M" --roots ROOTS/CA.PEM --key-in reads "$Q"
+as_in "$OWNER" m-pq "$W/apikey" agent --in . "https://10.0.0.1:$((PORT + 12))/v1/messages" --roots ROOTS/CA.PEM --key-in --pq require reads "$Q"
 as "$OWNER" log cat LOG.TXT
 exec 3>&-
 kill $QEMU 2>/dev/null
@@ -175,16 +187,21 @@ def refused(name, rule, detail=b'10.0.0.1'):
     held('%s: refused as %s, status 1, and no answer' % (name, rule),
          body.startswith(b'refused: ' + rule.encode() + b' ' + detail) and body.count(b'\n') == 1 and body.endswith(b'\r\n') and st == 1 and b'HTTP/' not in body, body)
 times = []
+# PQ_SERVERS=1: OpenSSL's s_server here has ML-KEM (3.5 or later), so the pages it served must have been agreed on the
+# hybrid; otherwise either group (the runner of the main job has OpenSSL 3.0)
+import os
+groups = (b'X25519MLKEM768',) if os.environ.get('PQ_SERVERS') == '1' else (b'X25519', b'X25519MLKEM768')
 for name in ('hello', 'page'):
     body, st = out(name)
     # (a program's output is the shell's, which writes each line's end as \r\n (ksys.out): curl's bytes are made so too)
     raw = open('%s/%s.curl' % (d, name), 'rb').read()
     want = raw.replace(b'\n', b'\r\n')
     line, _, rest = body.partition(b'\n')
-    m = re.match(rb'tls: 10\.0\.0\.1 showed a chain to a root of ROOTS/CA\.PEM that held at (20\d\d-\d\d-\d\d \d\d:\d\d:\d\d) UTC, the date the board believes; handshake (\d+) ms\r$', line)
+    m = re.match(rb'tls: 10\.0\.0\.1 showed a chain to a root of ROOTS/CA\.PEM that held at (20\d\d-\d\d-\d\d \d\d:\d\d:\d\d) UTC, the date the board believes; handshake (\d+) ms, group (X25519|X25519MLKEM768)\r$', line)
     # (the date it says is the one tests/sntp.py told the board, this machine's: Python reads it back)
     told = m and datetime.datetime.strptime(m.group(1).decode(), '%Y-%m-%d %H:%M:%S').replace(tzinfo=datetime.timezone.utc).timestamp()
-    held('%s: the claim says the chain held at the date the board believes, and the date, before the answer' % name, m is not None and abs(told - time.time()) < 600, line)
+    held('%s: the claim says the chain held at the date the board believes, and the date, and the group (%s), before the answer' % (name, b' or '.join(groups).decode()),
+         m is not None and abs(told - time.time()) < 600 and m.group(3) in groups, line)
     if m:
         times.append(int(m.group(2)))
     held('%s: status 0, and the answer is the %d bytes curl --cacert got from the same server' % (name, len(raw)),
@@ -195,7 +212,7 @@ refused('ended', 'tls.x509-expired')
 refused('othername', 'tls.x509-name-mismatch')
 refused('unknown', 'tls.x509-unknown-issuer')
 body, st = out('agent')
-m = re.match(rb'tls: .* handshake (\d+) ms\r\n', body)
+m = re.match(rb'tls: .* handshake (\d+) ms, group \S+\r\n', body)
 if m:
     times.append(int(m.group(1)))
 held('agent: the page, with the roots of a directory it is granted', st == 0 and body.endswith(open(d + '/hello.curl', 'rb').read().replace(b'\n', b'\r\n')), body)
@@ -221,9 +238,24 @@ held('the capture: no connection asked of port %d (no date) or %d (no roots); so
 # The hybrid group: a server with no other group answered, and the frames show both shares of it.
 body, st = out('hybrid')
 line, _, rest = body.partition(b'\n')
-held('hybrid: the page of a server whose only group is X25519MLKEM768 (Go\'s crypto/tls), after the claim',
-     st == 0 and line.startswith(b'tls: 10.0.0.1 showed a chain to a root of ROOTS/CA.PEM') and rest.endswith(b'agreed on X25519MLKEM768, the only group this server has\r\n'), body)
-asked = answered = 0
+held('hybrid: the page of a server whose only group is X25519MLKEM768 (Go\'s crypto/tls), after a claim that names it',
+     st == 0 and line.startswith(b'tls: 10.0.0.1 showed a chain to a root of ROOTS/CA.PEM') and line.endswith(b' ms, group X25519MLKEM768\r')
+     and rest.endswith(b'agreed on X25519MLKEM768, the only group this server has\r\n'), body)
+body, st = out('hybrid-off')
+held('hybrid-off: --pq off, to the server that has only the hybrid, is refused by TLS, status 1, and no answer',
+     body.startswith(b'refused: tls.') and body.count(b'\n') == 1 and st == 1 and b'HTTP/' not in body, body)
+body, st = out('hybrid-require')
+line, _, rest = body.partition(b'\n')
+held('hybrid-require: --pq require gets the page of the hybrid\'s server, on X25519MLKEM768',
+     st == 0 and line.endswith(b' ms, group X25519MLKEM768\r') and rest.endswith(b'agreed on X25519MLKEM768, the only group this server has\r\n'), body)
+body, st = out('classic')
+line, _, rest = body.partition(b'\n')
+held('classic: the default, to a server that has only X25519, gets its page and says X25519',
+     st == 0 and line.endswith(b' ms, group X25519\r') and rest.endswith(b'agreed on X25519, the only group this server has\r\n'), body)
+refused('classic-require', 'tls.tls-pq-required')
+body, st = out('pq-bad')
+held('pq-bad: --pq maybe is the usage, status 2', st == 2 and body.startswith(b'fetch https://') and b'--pq off|offer|require' in body and b'tls: ' not in body, body)
+hellos, asked, answered = [], 0, 0
 at = 24
 while at + 16 <= len(data):
     n = struct.unpack('<I', data[at + 8:at + 12])[0]
@@ -236,12 +268,17 @@ while at + 16 <= len(data):
     src, dst = struct.unpack('>HH', t[0:4])
     # a ClientHello's key_share entry: the group, then 1,216 as a length; a ServerHello's whole extension: 51, its
     # length 1,124, the group, 1,120
-    if f[26:30] == bytes([10, 0, 0, 2]) and dst == port + 11 and payload[:2] == b'\x16\x03' and payload[5:6] == b'\x01' and b'\x11\xec\x04\xc0' in payload:
-        asked += 1
+    if f[26:30] == bytes([10, 0, 0, 2]) and dst == port + 11 and payload[:2] == b'\x16\x03' and payload[5:6] == b'\x01':
+        hellos.append(payload)
+        asked += b'\x11\xec\x04\xc0' in payload
     if f[26:30] == bytes([10, 0, 0, 1]) and src == port + 11 and payload[:2] == b'\x16\x03' and payload[5:6] == b'\x02' and b'\x00\x33\x04\x64\x11\xec\x04\x60' in payload:
         answered += 1
-held('the capture: the board\'s ClientHello to port %d has a 1,216-byte share of group 0x11EC, and the ServerHello answers with 1,120 bytes of it' % (port + 11),
-     asked == 1 and answered == 1, (asked, answered))
+held('the capture: the board\'s ClientHellos to port %d with the hybrid offered and required have a 1,216-byte share of group 0x11EC, and the ServerHellos answer with 1,120 bytes of it' % (port + 11),
+     len(hellos) == 3 and asked == 2 and answered == 2, (len(hellos), asked, answered))
+# (a ClientHello's key_share entry of X25519: the group 0x001D, then 32 as a length)
+held('the capture: with --pq off the ClientHello names no 0x11EC at all, and with --pq require it has no share but the hybrid\'s',
+     len(hellos) == 3 and b'\x11\xec' not in hellos[1] and b'\x00\x1d\x00\x20' in hellos[1] and b'\x11\xec\x04\xc0' in hellos[2] and b'\x00\x1d\x00\x20' not in hellos[2],
+     [len(h) for h in hellos])
 log, _ = out('log')
 log = log.decode()
 held('the record: the owner\'s connection for the page, with bytes both ways', re.search(r' key:[0-9a-f]+ owner net 10\.0\.0\.1:%d - \d+ \d+ - ' % port, log) is not None, log[-600:])
@@ -300,7 +337,8 @@ held('m-reads: where what is read goes and that it is TLS, the claim, the tool, 
      kinds == ['model', 'tls', 'tool', 'answer', 'end'] and st == 0 and got[0].get('tls') is True and got[0].get('roots') == 'ROOTS/CA.PEM'
      and got[0].get('host') == '10.0.0.1' and got[0].get('port') == port + 8, got)
 if kinds == ['model', 'tls', 'tool', 'answer', 'end']:
-    held('m-reads: the claim is the chain, the roots and the date the board believes', got[1].get('roots') == 'ROOTS/CA.PEM' and abs(got[1].get('held_at', 0) - time.time()) < 600 and got[1].get('ms', -1) >= 0, got[1])
+    held('m-reads: the claim is the chain, the roots, the date the board believes and the group', got[1].get('roots') == 'ROOTS/CA.PEM' and abs(got[1].get('held_at', 0) - time.time()) < 600 and got[1].get('ms', -1) >= 0
+         and got[1].get('group') in ('X25519', 'X25519MLKEM768'), got[1])
     times.append(got[1].get('ms'))
     held('m-reads: read_file of HELLO.TXT, 29 bytes, and the answer is the model\'s, made from the file',
          got[2].get('name') == 'read_file' and got[2].get('args') == {'path': 'HELLO.TXT'} and got[2].get('bytes') == 29 and got[2].get('cut') is False
@@ -335,10 +373,11 @@ failed('m-ended', 'agent.tls-refused', detail='tls.x509-expired')
 failed('m-noroots', 'tls.no-roots', detail='ROOTS/NONE.PEM')
 failed('m-nokey', 'agent.no-key')
 failed('m-usage', 'agent.usage', status=2)
+failed('m-pq', 'agent.tls-refused', detail='tls.tls-pq-required')
 got, st = lines('m-agent')
 held('m-agent: the agent\'s key, granted that port and the roots\' directory, is answered', st == 0 and [l.get('type') for l in got] == ['model', 'tls', 'tool', 'answer', 'end'] and got[-1].get('ok') is True, got)
 held('the model\'s server was asked %d times in all, and the capture has no connection asked of port %d (no date, no roots, no key, no such API)' % (len(asks), port + 9),
-     len(asks) == 8 and syns.get(port + 9, 0) == 0 and syns.get(port + 8, 0) == 8, (len(asks), syns))
+     len(asks) == 8 and syns.get(port + 9, 0) == 0 and syns.get(port + 8, 0) == 8 and syns.get(port + 13, 0) == 0, (len(asks), syns))
 held('the record: the owner\'s connections to the model and the agent\'s, with bytes both ways',
      re.search(r' owner net 10\.0\.0\.1:%d - \d+ \d+ - ' % (port + 8), log) is not None and re.search(r' agent net 10\.0\.0\.1:%d - \d+ \d+ - ' % (port + 8), log) is not None, log[-800:])
 keys_at = []
