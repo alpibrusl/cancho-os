@@ -33,14 +33,16 @@ pub fn named[&n](host: &n [byte]) -> [] bool {
     return len(host) == 3 && int_of(host[0]) == 'a' && int_of(host[1]) == 'r' && int_of(host[2]) == 'm';
 }
 
-// Is the program inside lent the arm? Only a model's loop (program 9), only on a line typed at the console (the arm is
-// the console's: docs/principals.md, section 1), and only when that line begins `agent --arm `.
-fn lent[&s](k: &!s [int]) -> [] bool {
+// Is the program inside lent the arm? Only a model's loop (program 9), only when its line begins `agent --arm `, and
+// only on a line typed at the console (the arm is the console's: docs/principals.md, section 1) or on a line over SSH
+// whose key holds `use:arm` in KEYS.TXT as it is now (`keyed`, read by `ksys`: docs/arm-key.md).
+fn lent[&s](k: &!s [int], keyed: bool) -> [] bool {
     if k[table.running_at()] <= 0 {
         return false;
     }
     let e = table.entry_at(k[table.running_at()] - 1);
-    if k[e + 2] != 9 || k[table.line_of(e)] != 1 || k[e + 15] < 12 {
+    let whose = k[table.line_of(e)];
+    if k[e + 2] != 9 || !(whose == 1 || whose == 2 && keyed) || k[e + 15] < 12 {
         return false;
     }
     let word = "agent --arm ";
@@ -54,9 +56,44 @@ fn lent[&s](k: &!s [int]) -> [] bool {
     return true;
 }
 
-// `tcp_connect(out, "arm", port)`: a handle, or minus why: 13 the run was not lent the arm, 24 it already holds one.
-pub fn dial[&s, &hd](k: &!s [int], h: &!hd [int]) -> [] int {
-    if !lent(k) {
+// The key of the run inside, its 32 bytes into `into`, when it is a line over SSH that logged in with a key.
+pub fn run_key[&s, &o](k: &!s [int], into: &!o [byte]) -> [] bool {
+    if k[table.running_at()] <= 0 || len(into) < 32 {
+        return false;
+    }
+    let e = table.entry_at(k[table.running_at()] - 1);
+    if k[table.line_of(e)] != 2 || k[e + 4] != 1 {
+        return false;
+    }
+    var i = 0;
+    while i < 32 {
+        into[i] = byte_of(k[table.key_of(e) + i / 8] >> (56 - i % 8 * 8) & 255);
+        i = i + 1;
+    }
+    return true;
+}
+
+// Is the arm another run's? It is the run's that first dialed it (`table.arm_at`) while that run is alive, so that two
+// models never take turns with it (docs/arm-key.md, section 2). If not, it becomes the run's inside.
+fn elsewhere[&s](k: &!s [int]) -> [] bool {
+    let mine = k[table.entry_at(k[table.running_at()] - 1) + 1];
+    let holder = k[table.arm_at()];
+    var en = 0;
+    while holder != 0 && holder != mine && en < table.entries() {
+        let e = table.entry_at(en);
+        if k[e + 1] == holder && (k[e] == 1 || k[e] == 5) {
+            return true;
+        }
+        en = en + 1;
+    }
+    k[table.arm_at()] = mine;
+    return false;
+}
+
+// `tcp_connect(out, "arm", port)`: a handle, or minus why: 13 the run was not lent the arm, 24 it already holds one,
+// 16 the arm is another run's until it ends.
+pub fn dial[&s, &hd](k: &!s [int], h: &!hd [int], keyed: bool) -> [] int {
+    if !lent(k, keyed) {
         return 0 - 13;
     }
     var i = 0;
@@ -65,6 +102,9 @@ pub fn dial[&s, &hd](k: &!s [int], h: &!hd [int]) -> [] int {
             return 0 - 24;
         }
         i = i + 1;
+    }
+    if elsewhere(k) {
+        return 0 - 16;
     }
     return table.fresh(h, kind(), 0, 0);
 }

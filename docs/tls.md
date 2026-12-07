@@ -679,10 +679,9 @@ time server. Every line was typed over SSH under the owner's key.
   the connection, `tls=TLSv1.3` and `kex=X25519MLKEM768`. Those frames were not captured (they leave through the
   second machine, not the Mac): there the judge is the server's word, not a capture.
 
-**Not shown.** More than one board or one session (a second session, 2026-12-07, is below: "On the board"). OpenSSL 3.5's own
-server answering the board with the hybrid (the runner's is 3.0). A capture by `tcpdump` of the frames on the board's
-own wire on this day: the bytes above are the TCP streams as the Mac received them (one was made on 2026-12-07,
-below). A middlebox that mishandles a ClientHello
+**Not shown.** More than one board or one session (a second session, 2026-12-07, is below: "On the board"). A capture by
+`tcpdump` of the frames on the board's own wire on this day: the bytes above are the TCP streams as the Mac received
+them (one was made on 2026-12-07, below). A middlebox that mishandles a ClientHello
 of two segments would fail every `fetch` that offers the group (`--pq off` is the way round it since 0.0.117, below).
 QEMU's times were 47, 15, 15 and 16 ms before the group and 52, 18, 18 and 24 ms after (measured in QEMU, one run
 each).
@@ -718,6 +717,10 @@ backends). `tests/tls/hybrid.go` runs twice: on port+11 with the hybrid alone, a
 - `--pq maybe` is the usage, and the frames have no connection asked of its port.
 - The claims of the other pages name the group they agreed on: X25519 where the server's OpenSSL has no ML-KEM
   (CI's), X25519MLKEM768 where it has (OpenSSL 3.5 or later).
+
+**OpenSSL's own server with the hybrid, in CI.** The job `hybrids` runs `./tls.sh` on Ubuntu 26.04, whose OpenSSL is 3.5,
+with `PQ_SERVERS=1`: the two pages its `s_server` serves must then name X25519MLKEM768 in the claim (the main job's
+runner has OpenSSL 3.0 and either group is taken there). The kernel is the main job's, built natively.
 
 **On the board** (the real Pi 4, 2026-12-07, one board, a second session; 0.0.117 as this branch built it with cancho's
 own backend, after `./tls.sh` had passed in QEMU, sent with `board/send.py` over the console and run from memory). The
