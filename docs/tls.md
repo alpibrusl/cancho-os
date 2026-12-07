@@ -639,10 +639,10 @@ answered `tls.tls-alert`.
 
 **What was built.** One call: `tls_client.start_pq(..., 1)`, "offer". The ClientHello lists the hybrid first and
 carries two shares, the hybrid's 1,216 bytes and X25519's 32; the server takes one. A server without ML-KEM is
-answered as before. There is no word on `fetch` or `agent` to turn it off or to require it, and the record's line of
-a connection does not say which group was agreed: neither is built.
+answered as before. Since 0.0.117 a word turns it off or requires it, and the claim says which group was agreed
+("Off, offer, require", below).
 
-**How it is shown** (`./tls.sh`, two checks of its forty-five, in QEMU's virt machine, counted in CI on both
+**How it is shown** (`./tls.sh`, two checks of its forty-five then, in QEMU's virt machine, counted in CI on both
 backends).
 
 - `tests/tls/hybrid.go` is Go's `crypto/tls` (1.24 or later) with X25519MLKEM768 as its only group. `fetch` gets
@@ -682,9 +682,43 @@ time server. Every line was typed over SSH under the owner's key.
 **Not shown.** More than one board or one session. The real model's machine with the hybrid. OpenSSL 3.5's own
 server answering the board with the hybrid (the runner's is 3.0). A capture by `tcpdump` of the frames on the board's
 own wire: the bytes above are the TCP streams as the Mac received them. A middlebox that mishandles a ClientHello
-of two segments would still fail every `fetch`, and there is still no way to turn the group off short of a build.
-The record's line of a connection does not say which group was agreed. QEMU's times were 47, 15, 15 and 16 ms before
-the group and 52, 18, 18 and 24 ms after (measured in QEMU, one run each).
+of two segments would fail every `fetch` that offers the group (`--pq off` is the way round it since 0.0.117, below).
+QEMU's times were 47, 15, 15 and 16 ms before the group and 52, 18, 18 and 24 ms after (measured in QEMU, one run
+each).
+
+### Off, offer, require (0.0.117, in QEMU)
+
+The two things the section above left unbuilt, built: a word to change what the client does about the hybrid, and a
+way to see which group a connection agreed on.
+
+- **`--pq off|offer|require`** on `fetch` and on `agent https://...` (among `--roots` and `--key-in`), `offer` when not
+  said, any other word the usage (status 2, nothing connected to). `tlsconn.pq_of` reads it and `tlsconn.handshake`
+  passes it to `tls_client.start_pq`: `off` is the ClientHello of before the group to the byte; `require` sends the
+  hybrid's share alone and is refused `tls.tls-pq-required` by a server that answers without it. `require` still lists
+  X25519 among the supported groups, so that such a server says so with a HelloRetryRequest the client can name,
+  and not with an alert that says nothing (cancho `docs/mlkem.md`, section 7.4).
+- **The group, in the claim.** `fetch`'s line on the error stream ends `handshake <n> ms, group X25519MLKEM768` (or
+  `X25519`, `secp256r1`, `secp384r1`); the agent's `tls` line has `"group"`, and its text form the same words.
+  `tlsconn.group_name` reads it from the engine's state once the handshake is done.
+- **Not in the record.** LOG.TXT's line for a connection is the kernel's, and the kernel lends a connection and never
+  sees inside it: TLS is the program's. Putting the group there would take a call by which the program tells the
+  kernel, and the kernel would be writing down what a program said, not what it saw. Not built; the claim line is
+  where the group is said.
+
+**How it is shown** (`./tls.sh`, seven checks more, fifty-two in all, in QEMU's virt machine, counted in CI on both
+backends). `tests/tls/hybrid.go` runs twice: on port+11 with the hybrid alone, and on port+12 with X25519 alone.
+
+- `--pq off` to the hybrid's server is refused by TLS (there is no group in common), and in the frames its
+  ClientHello names no 0x11EC at all and carries X25519's 32-byte share.
+- `--pq require` to the same server gets its page, the claim names X25519MLKEM768, and its ClientHello has the
+  hybrid's 1,216-byte share and no X25519 share.
+- The default to the X25519 server gets that page and the claim names X25519; `--pq require` there is refused
+  `tls.tls-pq-required`, and so is the agent's (`agent.tls-refused`, its detail that rule).
+- `--pq maybe` is the usage, and the frames have no connection asked of its port.
+- The claims of the other pages name the group they agreed on: X25519 where the server's OpenSSL has no ML-KEM
+  (CI's), X25519MLKEM768 where it has (OpenSSL 3.5 or later).
+
+**Not shown.** Any of this on the real Pi 4: the board still runs 0.0.106's client, which offers and does not say.
 
 ## What it needs of the tasks before it
 

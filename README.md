@@ -17,7 +17,7 @@ Demonstration 2, on the same board on 2026-12-05: one agent brings a tool, anoth
 touch, and a version that wants more is refused by every key that might lend it, with no person in it
 ([`docs/demo/approve-board.mp4`](docs/demo/approve-board.mp4); the typing is [`docs/demo/approve.py`](docs/demo/approve.py)).*
 
-## Where it stands (0.0.116, 2026-12-06)
+## Where it stands (0.0.117, 2026-12-07)
 
 **On a real Raspberry Pi 4** (one board, one card):
 
@@ -69,7 +69,8 @@ touch, and a version that wants more is refused by every key that might lend it,
   each move is the console's `arm step`, judged by the safety core. Against simulated servos, a real model refused at
   the tower tried other joints and was refused each time ([`docs/demo-arm.md`](docs/demo-arm.md), sections 11 and 12);
 - **programs that stay** beside the shell, and programs that serve connections;
-- **TLS from a program**, with cancho's own client; a real model has been asked through it;
+- **TLS from a program**, with cancho's own client; a real model has been asked through it; the hybrid group is
+  offered, or turned off or required with `--pq`, and the group agreed is said;
 - **seven tools** of [cancho-tools](https://github.com/alpibrusl/cancho-tools) and cancho's own `check`,
   `authority` and `build`, built in and answering the same bytes as on another machine.
 

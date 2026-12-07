@@ -518,7 +518,7 @@ fn run[&mwl, &mxh, &f, &mc, &mu, &mt, &mx, &mz, &s, &r, &nv, &nd, &nn, &na, &nb,
         }
         base.puts(con, k, "\r\n(* changes a file: not for a key that may only read)\r\n");
     } else if same(line, n, "about") {
-        base.puts(con, k, "cancho-os 0.0.116: a kernel written in cancho (");
+        base.puts(con, k, "cancho-os 0.0.117: a kernel written in cancho (");
         if k[1] >= 3 {
             base.puts(con, k, "Raspberry Pi ");
             base.put_dec(con, k, k[1]);

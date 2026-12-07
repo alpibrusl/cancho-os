@@ -324,7 +324,9 @@ Rules of the road
   same over `tlsconn` (docs/agent.md, 12): the API is the URL's path, the key one line of input, never a file until
   docs/sealed.md is decided. The client offers X25519MLKEM768 beside X25519 since 0.0.105 (`tls_client.start_pq(..., 1)` in `tlsconn.handshake`;
   `tls_client.start` alone is the hello of before the group): `tests/tls/hybrid.go`, Go's crypto/tls with that group only, is its judge,
-  because the runner's OpenSSL has no ML-KEM. `./tls.sh` is the judge (forty-five checks, counted in CI): its
+  because the runner's OpenSSL has no ML-KEM. `--pq off|offer|require` on `fetch` and `agent` is the one way to change that
+  (`tlsconn.pq_of`, offer if not said), and the claim line names the group agreed (`tlsconn.group_name`); the record does not,
+  since the kernel never sees inside a handshake. `./tls.sh` is the judge (fifty-two checks, counted in CI): its
   servers for a request are Python's `ssl` (tests/tls/echo.py, and tests/tls/claude.py, a model that is a script), and it
   searches the whole card and every frame for each secret.
 - BOOT.TXT (docs/boot.md): `src/boot.cho` (pure) holds the list of lines the kernel may type to itself at its

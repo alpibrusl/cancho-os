@@ -1310,7 +1310,7 @@ jobs:
           rm -f tls.img; mkfs.fat -F 16 -C tls.img 16384 > /dev/null
           ./tls.sh tls.img /tmp/sshkey /tmp/agentkey 8820 > tls.txt 2>&1 || { cat tls.txt; cut -c1-300 build/tls/out/*.out; exit 1; }
           cat tls.txt
-          test "$(grep -c '^ok' tls.txt)" = 45
+          test "$(grep -c '^ok' tls.txt)" = 52
           fsck.fat -n tls.img
           rm -rf tout; mkdir -p tout
           mcopy -i tls.img ::LOG.TXT tout/LOG.TXT
