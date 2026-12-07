@@ -1,6 +1,6 @@
 # A model with a key moves the arm: `use:arm`
 
-> **Designed 2026-12-06, not built.** It widens who can move the arm, so it waits for the owner's yes to this page.
+> **Designed 2026-12-06; approved and built 2026-12-07, in QEMU (section 7). Not yet on the board.**
 > Builds on docs/demo-arm.md section 11 (`agent --arm`, the console's) and docs/principals.md (`use:<part>`,
 > designed and not built).
 
@@ -28,15 +28,17 @@ A new grant on a line of `KEYS.TXT`: **`use:arm`**. A run started over SSH under
   other `use:` parts principals.md gives owners by default. A key that moves hardware is one the owner chose to
   write. `KEYS.TXT` is changed at the console or by an owner, as now. An agent's key may be lent it too, and it then
   takes one of the key's four grants.
-- **One run at a time.** A second run that dials `arm` while one holds it is answered `-16` (busy). The console's
-  own `arm step` and `arm rest` still run between requests, so a person at the console can always stop the arm
-  (`arm rest`, torque off).
+- **One run at a time.** A model dials `arm` once for each request, so "holds it" means more than an open handle:
+  the arm is the run's that dialed it first, until that run ends (`table.arm_at`, its number). Another run that
+  dials it meanwhile, from the console or over SSH, is answered `-16`, and its model is told "this run may not use
+  the arm". Two models never take turns with it. The console's own `arm step` and `arm rest` are not runs and still
+  run between requests, so a person at the console can always stop the arm (`arm rest`, torque off).
 
 ## 3. What is recorded
 
 Every request is a line of the run's record, as now (`arm-move 3,-102,97,-94,19 there`). The run's line names the key
 by its sixteen digits, so the record says which key moved the arm, not only that a program did. The console shows
-`arm, for a model (key <8 digits>): ...` as it does for its own runs.
+`arm, for a model: (key <8 digits>) ...` for a keyed run's requests (the first eight of those digits).
 
 ## 4. What it does not change
 
@@ -64,3 +66,33 @@ by its sixteen digits, so the record says which key moved the arm, not only that
   reads every packet on the bus.
 - The key's bytes appear anywhere: the record, the console, the card. The QEMU test searches the disk image and the
   console output for the test key.
+
+## 7. Built (2026-12-07)
+
+- **The word** (src/keys.cho): `use:arm` exactly, kept as grant kind 13 with the text `arm`. No function that lends
+  files, machines or ports reads kind 13. `keys.uses_arm` reads KEYS.TXT for a key: an `owner` or `agent` line with
+  the key and the word, not ended by `until:`. A `reader` line never holds it.
+- **The lending** (src/armline.cho, `lent`): a console line as before, or an SSH line whose key holds the word.
+  `ksys.dial` reads KEYS.TXT as it is at every dial (`arm_keyed`), so a word taken out is the arm taken away at the
+  next request.
+- **The record** (src/armserve.cho): a keyed run's requests are written under its key and role, not the console's.
+
+**Shown** by `./armkey.sh` (CI, both backends), against the simulated servos and tests/model.py. Fourteen checks:
+
+| start | KEYS.TXT | what holds |
+|---|---|---|
+| granted | the owner's line with `use:arm` | over SSH: the pose, a move, the tower refused, a far move, the pose; every arm line of the record names the key as owner; the console shows the key's digits; only registers 40, 41, 42, 48 of servos 1 to 5 written |
+| agent | an `agent` line with `read:WORK net:10.0.0.1:<port> use:arm` | the same, the record naming the key as agent |
+| bare | the owner's line without the word | five times "this run may not use the arm"; no arm line in the record; nothing written to a servo |
+| busy | as granted, and `agent --arm` typed at the console making far moves | the SSH run is refused while the console run holds the arm; in the record every request of the console run comes before any of the SSH run |
+
+Run on a Mac at a load of 97. **The test can fail.** With the key's word ignored (any SSH line lent) and the one-run
+rule taken out, the `bare` and `busy` checks fail (see the PR).
+
+**Not shown here**, changed from section 5:
+
+- **An agent key running `fetch` getting -13.** The lending still reads program 9 and the line `agent --arm ` first,
+  unchanged from the console's. No program but the model's loop dials `arm` in any test.
+- **The API key never on the card or the console.** In QEMU the model is plain HTTP, and `--key-in` is only for TLS.
+  That is the board run's to show (section 5, item 2), with `grep` over the console's record and the card.
+- An agent key's `use:arm` takes one of its four grants. To reach its model the line also needs a `net:` for it.

@@ -1389,7 +1389,7 @@ pub fn dial[&mwl, &mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr,
     }
     if armline.named(host) {
         // the arm, which the kernel answers itself (docs/demo-arm.md, section 11): no packet leaves the board
-        return armline.dial(k, h);
+        return armline.dial(k, h, arm_keyed(vio, dma, cpu, k));
     }
     let e = log_entry(h, host, port);
     if e < 0 {
@@ -1463,6 +1463,20 @@ pub fn dial[&mwl, &mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr,
     let en = table.entry_at(k[table.running_at()] - 1);
     k[table.waits_of(en) + 2] = fd;
     return wait_for(k, 5, c, base.uptime_ms(cpu) + connect_patience());
+}
+
+// Does the run inside hold `use:arm` by its key, in KEYS.TXT as it is now (docs/arm-key.md)?
+fn arm_keyed[&mv, &md, &cq, &s](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), cpu: &!cq Cpu, k: &!s [int]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] bool {
+    var yes = false;
+    region r {
+        let key = alloc_slice[r](32, byte_of(0));
+        let file = alloc_slice[r](2048, byte_of(0));
+        if armline.run_key(k, key) {
+            let n = files.get(vio, dma, k, "KEYS.TXT", file);
+            yes = n > 0 && keys.uses_arm(file, n, key, base.wall(cpu, k));
+        }
+    }
+    return yes;
 }
 
 // `conn_read`: the bytes that have come, waiting for some; 0 once the other end has finished and all of it was
