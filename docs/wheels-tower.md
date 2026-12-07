@@ -1,0 +1,196 @@
+# The wheels and the tower: a design
+
+> **Status: design only (2026-12-07). Nothing here is built, and nothing has been written to servos 7 to 10.** Until
+> the owner decides otherwise (section 9, D1), the rule stands: the kernel writes to servos 1 to 5 of an arm and to no
+> other. Every fact below says where it came from: **board** (read on the Pi 4 this day, reads only), **read** (a file
+> of this repository, cancho-robot or lex-robot), or **unverified** (believed, not checked).
+
+## 1. What is asked
+
+The owner asked for the robot's two other moving parts to be driven by cancho-os, as the arm is: the **wheels**
+(servos 9 and 10, a differential base) and the **tower** (servos 7 and 8, the pan and tilt that carry the head
+camera). cancho-robot left both out of its first version and named them later work (issue #14): "the
+differential-drive base (wheels 9 and 10 in velocity mode, mirror-mounted on this unit ...) and the camera tower's pan
+and tilt (7 and 8). lex-robot's `_HwDiffBase` and `tower.py` are the reference."
+
+## 2. What there is
+
+**On the board (2026-12-07, 0.0.117, reads only):**
+
+| adapter | servos | mode (register 33) | read today |
+|---|---|---|---|
+| 1.1.2 | 1 to 6, the left arm | 0, goes to a place | ranges 771–3065 ... as the second reader's |
+| 1.1.2 | 7 and 8, the tower | 0, goes to a place | positions 1464 and 3182 (second reader, 2026-12-05) |
+| 1.1.4 | 1 to 6, the right arm | 0 | ranges 884–3460 ... as the second reader's |
+| 1.1.4 | 9 and 10, the wheels | 1, turns at a speed | `servo scan`: "present, a wheel"; positions 1122 and 698 |
+
+All are Feetech STS3215 (model 777, [`usb.md`](usb.md), "The whole robot on its two buses"). The wheels are on the
+**right** arm's adapter and the tower on the **left** arm's, so each command must be given on the bus that holds
+its servos (`usb bus 1.1.4` for the wheels, `usb bus 1.1.2` for the tower).
+
+**In this repository (read):**
+- `src/arm.cho`, `write_one`: the only place a packet that writes is built. Its callers are `arm_step` (what the
+  safety core approved, to servos 1 to 5) and `arm_rest` (torque off). Registers written: 40 (torque), 41
+  (acceleration, 20), 42 (goal position), 48 (torque limit, 300 = 30 %). `tests/buswrites.py` judges every byte a
+  test put on the bus against that list.
+- `src/safety.cho`: vendored from cancho-robot, unchanged; it knows the arm only. Its deadman is 300 ms.
+- `servo scan` already says which servo is a wheel, from the servo's own mode byte; nothing names an id.
+
+**In lex-robot (read, `sidecar/xlerobot_sidecar.py` `_HwDiffBase`, and `sidecar/tower.py`):**
+- Wheels: the goal is a speed, register 46 ("Goal_Velocity"), two bytes, **sign and magnitude** with the sign in
+  bit 15, in steps a second (4,096 a turn). Defaults: wheel radius 0.05 m, track 0.30 m (not measured on this
+  unit). Mirror-mounted: **left (9) at −90 °/s and right (10) at +90 °/s drives forward**, measured on the Mac unit
+  on 2026-08-29. A forward that pivots is fixed by a sign, not by swapping ids. Its drive loop stops the wheels when
+  its deadman expires; it dead-reckons, nothing measures where the base went.
+- Tower: uncalibrated (homing offset 85, range 0 to 4,095). **Tilt has a mechanical stop at 2483 ticks**, measured;
+  its limits are 2523 to 3400. Pan 347 to 3747, "verified traversable", not the true stops. Which of 7 and 8 is pan
+  is **not established**. It ships limp (torque off); moving it creeps in steps of at most 15 ticks with a pause
+  between, the goal set to the present position before torque is turned on, so turning it on cannot jump. Past the
+  limits the risk is the head camera's USB cable, which no servo protection sees.
+
+**Not known (unverified):** whether an STS3215 in wheel mode stops by itself when packets stop coming. **This design
+assumes it does not**: a wheel keeps the last speed it was given until it is given 0 or loses power.
+
+## 3. The wheels
+
+### 3.1 The rule
+
+A wheel has no place to be refused at: it has a speed and a time. So the kernel's rule for the wheels is a
+**pulse**: a speed for each wheel, for at most a time, after which the kernel itself writes 0. Nothing is
+"driving" between two commands.
+
+- **`wheels spin <left> <right> <ms>`**, speeds in degrees a second of the wheel, signed; `ms` from 100 to the
+  bound. The wheels turn for `ms`, then are written 0, then torque off.
+- **`wheels stop`**: 0 to both, torque off. Also written at the end of every pulse, on every refusal after a write,
+  and by any byte that arrives at the console during a pulse.
+- **`wheels`**: their mode, position, present speed (register 58) and temperature (63), read only.
+
+### 3.2 What is checked before anything is written
+
+1. The bus in use answers at 9 and 10, and each says **mode 1**. A servo in mode 0 is never given a speed: in that
+   mode register 46 is the speed of a move to a place, and the wheel would go to a place nobody chose. The kernel
+   never writes register 33 (it is kept in the servo's EEPROM).
+2. `|left|` and `|right|` at most the **speed bound** (D2: 45 °/s to begin, an eighth of a turn a second).
+3. `ms` at most the **time bound** (D2: 1,000 ms to begin). At 45 °/s and 0.05 m radius that is 4 cm of travel.
+4. Neither wheel hotter than 55 °C (register 63; **unverified** as a good figure, lex-robot reads it and sets none).
+
+A failed check writes nothing and says which.
+
+### 3.3 The pulse
+
+Before: acceleration (41) 20 and torque limit (48) 300 to each wheel, as the arm gets, then goal speed 0, then
+torque on, so turning it on is not a start. Then the two speeds, then a loop of 50 ms cycles that reads each wheel's
+present speed and position and watches the clock and the console. At the end, or on a console byte, or on a read
+that fails: speed 0 to both, read until each says a present speed of 0 (at most 500 ms), torque off. If a wheel
+does not say 0 in that time, the console says so in a line of its own, and torque is turned off anyway.
+
+### 3.4 Directions
+
+The signs of this unit are a fact of how it was built, not of the kernel. The first board step (section 7, W1 and
+W2) turns each wheel alone, raised, and the owner says which way it went; the result is two numbers kept in a file
+the owner writes, `ROBOT.TXT` (D5), read by `wheels go`. Until it
+exists, only `wheels spin` exists, which takes each wheel's speed as given and means nothing by "forward".
+
+**`wheels go <cm>` and `wheels turn <degrees>`** come after (step 4): the pulse computed from the radius, the track
+and the signs, cut into pulses no longer than the time bound. What they print is commanded, not measured: nothing
+on the robot says where the base went.
+
+## 4. The tower
+
+### 4.1 The rule
+
+The tower is two joints that go to a place, as the arm's are, but uncalibrated: **ticks** are the unit, and a goal
+outside the tower's limits is **refused**, not clamped (as the safety core refuses the arm).
+
+- **`tower`**: both positions, modes and torque, read only.
+- **`tower hold`**: each goal set to its present position, then torque on. The tower is locked where it is. This
+  is what makes the head camera's picture mean the same thing twice (lex-robot: the camera's calibration assumes a
+  tower that does not move).
+- **`tower look <t7> <t8>`**: both goals in ticks. Checked against the limits; then the goal is moved towards the
+  target 15 ticks at a time every 50 ms, the present position read each cycle; a servo that falls more than 40
+  ticks behind its goal (lex-robot's stall test) ends the move where it is, and says so.
+- **`tower rest`**: torque off.
+
+### 4.2 The limits
+
+Per servo, not one envelope for both (lex-robot found a symmetric envelope drove tilt into its stop). Proposed (D3):
+measure them **on this unit by hand, torque off**: `tower range` reads both positions every 50 ms for 30 s while the
+owner moves the head by hand from end to end, and prints the lowest and highest of each. The limits are then those
+less 40 ticks at each end, written by the owner into `ROBOT.TXT`. Until then, lex-robot's numbers for this tower
+(pan 347–3747, tilt 2523–3400, and which servo is which unknown) are **not used**: `tower look` is refused with "no
+limits yet".
+
+### 4.3 What it does not know
+
+The tower is drawn in the arm's collision model as a fixed capsule; turning the head does not change it. Nothing
+checks the head camera's cable beyond the limits.
+
+## 5. Where it goes in the code
+
+- **`write_one` stays the only writer**, and gains the list of what it may write, in one place, checked before
+  any packet is built: ids 1 to 5, registers 40, 41, 42, 48; ids 7 and 8, the same four; ids 9 and 10, registers
+  40, 41, 46, 48. Anything else returns an error and puts nothing on the bus. Today the list is implicit in its
+  two callers; this makes it a check a mutation can fail.
+- **`src/wheels.cho`** and **`src/tower.cho`**: the commands and their loops, as `arm_step` is for the arm. Their
+  decisions (the checks of 3.2, the encoding of a speed in sign and magnitude, the steps of 4.1, the limits read
+  from `ROBOT.TXT`) in **`src/body_rules.cho`**, pure, with host tests and held-out tests as the keyboard's are.
+- **Not in `src/safety.cho`**: it is cancho-robot's, vendored unchanged (D4).
+- `kernel.cho` (1,689 lines) gets the two command words; `ksys.cho` (1,987) is not touched.
+- Authority: no new device. The bus is the one `arm` already holds.
+
+## 6. QEMU
+
+The simulated servos (`build/servos`, `tests/usb/peer.py`) gain wheel mode at 9 and 10 (a speed that advances the
+position each millisecond, and register 58) and a tower at 7 and 8. The checks, on both backends:
+
+- `tests/buswrites.py` gains the per-id list of 5; every byte any test puts on the bus is judged against it.
+- A pulse: speeds written, then 0 within `ms` + 100 ms, then torque off; the simulated wheel's position moved and
+  then stopped.
+- A byte at the console during a 1,000 ms pulse: 0 written within one cycle.
+- Each refusal of 3.2 and 4.1 writes nothing.
+- A servo in mode 0 at 9: refused, nothing written. A wheel that never reaches 0: said, torque off.
+- `tower look` with no limits: refused. With limits: steps of at most 15, and a stall ends the move.
+
+## 7. On the board, in order, with the owner there
+
+Each step is a kernel that booted in QEMU, run from memory; the card is not changed until the steps hold.
+
+| step | what | the owner |
+|---|---|---|
+| W0 | `wheels`: modes, positions, speeds, temperatures. Reads only | — |
+| W1 | **robot raised, wheels off the floor**: `wheels spin 45 0 500` | says which way 9 turned |
+| W2 | the same for 10 | says which way |
+| W3 | raised: both, signs from W1 and W2, 1,000 ms | says it would have gone forward |
+| W4 | on the floor, a clear metre: `wheels go 5` | watches, hand on the power |
+| T0 | `tower`: positions, modes, torque. Reads only | — |
+| T1 | `tower range`, torque off | moves the head from end to end by hand |
+| T2 | `tower hold` | says it held, and nothing jumped |
+| T3 | `tower look` 100 ticks from where it is, on 7 only | says whether 7 is pan or tilt |
+| T4 | back, then the same on 8 | — |
+
+The stop the owner always has is the robot's power switch. Nothing in the kernel replaces it.
+
+## 8. What comes after
+
+A model given the wheels or the tower (`agent --arm` has `arm_pose` and `arm_move`): a word in `KEYS.TXT` as
+`use:arm` is (`use:wheels`, `use:tower`), and one run holding the body at a time. Not designed here (D6).
+
+## 9. Decisions for the owner
+
+- **D1. The rule.** Recommended: the kernel may write to 7, 8, 9 and 10 **only** through the commands of this page,
+  only the registers of section 5, and only from the console until D6.
+- **D2. The bounds.** Recommended to begin: 45 °/s, 1,000 ms a pulse. Raised later by a change to this page.
+- **D3. The tower's limits.** Recommended: measured on this unit by hand (4.2); lex-robot's numbers are not used.
+- **D4. Where the rules live.** Recommended: in cancho-os (`body_rules.cho`) now; offered to cancho-robot, as task #14
+  there, once they hold on the board.
+- **D5. `ROBOT.TXT`.** Recommended: one owner-written file on the card for what is true of this robot and not of
+  the kernel: the wheels' signs, radius and track, the tower's limits and which servo is pan. Read only; changed
+  like `KEYS.TXT`, from the console.
+- **D6. Models.** Recommended: later, after W4 and T4, by its own page.
+- **D7. The floor.** Recommended: W4 only with a clear metre, the owner's hand on the power, and the pulse bound as
+  in D2.
+
+## 10. What it will not show
+
+That the base went where it was told (dead reckoning only), anything about obstacles (nothing on the robot sees
+them for the kernel), the head camera's cable, or that a wheel stops when the kernel dies (section 2: assumed not).
