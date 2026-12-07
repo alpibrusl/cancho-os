@@ -39,6 +39,7 @@
 # to port+11 is refused and its ClientHello names no 0x11EC; `--pq require` there gets the page and its ClientHello
 # has the hybrid's share alone; to port+12 the default gets the page on X25519 and says so, `--pq require` is refused
 # (tls.tls-pq-required), and so is the agent's; `--pq maybe` is the usage, with no connection asked of port+13.
+# PQ_SERVERS=1 says this machine's OpenSSL has ML-KEM (3.5 or later): the two pages must then name X25519MLKEM768.
 # Prints `ok` or `FAILS` a check, and the handshakes' times as the board's clock counted them (QEMU's, not a board's).
 # Exit 0 if every check held.
 set -u
@@ -186,6 +187,10 @@ def refused(name, rule, detail=b'10.0.0.1'):
     held('%s: refused as %s, status 1, and no answer' % (name, rule),
          body.startswith(b'refused: ' + rule.encode() + b' ' + detail) and body.count(b'\n') == 1 and body.endswith(b'\r\n') and st == 1 and b'HTTP/' not in body, body)
 times = []
+# PQ_SERVERS=1: OpenSSL's s_server here has ML-KEM (3.5 or later), so the pages it served must have been agreed on the
+# hybrid; otherwise either group (the runner of the main job has OpenSSL 3.0)
+import os
+groups = (b'X25519MLKEM768',) if os.environ.get('PQ_SERVERS') == '1' else (b'X25519', b'X25519MLKEM768')
 for name in ('hello', 'page'):
     body, st = out(name)
     # (a program's output is the shell's, which writes each line's end as \r\n (ksys.out): curl's bytes are made so too)
@@ -195,7 +200,8 @@ for name in ('hello', 'page'):
     m = re.match(rb'tls: 10\.0\.0\.1 showed a chain to a root of ROOTS/CA\.PEM that held at (20\d\d-\d\d-\d\d \d\d:\d\d:\d\d) UTC, the date the board believes; handshake (\d+) ms, group (X25519|X25519MLKEM768)\r$', line)
     # (the date it says is the one tests/sntp.py told the board, this machine's: Python reads it back)
     told = m and datetime.datetime.strptime(m.group(1).decode(), '%Y-%m-%d %H:%M:%S').replace(tzinfo=datetime.timezone.utc).timestamp()
-    held('%s: the claim says the chain held at the date the board believes, and the date, and the group, before the answer' % name, m is not None and abs(told - time.time()) < 600, line)
+    held('%s: the claim says the chain held at the date the board believes, and the date, and the group (%s), before the answer' % (name, b' or '.join(groups).decode()),
+         m is not None and abs(told - time.time()) < 600 and m.group(3) in groups, line)
     if m:
         times.append(int(m.group(2)))
     held('%s: status 0, and the answer is the %d bytes curl --cacert got from the same server' % (name, len(raw)),

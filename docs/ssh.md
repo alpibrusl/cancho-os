@@ -99,8 +99,13 @@ Mac, through the Pi 5, with `KexAlgorithms=mlkem768x25519-sha256` and `RekeyLimi
 its log named the hybrid for three exchanges of the one session, and the 2,611 bytes that came back were the bytes of
 the same session with no new keys asked for.
 
-**Not seen:** OpenSSH's own hybrid against the kernel in CI (the runner has OpenSSH 9.6, which has none; cancho-ssh's
-own gate tries OpenSSH 10 against the same code on Linux). More than one session on the board. Whether a login on the board is slower by an amount a person notices is not
+**In CI with OpenSSH 10 (0.0.117, in QEMU).** The job `hybrids` runs on Ubuntu 26.04, whose OpenSSH is 10, against the
+kernel the main job built natively: `tests/openssh_pq.py` logs in with nothing said about the exchange and OpenSSH's log
+names `mlkem768x25519-sha256`; with that exchange alone and `RekeyLimit=1K` it types sixty lines into a shell, gets the
+same bytes a session that never asks for new keys gets, and every exchange of the session, more than one, is the hybrid;
+and `curve25519-sha256` alone still logs in. Tried first on a Mac with OpenSSH 10.0p2: three exchanges in the session.
+
+**Not seen:** more than one session on the board. Whether a login on the board is slower by an amount a person notices is not
 measured: ML-KEM's part is one encapsulation.
 
 ## What it does not do
