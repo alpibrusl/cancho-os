@@ -481,3 +481,33 @@ pub fn count_wrong[&o](count: &o [int]) -> [] bool {
 pub fn count_more[&o](count: &o [int], goal: int) -> [] bool {
     return goal - count_done(count) > coast_steps() + go_slack();
 }
+
+// The last pulse's speed, in degrees a second, and how far a wheel goes on after it (3.6; unverified on the board).
+pub fn slow_speed() -> [] int {
+    return 15;
+}
+
+pub fn slow_coast() -> [] int {
+    return 15;
+}
+
+// The next pulse of a `wheels go` that has counted `done` of `goal` steps: the speed bound, the slow speed, or 0 when
+// what is left is not worth a pulse.
+pub fn go_speed(goal: int, done: int) -> [] int {
+    let left = goal - done;
+    if left > coast_steps() + go_slack() {
+        return speed_bound();
+    }
+    if left > go_slack() {
+        return slow_speed();
+    }
+    return 0;
+}
+
+// Where a pulse at `speed` stops counting: the goal less the coast at that speed.
+pub fn go_stop(goal: int, speed: int) -> [] int {
+    if speed == slow_speed() {
+        return goal - slow_coast();
+    }
+    return goal - coast_steps();
+}

@@ -323,7 +323,6 @@ fn wheels_go[&mwl, &mw, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &n
     var a10 = 0;
     region r {
         let count = alloc_slice[r](7, 0);
-        count[0] = goal - body_rules.coast_steps();
         count[1] = s9 * dir;
         count[2] = s10 * dir;
         count[5] = read(cpu, con, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, 9, 56, 2);
@@ -331,9 +330,16 @@ fn wheels_go[&mwl, &mw, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &n
         if count[5] < 0 || count[6] < 0 {
             return base.puts(con, k, "wheels.no-answer: servo 9 or 10 did not answer; nothing written\r\n");
         }
-        while (why == 0 || why == 5) && i < pulses + 2 && (i == 0 || body_rules.count_more(count, goal)) {
-            why = pulse(cpu, con, fw, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, s9 * dir * body_rules.speed_bound(), s10 * dir * body_rules.speed_bound(), body_rules.pulse_max(), count);
+        // fast while more than the coast is left, then one slow pulse for the rest (3.6)
+        var speed = body_rules.go_speed(goal, 0);
+        if speed == 0 {
+            speed = body_rules.slow_speed();
+        }
+        while (why == 0 || why == 5) && i < pulses + 3 && speed > 0 {
+            count[0] = body_rules.go_stop(goal, speed);
+            why = pulse(cpu, con, fw, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, s9 * dir * speed, s10 * dir * speed, body_rules.pulse_max(), count);
             i = i + 1;
+            speed = body_rules.go_speed(goal, body_rules.count_done(count));
         }
         done = body_rules.count_done(count);
         a9 = count[3];
@@ -367,7 +373,7 @@ fn wheels_go[&mwl, &mw, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &n
     base.puts(con, k, "stopped at pulse ");
     base.put_dec(con, k, i);
     base.puts(con, k, " of ");
-    base.put_dec(con, k, pulses + 2);
+    base.put_dec(con, k, pulses + 3);
     if why < 0 { base.puts(con, k, ": it was refused"); }
     if why == 1 { base.puts(con, k, ": a key"); }
     if why == 2 { base.puts(con, k, ": a wheel did not answer"); }
