@@ -104,6 +104,10 @@ fn test_a_row_with_nothing_of_the_disk_or_the_network_lends_nothing() -> [] int 
         test.assert_eq(gr[0], 0);
         test.assert_eq(taken("\n\r\nclock null\r\n\n", gr, facts), 0);
         test.assert_eq(gr[0], 0);
+        // random bytes reach nothing outside the program, as the time does (docs/random-call.md)
+        test.assert_eq(taken("clock\nrandom\nio_write\n", gr, facts), 0);
+        test.assert_eq(gr[0], 0);
+        test.assert_eq(facts[0] + facts[1] + facts[2] + facts[3], 0);
     }
     return 0;
 }

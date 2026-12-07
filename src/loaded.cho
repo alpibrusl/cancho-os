@@ -36,6 +36,48 @@ fn names(op: int) -> [] bool {
     return op == 6 || op == 7 || op == 8 || op == 16 || op == 20 || op == 21 || op == 24;
 }
 
+// Operation 37, `random_bytes` (docs/random-call.md): `into`, 1 to 256 bytes, filled from the board's generator as a handle
+// of `/dev/urandom` fills it (ksys.cho): four words of the pool, each used once, and SHA-256 of them and a count. 0; -22
+// for more than 256 (the compiler refuses that before it asks); -19 with no generator; -11 when the pool is used up
+// (it is filled while the shell waits for a key). Nothing is written to `into` unless it answers 0.
+fn random[&s, &t](k: &!s [int], into: &!t [byte]) -> [] int {
+    if len(into) > 256 {
+        return 0 - 22;
+    }
+    if len(into) == 0 {
+        return 0;
+    }
+    if k[34] == 0 {
+        return 0 - 19;
+    }
+    if k[37] < 4 {
+        return 0 - 11;
+    }
+    region r {
+        // a handle's six words, as `random_open` lays them out, kept nowhere but here
+        let seed = alloc_slice[r](6, 0);
+        var i = 0;
+        while i < 4 {
+            k[37] = k[37] - 1;
+            let w = k[4136 + k[37]];
+            k[4136 + k[37]] = 0;
+            if i < 2 {
+                seed[1 + i] = w;
+            } else {
+                seed[2 + i] = w;
+            }
+            i = i + 1;
+        }
+        ksys.random_read(seed, 0, into);
+        i = 0;
+        while i < 6 {
+            seed[i] = 0;
+            i = i + 1;
+        }
+    }
+    return 0;
+}
+
 fn memory(at: int) -> [] int {
     return user.placed(at);
 }
@@ -375,7 +417,7 @@ pub fn turn[&mwl, &cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &c
                 var answer = 0 - 38;
                 // which register has a pointer, and which how many bytes: none for most
                 var pr = 0 - 1;
-                if op == 1 || op == 2 || op == 6 || op == 8 || op == 24 {
+                if op == 1 || op == 2 || op == 6 || op == 8 || op == 24 || op == 37 {
                     pr = 0;
                 } else if op == 5 || op == 7 || op == 9 || op == 14 || op == 16 || op == 17 || op == 20 || op == 21 || op == 25 || op == 26 || op == 30 || op == 35 {
                     pr = 1;
@@ -457,9 +499,12 @@ pub fn turn[&mwl, &cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &c
                         mmio_write64(progs, memory(at) + from + j * 8, pairs[j]);
                         j = j + 1;
                     }
-                } else if op == 5 || op == 9 || op == 10 || op == 14 || op == 25 || op == 35 {
+                } else if op == 5 || op == 9 || op == 10 || op == 14 || op == 25 || op == 35 || op == 37 {
                     // bytes for the program
-                    if op == 35 {
+                    if op == 37 {
+                        // random bytes (docs/random-call.md): all of them, or none and minus why
+                        answer = random(k, buf[0..n]);
+                    } else if op == 35 {
                         // the other end of a connection: 19 bytes, all of them or none
                         answer = knet.peer(h, tcp, regs[0], buf[0..n]);
                         if answer == 0 {
@@ -479,9 +524,11 @@ pub fn turn[&mwl, &cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &c
                     var got = answer;
                     if op == 14 {
                         got = answer & 65535;
+                    } else if op == 37 && answer == 0 {
+                        got = n;
                     }
                     var j = 0;
-                    while answer != later() && answer > 0 && j < got && j < n {
+                    while answer != later() && got > 0 && answer >= 0 && j < got && j < n {
                         mmio_write8(progs, memory(at) + from + j, int_of(buf[j]));
                         j = j + 1;
                     }

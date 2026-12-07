@@ -1194,12 +1194,14 @@ jobs:
         # with no row writes nothing and connects nowhere; and a file of 3,000 calls with the arguments likeliest to be
         # believed by mistake, lent reading, reaches its end with the kernel still answering, the disk's files as they
         # were and fsck.fat finding nothing; what it was refused is in the record, sixteen lines at most (docs/refused.md).
-        # Thirty-six checks.
+        # And random bytes (docs/random-call.md): operation 37 answers two draws that differ and 256 bytes, the compiler
+        # refuses 257 before it asks, and `/dev/urandom` is refused to a program whose row lends no file.
+        # Thirty-nine checks.
         run: |
           rm -f user.img; mkfs.fat -F 16 -C user.img 16384 > /dev/null
           CANCHO=/tmp/cancho-out/cancho TOOLS=/tmp/cancho-tools ./loaded.sh user.img > loaded.txt 2>&1 || { cat loaded.txt; cat build/loaded/console.txt build/loaded/calls.txt | cut -c1-300; exit 1; }
           cat loaded.txt
-          test "$(grep -c '^ok' loaded.txt)" = 36
+          test "$(grep -c '^ok' loaded.txt)" = 39
       - name: "approve the manifest, not the code: a program file is lent what its row says, once a person said yes"
         # docs/manifest.md (#107). cancho-tools' write, peek and hash as program files with the rows `cancho authority` gives
         # them, and files no compiler made. Before the yes a file with a row does not run and is told what to type;

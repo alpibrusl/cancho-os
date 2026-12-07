@@ -79,9 +79,10 @@ pub fn next[&r, &s](row: &r [byte], n: int, at: int, s: &!s [int]) -> [] int {
     return i;
 }
 
-// What every program file has, whatever its row: its session's output and input, its arguments, its memory, the time.
+// What every program file has, whatever its row: its session's output and input, its arguments, its memory, the time,
+// and random bytes (`random`, operation 37: docs/random-call.md). The last two reach nothing outside the program.
 pub fn plain[&r](row: &r [byte], from: int, to: int) -> [] bool {
-    return eq(row, from, to, "io_write") || eq(row, from, to, "err_write") || eq(row, from, to, "io_read") || eq(row, from, to, "args") || eq(row, from, to, "heap") || eq(row, from, to, "clock");
+    return eq(row, from, to, "io_write") || eq(row, from, to, "err_write") || eq(row, from, to, "io_read") || eq(row, from, to, "args") || eq(row, from, to, "heap") || eq(row, from, to, "clock") || eq(row, from, to, "random");
 }
 
 // A label that says how files are used, not where: the place is an `fs_read` or `fs_write`; or how connections are, 3.

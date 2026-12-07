@@ -32,7 +32,7 @@ each call only as far as its approved row and the key that started it allow.
 | listening, accepting, the poller, reading and writing a connection | for built-in programs: `serve`, 20 connections on the Pi 4 | docs/programs.md 14 |
 | pages changed in place, as cancho-db writes them | `own:` directories; `pages` (cancho-db's way of writing) in QEMU | docs/own-files.md |
 | the clock | yes; `net time` on the board | docs/clock.md |
-| randomness | the RNG200, for the kernel itself only | docs/random.md |
+| randomness | the RNG200; `/dev/urandom` for built-in programs; operation 37 for program files | docs/random.md, docs/random-call.md |
 
 ## 3. What is missing, found 2026-12-06
 
@@ -63,9 +63,11 @@ second came, the first never answered. The compiler side: alpibrusl/cancho, `doc
 
 And one call that is new on every target: **randomness** (`random_bytes`, or the name the compiler's owner chooses). The
 engine reads 32 bytes of `/dev/urandom` to seed its TLS (`proxy/engine.cho`, `random`). That is a file read, which the
-program target lends, so the build is not refused for it: on the board it would fail when run, the file not being there. A board has no such file, and
-answering a path with the generator would be Linux's shape, which this system does not take. On the board the call is
-answered from the RNG200 (docs/random.md), and refused when the generator has not started.
+program target lends, so the build is not refused for it. *Corrected 2026-12-07:* this said the board has no such path.
+It has one: the kernel answers `/dev/urandom` from the generator (docs/clock.md). A program file reaches the path only
+if its row lends an `fs_read` covering it (docs/random-call.md, section 4). A path that is a generator is still Linux's
+shape. The call is `random_bytes`, operation 37 (alpibrusl/cancho#985). It is answered from the RNG200 (docs/random.md)
+and refused (-19) when the generator has not started.
 
 ### 3b. In this kernel
 
@@ -79,7 +81,8 @@ answered from the RNG200 (docs/random.md), and refused when the generator has no
 3. **An own directory for a program file.** `own:` is a word of a key's line, and a program `BOOT.TXT` starts is the
    console's, so the engine may change `DB/` in place if `KEYS.TXT` has `own:DB` on some line. Shown so far only for the
    built-in `pages`. Shown for `DB.ELF` before anything else is said of it.
-4. **Randomness answered** (3a): the call, held to the generator's state.
+4. **Randomness answered** (3a): the call, held to the generator's state. **Done** in QEMU (docs/random-call.md:
+   operation 37, `RANDOM.ELF` in `./loaded.sh`); it waits on alpibrusl/cancho#985 for CI's compiler.
 5. **Operations 35 and 36** (3a): `peer`, from the connection's entry of `tcp`; `nonblocking`, a mark on the handle, after
    which `take`, `conn_read` and `conn_write` answer -11 for it where they would wait. **Done** (`src/knet.cho`; the mark is
    the sixth word of the handle, free for a connection and a listener). Shown by `AGAIN.ELF` (tests/loaded/again.cho), the
