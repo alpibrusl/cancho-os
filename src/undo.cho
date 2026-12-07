@@ -183,6 +183,8 @@ pub fn back[&mc, &mv, &md, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..
                     base.puts(con, k, "`: a yes is taken back with approve --no\r\n");
                 } else if eq(ln, af, at_, "net") || eq(ln, af, at_, "net-in") {
                     base.puts(con, k, "`: bytes that went to another machine cannot be taken back\r\n");
+                } else if eq(ln, af, at_, "known") {
+                    base.puts(con, k, "`: a host trusted is taken back with known --no <host>[:<port>]\r\n");
                 } else if eq(ln, af, at_, "purge") {
                     base.puts(con, k, "`: a version given up is gone\r\n");
                 } else {
