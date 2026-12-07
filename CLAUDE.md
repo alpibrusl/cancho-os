@@ -69,7 +69,7 @@ Rules of the road
   write updates a window that holds its sector (`disk.written`): any new way of writing the card must go through `disk.write`.
 - Who may do what (docs/permissions.md): a session's role is k[4179] (2 an owner's key, 1 a reader's); a
   new shell command must be put on the reader's list in `reading` (kernel.cho) only if it changes nothing
-  and reaches nowhere. `HOSTKEY.BIN` is never shown, copied or changed by the shell (`secret` in files.cho).
+  and reaches nowhere. `HOSTKEY.BIN` and `ISSUER.BIN` (the board's CA, `issuer`: docs/ssh-certificates.md 7.1) are never shown, copied or changed by the shell (`secret` in files.cho).
   `./keys.sh` is the test, with OpenSSH and three keys.
 - Several SSH sessions (docs/sessions.md): one session in hand (the places the kernel has always read), up to
   `sshd.most()` parked in the last `sshd.store_room()` words of `k`. A NEW word of `k` that belongs to a session goes in

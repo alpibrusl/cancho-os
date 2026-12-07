@@ -1,6 +1,6 @@
 # Keys an agent never holds, and logins that end
 
-> **Status: decided 2026-12-07 as proposed (section 8); nothing built.** Asked by the owner on 2026-12-07, after cancho-ssh was compared with OpenSSH
+> **Status: decided 2026-12-07 as proposed (section 8). Slice b is built in cancho-ssh; slice c1 (`ISSUER.BIN` and `issuer`, 7.1) here; the rest of c waits for slice a and program 10.** Asked by the owner on 2026-12-07, after cancho-ssh was compared with OpenSSH
 > for agents: short-lived certificates, and a signer the agent cannot read, designed together. It follows
 > [`ssh-client.md`](ssh-client.md) (program 10, slice a built) and stands beside [`lending.md`](lending.md) (the
 > board's own tokens, decided, step 5 not built). Claims are marked **[read]** (from a source named beside it),
@@ -176,12 +176,35 @@ Each is a change there, with its own gate, judged against OpenSSH:
 |---|---|---|---|
 | a | `ssh_cert`: read, check, make | cancho-ssh | vectors from `ssh-keygen`, both ways |
 | b | the client without a seed, presenting a certificate, `publickey-hostbound` | cancho-ssh | its gate: OpenSSH's `sshd` with `TrustedUserCAKeys` |
-| c | `ISSUER.BIN`, `issuer`, run keys and certificates, `ksys.login_sign` and its five rules, the record | cancho-os | `./sshout.sh` against OpenSSH's `sshd`; the hostile program; the secret searched for |
+| c1 | `ISSUER.BIN` and `issuer` (7.1) | cancho-os | `ssh-keygen` reads what `issuer` prints; the shell and the tools refuse the file |
+| c2 | run keys and certificates, `ksys.login_sign` and its five rules, the record | cancho-os | `./sshout.sh` against OpenSSH's `sshd`; the hostile program; the secret searched for |
 | d | host certificates and `@cert-authority` in `KNOWN.TXT` | both | an `sshd` with a `HostCertificate` |
 | e | the real Pi 4 | cancho-os | docs/pi4.md, one board, one session |
 
 Program 10 itself is ssh-client.md's slices b to d; this design changes its slice c (an agent's login is a run's
 certificate, not `--key-in`) and nothing before it.
+
+c was cut in two on 2026-12-07, when b was built: c2 needs `ssh_cert` (slice a) to make a certificate and program 10
+(ssh-client.md's slices b to d) to ask for a signature, and neither is built. c1 needs neither.
+
+### 7.1 Slice c1: the issuer
+
+What is built, and how it is judged (written before the code):
+
+- **`ISSUER.BIN`** is a kernel's name beside `HOSTKEY.BIN`: `files.secret` names both, so the shell does not show, copy
+  or change it (`peek`, `hash`, `copy`, `remove`, `write` refused, as the host key's tests show), `ksys.named` gives a
+  program no handle to it, and `keys.kept_top` keeps an `own:` grant off it. It is 32 bytes, the seed.
+- **`issuer`** (`src/issuer.cho`), at the console or under an owner's key; a reader's key is refused it (it may change
+  the disk) and an agent's runs only programs. The first time, with eight words in the pool (`sshd.draw`, the host key's
+  way), it keeps the seed with `files.keep` (a `keep` line in the record); after, it reads it. **[choice]** With no disk
+  there is no issuer: a key that changed at every restart is one no machine could trust. A file of another length is
+  not used and not replaced. It prints three lines: `TrustedUserCAKeys: ssh-ed25519 <key>`, `authorized_keys:
+  cert-authority ssh-ed25519 <key>`, `fingerprint: SHA256:<43>`. The seed is written over as soon as the public key
+  is made; nothing signs with it yet.
+- **Judged by**: `known.issuer_line` against a key `ssh-keygen` made (tests/known_test.cho); in QEMU (CI, both
+  backends), `issuer` twice on a disk gives the same key, `ssh-keygen -lf` of the printed key prints the printed
+  fingerprint, the record holds one `keep` line for it, the file is on the card as 32 bytes, and `peek`, `hash`,
+  `copy` and `write` of it are refused.
 
 ## 8. What the owner was asked to decide
 

@@ -371,6 +371,30 @@ jobs:
             mcopy -i d-$img.img ::SRC/A.TXT da.out && test "$(cat da.out)" = two
             mcopy -i d-$img.img ::LOG.TXT dlog.out && python3 tests/checklog.py dlog.out
           done
+      - name: the issuer
+        # docs/ssh-certificates.md, 7.1. `issuer` makes ISSUER.BIN once and reads it after; what it prints is what
+        # ssh-keygen reads, the file is 32 bytes on the card, and neither the shell nor a tool reads or copies it.
+        run: |
+          cp fat32.img i.img
+          MACHINE=virt DISKRW=i.img ./test.sh issuer issuer 'peek ISSUER.BIN' 'hash ISSUER.BIN' 'copy ISSUER.BIN X.BIN' 'write --create --stdin ISSUER.BIN' x '^D' 'remove ISSUER.BIN' record > i.txt; tail -30 i.txt
+          test "$(grep -c "^issuer (new, and kept on the disk as ISSUER.BIN)" i.txt)" = 1
+          test "$(grep -c "^issuer (read from ISSUER.BIN)" i.txt)" = 1
+          test "$(grep -c "^TrustedUserCAKeys: ssh-ed25519 " i.txt)" = 2
+          test "$(grep "^TrustedUserCAKeys: " i.txt | sort -u | wc -l)" = 1
+          test "$(grep "^authorized_keys: cert-authority ssh-ed25519 " i.txt | sort -u | wc -l)" = 1
+          grep "^TrustedUserCAKeys: " i.txt | head -1 | sed 's/^TrustedUserCAKeys: //; s/\r$//' > ca.pub
+          test "$(grep "^authorized_keys: " i.txt | head -1 | sed 's/^authorized_keys: //; s/\r$//')" = "cert-authority $(cat ca.pub)"
+          test "$(ssh-keygen -lf ca.pub | cut -d' ' -f2)" = "$(grep "^fingerprint: " i.txt | head -1 | sed 's/^fingerprint: //; s/\r$//')"
+          test "$(grep -c "^peek: " i.txt)" = 1 && test "$(grep -c "^hash: " i.txt)" = 1
+          grep -q "the host key and the issuer's are kept by the kernel" i.txt
+          grep -q '"rule":"io.permission-denied".*"path":"ISSUER.BIN"' i.txt
+          mcopy -i i.img ::ISSUER.BIN i.bin && test "$(stat -c %s i.bin)" = 32
+          if mdir -b -i i.img ::X.BIN; then exit 1; fi
+          mcopy -i i.img ::LOG.TXT ilog.out && python3 tests/checklog.py ilog.out
+          test "$(grep -c " keep " ilog.out)" = 1 && grep " keep " ilog.out | grep -q ISSUER.BIN
+          fsck.fat -n i.img
+          # the seed is in none of what was printed
+          if grep -qi "$(xxd -p -c 64 i.bin)" i.txt; then exit 1; fi
       - name: long names
         # docs/storage.md, "Long names". The volumes here were made by Linux's tools; the kernel makes files and a
         # directory whose names are longer than eight and three, and Linux's tools must find them under those
