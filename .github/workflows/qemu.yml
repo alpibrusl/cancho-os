@@ -1466,7 +1466,7 @@ jobs:
           rm -f body.img; mkfs.fat -F 16 -C body.img 16384 > /dev/null
           printf '# this robot (docs/wheels-tower.md, D5)\ntower 7 1400 1700\ntower 8 3000 3300\n' > robot.txt
           mcopy -i body.img robot.txt ::ROBOT.TXT
-          XHCI=1 USBSERVO=sim BODY=1 MACHINE=virt BUSLOG=body-none.log SETTLE=45 ./test.sh pci usb 'usb bus 5' wheels tower 'wheels spin 60 0 500' 'wheels spin 20 -20 50' 'tower look 1500 3100' "tower range" | tr -d '\r' > body-none.txt; grep -v "key:\|card " body-none.txt | sed -n '/usb bus 5/,$p'
+          XHCI=1 USBSERVO=sim BODY=1 MACHINE=virt BUSLOG=body-none.log SETTLE=45 ./test.sh pci usb 'usb bus 5' wheels tower 'wheels spin 60 0 500' 'wheels spin 20 -20 50' 'tower look 1500 3100' "tower range" 'wheels go 3' | tr -d '\r' > body-none.txt; grep -v "key:\|card " body-none.txt | sed -n '/usb bus 5/,$p'
           grep -q "^wheel 9: mode 1, position 2948, speed 0, 31 C, 12.0 V, load 0.0 %, current 0 (about 0 mA)$" body-none.txt
           grep -q "^wheel 10: mode 1, position 3048, speed 0, 31 C, 12.0 V, load 0.0 %, current 0 (about 0 mA)$" body-none.txt
           grep -q "^tower 7: position 1464, mode 0, torque 0, 12.0 V, load 0.0 %, current 0 (about 0 mA)$" body-none.txt
@@ -1475,6 +1475,7 @@ jobs:
           grep -q "^wheels.speed: more than 45 degrees a second; nothing written$" body-none.txt
           grep -q "^wheels.time: a pulse is 100 to 1000 ms; nothing written$" body-none.txt
           grep -q "^tower.no-limits: " body-none.txt
+          grep -qF 'wheels.no-robot: no `wheels <s9> <s10> <radius mm> <track mm>` line in ROBOT.TXT; nothing written' body-none.txt
           python3 tests/buswrites.py body-none.log | tee body-none.judged | tail -2
           grep -q "^[1-9][0-9]* packets, 0 that write, 0 bytes that are no packet$" body-none.judged
           XHCI=1 USBSERVO=sim BODY=1 MACHINE=virt DISKRW=body.img BUSLOG=body.log SETTLE=30 ./test.sh pci usb 'usb bus 5' 'wheels spin 30 -30 500' wheels $'wheels spin 30 30 1000\rx' 'tower look 1800 3100' 'tower look 1600 3100' tower 'tower rest' | tr -d '\r' > body.txt; grep -v "key:\|card " body.txt | sed -n '/usb bus 5/,$p'
@@ -1514,6 +1515,28 @@ jobs:
               assert all(abs(b - a) <= 15 for a, b in zip(goals, goals[1:])), (servo, goals)
           assert not [x for x in w if x[0] in (7, 8) and x[1] == 40 and x[2] not in (0, 1)]
           print("what was written: ok")
+          PY
+          # `wheels go` (3.5): ROBOT.TXT's `wheels -1 1 50 300`, so forward is 9 backward and 10 forward. 3 cm is one
+          # pulse of 764 ms, -5 cm two of 637 ms the other way, 21 cm is refused, and a key ends the series at its first
+          # pulse. Every write judged as the others are.
+          XHCI=1 USBSERVO=sim BODY=1 MACHINE=virt DISKRW=body.img BUSLOG=body-go.log SETTLE=30 ./test.sh pci usb 'usb bus 5' 'wheels go 3' 'wheels go -5' 'wheels go 21' $'wheels go 20\rx' | tr -d '\r' > body-go.txt; grep -v "key:\|card " body-go.txt | sed -n '/usb bus 5/,$p'
+          grep -q "^wheels go: 3 cm commanded, in 1 pulse of 764 ms at 45 degrees a second (dead reckoning: not measured)$" body-go.txt
+          grep -q "^wheels go: -5 cm commanded, in 2 pulses of 637 ms at 45 degrees a second (dead reckoning: not measured)$" body-go.txt
+          grep -q "^wheels.distance: 1 to 20 cm either way; nothing written$" body-go.txt
+          grep -q "^wheels go: stopped at pulse 1 of 6: a key; no further pulse$" body-go.txt
+          python3 tests/buswrites.py body-go.log > body-go.judged; tail -2 body-go.judged
+          grep -q "^0 writes outside the list$" body-go.judged
+          python3 - body-go.judged <<'PY'
+          import sys
+          w = [tuple(map(int, l.split()[1:])) for l in open(sys.argv[1]) if l.startswith("write ")]
+          back, fwd = 512 + 32768, 512
+          for wheel, speeds in ((9, (back, fwd, fwd, fwd)), (10, (fwd, back, back, back))):
+              seq = [(a, v) for i, a, v in w if i == wheel]
+              want = []
+              for s in speeds:
+                  want += [(41, 20), (48, 300), (46, 0), (40, 1), (46, s), (46, 0), (40, 0)]
+              assert seq == want, (wheel, seq)
+          print("wheels go wrote: ok")
           PY
           MACHINE=virt SSHKEY=/tmp/sshkey SSHCMD='wheels spin 10 10 500' ./test.sh 'net up' 'net ssh on' | tr -d '\r' > body-ssh.txt
           grep -q "^ssh: the wheels and the tower are moved at the console only$" body-ssh.txt

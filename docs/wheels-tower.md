@@ -95,6 +95,28 @@ exists, only `wheels spin` exists, which takes each wheel's speed as given and m
 and the signs, cut into pulses no longer than the time bound. What they print is commanded, not measured: nothing
 on the robot says where the base went.
 
+### 3.5 `wheels go <cm>`
+
+Built after W1-W3 (7.1), at the owner's word, 2026-12-07. `wheels turn` waits: it needs the track measured as well,
+and a page of its own is not needed for it, only this section once `go` has been seen on the floor.
+
+- **The line in `ROBOT.TXT`**: exactly `wheels <s9> <s10> <r> <t>`. `s9` and `s10` are `1` or `-1`: the sign of each wheel's speed that drives
+  the robot forward (W3: `-1 1` on this unit). `r`, the wheel's radius, 10 to 200 mm; `t`, the track (centre to
+  centre of the wheels), 50 to 1,000 mm, kept for `wheels turn`. Measured by the owner with a ruler; written at the
+  console at the owner's word, as the tower's lines were. Without the line, or with one that is not exactly that,
+  `wheels go` writes nothing and says `wheels.no-robot`.
+- **The plan** (`body_rules.go_plan`, pure, host-tested). The wheel's angle for `cm` is `cm × 10 / r` radians. At the
+  speed bound (45 °/s) that is a time; the time is cut into the fewest pulses of at most the time bound (1,000 ms),
+  all of the same length. When the whole is under the shortest pulse (100 ms), the speed is lowered instead and the
+  pulse is 100 ms. `|cm|` is 1 to 20 (**D8**): 20 cm is about five pulses at a radius of 50 mm. A negative `cm` goes
+  backward.
+- **The pulses** are `wheels spin`'s, one after another, each with every check of 3.2 and the board's temperature
+  (docs/temperature.md): speeds 0 and torque off between two. A byte at the console, a wheel that does not answer, a
+  write not taken, or the board over its bound ends the pulse as it ends a `wheels spin`, and no further pulse is
+  started.
+- **What it prints**: each pulse's line, as `wheels spin` prints it, then `wheels go: N cm commanded, in P pulses of
+  M ms at S degrees a second (dead reckoning: not measured)`, or which pulse it stopped at and why.
+
 ## 4. The tower
 
 ### 4.1 The rule
@@ -201,7 +223,7 @@ The stop the owner always has is the robot's power switch. Nothing in the kernel
   backward on the floor**: it was not raised for this pulse, against W3's row (the owner said so after). One
   second at 45 degrees a second of the wheels: a few centimetres. So **forward is 9 negative, 10 positive**
   (`wheels spin -s s`). Not yet in `ROBOT.TXT`: its line for the signs is `wheels go`'s to define (3.4). `temp` right after: 61.3 °C, no under-voltage now or since boot.
-- Not yet: W4 (`wheels go`, on the floor), T4.
+- `wheels go <cm>` is built (3.5), not yet on the board. Not yet: W4 (`wheels go`, on the floor), T4.
 
 ## 8. What comes after
 
@@ -222,6 +244,7 @@ A model given the wheels or the tower (`agent --arm` has `arm_pose` and `arm_mov
 - **D6. Models.** Recommended: later, after W4 and T4, by its own page.
 - **D7. The floor.** Recommended: W4 only with a clear metre, the owner's hand on the power, and the pulse bound as
   in D2.
+- **D8. How far one `wheels go`.** Recommended: 1 to 20 cm, in pulses of D2's bounds (3.5).
 
 ## 10. What it will not show
 

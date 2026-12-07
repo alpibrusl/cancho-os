@@ -265,3 +265,127 @@ pub fn arc[&b, &h, &o](lo: &b [int], hi: &h [int], out: &!o [int]) -> [] int {
     }
     return 0;
 }
+
+// ---- wheels go (3.5) -----------------------------------------------------------------------------------------
+
+// How far one `wheels go` may ask, in whole centimetres either way (D8).
+pub fn go_most_cm() -> [] int {
+    return 20;
+}
+
+// The line `wheels <s9> <s10> <r> <t>` of ROBOT.TXT into `out`: each wheel's forward sign (1 or -1), the radius and
+// the track in millimetres. False if there is none, or the last one that says `wheels` is not exactly that, or a
+// number is out of its bounds.
+pub fn wheel_line[&t, &o](text: &t [byte], n: int, out: &!o [int]) -> [] bool {
+    var at = 0;
+    var found = false;
+    while at < n && at < len(text) {
+        var end = at;
+        while end < n && end < len(text) && int_of(text[end]) != 10 {
+            end = end + 1;
+        }
+        var line_end = end;
+        if line_end > at && int_of(text[line_end - 1]) == 13 {
+            line_end = line_end - 1;
+        }
+        if line_end - at >= 7 && same_word(text, at, "wheels ") {
+            region r {
+                let nums = alloc_slice[r](4, 0);
+                found = signed4(text, at + 7, line_end, nums) && (nums[0] == 1 || nums[0] == 0 - 1)
+                    && (nums[1] == 1 || nums[1] == 0 - 1) && nums[2] >= 10 && nums[2] <= 200 && nums[3] >= 50
+                    && nums[3] <= 1000 && len(out) >= 4;
+                if found {
+                    var i = 0;
+                    while i < 4 {
+                        out[i] = nums[i];
+                        i = i + 1;
+                    }
+                }
+            }
+        }
+        at = end + 1;
+    }
+    return found;
+}
+
+fn same_word[&t](text: &t [byte], at: int, w: &static [byte]) -> [] bool {
+    var i = 0;
+    while i < len(w) {
+        if at + i >= len(text) || text[at + i] != w[i] {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// Four whole numbers, each perhaps with a leading `-`, separated by spaces, and nothing else, from text[from..to].
+fn signed4[&t, &o](text: &t [byte], from: int, to: int, nums: &!o [int]) -> [] bool {
+    var at = from;
+    var i = 0;
+    while i < 4 {
+        while at < to && int_of(text[at]) == 32 {
+            at = at + 1;
+        }
+        var minus = false;
+        if at < to && int_of(text[at]) == 45 {
+            minus = true;
+            at = at + 1;
+        }
+        var digits = 0;
+        var v = 0;
+        while at < to && int_of(text[at]) >= 48 && int_of(text[at]) <= 57 && digits < 5 {
+            v = v * 10 + int_of(text[at]) - 48;
+            at = at + 1;
+            digits = digits + 1;
+        }
+        if digits == 0 || at < to && int_of(text[at]) != 32 {
+            return false;
+        }
+        if minus {
+            v = 0 - v;
+        }
+        nums[i] = v;
+        i = i + 1;
+    }
+    while at < to && int_of(text[at]) == 32 {
+        at = at + 1;
+    }
+    return at == to;
+}
+
+// The pulses for `cm` (signed) with a wheel of radius `r` mm, into `out`: the speed in degrees a second (positive:
+// the caller gives it each wheel's forward sign, and the sign of `cm`), how many pulses, and the milliseconds of each.
+// 0, or -1 when `cm` is 0 or past go_most_cm(), or -2 when the radius is not 10 to 200 mm.
+pub fn go_plan[&o](cm: int, r: int, out: &!o [int]) -> [] int {
+    var c = cm;
+    if c < 0 {
+        c = 0 - c;
+    }
+    if c < 1 || c > go_most_cm() {
+        return 0 - 1;
+    }
+    if r < 10 || r > 200 {
+        return 0 - 2;
+    }
+    // the wheel's angle in thousandths of a degree: cm * 10 / r radians, times 180 / pi
+    let mdeg = (c * 18000000000000 / (r * 3141593) + 5) / 10;
+    // the time at the speed bound, in ms
+    let total = (mdeg + speed_bound() / 2) / speed_bound();
+    if total < pulse_min() {
+        // too short for one pulse at the bound: a pulse of the shortest time, slower
+        var s = (mdeg * 1000 / pulse_min() + 500) / 1000;
+        if s < 1 {
+            s = 1;
+        }
+        out[0] = s;
+        out[1] = 1;
+        out[2] = pulse_min();
+        return 0;
+    }
+    let pulses = (total + pulse_max() - 1) / pulse_max();
+    out[0] = speed_bound();
+    out[1] = pulses;
+    out[2] = (total + pulses / 2) / pulses;
+    return 0;
+}

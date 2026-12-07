@@ -165,3 +165,45 @@ fn test_the_tower_travel_is_one_arc_even_across_0() -> [] int {
     }
     return 0;
 }
+
+fn test_wheels_go_reads_its_line_and_plans_its_pulses() -> [] int {
+    region a {
+        let w = alloc_slice[a](4, 0);
+        let text = "tower 7 1516 2832\nwheels -1 1 50 300\r\n";
+        test.assert(body_rules.wheel_line(text, len(text), w));
+        test.assert_eq(w[0], 0 - 1);
+        test.assert_eq(w[1], 1);
+        test.assert_eq(w[2], 50);
+        test.assert_eq(w[3], 300);
+        // what is not exactly that is no line: a sign of 2, a radius or track out of bounds, a word too many or too few
+        let bad = "wheels 2 1 50 300\nwheels -1 1 9 300\nwheels -1 1 50 49\nwheels -1 1 50 300 7\nwheels -1 1 50\nwheels - 1 50 300\n";
+        test.assert(!body_rules.wheel_line(bad, len(bad), w));
+        test.assert(!body_rules.wheel_line("", 0, w));
+        let out = alloc_slice[a](3, 0);
+        // 5 cm at 50 mm: one radian, 57.3 degrees, 1,273 ms at 45 a second, two pulses of 637
+        test.assert_eq(body_rules.go_plan(5, 50, out), 0);
+        test.assert_eq(out[0], 45);
+        test.assert_eq(out[1], 2);
+        test.assert_eq(out[2], 637);
+        test.assert_eq(body_rules.go_plan(0 - 5, 50, out), 0);
+        test.assert_eq(out[1], 2);
+        // 3 cm: 34.4 degrees, 764 ms, one pulse
+        test.assert_eq(body_rules.go_plan(3, 50, out), 0);
+        test.assert_eq(out[1], 1);
+        test.assert_eq(out[2], 764);
+        // 1 cm at 200 mm: 2.9 degrees, too short at the bound: 100 ms at 29 degrees a second
+        test.assert_eq(body_rules.go_plan(1, 200, out), 0);
+        test.assert_eq(out[0], 29);
+        test.assert_eq(out[1], 1);
+        test.assert_eq(out[2], 100);
+        // 20 cm at 50 mm: 229 degrees, 5,093 ms, six pulses of 849
+        test.assert_eq(body_rules.go_plan(20, 50, out), 0);
+        test.assert_eq(out[1], 6);
+        test.assert_eq(out[2], 849);
+        test.assert_eq(body_rules.go_plan(21, 50, out), 0 - 1);
+        test.assert_eq(body_rules.go_plan(0, 50, out), 0 - 1);
+        test.assert_eq(body_rules.go_plan(5, 9, out), 0 - 2);
+        test.assert_eq(body_rules.go_plan(5, 201, out), 0 - 2);
+    }
+    return 0;
+}
