@@ -199,8 +199,8 @@ The stop the owner always has is the robot's power switch. Nothing in the kernel
   opposite ways, the robot turning in place: **the two wheels are mounted mirror-wise**.
 - **W3**: `wheels spin 45 -45 1000`: 9 from 2069 to 2431, 10 from 1669 to 1297, and **the robot went
   backward on the floor**: it was not raised for this pulse, against W3's row (the owner said so after). One
-  second at 45 degrees a second of the wheels: a few centimetres. So **forward is 9 negative, 10 positive** (`wheels spin -s s`). Not yet in `ROBOT.TXT`: its line for
-  the signs is `wheels go`'s to define (3.4). `temp` right after: 61.3 °C, no under-voltage now or since boot.
+  second at 45 degrees a second of the wheels: a few centimetres. So **forward is 9 negative, 10 positive**
+  (`wheels spin -s s`). Not yet in `ROBOT.TXT`: its line for the signs is `wheels go`'s to define (3.4). `temp` right after: 61.3 °C, no under-voltage now or since boot.
 - Not yet: W4 (`wheels go`, on the floor), T4.
 
 ## 8. What comes after
