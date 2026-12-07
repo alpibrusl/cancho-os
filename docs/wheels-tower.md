@@ -223,7 +223,16 @@ The stop the owner always has is the robot's power switch. Nothing in the kernel
   backward on the floor**: it was not raised for this pulse, against W3's row (the owner said so after). One
   second at 45 degrees a second of the wheels: a few centimetres. So **forward is 9 negative, 10 positive**
   (`wheels spin -s s`). Not yet in `ROBOT.TXT`: its line for the signs is `wheels go`'s to define (3.4). `temp` right after: 61.3 °C, no under-voltage now or since boot.
-- `wheels go <cm>` is built (3.5), not yet on the board. Not yet: W4 (`wheels go`, on the floor), T4.
+- **`ROBOT.TXT`** now ends `wheels -1 1 56 500`: the signs of W3, a wheel 112 mm across and 500 mm between the
+  wheels, measured by the owner with a tape (written at the console at the owner's word).
+- **W4** (on the floor, a clear metre, the owner's hand on the power): `wheels go 5`, twice. Each time two pulses of
+  569 ms (run as 600: the 50 ms cycle), wheel 9 turning 448 and 472 steps and 10 456 and 470, the other way: about
+  40 degrees each, 3.9 to 4.1 cm at 56 mm. **The owner saw the robot go forward, straight, about 4 cm.** The wheels'
+  counts and the floor agree; the plan does not: it assumes a wheel at 45 degrees a second from the first instant,
+  and a servo speeds up and slows down (about 170 steps a pulse while driven, and it coasts on, torque off, between
+  two). So `wheels go` goes about 80 % of what it is asked. Not changed yet: a closed `wheels go`, stopping on the
+  wheels' own counts rather than on the clock, is the next change to this section.
+- Not yet: T4.
 
 ## 8. What comes after
 
