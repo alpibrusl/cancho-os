@@ -265,3 +265,26 @@ pub fn arc[&b, &h, &o](lo: &b [int], hi: &h [int], out: &!o [int]) -> [] int {
     }
     return 0;
 }
+
+// ---- the board's temperature (docs/temperature.md) -----------------------------------------------------------
+
+// Degrees Celsius: moves are refused at this or over, the firmware's own slowing starting at about 80 (D2).
+pub fn board_bound() -> [] int {
+    return 75;
+}
+
+// A bound `temp bound` may set: only lower, never over board_bound().
+pub fn bound_ok(c: int) -> [] bool {
+    return c >= 1 && c <= board_bound();
+}
+
+// `mdeg` thousandths of a degree (negative: not known) at or over `bound` degrees. Not known is not hot: a board whose
+// firmware does not say (QEMU's virt machine) is not stopped by it.
+pub fn board_hot(mdeg: int, bound: int) -> [] bool {
+    return mdeg >= 0 && mdeg >= bound * 1000;
+}
+
+// Back under the bound by 5 degrees, so that a temperature at the bound is not said again and again.
+pub fn board_cool(mdeg: int, bound: int) -> [] bool {
+    return mdeg >= 0 && mdeg < (bound - 5) * 1000;
+}

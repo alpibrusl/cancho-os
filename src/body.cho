@@ -7,6 +7,7 @@ import base;
 import body_rules;
 import feetech;
 import files;
+import temp;
 import usb_dev;
 
 // body.cho -- the robot's wheels (servos 9 and 10) and tower (7 and 8), as the console's commands move them
@@ -151,7 +152,7 @@ fn power_say[&mwl, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &nt, &n
 }
 
 // The commands. Each writes only through `write`, and only after `body_rules` said yes.
-pub fn command[&mwl, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &nt, &ng, &nh, &l](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), xh: &!mxh Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), k: &!s [int], vio: &!nv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!nd Mmio("0x810000..0x820000,0x40810000..0x40820000"), ns: &!nn [int], nframe: &!na [byte], nreply: &!nb [byte], nwire: &!nw [byte], ntcp: &!nt [int], nbufs: &!ng [byte], ninbox: &!nh [byte], line: &l [byte], n: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
+pub fn command[&mwl, &mw, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &nt, &ng, &nh, &l](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), fw: &!mw Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4"), bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), xh: &!mxh Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), k: &!s [int], vio: &!nv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!nd Mmio("0x810000..0x820000,0x40810000..0x40820000"), ns: &!nn [int], nframe: &!na [byte], nreply: &!nb [byte], nwire: &!nw [byte], ntcp: &!nt [int], nbufs: &!ng [byte], ninbox: &!nh [byte], line: &l [byte], n: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
     if k[4262] != 0 {
         return base.puts(con, k, "not through another machine: a servo is written to down the board's own adapter\r\n");
     }
@@ -165,13 +166,13 @@ pub fn command[&mwl, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &nt, 
         return wheels_stop(cpu, con, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, true);
     }
     if n > 12 && word(line, n, "wheels spin") {
-        return wheels_spin(cpu, con, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, line, 12, n);
+        return wheels_spin(cpu, con, fw, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, line, 12, n);
     }
     if is(line, n, "tower") {
         return tower_say(cpu, con, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox);
     }
     if is(line, n, "tower hold") {
-        return tower_hold(cpu, con, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox);
+        return tower_hold(cpu, con, fw, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox);
     }
     if is(line, n, "tower rest") {
         return tower_rest(cpu, con, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox);
@@ -180,7 +181,7 @@ pub fn command[&mwl, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &nt, 
         return tower_range(cpu, con, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox);
     }
     if n > 11 && word(line, n, "tower look") {
-        return tower_look(cpu, con, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, line, 11, n);
+        return tower_look(cpu, con, fw, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, line, 11, n);
     }
     return base.puts(con, k, "wheels | wheels spin <left> <right> <ms> | wheels stop | tower | tower hold | tower look <t7> <t8> | tower rest | tower range\r\n");
 }
@@ -251,7 +252,7 @@ fn wheels_stop[&mwl, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &nt, 
     return failed;
 }
 
-fn wheels_spin[&mwl, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &nt, &ng, &nh, &l](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), xh: &!mxh Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), k: &!s [int], vio: &!nv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!nd Mmio("0x810000..0x820000,0x40810000..0x40820000"), ns: &!nn [int], nframe: &!na [byte], nreply: &!nb [byte], nwire: &!nw [byte], ntcp: &!nt [int], nbufs: &!ng [byte], ninbox: &!nh [byte], line: &l [byte], from: int, n: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
+fn wheels_spin[&mwl, &mw, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &nt, &ng, &nh, &l](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), fw: &!mw Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4"), bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), xh: &!mxh Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), k: &!s [int], vio: &!nv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!nd Mmio("0x810000..0x820000,0x40810000..0x40820000"), ns: &!nn [int], nframe: &!na [byte], nreply: &!nb [byte], nwire: &!nw [byte], ntcp: &!nt [int], nbufs: &!ng [byte], ninbox: &!nh [byte], line: &l [byte], from: int, n: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
     var rule = 0;
     var left = 0;
     var right = 0;
@@ -275,6 +276,10 @@ fn wheels_spin[&mwl, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &nt, 
         base.puts(con, k, body_rules.rule_name(rule));
         return base.puts(con, k, "; nothing written\r\n");
     }
+    // the board, asked now (docs/temperature.md, 4): over its bound, nothing is written
+    if temp.refuse(con, fw, dma, k, base.uptime_ms(cpu)) {
+        return 0;
+    }
     // 3.3: acceleration, torque limit, speed 0, then torque on, so that turning it on is not a start
     var id = 9;
     var failed = 0;
@@ -288,6 +293,7 @@ fn wheels_spin[&mwl, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &nt, 
     }
     var why = 0;
     let start = base.uptime_ms(cpu);
+    var asked = start;
     var at9 = 0;
     var at10 = 0;
     var first9 = 0 - 1;
@@ -307,6 +313,12 @@ fn wheels_spin[&mwl, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &nt, 
                     why = 2;
                 } else {
                     if first9 < 0 { first9 = at9; first10 = at10; }
+                    if base.uptime_ms(cpu) - asked >= 1000 {
+                        // once a second, the board again: over its bound, the pulse ends as on a key
+                        asked = base.uptime_ms(cpu);
+                        temp.refresh(fw, dma, k, asked);
+                        if temp.hot(k) { why = 4; }
+                    }
                     next = next + body_rules.cycle_ms();
                     wait_until(cpu, next);
                 }
@@ -321,6 +333,7 @@ fn wheels_spin[&mwl, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &nt, 
     base.puts(con, k, "wheels spin: ");
     if why == 1 { base.puts(con, k, "stopped by a key after "); }
     if why == 2 { base.puts(con, k, "a wheel did not answer; stopped after "); }
+    if why == 4 { base.puts(con, k, "the board went over its bound; stopped after "); }
     if why == 0 { base.puts(con, k, "ran "); }
     base.put_dec(con, k, ran);
     if first9 < 0 {
@@ -372,7 +385,10 @@ fn tower_on[&mwl, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &nt, &ng
     return got;
 }
 
-fn tower_hold[&mwl, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &nt, &ng, &nh](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), xh: &!mxh Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), k: &!s [int], vio: &!nv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!nd Mmio("0x810000..0x820000,0x40810000..0x40820000"), ns: &!nn [int], nframe: &!na [byte], nreply: &!nb [byte], nwire: &!nw [byte], ntcp: &!nt [int], nbufs: &!ng [byte], ninbox: &!nh [byte]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
+fn tower_hold[&mwl, &mw, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &nt, &ng, &nh](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), fw: &!mw Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4"), bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), xh: &!mxh Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), k: &!s [int], vio: &!nv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!nd Mmio("0x810000..0x820000,0x40810000..0x40820000"), ns: &!nn [int], nframe: &!na [byte], nreply: &!nb [byte], nwire: &!nw [byte], ntcp: &!nt [int], nbufs: &!ng [byte], ninbox: &!nh [byte]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
+    if temp.refuse(con, fw, dma, k, base.uptime_ms(cpu)) {
+        return 0;
+    }
     let at7 = read(cpu, con, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, 7, 56, 2);
     let at8 = read(cpu, con, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, 8, 56, 2);
     if at7 < 0 || at8 < 0 {
@@ -492,7 +508,7 @@ fn range_say[&mc, &s, &l, &h](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0
 
 // 4.1: both goals checked against ROBOT.TXT's limits, then moved towards 15 ticks a cycle; a servo more than 40
 // behind its goal, a read that fails, or a key ends the move where it is (torque stays on: the tower holds).
-fn tower_look[&mwl, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &nt, &ng, &nh, &l](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), xh: &!mxh Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), k: &!s [int], vio: &!nv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!nd Mmio("0x810000..0x820000,0x40810000..0x40820000"), ns: &!nn [int], nframe: &!na [byte], nreply: &!nb [byte], nwire: &!nw [byte], ntcp: &!nt [int], nbufs: &!ng [byte], ninbox: &!nh [byte], line: &l [byte], from: int, n: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
+fn tower_look[&mwl, &mw, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &nt, &ng, &nh, &l](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), fw: &!mw Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4"), bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), xh: &!mxh Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), k: &!s [int], vio: &!nv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!nd Mmio("0x810000..0x820000,0x40810000..0x40820000"), ns: &!nn [int], nframe: &!na [byte], nreply: &!nb [byte], nwire: &!nw [byte], ntcp: &!nt [int], nbufs: &!ng [byte], ninbox: &!nh [byte], line: &l [byte], from: int, n: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
     var t7 = 0;
     var t8 = 0;
     var ok = false;
@@ -514,6 +530,9 @@ fn tower_look[&mwl, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &nt, &
     if !ok {
         return base.puts(con, k, "tower.limits: a goal is outside the limits ROBOT.TXT gives; nothing written\r\n");
     }
+    if temp.refuse(con, fw, dma, k, base.uptime_ms(cpu)) {
+        return 0;
+    }
     var g7 = read(cpu, con, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, 7, 56, 2);
     var g8 = read(cpu, con, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, 8, 56, 2);
     if g7 < 0 || g8 < 0 {
@@ -526,6 +545,7 @@ fn tower_look[&mwl, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &nt, &
     var at7 = g7;
     var at8 = g8;
     var next = base.uptime_ms(cpu);
+    var asked = next;
     while why == 0 && (g7 != t7 || g8 != t8) {
         g7 = body_rules.next_goal(g7, t7);
         g8 = body_rules.next_goal(g8, t8);
@@ -545,6 +565,12 @@ fn tower_look[&mwl, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &nt, &
         } else if why == 0 && key(con, k) {
             why = 1;
         }
+        if why == 0 && base.uptime_ms(cpu) - asked >= 1000 {
+            // once a second, the board again: over its bound, the tower holds where it is, as on a key
+            asked = base.uptime_ms(cpu);
+            temp.refresh(fw, dma, k, asked);
+            if temp.hot(k) { why = 4; }
+        }
     }
     // the last goal was written: the servos are given up to 10 cycles to get within 5 ticks of it before "there"
     var settle = 0;
@@ -562,6 +588,7 @@ fn tower_look[&mwl, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &nt, &
     if why == 1 { base.puts(con, k, "stopped by a key"); }
     if why == 2 { base.puts(con, k, "stalled: a servo is more than 40 ticks behind its goal"); }
     if why == 3 { base.puts(con, k, "a servo did not answer"); }
+    if why == 4 { base.puts(con, k, "the board went over its bound; held where it is"); }
     if why == 0 { base.puts(con, k, "there"); }
     base.puts(con, k, "; 7 at ");
     arm.put_int(con, k, at7);

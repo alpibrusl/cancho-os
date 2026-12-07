@@ -1,6 +1,6 @@
 # The board's temperature and supply: a design
 
-> **Status: design, for the owner's decisions (section 8). Nothing built.** Every fact below says where it came
+> **Status: D1-D5 accepted by the owner, 2026-12-07; built (section 9). Not yet on the board (section 7).** Every fact below says where it came
 > from: **board** (seen on the Pi 4), **read** (this repository, or a document named beside it), or **unverified**
 > (believed, not checked).
 
@@ -104,6 +104,9 @@ file; (b) after, if the 10 ms costs what the owner minds.
 
 ## 8. Decisions
 
+All five accepted by the owner, 2026-12-07 ("Accept all").
+
+
 - **D1. `temp` and the guard.** Recommended: both, as sections 3 and 4, `temp` saying the voltages and the supply's
   flags as well as the temperature.
 - **D2. The bound.** Recommended: 75 °C, lowered only by `temp bound` until the next boot.
@@ -112,3 +115,30 @@ file; (b) after, if the 10 ms costs what the owner minds.
 - **D4. Cooler.** Recommended: (a) now, (b) later if wanted.
 - **D5. Where.** Recommended: `fw_ask` moved from `network.cho` to its own `src/firmware.cho` (the mailbox is not
   the network's), the three reads in `src/temp.cho`, the rule in `src/body_rules.cho`.
+
+## 9. As built
+
+- **`src/firmware.cho`**: `fw_ask` and `fw_byte`, moved from `network.cho` (D5).
+- **`src/temp.cho`**: four words of `k` under the timer's (the bound, when last asked, the last reading, whether
+  the console was told). It holds `temp`, `temp bound <c>`, `refresh`, `hot` (from the last reading, no mailbox
+  call), `refuse` (asks now and refuses), and `watch` (every 5 s while the shell waits).
+- **`src/body_rules.cho`**: `board_bound` (75), `bound_ok` (1 to 75), `board_hot`, `board_cool` (5 under), with host
+  tests.
+- **Before a move.**
+  - `wheels spin`, `tower hold` and `tower look` ask the board first (`temp.refuse`).
+  - `arm step` and `arm hold` have it asked by the shell just before (console and SSH). The arm's step then refuses
+    with the rule `hot.board`, as the core's rules refuse, before anything is written.
+  - A model's arm move reads the last reading. `getc` hands the shell the 5 s check before a program's turn, so it
+    is at most 5 s old.
+- **During a move.**
+  - `wheels spin` and `tower look` ask once a second and end as on a key: the wheels stopped and torque off, the
+    tower holding where it is.
+  - The arm's step does not ask during its cycles: it runs where the mailbox is not lent (`run`). It is checked at
+    its start, and a step is at most a few seconds.
+- **Sleep (5a).** `getc` sleeps to the next tick also with the network up, when the pass took no frame (the
+  network's counts of frames answered and dropped did not change).
+- **QEMU.** raspi3b and raspi4b answer 25.0 C, a limit of 99.0 C, voltages of 0 and no flags: QEMU's numbers, not a
+  board's. virt has no firmware. CI checks raspi3b (`temp`, the bounds, `arm step` and `arm hold` refused, the two
+  lines from the shell) and virt over SSH.
+- **Not checked in QEMU.** The wheels' and the tower's refusals, because the simulated servos are on virt, which has
+  no firmware. They use the same `refuse` as the arm. Step 4 of section 7 checks them on the board.
