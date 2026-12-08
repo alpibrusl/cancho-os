@@ -56,6 +56,10 @@ The wheels and the gripper are not used until stage 3, and the wheels only raise
 - Light: the Pi 5's camera (0ac8:3450) has no light control in software, and the room's light is not the robot's.
   A lamp on a timer, or the camera's own light if it has a switch.
 
+**Placed (2026-12-08).** The Pi 5's camera is in front of the robot: both arms and the tower whole, about a quarter
+of the picture free above the grippers, the base on its tray; the wheels and the floor are not in view (a later move,
+for stage 3). With the room's light on; in the dark the robot does not show.
+
 ## 6. For the owner to decide
 
 1. The box of section 3.1, measured on the table.
