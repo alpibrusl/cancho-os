@@ -9,6 +9,7 @@ import approved;
 import issuer;
 import knownhost;
 import arm;
+import body;
 import armserve;
 import answers;
 import asks;
@@ -1380,6 +1381,9 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                     if k[31] > 7 && (same(cmd, 7, "remove ") || same(cmd, 5, "copy ")) {
                         load_keys(vio, dma, k, sx);
                     }
+                } else if body.mine(cmd, k[31]) {
+                    // the wheels and the tower are moved from the console only (docs/wheels-tower.md, D1)
+                    base.puts(con, k, "the wheels and the tower are moved at the console only\r\n");
                 } else if network.net_command(cpu, con, bus, wl, vio, dma, k, ns, frame, reply, wire, tcp, bufs, inbox, rng, fw, rline, cmd, k[31]) == 0 {
                     run(cpu, con, bus, wl, tab, code, probe, xh, k, cmd, k[31], vio, dma, ns, frame, reply, wire, tcp, bufs, inbox);
                 }
@@ -1485,6 +1489,8 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                     if n > 7 && (same(line, 7, "remove ") || same(line, 5, "copy ")) {
                         load_keys(vio, dma, k, sx);
                     }
+                } else if body.mine(line, n) {
+                    body.command(cpu, con, bus, wl, xh, k, vio, dma, ns, frame, reply, wire, tcp, bufs, inbox, line, n);
                 } else if network.net_command(cpu, con, bus, wl, vio, dma, k, ns, frame, reply, wire, tcp, bufs, inbox, rng, fw, rline, line, n) == 0 {
                     run(cpu, con, bus, wl, tab, code, probe, xh, k, line, n, vio, dma, ns, frame, reply, wire, tcp, bufs, inbox);
                 }

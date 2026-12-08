@@ -4,6 +4,7 @@ module arm;
 
 import armline;
 import base;
+import body_rules;
 import calibration;
 import feetech;
 import feetech_write;
@@ -29,12 +30,17 @@ fn bus_range() -> [] int {
     return -92;
 }
 
+// A write `body_rules.may_write` does not list: refused before a packet is built.
+fn bus_refused() -> [] int {
+    return -93;
+}
+
 // Send `pkt[0..n]` and collect the status packet of servo `id` into `reply`, for at most
 // `timeout_us`. Bytes already waiting are dropped first: a late answer to an earlier
 // request must not be read as this one's. Answers what `feetech.decode` answers (the end
 // of the packet, with `table` filled, or one of its errors), or `bus_timeout`/`bus_overflow`.
 // The same shape as cancho-robot's `serial.transact`, on our own driver.
-fn transact[&mwl, &mxh, &f, &mu, &s, &p, &r, &t, &mc, &nv, &nd, &nn, &na, &nb, &nw, &nt, &ng, &nh](cpu: &!f Cpu, bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), xh: &!mxh Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), k: &!s [int], pkt: &p [byte], n: int, reply: &!r [byte], id: int, table: &!t [int], timeout_us: int, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!nv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!nd Mmio("0x810000..0x820000,0x40810000..0x40820000"), ns: &!nn [int], nframe: &!na [byte], nreply: &!nb [byte], nwire: &!nw [byte], ntcp: &!nt [int], nbufs: &!ng [byte], ninbox: &!nh [byte]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
+pub fn transact[&mwl, &mxh, &f, &mu, &s, &p, &r, &t, &mc, &nv, &nd, &nn, &na, &nb, &nw, &nt, &ng, &nh](cpu: &!f Cpu, bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), xh: &!mxh Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), k: &!s [int], pkt: &p [byte], n: int, reply: &!r [byte], id: int, table: &!t [int], timeout_us: int, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!nv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!nd Mmio("0x810000..0x820000,0x40810000..0x40820000"), ns: &!nn [int], nframe: &!na [byte], nreply: &!nb [byte], nwire: &!nw [byte], ntcp: &!nt [int], nbufs: &!ng [byte], ninbox: &!nh [byte]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
     // the bus is a USB adapter a person chose (`usb bus <place>`, docs/usb.md)
     if k[4262] == 0 && usb_dev.bus(xh, k) != 0 { return usb_dev.exchange(cpu, xh, k, usb_dev.bus(xh, k), pkt, n, reply, id, table, timeout_us); }
     if k[4262] != 0 {
@@ -79,7 +85,7 @@ fn transact[&mwl, &mxh, &f, &mu, &s, &p, &r, &t, &mc, &nv, &nd, &nn, &na, &nb, &
     return result;
 }
 
-fn put_bus_error[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], code: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+pub fn put_bus_error[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], code: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
     if code == bus_timeout() {
         return base.puts(con, k, "no answer");
     }
@@ -88,6 +94,9 @@ fn put_bus_error[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f2
     }
     if code == bus_range() {
         return base.puts(con, k, "the range the servo holds is not usable");
+    }
+    if code == bus_refused() {
+        return base.puts(con, k, "not a register this kernel writes (docs/wheels-tower.md, 5); nothing sent");
     }
     return base.puts(con, k, feetech.error_tag(code));
 }
@@ -334,8 +343,13 @@ fn soft_torque() -> [] int {
 
 // One WRITE of `count` bytes (1 or 2, low byte first) of `value` at `address` of servo `id`, which must say it took
 // them. The ONLY place a packet that writes is built (docs/demo-arm.md, 3). Its callers are `arm_step`, which writes
-// what the safety core approved, and `arm_rest`, which turns torque off and writes no goal.
-fn write_one[&mwl, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &nt, &ng, &nh](cpu: &!f Cpu, bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), xh: &!mxh Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), k: &!s [int], id: int, address: int, value: int, count: int, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!nv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!nd Mmio("0x810000..0x820000,0x40810000..0x40820000"), ns: &!nn [int], nframe: &!na [byte], nreply: &!nb [byte], nwire: &!nw [byte], ntcp: &!nt [int], nbufs: &!ng [byte], ninbox: &!nh [byte]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
+// what the safety core approved, `arm_rest`, which turns torque off and writes no goal, and `body`'s commands for the
+// wheels and the tower (docs/wheels-tower.md). What it may write at all is `body_rules.may_write`'s list, checked
+// before a packet is built: anything else is refused and nothing goes on the bus.
+pub fn write_one[&mwl, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &nt, &ng, &nh](cpu: &!f Cpu, bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), xh: &!mxh Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), k: &!s [int], id: int, address: int, value: int, count: int, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!nv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!nd Mmio("0x810000..0x820000,0x40810000..0x40820000"), ns: &!nn [int], nframe: &!na [byte], nreply: &!nb [byte], nwire: &!nw [byte], ntcp: &!nt [int], nbufs: &!ng [byte], ninbox: &!nh [byte]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
+    if !body_rules.may_write(id, address) || count < 1 || count > 2 {
+        return bus_refused();
+    }
     var got = 0;
     region r {
         let pkt = alloc_slice[r](16, byte_of(0));

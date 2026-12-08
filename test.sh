@@ -29,6 +29,8 @@
 #   XHCI=1 USBSERVO=bad MACHINE=virt ... the same, and servo 3 holds a range that is backwards
 #   XHCI=1 USBSERVO=sim [BUSLOG=file] MACHINE=virt ...   the simulated servos SERVOS=1 has (build/servos), which take
 #                                        writes, behind the adapter: the virt machine keeps its network card for them
+#                                        (BODY=1 as well: the whole robot's bus, the tower at 7 and 8 and two
+#                                        wheels at 9 and 10, docs/wheels-tower.md)
 #   PCAP=file MACHINE=virt ... ./test.sh ...   every frame of the virt machine's card kept in `file` (QEMU's filter-dump)
 #   SERVOS=1 ./test.sh 'servo scan'      with six simulated servos on the board's second serial
 #                                        port (build/servos, from sim/servos.cho: see build.sh)
@@ -75,12 +77,21 @@ qemu-system-aarch64 -M $MACHINE -kernel $KERNEL -serial stdio $BUS ${SD:+-drive 
 QEMU=$!
 exec 3> build/uart.in
 PEER=
-if [ "${USBSERVO:-}" = sim ]; then python3 tests/usb/peer.py sim build/servo.sock ./build/servos ${BUSLOG:-} & PEER=$!
+if [ "${USBSERVO:-}" = sim ]; then python3 tests/usb/peer.py sim build/servo.sock "./build/servos${BODY:+ body}" ${BUSLOG:-} & PEER=$!
 elif [ -n "${USBSERVO:-}" ]; then python3 tests/usb/peer.py servo build/servo.sock $([ "$USBSERVO" = bad ] && echo bad) & PEER=$!; fi
 sleep 2
 first=1
 typed=0
 for line in "$@"; do
+    # (`#wait <s>` is typed to nothing: it waits for the prompt, at most <s> seconds, after a command that runs
+    # longer than the one second between lines)
+    case "$line" in "#wait "*)
+        w=0
+        while [ "$w" -lt "$(( ${line#\#wait } * 5 ))" ] && [ "$(tail -c 3 build/uart.out | od -An -c | tr -d ' ')" != '\n>' ]; do
+            sleep 0.2; w=$((w + 1))
+        done
+        continue ;;
+    esac
     # (`^D` is the key that ends what is typed to a program that reads its input)
     if [ "$line" = "^D" ]; then printf '\004' >&3; else printf '%s\r' "$line" >&3; fi
     case "$line" in "usb read"*) [ -n "${USBKEYS:-}" ] && { sleep 0.5; python3 tests/usb/peer.py keys build/qmp.sock $USBKEYS; } ;; esac
