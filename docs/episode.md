@@ -115,3 +115,10 @@ What that says and does not: at this acceleration and 30 % torque limit a joint 
 degree) short of a goal a few degrees away, and does not move at all for a goal under 10 ticks away. That is what
 stage 0 is to fit, and one episode of one joint is not a fit. Nothing judged this from outside: no camera, no tap; the
 positions are the servos' own. The stop's output drove no switch.
+
+A second episode the same day, to be seen: the wrist's roll 26 degrees out and back in two steps each way, 120
+cycles, `end plan-end cycles 120 written 120 refused 0`. One request of 30 degrees was refused by `ik.jump` in
+`arm check` (24 passed, 29 did not), so a plan steps. Read: 2155 to **2437 ticks, 24.8 degrees**, and back to 2155.
+After a new goal the reading did not change for about four cycles (200 ms), then moved some 20 ticks a cycle and
+stopped 9 to 10 ticks short each time. One gap of 160 ms after the first cycle, as before; the stop's output did not
+change. The other four joints did not move a tick.
