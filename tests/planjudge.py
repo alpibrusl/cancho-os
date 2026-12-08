@@ -58,20 +58,31 @@ def judge(prog, seed, cycles, start, box):
         before = list(start)
         for n, r in enumerate(reqs):
             for j in range(5):
-                if not box[2 * j] <= r[j] <= box[2 * j + 1]:
-                    why.append("request %d, joint %d: %d is outside the box" % (n + 1, j + 1, r[j]))
+                if not min(box[2 * j], start[j]) <= r[j] <= max(box[2 * j + 1], start[j]):
+                    why.append("request %d, joint %d: %d is outside the box and not on the walk to it" % (n + 1, j + 1, r[j]))
                 if abs(r[j] - before[j]) > MOST_STEP:
                     why.append("request %d, joint %d: %d from the one before" % (n + 1, j + 1, r[j] - before[j]))
             before = r[:5]
         if reqs[0][:5] != list(start) or reqs[-1][:5] != list(start):
             why.append("it does not begin and end where the arm is")
+        # the walk in and the walk out are each one run of requests outside the box, at the two ends, getting no further from it
+        away = [any(not box[2 * j] <= r[j] <= box[2 * j + 1] for j in range(5)) for r in reqs]
+        first_in = away.index(False) if False in away else len(away)
+        last_in = len(away) - 1 - away[::-1].index(False) if False in away else -1
+        if any(away[first_in:last_in + 1]):
+            why.append("a request leaves the box between the walk in and the walk out")
+        far = [sum(max(box[2 * j] - r[j], r[j] - box[2 * j + 1], 0) for j in range(5)) for r in reqs]
+        if any(far[i] > far[i - 1] for i in range(1, first_in)) or any(far[i] < far[i - 1] for i in range(last_in + 2, len(far))):
+            why.append("the walk does not go straight to the box, or straight back")
+        if cycles >= 2000 and sum(r[5] for r, o in zip(reqs, away) if not o) * 2 < cycles:
+            why.append("under half of a long plan is inside the box")
         long = sum(1 for r in reqs if r[5] >= 20)
         if long * 2 < len(reqs):
             why.append("%d of %d requests held a second: under half" % (long, len(reqs)))
         for j in range(5):
             if box[2 * j] < box[2 * j + 1] and cycles >= 2000 and len(set(r[j] for r in reqs)) < 3:
                 why.append("joint %d is asked fewer than three angles in a long plan" % (j + 1))
-    held(name + ": inside the box, in steps, from the start and back to it, within the cycles", not why, why[:4])
+    held(name + ": inside the box or on the walk to it, in steps, from the start and back to it, within the cycles", not why, why[:4])
     return out
 
 
@@ -87,12 +98,14 @@ def main():
     for seed in (3, 4):
         judge(prog, seed, 4000, (0, -80, 80, -70, 0), wide)
     judge(prog, 5, 4000, (40, -60, 100, -50, 60), wide)          # the arm at a corner of the box
+    for seed in (8, 9):
+        judge(prog, seed, 4000, rest, (-10, 18, -92, -80, 75, 87, -86, -74, -20, 40))  # the arm at rest, the box a working pose
+    judge(prog, 10, 600, rest, (-10, 18, -60, -40, 40, 60, -50, -30, -20, 40))        # and one far away
     judge(prog, 6, 2000, rest, (3, 3, -101, -101, 97, 97, -94, -94, 0, 40))  # a box one joint wide
     again = run(prog, 1, 4000, *rest, *small)[1]
     held("the same arguments give the same bytes", again == plans[(1, 4000)] and again)
     held("another seed gives another plan", len(set(plans[(s, 4000)] for s in (0, 1, 2, 7, 12345, 999999))) == 6)
     for what, words in (("too few words", (1, 600) + rest),
-                        ("the arm outside the box", (1, 600, 3, -101, 97, -94, 50) + small),
                         ("a joint's least over its most", (1, 600) + rest + (9, -3) + small[2:]),
                         ("more cycles than an episode takes", (1, 4001) + rest + small),
                         ("too few cycles to go anywhere and come back", (1, 299) + rest + small),

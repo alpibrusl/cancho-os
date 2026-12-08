@@ -9,12 +9,15 @@ edition 14;
 // the same bytes.
 //
 // What a plan is, so that the fit has something to fit:
-//   - it begins where the arm is and ends there, so the next episode can begin where this one ended;
+//   - it begins where the arm is and ends there, so the next episode can begin where this one ended. The arm may
+//     be outside the box (at rest, with the box a working pose away from the joints' limits): the plan then walks
+//     to the nearest point of the box first, every joint a step at a time, and walks back at its end;
 //   - a request differs from the one before by at most `most_step()` degrees in any joint, which is under the safety
 //     core's `ik.jump` (15 degrees): a plan that jumps is refused cycle after cycle and ends on three refusals;
 //   - most requests move one joint, some two, some none; the sizes are 1 to 12 degrees;
 //   - a request is held 4 to 40 cycles, and at least half of them 20 or more: the fit is judged 1 s after a request;
-//   - every request is inside the box, and the whole is at most the cycles asked for (EPISODE.ELF takes 4000).
+//   - every request is inside the box or on that walk, and the whole is at most the cycles asked for
+//     (EPISODE.ELF takes 4000).
 // tests/planjudge.py, which shares no code with this, is the judge of each of those.
 
 fn most_step() -> [] int {
@@ -169,7 +172,7 @@ fn plan[&i, &g](io: &!i Io, args: &g Args) -> [args, io_write] int {
         var inside = true;
         j = 0;
         while j < 5 {
-            if box[j * 2] > box[j * 2 + 1] || start[j] < box[j * 2] || start[j] > box[j * 2 + 1] {
+            if box[j * 2] > box[j * 2 + 1] {
                 inside = false;
             }
             j = j + 1;
@@ -178,16 +181,20 @@ fn plan[&i, &g](io: &!i Io, args: &g Args) -> [args, io_write] int {
             write_bytes(io, "plan: the seed is a whole number from 0, the cycles 300 to 4000, the rest whole degrees\n");
             status = 2;
         } else if !inside {
-            write_bytes(io, "plan: the arm is not inside the box, or a joint's least is over its most\n");
+            write_bytes(io, "plan: a joint's least is over its most\n");
             status = 2;
         } else {
             state[0] = (seed * 7919 + 104729) % 2147483648;
-            // the way back is kept for: from anywhere in the box, each joint at most its width away, in steps
+            // the way back is kept for: from anywhere in the box to where the arm began, each joint at most the
+            // further of the box's two sides away, in steps
             var widest = 0;
             j = 0;
             while j < 5 {
-                if box[j * 2 + 1] - box[j * 2] > widest {
-                    widest = box[j * 2 + 1] - box[j * 2];
+                if box[j * 2 + 1] - start[j] > widest {
+                    widest = box[j * 2 + 1] - start[j];
+                }
+                if start[j] - box[j * 2] > widest {
+                    widest = start[j] - box[j * 2];
                 }
                 j = j + 1;
             }
@@ -216,6 +223,29 @@ fn plan[&i, &g](io: &!i Io, args: &g Args) -> [args, io_write] int {
             line(io, pose, 20, text);
             var used = 20;
             var requests = 1;
+            // the walk to the nearest point of the box, if the arm is outside it
+            var outside = true;
+            while outside {
+                outside = false;
+                j = 0;
+                while j < 5 {
+                    var d = 0;
+                    if pose[j] < box[j * 2] { d = box[j * 2] - pose[j]; }
+                    if pose[j] > box[j * 2 + 1] { d = box[j * 2 + 1] - pose[j]; }
+                    if d > most_step() { d = most_step(); }
+                    if d < 0 - most_step() { d = 0 - most_step(); }
+                    if d != 0 {
+                        pose[j] = pose[j] + d;
+                        outside = true;
+                    }
+                    j = j + 1;
+                }
+                if outside {
+                    line(io, pose, 20, text);
+                    used = used + 20;
+                    requests = requests + 1;
+                }
+            }
             var going = true;
             while going {
                 let kind = below(state, 10);
@@ -227,7 +257,7 @@ fn plan[&i, &g](io: &!i Io, args: &g Args) -> [args, io_write] int {
                     second = below(state, 5);
                 }
                 let hold = hold_of(state);
-                if used + hold + back > budget || requests + 12 > most_requests() {
+                if used + hold + back > budget || requests + 40 > most_requests() {
                     going = false;
                 } else {
                     if first >= 0 {
