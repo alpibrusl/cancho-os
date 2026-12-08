@@ -1,6 +1,6 @@
 # The Pi 5's Ethernet, and SSH over it
 
-> **Status: decided 2026-12-08 as proposed (section "Decided"); being built.** Asked for by the owner after the Pi 5 reached the shell on the header
+> **Status: decided 2026-12-08 as proposed (section "Decided"); built, not yet tried on the board.** Asked for by the owner after the Pi 5 reached the shell on the header
 > console ([`pi5.md`](pi5.md)). The aim is the Pi 4's session on the Pi 5: `net eth`, `net dhcp`, `net ssh on`, and
 > `ssh` from another machine. Everything above the card (`inet`, DHCP, DNS, TCP, SSH) is the code the Pi 4 and QEMU
 > already run; this document is about the card and the path to it.
@@ -92,6 +92,24 @@ What the driver does differently from Linux: no checksum offload and no extended
   and the card writes the frame before the bit.
 - **SSH needs nothing new** past the card and the generator: `net ssh on` draws the host key from the pool, as on
   a Pi 4.
+
+## As built
+
+- **`src/rp1_gem.cho`** (286 lines): `prepare`, `start`, `link`, `send`, `recv`, `phy_read`. `network.cho` gains
+  `gem_eth` (what `net eth` does on a Pi 5) and the `k[1] == 5` branches in `card_send`/`card_recv`; `rng_on` takes
+  the Pi 5's RNG200 address.
+- **One change from the design: the window, the clocks and the transceiver's reset are done at boot**, right after the
+  header console, not by `net eth`. `net eth` is not given `pins`, and threading it through the shell's commands
+  for this would widen every one of them. `rp1_gem.prepare` runs only when the path to RP1 is open, and
+  `k[base.inbound_at()]` (k[4540]) says whether the window was shut: `net eth` prints so when it was.
+- **No other queues are set up**: this card has one (`DCFG6`'s queue bits read 0 under Linux), so the design's step 6
+  is not needed.
+- **A send descriptor is read back after it is written**, before the card is told to look: the kernel has no barrier
+  instruction, and a read of the same word cannot return before the write has reached RAM.
+- **The made-up address**, when neither the firmware nor the card has one, is `02:63:61:6e:63:05`, one past the Pi 4's,
+  so the two boards can share a cable.
+- `docs/authority.txt` changed by the four widened bounds (`vio`, `pins`, `rng`, `fw`) and nothing else.
+- QEMU on `raspi3b`, `raspi4b` and `virt` boots to the shell on both backends. The driver itself is untried.
 
 ## What it will not do
 
