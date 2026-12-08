@@ -6,6 +6,7 @@ import arm;
 import armline;
 import base;
 import disk;
+import kick;
 import ledger;
 import safety;
 import table;
@@ -29,6 +30,8 @@ pub fn serve[&mwl, &mkk, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &
                 let text = alloc_slice[r](160, byte_of(0));
                 var at = 0;
                 var j = 0;
+                var first_cycle = 0;
+                var quiet = false;
                 while j < 5 {
                     wanted[j] = armline.angle(k[p + 3], j);
                     j = j + 1;
@@ -58,6 +61,37 @@ pub fn serve[&mwl, &mkk, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &
                         k[p + 4] = 8;
                         k[p + 5] = packed;
                     }
+                } else if k[p + 2] & 255 == 3 {
+                    // one cycle (docs/episode.md): 50 ms after the last one this handle asked began, the loop kicking
+                    // meanwhile; no line for each on the console or in the record, one when they begin
+                    let last = armline.cycle_ms_of(k[p + 4]);
+                    while first_cycle == 0 && k[p + 2] & 256 != 0 && (base.uptime_ms(cpu) & 1073741823) - last >= 0 && (base.uptime_ms(cpu) & 1073741823) - last < arm.cycle_len_ms() {
+                        kick.beat(cpu, pulse, k);
+                    }
+                    let did = alloc_slice[r](15, 0);
+                    arm.cycle_core(cpu, con, bus, wl, pulse, xh, k, wanted, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, k[p + 2] & 256 == 0, did);
+                    if k[p + 2] & 256 == 0 {
+                        first_cycle = 1;
+                    }
+                    var read = 0;
+                    var goals = 0;
+                    j = 0;
+                    while j < 5 {
+                        read = read | (did[4 + j] & 4095) << j * 12;
+                        goals = goals | (did[9 + j] & 4095) << j * 12;
+                        j = j + 1;
+                    }
+                    k[p + 4] = armline.pack_what(did[0], did[1], did[2], did[3], did[14]);
+                    k[p + 5] = read;
+                    k[p + 3] = goals;
+                    if did[0] == 1 {
+                        // the torque is on: the cycles after this one write goals only
+                        k[p + 2] = 3 | 256;
+                    }
+                    k[p + 1] = 2;
+                    quiet = first_cycle == 0;
+                    at = armline.put(text, 0, "cycles, one at a time, with no line for each (docs/episode.md); the first: ");
+                    at = armline.said_cycle(k[p + 4], k[p + 5], k[p + 3], text[at..160]) + at;
                 } else {
                     let did = alloc_slice[r](5, 0);
                     arm.step_core(cpu, con, bus, wl, pulse, xh, k, wanted, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, false, did);
@@ -73,8 +107,12 @@ pub fn serve[&mwl, &mkk, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &
                     }
                     at = armline.put(text, at, ": ");
                 }
-                let end = armline.said(k[p + 4], k[p + 5], k[p + 3], text, at) - 1;
+                var end = at - 1;
+                if k[p + 2] & 255 != 3 {
+                    end = armline.said(k[p + 4], k[p + 5], k[p + 3], text, at) - 1;
+                }
                 k[p + 1] = 2;
+                if !quiet {
                 base.puts(con, k, "\r\narm, for a model: ");
                 if k[e + 4] == 1 {
                     // a run over SSH, lent the arm by its key's `use:arm` (docs/arm-key.md): which key, as the record has it
@@ -107,7 +145,7 @@ pub fn serve[&mwl, &mkk, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &
                         an = armline.put_num(asked, an, t / 10);
                         an = armline.put(asked, an, ".");
                         an = armline.put_num(asked, an, t % 10);
-                    } else if k[p + 2] == 2 {
+                    } else if k[p + 2] == 2 || k[p + 2] & 255 == 3 {
                         an = armline.put_num(asked, an, wanted[j]);
                     } else {
                         an = armline.put(asked, an, "-");
@@ -116,7 +154,9 @@ pub fn serve[&mwl, &mkk, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &
                 }
                 var cn = 0;
                 let joint = k[p + 5] / 256 % 256;
-                if k[p + 4] == 1 {
+                if k[p + 2] & 255 == 3 {
+                    cn = armline.put(came, 0, "one-line-for-all");
+                } else if k[p + 4] == 1 {
                     cn = armline.put(came, 0, "there");
                 } else if k[p + 4] == 2 {
                     cn = armline.put(came, 0, "stopped");
@@ -155,6 +195,8 @@ pub fn serve[&mwl, &mkk, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &
                 }
                 if k[p + 2] == 1 {
                     ledger.note_from(con, vio, dma, k, who, "arm-pose", asked[0..an], came[0..cn]);
+                } else if k[p + 2] & 255 == 3 {
+                    ledger.note_from(con, vio, dma, k, who, "arm-cycles", asked[0..an], came[0..cn]);
                 } else {
                     ledger.note_from(con, vio, dma, k, who, "arm-move", asked[0..an], came[0..cn]);
                 }
@@ -165,6 +207,7 @@ pub fn serve[&mwl, &mkk, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &
                     k[table.run_of(e)] = k[ra];
                 }
                 k[ra] = 0;
+                }
             }
         }
         slot = slot + 1;

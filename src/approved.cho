@@ -209,6 +209,9 @@ fn say[&mc, &s, &g](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,
         } else {
             base.puts(con, k, " under ");
         }
+    } else if kind == 3 && n > 4 && gr[b + 2] == 'a' && gr[b + 3] == 'r' && gr[b + 4] == 'm' && gr[b + 5] == ':' {
+        // the name the kernel answers itself (src/armline.cho): no machine, and what a person most needs told
+        base.puts(con, k, "to move the arm, by asking the safety core (docs/episode.md): ");
     } else if kind == 3 {
         base.puts(con, k, "a connection to ");
     } else if kind == 4 {

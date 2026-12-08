@@ -7,7 +7,7 @@ import safety;
 import table;
 
 // `arm`: a name the kernel answers itself (docs/demo-arm.md, section 11). A program lent the arm dials it, sends
-// `pose` or `move a1 a2 a3 a4 a5` (whole degrees), and receives one answer. A move is `arm step`: read the arm, ask
+// `pose`, `move a1 a2 a3 a4 a5` or `step a1 a2 a3 a4 a5` (whole degrees), and receives one answer. A move is `arm step`: read the arm, ask
 // the safety core, write what it approved, cycle after cycle (`arm.step_core`). Nothing here builds a packet.
 // This is the handle's side, which `ksys` reads; what moves the arm is `armserve`, so that a program's calls do not
 // bring the arm's driver with them.
@@ -33,8 +33,8 @@ pub fn named[&n](host: &n [byte]) -> [] bool {
     return len(host) == 3 && int_of(host[0]) == 'a' && int_of(host[1]) == 'r' && int_of(host[2]) == 'm';
 }
 
-// Is the program inside lent the arm? Only a model's loop (program 9), only when its line begins `agent --arm `, and
-// only on a line typed at the console (the arm is the console's: docs/principals.md, section 1) or on a line over SSH
+// Is the program inside lent the arm? A model's loop (program 9) when its line begins `agent --arm `, or a program file
+// whose approved row names the arm; and only on a line typed at the console (the arm is the console's: docs/principals.md, section 1) or on a line over SSH
 // whose key holds `use:arm` in KEYS.TXT as it is now (`keyed`, read by `ksys`: docs/arm-key.md).
 fn lent[&s](k: &!s [int], keyed: bool) -> [] bool {
     if k[table.running_at()] <= 0 {
@@ -42,7 +42,15 @@ fn lent[&s](k: &!s [int], keyed: bool) -> [] bool {
     }
     let e = table.entry_at(k[table.running_at()] - 1);
     let whose = k[table.line_of(e)];
-    if k[e + 2] != 9 || !(whose == 1 || whose == 2 && keyed) || k[e + 15] < 12 {
+    if !(whose == 1 || whose == 2 && keyed) {
+        return false;
+    }
+    // a program file of the card (`run.of_the_card`): `loaded.cho` has already held the dial to its row, which a person
+    // approved with `net_out "arm:1"` in it (docs/episode.md, 2)
+    if k[e + 2] == 100000 {
+        return true;
+    }
+    if k[e + 2] != 9 || k[e + 15] < 12 {
         return false;
     }
     let word = "agent --arm ";
@@ -138,7 +146,10 @@ pub fn send[&hd, &b](h: &!hd [int], p: int, data: &b [byte]) -> [] int {
         h[p + 1] = 1;
         return len(data);
     }
-    if n < 6 || !is(data[0..5], "move ") {
+    // `step`: one cycle, for a program that asks at every cycle (docs/episode.md). Bit 8 of the request's kind is whether
+    // this handle's cycles have turned the torque on, kept from one `step` to the next and lost at a `pose` or a `move`.
+    let stepping = n >= 6 && is(data[0..5], "step ");
+    if n < 6 || !(stepping || is(data[0..5], "move ")) {
         return 0 - 22;
     }
     var packed = 0;
@@ -157,7 +168,11 @@ pub fn send[&hd, &b](h: &!hd [int], p: int, data: &b [byte]) -> [] int {
         }
     }
     h[p + 3] = packed;
-    h[p + 2] = 2;
+    if stepping {
+        h[p + 2] = 3 | h[p + 2] & 256;
+    } else {
+        h[p + 2] = 2;
+    }
     h[p + 1] = 1;
     return len(data);
 }
@@ -175,6 +190,9 @@ pub fn receive[&hd, &b](h: &!hd [int], p: int, into: &!b [byte]) -> [] int {
         return 0;
     }
     h[p + 1] = 0;
+    if h[p + 2] & 255 == 3 {
+        return said_cycle(h[p + 4], h[p + 5], h[p + 3], into);
+    }
     return said(h[p + 4], h[p + 5], h[p + 3], into, 0);
 }
 
@@ -258,6 +276,63 @@ pub fn said[&o](outcome: int, detail: int, failed: int, out: &!o [byte], from: i
     if outcome != 5 {
         at = put(out, at, "; cycles in which goals were written: ");
         at = put_num(out, at, detail / 65536);
+    }
+    return put(out, at, "\n");
+}
+
+// A cycle's answer packed for the handle (`armserve` packs, `said_cycle` reads): `what` is the outcome (4 bits), the
+// core's rule (8), the joint plus one (4), the bus's error without its sign (16) and the time in ms (30 bits from bit
+// 32); `read` and `goals` are five servo ticks each, 12 bits a joint.
+pub fn pack_what(outcome: int, rule: int, joint: int, failed: int, ms: int) -> [] int {
+    var f = failed;
+    if f < 0 {
+        f = 0 - f;
+    }
+    return outcome & 15 | (rule & 255) << 4 | (joint + 1 & 15) << 12 | (f & 65535) << 16 | (ms & 1073741823) << 32;
+}
+
+pub fn cycle_ms_of(what: int) -> [] int {
+    return what >> 32 & 1073741823;
+}
+
+// One cycle, as the program reads it, a line:
+//   cycle <ms> <five ticks read> ok <five ticks written>
+//   cycle <ms> <five ticks read> refused <rule> <joint, or 0>
+//   cycle <ms> no-answer <joint> <bus error>
+//   cycle <ms> not-here
+pub fn said_cycle[&o](what: int, read: int, goals: int, out: &!o [byte]) -> [] int {
+    let outcome = what & 15;
+    var at = put(out, 0, "cycle ");
+    at = put_num(out, at, cycle_ms_of(what));
+    if outcome == 4 {
+        at = put(out, at, " no-answer ");
+        at = put_num(out, at, what >> 12 & 15);
+        at = put(out, at, " ");
+        at = put_num(out, at, what >> 16 & 65535);
+        return put(out, at, "\n");
+    }
+    if outcome != 1 && outcome != 3 {
+        return put(out, at, " not-here\n");
+    }
+    var j = 0;
+    while j < 5 {
+        at = put(out, at, " ");
+        at = put_num(out, at, read >> j * 12 & 4095);
+        j = j + 1;
+    }
+    if outcome == 3 {
+        at = put(out, at, " refused ");
+        at = put(out, at, safety.rule_name(what >> 4 & 255));
+        at = put(out, at, " ");
+        at = put_num(out, at, what >> 12 & 15);
+        return put(out, at, "\n");
+    }
+    at = put(out, at, " ok");
+    j = 0;
+    while j < 5 {
+        at = put(out, at, " ");
+        at = put_num(out, at, goals >> j * 12 & 4095);
+        j = j + 1;
     }
     return put(out, at, "\n");
 }
