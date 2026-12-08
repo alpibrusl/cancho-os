@@ -28,7 +28,7 @@ import cyw43_link;
 // waited for. Then (step 18) the firmware is asked two things in frames (`cyw43_frame`), its version and its address,
 // and its answers said. Then (step 19) the radio is turned on, in Spain, and a scan's results are said. `wifi join <name>` (step 21) does not scan: it asks for the passphrase at the console and joins that network.
 
-fn hex8[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], v: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+fn hex8[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), k: &!s [int], v: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048")] int {
     var i = 7;
     while i >= 0 {
         base.put_digit(con, k, v >> i * 4 & 15);
@@ -290,7 +290,7 @@ fn tried[&f, &mw, &b](cpu: &!f Cpu, wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe20
 // Step 16: data lines, the table of cores, the processor stopped, its memory sized and tried. 0, with the processor's
 // registers in c[0], its wrapper in c[1], the SDIO core's registers in c[2] and the memory's bytes in c[3]; or what
 // stopped it, which is said.
-fn inside[&f, &mc, &mw, &s, &c](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), k: &!s [int], c: &!c [int], from: int, us: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
+fn inside[&f, &mc, &mw, &s, &c](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), k: &!s [int], c: &!c [int], from: int, us: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
     var said = 0;
     var step = 0;
     var size = 0;
@@ -587,7 +587,7 @@ fn told[&f, &mw, &n, &v, &b, &m](cpu: &!f Cpu, wl: &!mw Mmio("0xfe20000c..0xfe20
 
 // Step 18: the firmware asked what it is and what its address on the air is, and both said. 0, or 30 plus what
 // `asked` answered for the first, 40 plus for the second.
-fn spoken[&f, &mc, &mw, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), k: &!s [int]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
+fn spoken[&f, &mc, &mw, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), k: &!s [int]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
     var out = 0;
     region r {
         let buf = alloc_slice[r](1280, byte_of(0));
@@ -639,7 +639,7 @@ fn spoken[&f, &mc, &mw, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0
 // and asked for a scan. Its events are then read, fifteen seconds at most, and each network in them is said: name,
 // channel, signal. 0, or 50 plus the step that stopped it; `why` (6 numbers) then holds what `said` answered and,
 // for an error of the firmware's, which.
-fn radio[&f, &mc, &mw, &mv, &md, &s, &y](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], why: &!y [int], look: bool) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0x810000..0x820000,0x40810000..0x40820000")] int {
+fn radio[&f, &mc, &mw, &mv, &md, &s, &y](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], why: &!y [int], look: bool) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0x810000..0x820000,0x40810000..0x40820000")] int {
     var out = 0;
     region r {
         let buf = alloc_slice[r](4096, byte_of(0));
@@ -820,12 +820,13 @@ fn radio[&f, &mc, &mw, &mv, &md, &s, &y](cpu: &!f Cpu, con: &!mc Mmio("0x9000000
 // shown, not recorded, and read by nothing else. What was waiting before the question is thrown away first. A
 // backspace takes the last one back. How many bytes, or -1 when Enter does not come in two minutes, or -2 when
 // there are more than `pass` holds (it is then written over).
-fn typed[&f, &mc, &s, &p](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], pass: &!p [byte]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
-    let uart = k[0];
+fn typed[&f, &mc, &s, &p](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), k: &!s [int], pass: &!p [byte]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048")] int {
     var turns = 0;
-    while mmio_read32(con, uart + 0x18) & 16 == 0 && turns < 4096 {
-        mmio_read32(con, uart);
+    var stale = base.rx_at(con, k);
+    while stale != 0 && turns < 4096 {
+        mmio_read32(con, stale);
         turns = turns + 1;
+        stale = base.rx_at(con, k);
     }
     base.puts(con, k, "wifi: the passphrase (it is not shown), then Enter: ");
     let t = base.now_us(cpu);
@@ -834,8 +835,9 @@ fn typed[&f, &mc, &s, &p](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3
     turns = 0;
     while over == 0 && turns < 2000000000 {
         turns = turns + 1;
-        if mmio_read32(con, uart + 0x18) & 16 == 0 {
-            let c = mmio_read32(con, uart) & 255;
+        let at = base.rx_at(con, k);
+        if at != 0 {
+            let c = mmio_read32(con, at) & 255;
             if c == 13 || c == 10 {
                 if n > 0 {
                     over = 1;
@@ -878,7 +880,7 @@ fn typed[&f, &mc, &s, &p](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3
 // passphrase; 63 a passphrase of a length WPA2 does not have; 64 a command (why[0] what `said` answered, why[1]
 // the firmware's error, why[2] which of the ten); 65 a frame; 66 the passphrase was refused; 67 no such network;
 // 68 nothing was decided in time.
-fn joined[&f, &mc, &mw, &s, &ln, &y](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), k: &!s [int], line: &ln [byte], at: int, ns: int, id0: int, why: &!y [int]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
+fn joined[&f, &mc, &mw, &s, &ln, &y](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), k: &!s [int], line: &ln [byte], at: int, ns: int, id0: int, why: &!y [int]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
     var out = 0;
     region r {
         let buf = alloc_slice[r](4096, byte_of(0));
@@ -1037,7 +1039,7 @@ fn joined[&f, &mc, &mw, &s, &ln, &y](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x
 }
 
 // Steps 16 and 17 with the memory the firmware needs: `fw` is 700,000 bytes of the heap.
-fn bring[&f, &mc, &mw, &mv, &md, &s, &d, &ln](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], fw: &!d [byte], from: int, us: int, line: &ln [byte], at: int, ns: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0x810000..0x820000,0x40810000..0x40820000")] int {
+fn bring[&f, &mc, &mw, &mv, &md, &s, &d, &ln](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], fw: &!d [byte], from: int, us: int, line: &ln [byte], at: int, ns: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0x810000..0x820000,0x40810000..0x40820000")] int {
     var out = 0;
     region r {
         let c = alloc_slice[r](4, 0);
@@ -1124,7 +1126,7 @@ fn bring[&f, &mc, &mw, &mv, &md, &s, &d, &ln](cpu: &!f Cpu, con: &!mc Mmio("0x90
     return out;
 }
 
-fn why[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], r: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+fn why[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), k: &!s [int], r: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048")] int {
     if r == 1 {
         return base.puts(con, k, "nobody answered");
     }
@@ -1144,7 +1146,7 @@ pub fn linked[&s](k: &s [int], n: int) -> [] bool {
 }
 
 // `wifi` and `wifi fast` (the line's `n` bytes). 0 when the chip said what it is; else what stopped it, which is said.
-pub fn report[&f, &mc, &mw, &mf, &md, &s, &r, &mv, &hp, &mr](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), fw: &!mf Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), heap: &!hp Heap, rng: &!mr Mmio("0x3f104000..0x3f10400c,0xfe104000..0xfe104028"), k: &!s [int], line: &r [byte], n: int) -> [mmio("0x3f104000..0x3f10400c,0xfe104000..0xfe104028"), cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), heap] int {
+pub fn report[&f, &mc, &mw, &mf, &md, &s, &r, &mv, &hp, &mr](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), fw: &!mf Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), heap: &!hp Heap, rng: &!mr Mmio("0x3f104000..0x3f10400c,0xfe104000..0xfe104028"), k: &!s [int], line: &r [byte], n: int) -> [mmio("0x3f104000..0x3f10400c,0xfe104000..0xfe104028"), cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), heap] int {
     var us = 20;
     var at = 0;
     var ns = 0;

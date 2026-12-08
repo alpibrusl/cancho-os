@@ -2,7 +2,8 @@
 
 > **Status: written, never run.** QEMU has no Pi 5, so unlike everything else in this repository this
 > was not booted anywhere. Every address below was read from a running Pi 5; that the kernel works at
-> them is a claim nobody has tested. What a first boot needs is at the end.
+> them is a claim nobody has tested. What a first boot needs is at the end. **A second console, on the
+> 40-pin header behind RP1, is built and never booted either** (section "A second console").
 
 ## Where the facts are from
 
@@ -59,10 +60,98 @@ to leave it zero, and a real processor need not. This matters as much on a Pi 4.
 
 If nothing at all is printed, the first three are where to look, in that order; garbage means the clock.
 
+## A second console: UART2 on the header, behind RP1
+
+> **Built, never booted** (`src/rp1_uart.cho`). The owner took the three decisions at the end of this
+> section on 2026-12-08, all three as proposed; "As built" says where the code differs from the design.
+
+### Why
+
+The bench's Pi 5 cannot be a console on its debug connector. Measured on 2026-12-08 with a Debug Probe:
+what the probe sends reaches Linux's login on that port, and the port sends at its speed (57,600 bytes
+in 4.2 s at 115,200 baud), but its transmit contact carries nothing: 0 V at rest and while sending, with
+two cables, each shown good by a loop on the probe. So on this board the kernel above prints to a wire
+that goes nowhere. Other Pi 5s will not have this fault; this one has it.
+
+The 40-pin header has serial ports too, all inside RP1. Under Linux, with `dtoverlay=uart2-pi5`, UART2 on
+GPIO 4 and 5 (pins 7 and 29, ground on 9) talked to the same probe both ways on the same day. Those pins
+are otherwise unused on the bench; GPIO 14 and 15 are UART0's, and there they are the Pi 4's console.
+
+### The facts, from the same board's device tree and Linux's RP1 drivers
+
+| what | value | from |
+|---|---|---|
+| RP1's registers, as the processor sees them | RP1's own `0x4000_0000 + x` is `0x1f_0000_0000 + x` (4 MB) | `rp1` `ranges`: BAR 1 of the PCIe device; the PCIe node's `ranges`: PCI address 0 is `0x1f_0000_0000` |
+| UART2 | a PL011 (`arm,pl011-axi`) at RP1 `0x40038000`, so `0x1f00038000` | `serial@38000` |
+| its clock | `clk_uart`, RP1 clock 15: registers `CTRL` +0x54, `DIV_INT` +0x58, `SEL` +0x60 of the clock block at `0x1f00018000`; source 2 is the crystal, 50 MHz | `clocks@18000`; `clk-rp1.c`; `clk_xosc`, `clock-frequency = 50,000,000` |
+| the pins' function | GPIO *n*'s `CTRL` at `0x1f000d0004 + 8n`: `FUNCSEL` bits 0-4, and for a peripheral `OUTOVER` (12-13) and `OEOVER` (14-15) zero. UART2 is function 2 on GPIO 4 and 5 | `gpio@d0000`; `pinctrl-rp1.c`, `rp1_set_fsel` and its pin table |
+| the pins' pads | GPIO *n*'s pad at `0x1f000f0004 + 4n`: input enable bit 6 set, output disable bit 7 clear | the same, `rp1_input_enable`, `rp1_output_enable` |
+| whether RP1 can be reached | the PCIe controller's `MISC_PCIE_STATUS` at `0x1000124068`: link up (bit 4) and data link active (bit 5) | `pcie@1000120000`; `pcie-brcmstb.c`, `brcm_pcie_link_up` |
+
+At 50 MHz, 115,200 baud is a divisor of 27 and 8/64 (`IBRD` 27, `FBRD` 8): 115,207 baud, 0.006 % fast.
+
+### The design
+
+1. **The firmware leaves PCIe up.** `board/config.txt` gains `pciex4_reset=0` under `[pi5]`, as
+   [`drivers.md`](drivers.md) already plans for the Ethernet. Without it the firmware resets the link it
+   used, and RP1 is not there.
+2. **The kernel looks before it touches.** Reading RP1 with the link down is not safe: at best an external abort. So on a
+   Pi 5, after the debug console is set up and before RP1 is read, the kernel reads `MISC_PCIE_STATUS`.
+   Bits 4 and 5 both set: it goes on. Otherwise it says on the debug console that the header's console
+   is not there, and why, and goes on with one console.
+3. **It sets up UART2 itself,** and relies on nothing Linux or the firmware did: the UART clock from the
+   crystal (`CTRL`: enable off, source 2, then `DIV_INT` 1, then enable on; `SEL` becomes non-zero when
+   it runs), the two pins' function and pads, then the PL011 as for the other boards with the divisor
+   above. The pads' pulls are left as they are: Linux runs with GPIO 5's pull-up on.
+4. **Two consoles, the same words on both.** `putc` writes to the debug port and, when the second is
+   there, to UART2. A key typed on either is read. A board whose debug connector works loses nothing;
+   this board gains a console. Nothing is chosen in a file.
+5. **The memory map** gains RP1's 4 MB window as device memory, on a Pi 5 only.
+6. **The capabilities.** The console's `Mmio` gains UART2's registers (`0x1f00038000..0x1f00038048`).
+   That range is spelled out in every function that prints: 263 places in 37 files today, changed
+   together. The set-up gets its own `Mmio`, used once at boot: the PCIe status word, the three clock
+   words, the two pins' control words and their two pads. `authority.sh` will show both.
+
+### As built
+
+- **The set-up's words are in `pins`,** not a new capability. `pins` already held the Pi 3's and Pi 4's
+  pin-function word for the console and was lent only to `uart_init`; it now also holds the PCIe status
+  word, the three clock words and the two pins' control and pad words. So no new capability crosses the
+  kernel's signatures, and `docs/authority.txt` changed in two lines: `pins` and the console.
+- **Where the second console's registers are kept:** `k[4537]` (`base.second_at()`), the first of eight
+  numbered words added after the grants. The table of programs starts eight words later
+  (`table.table_at()`); the kernel refuses to start if the two disagree.
+- **What reads the console:** `base.rx_at` gives the console a byte waits at, first or second. The shell,
+  a program's input, a move's stop key, BOOT.TXT's stop key, the screen's quiet and the Wi-Fi passphrase
+  read through it. `load` does not: a kernel sent over the serial line comes on the first console only.
+- **Messages.** With the link down the first console says `no console on the header: RP1 cannot be
+  reached (PCIe status 0x…; config.txt needs pciex4_reset=0)`; when the clock does not start, `no console
+  on the header: RP1's UART clock did not start`. On this bench neither line can be seen, since the
+  first console does not transmit: no output on the header means one of them.
+- **Checked:** both backends build, `authority.sh` passes, and the QEMU boards boot and run the CI's tests
+  as before. None of them is a Pi 5, so the new code itself has not run.
+
+### What it will not show
+
+- RP1's other devices: Ethernet, USB, the other serial ports. This reaches one PL011 and two pins.
+- Whether the bench's debug connector can be mended: that is a soldering iron's question.
+- Anything in QEMU or CI beyond the build and `authority.sh`: no QEMU model has RP1. As for the rest of
+  this file, the first boot is the test.
+
+### Decided (2026-12-08, as proposed)
+
+1. **Two consoles, or only UART2 on a Pi 5.** Proposed: two, so no Pi 5 needs a setting.
+2. **The pins: GPIO 4 and 5.** UART0 on GPIO 14 and 15 is the usual header console, and the one a
+   Pi 5 user would expect; on the bench it is taken by the Pi 4. Proposed: 4 and 5.
+3. **The clock: set from the crystal every boot,** rather than read and kept. Proposed: set, so the
+   divisor never depends on what ran before.
+
 ## What a first boot needs
 
 - **A cable for the debug connector**: three pins (JST-SH, 1 mm), 3.3 V, 115,200 baud. Raspberry Pi's
-  Debug Probe has one. SSH is no use: it is Linux's, and Linux is not running.
+  Debug Probe has one. SSH is no use: it is Linux's, and Linux is not running. On the bench's Pi 5 the
+  debug connector does not transmit; once the second console is built, the probe's three-wire cable on
+  pins 7 (yellow, the probe's input), 9 (black) and 29 (orange, the probe's output) is the console.
 - **A microSD card.** This board's boot order is `0xf461`: the SD card first, then NVMe. So with a card
   in, the Pi boots the card, and with it out, the Linux on the NVMe drive, untouched.
 

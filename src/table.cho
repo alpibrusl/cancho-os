@@ -58,7 +58,8 @@ pub fn log_at() -> [] int {
 // in (ms), the top of the programs' high range (`top_at`), the size the line being run asked for (`asked_at`), and from 8
 // what the shell's own were while a program that stays is entered (16 words, then its grants).
 pub fn table_at() -> [] int {
-    return 40 + 4096 + 16 + 128 + keys.grant_room();
+    // after the grants, eight numbered words (k[4537..4544]: base.second_at() is the first), then the table
+    return 40 + 4096 + 16 + 128 + keys.grant_room() + 8;
 }
 
 pub fn entries() -> [] int {

@@ -191,7 +191,7 @@ pub fn judge[&mv, &md, &s, &n, &g, &f](vio: &!mv Mmio("0xa000000..0xa004000,0x3f
 }
 
 // A grant, said: what a person reads before the yes.
-fn say[&mc, &s, &g](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], gr: &g [int], e: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+fn say[&mc, &s, &g](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), k: &!s [int], gr: &g [int], e: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048")] int {
     let b = 1 + e * 64;
     if b + 2 > len(gr) {
         return 0;
@@ -245,7 +245,7 @@ fn among[&a, &b](a: &a [int], e: int, b: &b [int]) -> [] bool {
 }
 
 // The grants of `mine` that `theirs` has not, each said after `word` (the first) or under it: how many.
-fn differ[&mc, &s, &a, &b](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], word: &static [byte], mine: &a [int], theirs: &b [int]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+fn differ[&mc, &s, &a, &b](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), k: &!s [int], word: &static [byte], mine: &a [int], theirs: &b [int]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048")] int {
     var said = 0;
     var e = 0;
     while e < mine[0] && 1 + (e + 1) * 64 <= len(mine) {
@@ -296,7 +296,7 @@ fn digit(c: int) -> [] bool {
 
 // The digits a person is shown and types back: sixteen of the sixty-four. Enough that nobody makes a second file
 // with the same ones between the showing and the yes (two to the sixty-fourth tries); all sixty-four may be typed.
-fn shown[&mc, &s, &x](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], hex: &x [byte]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+fn shown[&mc, &s, &x](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), k: &!s [int], hex: &x [byte]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048")] int {
     return base.puts(con, k, hex[0..16]);
 }
 
@@ -304,7 +304,7 @@ fn shown[&mc, &s, &x](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f20104
 // where it is; it may not write the file or its row, so that it never approves what it brought or could bring; and
 // it must hold every grant the row asks for, so that a yes never lends more than the one who said it holds. What is
 // refused is said, and then the first grant it does not hold.
-fn lent_yes[&mc, &mv, &md, &s, &m, &g](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], name: &m [byte], gr: &g [int]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0x810000..0x820000,0x40810000..0x40820000")] bool {
+fn lent_yes[&mc, &mv, &md, &s, &m, &g](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], name: &m [byte], gr: &g [int]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), mmio("0x810000..0x820000,0x40810000..0x40820000")] bool {
     let mine = k[4280..4280 + keys.grant_room()];
     var yes = false;
     region r {
@@ -357,7 +357,7 @@ fn lent_yes[&mc, &mv, &md, &s, &m, &g](con: &!mc Mmio("0x9000000..0x9000048,0x3f
 // `approve`, `approve NAME.ELF`, `approve NAME.ELF <digits>`, `approve --no NAME.ELF` (docs/manifest.md, section 5).
 // An owner's key or the console: the shell gives a reader's key and an agent's no command that is not a program's,
 // and it is asked again here.
-pub fn command[&mc, &mv, &md, &mg, &s, &r](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), stage: &!mg Mmio("0x820000..0x1020000,0x40820000..0x41020000"), k: &!s [int], line: &r [byte], n: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+pub fn command[&mc, &mv, &md, &mg, &s, &r](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), stage: &!mg Mmio("0x820000..0x1020000,0x40820000..0x41020000"), k: &!s [int], line: &r [byte], n: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
     // an agent's key lent `answer:approve:` says yes too, held to two rules (docs/lending.md, section 5)
     let lent = k[26] != 0 && k[4153] == 1 && k[4179] == 3 && len(k) >= 4280 + keys.grant_room() && keys.may_approve(k[4280..4280 + keys.grant_room()], line, n);
     if k[26] != 0 && k[4153] == 1 && k[4179] != keys.owner() && !lent {

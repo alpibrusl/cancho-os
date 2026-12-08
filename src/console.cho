@@ -2,6 +2,7 @@ edition 14;
 
 module console;
 
+import base;
 import typed;
 import usb_kbd;
 
@@ -11,20 +12,21 @@ import usb_kbd;
 
 // Is nothing typed? The keyboard is polled first (usb_kbd.poll touches no register unless one is being read and a
 // millisecond has passed), so it is polled on every pass of the wait, also while a program has the console.
-pub fn none[&f, &mc, &mx, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), k: &!s [int]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] bool {
+pub fn none[&f, &mc, &mx, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), k: &!s [int]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] bool {
     usb_kbd.poll(cpu, xh, k);
-    return mmio_read32(con, k[0] + 0x18) & 16 != 0 && typed.waiting(k, usb_kbd.block(k) + 12) <= 0;
+    return base.rx_at(con, k) == 0 && typed.waiting(k, usb_kbd.block(k) + 12) <= 0;
 }
 
 // Is nothing waiting to be taken, on the serial line or from a keyboard? As `none`, without polling the keyboard.
-pub fn quiet[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] bool {
-    return mmio_read32(con, k[0] + 0x18) & 16 != 0 && typed.waiting(k, usb_kbd.block(k) + 12) <= 0;
+pub fn quiet[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), k: &!s [int]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048")] bool {
+    return base.rx_at(con, k) == 0 && typed.waiting(k, usb_kbd.block(k) + 12) <= 0;
 }
 
 // The byte that waits: the serial line's if it has one, else the keyboard's; 0 if neither (the shell drops 0).
-pub fn take[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
-    if mmio_read32(con, k[0] + 0x18) & 16 == 0 {
-        return mmio_read32(con, k[0]) & 255;
+pub fn take[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), k: &!s [int]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048")] int {
+    let at = base.rx_at(con, k);
+    if at != 0 {
+        return mmio_read32(con, at) & 255;
     }
     let c = typed.take(k, usb_kbd.block(k) + 12);
     if c < 0 {
