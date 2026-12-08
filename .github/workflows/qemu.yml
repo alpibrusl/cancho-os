@@ -1500,7 +1500,7 @@ jobs:
           rm -f body.img; mkfs.fat -F 16 -C body.img 16384 > /dev/null
           printf '# this robot (docs/wheels-tower.md, D5)\ntower 7 1400 1700\ntower 8 3000 3300\n' > robot.txt
           mcopy -i body.img robot.txt ::ROBOT.TXT
-          XHCI=1 USBSERVO=sim BODY=1 MACHINE=virt BUSLOG=body-none.log SETTLE=45 ./test.sh pci usb 'usb bus 5' wheels tower 'wheels spin 60 0 500' 'wheels spin 20 -20 50' 'tower look 1500 3100' "tower range" 'wheels go 3' | tr -d '\r' > body-none.txt; grep -v "key:\|card " body-none.txt | sed -n '/usb bus 5/,$p'
+          XHCI=1 USBSERVO=sim BODY=1 MACHINE=virt BUSLOG=body-none.log SETTLE=45 ./test.sh pci usb 'usb bus 5' wheels tower 'wheels spin 60 0 500' 'wheels spin 20 -20 50' 'tower look 1500 3100' 'wheels go 3' "tower range" | tr -d '\r' > body-none.txt; grep -v "key:\|card " body-none.txt | sed -n '/usb bus 5/,$p'
           grep -q "^wheel 9: mode 1, position 2948, speed 0, 31 C, 12.0 V, load 0.0 %, current 0 (about 0 mA)$" body-none.txt
           grep -q "^wheel 10: mode 1, position 3048, speed 0, 31 C, 12.0 V, load 0.0 %, current 0 (about 0 mA)$" body-none.txt
           grep -q "^tower 7: position 1464, mode 0, torque 0, 12.0 V, load 0.0 %, current 0 (about 0 mA)$" body-none.txt
