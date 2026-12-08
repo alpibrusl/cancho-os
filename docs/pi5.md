@@ -406,6 +406,9 @@ BAR2) and RP1's command as Linux writes it.
 - **The report** after count 7 is now the design's: A, RP1 answered; B, the path was open already; C, GPIO 4 reads
   function 2 (only looked at when RP1 answered).
 - **Checked:** both backends build, `authority.sh` passes, QEMU's Pi 3, Pi 4 and virt boot as before.
+- **The fifth boot (2026-12-08) reported 2, 2, 2:** RP1 did not answer. The first build asked RP1 for its identity
+  before the root port was told that bus 1 is behind it, so the request was never forwarded. Now the window and the
+  root port come first, then the identity, then RP1's BARs and command.
 
 ### What it will not show
 
