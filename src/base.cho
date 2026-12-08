@@ -51,7 +51,14 @@ pub fn putc[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048
     let two = second(k);
     if two != 0 {
         mmio_write32(con, uart, c);
-        while mmio_read32(con, two + 0x18) & 32 != 0 {
+        // a second console whose FIFO stays full is dropped, not waited for (docs/pi5.md, "The second boot")
+        var spins = 0;
+        while mmio_read32(con, two + 0x18) & 32 != 0 && spins < 1000000 {
+            spins = spins + 1;
+        }
+        if mmio_read32(con, two + 0x18) & 32 != 0 {
+            k[second_at()] = 0;
+            return 0;
         }
         return mmio_write32(con, two, c);
     }

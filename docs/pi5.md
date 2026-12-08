@@ -278,6 +278,14 @@ never clears and `putc` waits for ever. Either one is a stop between counts 4 an
    full, the second console is dropped (its word set to 0) and the board goes on with the first.
 4. **The capability:** `pins` gains the five PLL words, `0x1f00020000..0x1f00020014`.
 
+### As built
+
+- **`bus_clock` in `rp1_uart.cho`,** between counts 4 and 5, as designed; the PLL's five words are in `pins`.
+- **`putc` waits at most a million reads** of the second console's flags, then drops it.
+- **The count is 1 to 7** now: the table above (section "The first boot") is one short; 5 is the bus clock, 6 the
+  second console, 7 the shell. About seventeen seconds in all.
+- **Checked:** both backends build, `authority.sh` passes, QEMU's Pi 3, Pi 4 and virt boot as before.
+
 ### What it will not show
 
 - What the firmware left, unless the next boot gets to count 7: a dropped second console and a stall look alike from
