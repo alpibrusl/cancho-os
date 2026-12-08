@@ -3,7 +3,8 @@
 > **Status: written, never run.** QEMU has no Pi 5, so unlike everything else in this repository this
 > was not booted anywhere. Every address below was read from a running Pi 5; that the kernel works at
 > them is a claim nobody has tested. What a first boot needs is at the end. **A second console, on the
-> 40-pin header behind RP1, is built and never booted either** (section "A second console").
+> 40-pin header behind RP1, is built;** the first boot with it, on 2026-12-08, printed nothing on it (section "The
+> first boot, and what it did not say").
 
 ## Where the facts are from
 
@@ -62,7 +63,8 @@ If nothing at all is printed, the first three are where to look, in that order; 
 
 ## A second console: UART2 on the header, behind RP1
 
-> **Built, never booted** (`src/rp1_uart.cho`). The owner took the three decisions at the end of this
+> **Built** (`src/rp1_uart.cho`); **its first boot was silent,** and its set-up was then shown right under Linux (see the
+> next section). The owner took the three decisions at the end of this
 > section on 2026-12-08, all three as proposed; "As built" says where the code differs from the design.
 
 ### Why
@@ -145,6 +147,81 @@ At 50 MHz, 115,200 baud is a divisor of 27 and 8/64 (`IBRD` 27, `FBRD` 8): 115,2
    Pi 5 user would expect; on the bench it is taken by the Pi 4. Proposed: 4 and 5.
 3. **The clock: set from the crystal every boot,** rather than read and kept. Proposed: set, so the
    divisor never depends on what ran before.
+
+## The first boot, and what it did not say
+
+> **Design, not built.** Proposed 2026-12-08; the decisions at the end are the owner's.
+
+### What happened (2026-12-08)
+
+The card held the image of PR 241, `board/config.txt` and the board's own `bcm2712-rpi-5-b.dtb`. With it in, the
+Pi 5 did not start its Linux (no network), so the firmware took the card. Then nothing: no byte on the header's
+console in several minutes, nor after `about` was typed there; the HDMI screen showed no signal; the green LED stayed
+on, which is not one of the firmware's error codes.
+
+The same afternoon, under Linux, the second console's set-up was done by hand through `/dev/mem`, word for word as
+`rp1_uart.start` does it: the probe received the text at 115,200 baud. So the clock, the divisor, the pins and the
+PL011 are right, and two explanations are left:
+
+1. **RP1 cannot be reached at boot,** despite `pciex4_reset=0`. The kernel says so on the debug connector, which on
+   this board does not transmit, and goes on with one console.
+2. **The kernel stops before the console:** where the image is put, the exception level, the caches. No Pi 5 has run
+   this kernel before.
+
+From outside the board the two look the same. Two smaller facts from the same test: under Linux the UART clock is off
+until a UART is opened (`CTRL` `0x40`), and `SEL` reads 1 whether it runs or not, so it says which source is chosen,
+not that the clock started; with the clock running `CTRL` read `0x10000840`, bit 28 set.
+
+### The idea: the green LED counts how far the kernel got
+
+The green LED ("ACT") is not behind RP1. It is pin 9 of the chip's own always-on GPIO block, so the kernel can move it
+from its first instructions, with the MMU off, before any console.
+
+| what | value | from |
+|---|---|---|
+| the GPIO block | `gpio@7d517c00`, `brcm,brcmstb-gpio`, so `0x107d517c00`; banks of 15 and 6 pins | the device tree (`gio_aon`) |
+| the LED | pin 9 of bank 0, `2712_STAT_LED`; lit when the pin is **low** | `led-act`: `gpios = <&gio_aon 9 GPIO_ACTIVE_LOW>` |
+| bank 0's registers | `DATA` at +0x04 (bit *n*: pin *n*'s level), `IODIR` at +0x08 (bit *n* set: pin *n* is an input) | Linux's `gpio-brcmstb.c`: `GIO_DATA`, `GIO_IODIR`, given to `bgpio_init` as the data and "direction in" words |
+
+### The design
+
+1. **A count, blinked once per step.** At each step below the kernel turns the LED off for a second, blinks it *n*
+   times (a fifth of a second on, a fifth off), and leaves it off. The last count seen is the last step reached; a
+   board that stops between steps shows the count before and then nothing. Counting needs only the timer, which
+   works from the first instruction.
+
+   | count | reached |
+   |---|---|
+   | 1 | the kernel is running and knows it is on a Pi 5 (after `detect`) |
+   | 2 | the debug console is set up |
+   | 3 | the PCIe link to RP1 is up (if it is down: three **long** blinks, a second each, and the kernel goes on with one console) |
+   | 4 | RP1's UART clock is running |
+   | 5 | the second console is set up and has been written to |
+   | 6 | the shell is waiting for a command |
+
+2. **The LED is put back** after count 6: lit, as the firmware left it, so a running board looks as it does now.
+3. **Only on a Pi 5.** On the other boards the calls do nothing: their LEDs are elsewhere, and QEMU has none.
+4. **The capability.** The two words (`0x107d517c04..0x107d517c0c`) join `pins`, which already holds the second
+   console's set-up words and is where the boot code is; `authority.sh` will show it.
+5. **The clock check uses bit 28 of `CTRL`,** as observed running, instead of `SEL`: wait for it as now, and if it
+   never comes, say so and go on with one console. Linux's driver has no name for that bit and does not wait for it,
+   so this rests on one observation; if it is wrong, count 4 never shows, which is itself an answer.
+
+### What it will not show
+
+- The firmware's own steps: it shows those with its own codes on the same LED, before the kernel.
+- Anything after the shell. This is for a board whose console cannot be seen, not a status light.
+- A test in QEMU or CI beyond building: no QEMU board has this LED. A small check under Linux can first confirm the
+  address and the polarity, by writing the word through `/dev/mem` and watching the LED.
+
+### To decide
+
+1. **Every boot, or only when asked** (a line in BOOT.TXT, say). Proposed: every boot on a Pi 5 for now. It costs about
+   six seconds, and the board this is for has no other way to say anything.
+2. **The steps:** the six above, or fewer. Proposed: the six, so a stop at any step that touches new hardware has a
+   count of its own.
+3. **Leave it in once the console works,** or take it out. Proposed: keep it, off by default from then on (decision 1
+   becomes "only when asked"), since the next Pi 5 change can stop early too.
 
 ## What a first boot needs
 
