@@ -1550,6 +1550,39 @@ jobs:
             grep -q "^effects: ok$" effects-$img.txt
             fsck.fat -n e-$img.img
           done
+      - name: "the kick: the pin that says the loop is alive changes only while the arm's supply is asked for"
+        # docs/kick.md. The emulator's own trace of every write to the pins' registers is the judge (tests/kickwrites.py,
+        # which shares no code with the kernel): nothing before `arm power on`; set and clear by turns while it is on,
+        # through a step of the arm too; nothing after `arm power off`; and `arm rest` gives the supply up.
+        run: |
+          PINLOG=kick.log SERVOS=1 SETTLE=60 ./test.sh 'arm step 5 14 33 -41 44' 'arm power on' 'arm step -5 14 33 -41 44' 'servo pos' 'arm power off' 'uptime' 'arm power on' 'arm rest' 'echo and the kernel went on' | tr -d '\r' > kick.txt; cat kick.txt
+          test "$(grep -c '^there$' kick.txt)" = 2
+          test "$(grep -c "^the arm's supply is asked for: pin 16 changes every 250 ms while this loop is alive$" kick.txt)" = 2
+          grep -q "^the arm's supply is not asked for: pin 16 is still$" kick.txt
+          grep -q "^and the kernel went on$" kick.txt
+          python3 tests/kickwrites.py kick.log > kick.judged; tail -1 kick.judged
+          # the first thing written is the pin low, then an output; it ends an input; every edge between is the other level
+          test "$(sed -n '1,2p' kick.judged | tr '\n' ' ')" = "low out "
+          test "$(grep -c '^out$' kick.judged)" = 2
+          test "$(grep -c '^in$' kick.judged)" = 2
+          tail -1 kick.judged | grep -q ' 2 writes of a level while not, by turns yes, 0 writes to other pins$'
+          # the supply is asked for through a step, a `servo pos` and an `uptime`: a second or more at 250 ms an edge; the emulator's clock decides how many
+          test "$(tail -1 kick.judged | sed 's/.* in, \([0-9]*\) edges.*/\1/')" -ge 4
+          # and a kernel that was never asked writes the pin's function once, an input, when the arm rests
+          PINLOG=nokick.log SERVOS=1 SETTLE=60 ./test.sh 'arm step 5 14 33 -41 44' 'arm rest' > /dev/null
+          test "$(python3 tests/kickwrites.py nokick.log | tr '\n' ' ' | cut -d' ' -f1-2)" = "in 1"
+      - name: "an episode: a plan run on the arm a cycle at a time by a program file, and kept as one file"
+        if: matrix.shard == 5
+        # docs/episode.md (docs/training.md, T4). programs/episode.cho built as EPISODE.ELF with the row the compiler gives
+        # it and approved at the console; a plan of 100 requests run twice. The goals in the two files are the writes
+        # tests/buswrites.py reads off the bus, in order, value for value; the tower is refused by its rule; a name that
+        # is taken, a plan outside the box and a row that does not name the arm are each refused with no file.
+        # Twenty-six checks.
+        run: |
+          rm -f episode.img; mkfs.fat -F 16 -C episode.img 16384 > /dev/null
+          CANCHO=/tmp/cancho-out/cancho ./episode.sh episode.img > episode.txt 2>&1 || { cat episode.txt; grep -v "key\|card " build/episode/console.txt | tail -40 | cut -c1-300; exit 1; }
+          cat episode.txt
+          test "$(grep -c '^ok' episode.txt)" = 26
       - name: "arm step: a servo is written to only what the safety core approved"
         if: matrix.shard == 5
         # docs/demo-arm.md, step 1, against the simulated servos, which take writes since 0.0.107. Every byte the board
