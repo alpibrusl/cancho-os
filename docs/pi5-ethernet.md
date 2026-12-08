@@ -1,6 +1,6 @@
 # The Pi 5's Ethernet, and SSH over it
 
-> **Status: decided 2026-12-08 as proposed (section "Decided"); built, not yet tried on the board.** Asked for by the owner after the Pi 5 reached the shell on the header
+> **Status: decided 2026-12-08 as proposed (section "Decided"); built, and it works on the bench's Pi 5 (2026-12-08).** Asked for by the owner after the Pi 5 reached the shell on the header
 > console ([`pi5.md`](pi5.md)). The aim is the Pi 4's session on the Pi 5: `net eth`, `net dhcp`, `net ssh on`, and
 > `ssh` from another machine. Everything above the card (`inet`, DHCP, DNS, TCP, SSH) is the code the Pi 4 and QEMU
 > already run; this document is about the card and the path to it.
@@ -109,7 +109,23 @@ What the driver does differently from Linux: no checksum offload and no extended
 - **The made-up address**, when neither the firmware nor the card has one, is `02:63:61:6e:63:05`, one past the Pi 4's,
   so the two boards can share a cable.
 - `docs/authority.txt` changed by the four widened bounds (`vio`, `pins`, `rng`, `fw`) and nothing else.
-- QEMU on `raspi3b`, `raspi4b` and `virt` boots to the shell on both backends. The driver itself is untried.
+- QEMU on `raspi3b`, `raspi4b` and `virt` boots to the shell on both backends.
+
+## Tried on the bench's Pi 5 (2026-12-08)
+
+The Pi 5's cable straight to the Mac's Ethernet port (the Mac given `10.42.0.2` by hand; nobody on that cable hands
+out addresses), the header console on the probe as before.
+
+- `net eth` printed "the window into RAM was shut; opened at boot", then `GEM, transceiver 600d84a2` and
+  `cable in, 1000 Mb/s`: the firmware leaves the inbound window shut, as it leaves the outbound one, so opening it
+  was needed. The transceiver's ID is Broadcom's BCM54213PE, the Pi 4's.
+- `net address 10.42.0.1`, then from the Mac: `ping` 14 of 14 answered, 2 to 17 ms (polled: the shell looks at the
+  card between keys, as on the Pi 4).
+- `net ssh on`, then from the Mac `ssh` with the key built into the image ran `about` ("cancho-os 0.0.118 ...
+  (Raspberry Pi 5)") and `echo hola`, 0.22 s for the whole connection.
+- The first `net eth` said connections begin at the counter's value; after `net address` the line said the RNG200.
+  The generator was started in `net eth` and its pool was still empty when the line was printed (the line asks for
+  words in the pool, not a generator); by the next line it had them.
 
 ## What it will not do
 
