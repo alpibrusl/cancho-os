@@ -1467,6 +1467,17 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                     pci.list(cpu, con, pc, stage, fw, dma, k);
                 } else if same(line, n, "restart") {
                     restart_soon(con, vio, dma, k, 0);
+                } else if same(line, n, "tryboot") {
+                    // the firmware's reboot flags and command line (docs/successor.md, 5.2 step 1): console only
+                    pi_screen.tryboot_report(con, fw, dma, k);
+                } else if same(line, n, "tryboot now") {
+                    // the next start a try (the firmware's [tryboot] section), then `restart`: console only
+                    if pi_screen.tryboot_set(fw, dma, k) != 0 {
+                        base.puts(con, k, "tryboot: the firmware did not take the flag; nothing restarts\r\n");
+                    } else {
+                        base.puts(con, k, "tryboot: the firmware took the flag\r\n");
+                        restart_soon(con, vio, dma, k, 0);
+                    }
                 } else if n > 5 && same(line, 5, "load ") {
                     load(cpu, con, stage, probe, k, line, n);
                 } else if asks.console(cpu, con, vio, dma, stage, k, line, n) != 0 {
