@@ -1536,7 +1536,7 @@ jobs:
           assert b9 != a9 and b10 != a10, ran.group(0)
           assert t.count("wheels: speed 0, torque off") == 2, "a pulse that did not stop"
           assert re.search(r"^wheel 9: mode 1, position \d+, speed 0, 31 C, ", t, re.M), "still turning"
-          key = re.search(r"^wheels spin: stopped by a key after (\d+) ms;", t, re.M)
+          key = re.search(r"^wheels spin: stopped by a key after (\d+) ms[;,]", t, re.M)
           assert key and int(key.group(1)) < 100, "a key did not end the pulse in its first cycle"
           assert "tower.limits: a goal is outside the limits ROBOT.TXT gives; nothing written" in t
           assert "tower look: there; 7 at 1600, 8 at 3100" in t
