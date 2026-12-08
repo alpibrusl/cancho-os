@@ -28,17 +28,22 @@ lent one directory to read and one to write ([`docs/demo-injection.md`](docs/dem
   and the tower turned ([`wheels-tower.md`](docs/wheels-tower.md)); a picture from its USB camera
   ([`uvc.md`](docs/uvc.md));
 - its own temperature and supply; above a bound no servo is written ([`temperature.md`](docs/temperature.md));
+- an approved program file that asks the arm a 50 ms cycle at a time and keeps each cycle in one file, for training
+  ([`episode.md`](docs/episode.md)); a pin that says the kernel's loop is alive, which a board outside reads, with no
+  switch on the arm's supply yet ([`kick.md`](docs/kick.md));
 - the console on a monitor ([`screen.md`](docs/screen.md)).
 
 **On a real Raspberry Pi 5:** the shell, on a console on the 40-pin header behind RP1, which the kernel reaches by
-opening the PCIe path itself; a boot count on the green LED. Nothing else yet ([`pi5.md`](docs/pi5.md)).
+opening the PCIe path itself; its own Ethernet port at 1 Gb/s, and SSH over it from another machine; the console on its
+HDMI monitor; its card, read and written, with the SSH host key kept on it across boots ([`pi5.md`](docs/pi5.md),
+[`pi5-ethernet.md`](docs/pi5-ethernet.md), [`screen.md`](docs/screen.md), [`pi5-card.md`](docs/pi5-card.md)).
 
 **In QEMU only**, on every change: keys for agents by directory and until a day; `runs` and `undo run`; answers lent
 to a key or an approved program ([`answers.md`](docs/answers.md)); programs that stay and serve; a USB keyboard that
 types at the console ([`keyboard.md`](docs/keyboard.md)); cancho-tools and the compiler running on the kernel.
 
 **Not yet:** budgets, one key lending to another, more than one core, a fallback from a kernel that does not boot,
-and on the Pi 5 anything past the shell: network, card, USB. The models in the tests are scripts.
+and on the Pi 5 USB and Wi-Fi. The models in the tests are scripts.
 cancho-ssh has been read by nobody but its author: for a network you trust. What an agentic OS is, as seven
 properties that can be failed: [`agentic-os.md`](docs/agentic-os.md).
 

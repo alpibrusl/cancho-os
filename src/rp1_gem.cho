@@ -1,0 +1,286 @@
+edition 14;
+
+module rp1_gem;
+
+import base;
+import bcm2712_pcie;
+import firmware;
+
+// rp1_gem.cho -- the Pi 5's Ethernet: the Cadence GEM inside RP1, and the Broadcom transceiver beside it at MDIO
+// address 1 (docs/pi5-ethernet.md). Written from OpenBSD's if_cad.c (ISC), with the addresses and values of Raspberry
+// Pi's Linux tree; nothing copied. Polled, like the Pi 4's GENET (network.cho), and the same shape: `start`, `link`,
+// `send`, `recv`, with the same state words (k[15] the card, k[17] and k[18] where the rings are, k[19] its address).
+//
+// The card writes into RAM through PCIe: RP1 sees the Pi's RAM at PCI 0x10_0000_0000 plus the RAM address, so every
+// address it is given is above 4 GB and its descriptors are the 64-bit kind (four words: address low, status, address
+// high, unused). They and the buffers are in `dma`, where GENET's are on a Pi 4: sixteen 2 KB receive buffers at
+// 0x810000, eight send at 0x818000, the receive descriptors at 0x81e000 and the send ones at 0x81e100.
+//
+// Registers, from 0x1f00100000: +0x00 control (bit 2 receive, 3 send, 4 MDIO, 5 counters cleared, 9 start sending)
+//   +0x04 configuration   +0x08 status (bit 2 MDIO idle)   +0x10 DMA   +0x14 send status   +0x18 receive ring
+//   +0x1c send ring   +0x20 receive status   +0x24 interrupt status   +0x2c interrupts off   +0x34 MDIO
+//   +0x88 +0x8c its address   +0xfc its ID   +0x4c8 +0x4d4 the rings' high words
+
+fn card() -> [] int {
+    return 0x1f00100000;
+}
+
+// how the card sees RAM address `a`: low and high words
+fn lo(a: int) -> [] int {
+    return a & 0xffffffff;
+}
+
+fn hi(a: int) -> [] int {
+    return (a >> 32) + 0x10;
+}
+
+fn wait[&f](cpu: &!f Cpu, us: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0")] int {
+    let from = base.now_us(cpu);
+    while base.now_us(cpu) - from < us {
+    }
+    return 0;
+}
+
+// The MDIO word: clause 22, `op` 2 to read and 1 to write, the transceiver at address 1. -1 if the card gives up.
+fn mdio[&mv](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), op: int, reg: int, value: int) -> [mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
+    let g = card();
+    mmio_write32(vio, g + 0x34, 1 << 30 | op << 28 | 1 << 23 | (reg & 31) << 18 | 2 << 16 | value & 0xffff);
+    var spins = 0;
+    while mmio_read32(vio, g + 0x08) & 4 == 0 && spins < 1000000 {
+        spins = spins + 1;
+    }
+    if mmio_read32(vio, g + 0x08) & 4 == 0 {
+        return -1;
+    }
+    return mmio_read32(vio, g + 0x34) & 0xffff;
+}
+
+pub fn phy_read[&mv](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), reg: int) -> [mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
+    return mdio(vio, 2, reg, 0);
+}
+
+fn phy_write[&mv](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), reg: int, value: int) -> [mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
+    return mdio(vio, 1, reg, value);
+}
+
+// What RP1 needs before the card is touched, done at boot once the path to RP1 is open (the boot has `pins`, `net eth`
+// does not): the window the card writes RAM through; `pll_sys_sec` and the card's two clocks, each only if it is not
+// running; and the transceiver's reset, GPIO 32 low 5 ms. k[base.inbound_at()]: 1 the window was open, 2 opened here.
+pub fn prepare[&f, &mp, &s](cpu: &!f Cpu, pins: &!mp Mmio("0x3f200004..0x3f200008,0xfe200004..0xfe200008,0x1000120004..0x1000120008,0x1000120018..0x1000120024,0x100012400c..0x1000124014,0x1000124034..0x100012403c,0x1000124068..0x1000124074,0x1000124080..0x1000124088,0x10001240b4..0x10001240bc,0x1000128000..0x100012801c,0x1000129000..0x1000129004,0x1000fff444..0x1000fff448,0x107d517c04..0x107d517c0c,0x1f00018054..0x1f00018074,0x1f00018134..0x1f00018144,0x1f00020000..0x1f00020018,0x1f000d0024..0x1f000d0030,0x1f000d4024..0x1f000d4028,0x1f000e4000..0x1f000e4008,0x1f000f0014..0x1f000f001c,0x1f000f4014..0x1f000f4018"), k: &!s [int]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x3f200004..0x3f200008,0xfe200004..0xfe200008,0x1000120004..0x1000120008,0x1000120018..0x1000120024,0x100012400c..0x1000124014,0x1000124034..0x100012403c,0x1000124068..0x1000124074,0x1000124080..0x1000124088,0x10001240b4..0x10001240bc,0x1000128000..0x100012801c,0x1000129000..0x1000129004,0x1000fff444..0x1000fff448,0x107d517c04..0x107d517c0c,0x1f00018054..0x1f00018074,0x1f00018134..0x1f00018144,0x1f00020000..0x1f00020018,0x1f000d0024..0x1f000d0030,0x1f000d4024..0x1f000d4028,0x1f000e4000..0x1f000e4008,0x1f000f0014..0x1f000f001c,0x1f000f4014..0x1f000f4018")] int {
+    k[base.inbound_at()] = bcm2712_pcie.inbound(pins);
+    // pll_sys_sec: the system PLL's 1 GHz divided by 8, its divider held in reset (bit 16) while it changes
+    let sec = 0x1f00020014;
+    let v = mmio_read32(pins, sec);
+    if v >> 8 & 31 != 8 || v & 1 << 16 != 0 {
+        mmio_write32(pins, sec, v & ~0x1f00 | 8 << 8 | 1 << 16);
+        wait(cpu, 10);
+        mmio_write32(pins, sec, (v & ~0x1f00 | 8 << 8) & ~(1 << 16));
+    }
+    // clk_eth (125 MHz, source 0: pll_sys_sec) and clk_eth_tsu (50 MHz, source 0: the crystal): control, divider, select
+    var c = 0x1f00018064;
+    var i = 0;
+    while i < 2 {
+        if mmio_read32(pins, c) & 1 << 11 == 0 {
+            mmio_write32(pins, c + 4, 1);
+            mmio_write32(pins, c + 0xc, 1);
+            mmio_write32(pins, c, mmio_read32(pins, c) & ~0x3e0 | 1 << 11);
+        }
+        c = 0x1f00018134;
+        i = i + 1;
+    }
+    // GPIO 32 is bank 1's pin 4: function 5 (software), its pad's output on, then low 5 ms and high
+    let ctrl = 0x1f000d4024;
+    mmio_write32(pins, ctrl, mmio_read32(pins, ctrl) & ~31 | 5);
+    let pad = 0x1f000f4014;
+    mmio_write32(pins, pad, mmio_read32(pins, pad) & ~(1 << 7));
+    let out = 0x1f000e4000;
+    mmio_write32(pins, out, mmio_read32(pins, out) & ~(1 << 4));
+    mmio_write32(pins, out + 4, mmio_read32(pins, out + 4) | 1 << 4);
+    wait(cpu, 5000);
+    mmio_write32(pins, out, mmio_read32(pins, out) | 1 << 4);
+    wait(cpu, 5000);
+    return 0;
+}
+
+// Stop the card, give it its rings, set its address, and tell the transceiver how the two are wired. k[15] is the card
+// afterwards and k[19] its address; 1 if it is not the card expected.
+pub fn start[&mv, &md, &mw, &s](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), fw: &!mw Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4,0x107c013880..0x107c0138a4"), k: &!s [int]) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4,0x107c013880..0x107c0138a4")] int {
+    let g = card();
+    if mmio_read32(vio, g + 0xfc) >> 16 & 0xfff != 7 {
+        return 1;
+    }
+    // the board's address is the firmware's to say; else the one the card holds; else one anyone may make up
+    var mac = 0;
+    let b0 = mmio_read32(vio, g + 0x88);
+    let b1 = mmio_read32(vio, g + 0x8c);
+    var j = 0;
+    while j < 4 {
+        mac = mac << 8 | b0 >> (j * 8) & 0xff;
+        j = j + 1;
+    }
+    mac = mac << 16 | (b1 & 0xff) << 8 | b1 >> 8 & 0xff;
+    if firmware.fw_ask(fw, dma, k, 0x10003, 0) == 0 {
+        var own = 0;
+        var b = 0;
+        while b < 6 {
+            own = own << 8 | firmware.fw_byte(dma, k, b);
+            b = b + 1;
+        }
+        if own != 0 {
+            mac = own;
+        }
+    }
+    if mac == 0 {
+        mac = 0x0263616e6305;
+    }
+    // stopped, MDIO on, counters cleared, every interrupt off and none pending
+    mmio_write32(vio, g, 1 << 4);
+    mmio_write32(vio, g, 1 << 4 | 1 << 5);
+    mmio_write32(vio, g + 0x2c, 0xffffffff);
+    mmio_read32(vio, g + 0x24);
+    mmio_write32(vio, g + 0x14, 0xffffffff);
+    mmio_write32(vio, g + 0x20, 0xffffffff);
+    // full duplex; every frame taken (`inet` drops what is not for this card); two bytes before each frame, so that
+    // what follows its 14-byte header is aligned; the check removed; MDIO at 200 MHz / 96; the card's 128-bit bus
+    mmio_write32(vio, g + 0x04, 1 << 1 | 1 << 4 | 2 << 14 | 1 << 17 | 5 << 18 | 2 << 21);
+    // DMA: 16-beat bursts, the largest packet memories, 2 KB receive buffers, 64-bit addresses
+    mmio_write32(vio, g + 0x10, 16 | 3 << 8 | 1 << 10 | 32 << 16 | 1 << 30);
+    mmio_write32(vio, g + 0x88, mac >> 40 & 0xff | (mac >> 32 & 0xff) << 8 | (mac >> 24 & 0xff) << 16 | (mac >> 16 & 0xff) << 24);
+    mmio_write32(vio, g + 0x8c, mac >> 8 & 0xff | (mac & 0xff) << 8);
+    // the rings: a receive descriptor is the card's while bit 0 of its first word is clear, a send one while bit 31
+    // of its second is; the last of each says so (bit 1 of the first, bit 30 of the second)
+    let rd = k[14] + 0x81e000;
+    let td = k[14] + 0x81e100;
+    var i = 0;
+    while i < 16 {
+        let buf = k[14] + 0x810000 + i * 0x800;
+        var last = 0;
+        if i == 15 {
+            last = 2;
+        }
+        mmio_write32(dma, rd + i * 16, lo(buf) | last);
+        mmio_write32(dma, rd + i * 16 + 4, 0);
+        mmio_write32(dma, rd + i * 16 + 8, hi(buf));
+        mmio_write32(dma, rd + i * 16 + 12, 0);
+        i = i + 1;
+    }
+    i = 0;
+    while i < 8 {
+        let buf = k[14] + 0x818000 + i * 0x800;
+        var last = 0;
+        if i == 7 {
+            last = 1 << 30;
+        }
+        mmio_write32(dma, td + i * 16, lo(buf));
+        mmio_write32(dma, td + i * 16 + 4, 1 << 31 | last);
+        mmio_write32(dma, td + i * 16 + 8, hi(buf));
+        mmio_write32(dma, td + i * 16 + 12, 0);
+        i = i + 1;
+    }
+    mmio_write32(vio, g + 0x4d4, hi(rd));
+    mmio_write32(vio, g + 0x18, lo(rd));
+    mmio_write32(vio, g + 0x4c8, hi(td));
+    mmio_write32(vio, g + 0x1c, lo(td));
+    k[17] = 0;
+    k[18] = 0;
+    mmio_write32(vio, g, 1 << 4 | 1 << 2 | 1 << 3);
+    // RGMII with both clocks delayed in the transceiver ("rgmii-id"): the receive one (shadow 7 of register 0x18,
+    // bit 8) and the send one (shadow 3 of register 0x1c, bit 9)
+    phy_write(vio, 0x18, 0x7007);
+    let aux = phy_read(vio, 0x18);
+    if aux >= 0 {
+        phy_write(vio, 0x18, aux & 0x7ff8 | 0x8000 | 0x100 | 7);
+    }
+    phy_write(vio, 0x1c, 3 << 10);
+    let clk = phy_read(vio, 0x1c);
+    if clk >= 0 {
+        phy_write(vio, 0x1c, 0x8000 | 3 << 10 | 1 << 9 | clk & 0x1ff);
+    }
+    // negotiate again with whoever is on the cable
+    phy_write(vio, 0, 0x1200);
+    k[19] = mac;
+    k[15] = g;
+    return 0;
+}
+
+// Is there a cable, and at what speed did the two ends agree? 0 for no cable; else 10, 100 or 1000, and the card is set
+// to it. RP1 changes the send clock with the speed itself.
+pub fn link[&mv, &s](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), k: &!s [int]) -> [mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
+    // the status register remembers a lost link until it is read: read twice
+    phy_read(vio, 1);
+    let status = phy_read(vio, 1);
+    if status < 0 || status & 4 == 0 || status & 0x20 == 0 {
+        return 0;
+    }
+    var speed = 10;
+    var bits = 0;
+    let giga = phy_read(vio, 9) << 2 & phy_read(vio, 10);
+    let common = phy_read(vio, 4) & phy_read(vio, 5);
+    if giga & 0xc00 != 0 {
+        speed = 1000;
+        bits = 1 << 10;
+    } else if common & 0x180 != 0 {
+        speed = 100;
+        bits = 1;
+    }
+    let cfg = card() + 0x04;
+    mmio_write32(vio, cfg, mmio_read32(vio, cfg) & ~(1 << 10 | 1) | bits | 1 << 1);
+    return speed;
+}
+
+pub fn send[&mv, &md, &s, &b](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], frame: &b [byte], n: int) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
+    if n < 14 || n > 1536 {
+        return 1;
+    }
+    let slot = k[18] & 7;
+    let d = k[14] + 0x81e100 + slot * 16;
+    var spins = 0;
+    while mmio_read32(dma, d + 4) >> 31 & 1 == 0 && spins < 1000000 {
+        spins = spins + 1;
+    }
+    let buf = k[14] + 0x818000 + slot * 0x800;
+    var i = 0;
+    while i < n {
+        mmio_write8(dma, buf + i, int_of(frame[i]));
+        i = i + 1;
+    }
+    var last = 0;
+    if slot == 7 {
+        last = 1 << 30;
+    }
+    // the length, one whole frame (bit 15), and the descriptor given to the card; the card adds the check. Read back,
+    // so the write has reached RAM before the card is told to look
+    mmio_write32(dma, d + 4, n | 1 << 15 | last);
+    mmio_read32(dma, d + 4);
+    mmio_write32(vio, card(), mmio_read32(vio, card()) | 1 << 9);
+    k[18] = (k[18] + 1) & 0xffff;
+    spins = 0;
+    while mmio_read32(dma, d + 4) >> 31 & 1 == 0 && spins < 1000000 {
+        spins = spins + 1;
+    }
+    return 0;
+}
+
+pub fn recv[&md, &s, &a](dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], frame: &!a [byte]) -> [mmio("0x810000..0x820000,0x40810000..0x40820000")] int {
+    var got = 0;
+    var d = k[14] + 0x81e000 + (k[17] & 15) * 16;
+    while got == 0 && mmio_read32(dma, d) & 1 != 0 {
+        let slot = k[17] & 15;
+        let status = mmio_read32(dma, d + 4);
+        let n = status & 0x1fff;
+        let buf = k[14] + 0x810000 + slot * 0x800 + 2;
+        // a whole frame in one buffer: its first and last piece (bits 14 and 15)
+        if status >> 14 & 3 == 3 && n >= 14 && n <= len(frame) && n <= 2040 {
+            var i = 0;
+            while i < n {
+                frame[i] = byte_of(mmio_read8(dma, buf + i));
+                i = i + 1;
+            }
+            got = n;
+        }
+        mmio_write32(dma, d, mmio_read32(dma, d) & ~1);
+        k[17] = (k[17] + 1) & 0xffff;
+        d = k[14] + 0x81e000 + (k[17] & 15) * 16;
+    }
+    return got;
+}

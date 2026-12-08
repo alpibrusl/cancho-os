@@ -265,3 +265,71 @@ port for it. The screen had that one character's echo to draw, the port had a ch
 nothing; but `getc` answered -9 at once every time, before it could let the program have its turn, so nobody read the
 port again. Fixed: -9 only while the port has nothing waiting. Not shown in QEMU, whose serial port is handed the
 whole line at once; shown on the board by the same line (docs/arm-key.md, section 7).
+
+## 14. The Pi 5's HDMI *(asked for by the owner 2026-12-08; built and shown on the bench's Pi 5 the same day)*
+
+**What is there.** On the Pi 4 nothing here drives HDMI: the firmware brings the monitor up before the kernel starts,
+and `screen on` asks it, through the mailbox, for a buffer to draw in (sections 9 and 11). On the bench's Pi 5 the
+monitor shows the firmware's own screen at power-on and goes black when cancho-os starts, so the firmware has brought
+it up there too. What `screen` lacks on a Pi 5 is the mailbox: `sent` (and `firmware.fw_ask`, which `net eth` uses for
+the board's address) knows the Pi 3's and the Pi 4's, and answers "no firmware" on a Pi 5. The Pi 5's mailbox is the
+same part at `0x107c013880` (`bcm2712.dtsi`), and `fw` already holds that address since the Ethernet change.
+
+**Not known, and the first try says:**
+
+- whether the Pi 5's firmware still answers the framebuffer tags (`0x40001` and the rest). Linux on a Pi 5 does not
+  ask it: it drives the display itself (KMS);
+- where it puts the buffer. On a Pi 4 it is below 1 GB, inside `px` (`0x3c000000..0x3eff0000`); a Pi 5 has no
+  memory set aside for the GPU, so the buffer may be anywhere. `screen on` refuses a buffer outside `px` and never
+  writes it, so a wrong guess costs nothing;
+- whether the firmware's answer carries a bus alias in its top bits, as on a Pi 4 (masked by `& 0x3fffffff`).
+
+**The design, in two steps.**
+
+1. **The mailbox on a Pi 5.** `sent` and `fw_ask` take `k[1] == 5` to `0x107c013880`; nothing else changes. Then
+   on the board: `screen` (asks and sets nothing) says what the firmware names; `screen on` asks for the buffer and
+   either draws or says why not. For that try only, a test image (not committed) prints the buffer's address and size
+   when it refuses them. `net eth` gets the board's own address from the firmware as on a Pi 4.
+2. **`px` where the Pi 5's firmware puts the buffer**, if step 1 shows it outside: a second range in the same bound,
+   mapped as device memory on a Pi 5 only, sized from what was measured. Designed after step 1, with the numbers.
+
+**If the firmware does not answer the framebuffer tags on a Pi 5**, there is no small step: the display would need a
+driver for the BCM2712's display pipeline (HVS and the HDMI controller), larger than anything in `drivers.md`. That
+is a decision for the owner then, not now.
+
+**Decisions for the owner.** Step 1 as written, with its one board try (the monitor on the Pi 5, the card moved as
+before).
+
+**What the board said (2026-12-08, the mailbox step in a test image).** `screen`: "the display 1920 by 1080, the
+buffer 1920 by 1080, 16 bits a pixel, order 0, 3840 bytes a line". So the Pi 5's firmware answers the mailbox and has
+the monitor up. `screen on` was refused ("not the one asked for"); the whole answer, printed by the test image: the
+sizes as asked (1920 by 1080), the depth answered as 32 and the order 0, but the buffer at `0x3f800000`, `0x3f4800`
+bytes (4,147,200), and `0xf00` (3,840) bytes a line. That is 16 bits a pixel: the firmware said 32 and gave the
+16-bit buffer it already had. The buffer is also outside `px`, and outside what the kernel maps on a Pi 5.
+
+**Step 2, proposed.**
+
+- **`px` gains `0x3f400000..0x40000000`**, mapped as device memory on a Pi 5 only, and taken by `screen on` only on a Pi 5.
+  On a Pi 3 those addresses are its peripherals (its USB controller is at `0x3f980000`), so the range is never accepted
+  there. No other bound holds anything in it.
+- **The depth**, one of:
+  (a) one line under `[pi5]` in `board/config.txt`, `framebuffer_depth=32`, so the firmware's own buffer is 32 bits and
+  the drawing is the Pi 4's, unchanged; tried first on the card with the test image, which then says where a 32-bit
+  buffer is put;
+  (b) drawing in 16 bits when the firmware gives 16 (`paint` already computes 16-bit pixels; `cell` and the clearing
+  would take the depth from the answer). Works whatever the firmware's setting is, and costs about 30 lines.
+
+**Decided and built (2026-12-08).** The owner left the choice to the proposal's author: (b), drawing in 16 bits, since it
+needs nothing from the card and works whatever the firmware's setting. As built:
+
+- `screen on` takes the depth from the line's length (`pitch`), not from the depth the firmware names: 32 bits when the
+  line holds four bytes a pixel, 16 when it holds two, refused otherwise. `k[p + 17]` keeps it.
+- At 16 bits a cell's row is four 32-bit writes of two pixels each, the left one in the low half; the left margin is
+  made even so every write is aligned. The colours are `paint.pixel` at the depth answered; the background is cleared
+  eight bytes (four pixels) at a time.
+- `px` is `0x3c000000..0x3eff0000,0x3f400000..0x40000000`; the second range is mapped (device memory) on a Pi 5 only,
+  and a buffer there is taken only on a Pi 5. `docs/authority.txt` changed by that range alone.
+- The mailbox on a Pi 5 (`sent`, `fw_ask`) as step 1 said.
+
+**On the board.** `screen on`: "1920 by 1080, 240 by 67 characters, colours in order 0"; the owner read the greeting,
+the prompt and `echo`'s answer on the monitor. QEMU's Pi 3 and Pi 4 still draw at 32 bits (640 by 480).

@@ -77,6 +77,12 @@ pub fn path_at() -> [] int {
     return second_at() + 2;
 }
 
+// The word of `k` that says what the window RP1's Ethernet writes RAM through was (rp1_gem.prepare): 1 open already, 2
+// opened by the kernel, 0 not looked at. The fourth of the eight numbered words after the grants.
+pub fn inbound_at() -> [] int {
+    return second_at() + 3;
+}
+
 // The second console's registers, or 0 (a state too short to hold the word has none).
 pub fn second[&s](k: &s [int]) -> [] int {
     if len(k) <= second_at() {

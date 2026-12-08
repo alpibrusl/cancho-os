@@ -23,7 +23,7 @@ import table;
 // entry of that sector.
 
 // Cluster number `index` (from 0) of the chain that begins at `first`: the cluster, or -1.
-fn nth[&mv, &md, &s, &t, &i](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], wt: &!t [byte], info: &i [int], first: int, index: int) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+fn nth[&mv, &md, &s, &t, &i](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], wt: &!t [byte], info: &i [int], first: int, index: int) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
     var c = first;
     var n = 0;
     var held = -1;
@@ -46,7 +46,7 @@ fn nth[&mv, &md, &s, &t, &i](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x
 
 // The bytes `data[0..count]`, or `count` zeros with `zeros`, at `from` in the file whose chain begins at `first` and is long
 // enough: each sector they touch is written once, and one they cover only in part is read first. 0, or 1.
-fn put_range[&mv, &md, &s, &b, &t, &i, &d](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], sec: &!b [byte], wt: &!t [byte], info: &i [int], first: int, from: int, data: &d [byte], zeros: bool, count: int) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+fn put_range[&mv, &md, &s, &b, &t, &i, &d](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], sec: &!b [byte], wt: &!t [byte], info: &i [int], first: int, from: int, data: &d [byte], zeros: bool, count: int) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
     if count <= 0 {
         return 0;
     }
@@ -101,7 +101,7 @@ fn put_range[&mv, &md, &s, &b, &t, &i, &d](vio: &!mv Mmio("0xa000000..0xa004000,
 
 // The chain made long enough for `size` bytes: clusters taken after its last, chained, in both copies of the table, and
 // FAT32's count of free clusters brought down. `f[0]` is the first cluster afterwards. 0, or 1 (the disk is full or failed).
-fn grow[&mv, &md, &s, &b, &t, &q, &i, &f](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], sec: &!b [byte], tab: &!t [byte], wt: &!q [byte], info: &i [int], f: &!f [int], size: int) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+fn grow[&mv, &md, &s, &b, &t, &q, &i, &f](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], sec: &!b [byte], tab: &!t [byte], wt: &!q [byte], info: &i [int], f: &!f [int], size: int) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
     let per = info[1] * 512;
     var have = (f[1] + per - 1) / per;
     if f[0] < 2 {
@@ -145,7 +145,7 @@ fn grow[&mv, &md, &s, &b, &t, &q, &i, &f](vio: &!mv Mmio("0xa000000..0xa004000,0
 }
 
 // The file's directory entry given its first cluster and length as `f` says, and the time: one sector, written once.
-fn entry[&mv, &md, &s, &b, &f](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], sec: &!b [byte], f: &!f [int]) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+fn entry[&mv, &md, &s, &b, &f](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], sec: &!b [byte], f: &!f [int]) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
     if disk.read(vio, dma, k, f[2], sec) != 0 || fat.set_extent(sec, f[3], f[0], f[1]) != 0 {
         return 1;
     }
@@ -155,7 +155,7 @@ fn entry[&mv, &md, &s, &b, &f](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..
 
 // Bytes at `from` of the file `f`: how many (all of them), or minus why not (5 the disk failed or is full, 22 an offset
 // below 0, 27 past what FAT can hold). Past the end the file grows, and what lies between its end and `from` reads as zeros.
-pub fn write_at[&mv, &md, &s, &f, &d](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], f: &!f [int], from: int, data: &d [byte]) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+pub fn write_at[&mv, &md, &s, &f, &d](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], f: &!f [int], from: int, data: &d [byte]) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
     if from < 0 {
         return 0 - 22;
     }
@@ -195,7 +195,7 @@ pub fn write_at[&mv, &md, &s, &f, &d](vio: &!mv Mmio("0xa000000..0xa004000,0x3f3
 
 // The file `f` made `size` bytes long: longer with zeros; shorter with its entry's length written first, then its chain cut
 // and the clusters after it given back (both copies of the table, and FAT32's count). 0, or minus why not.
-pub fn cut[&mv, &md, &s, &f](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], f: &!f [int], size: int) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+pub fn cut[&mv, &md, &s, &f](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], f: &!f [int], size: int) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
     if size < 0 {
         return 0 - 22;
     }
@@ -248,7 +248,7 @@ pub fn cut[&mv, &md, &s, &f](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x
 
 // The chain from `c` on given back: with `keep`, `c` stays and becomes the last of its file, and only what follows it is
 // freed. Both copies of the table, then FAT32's count. 0, or 1.
-fn free_after[&mv, &md, &s, &b, &t, &i](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], sec: &!b [byte], tab: &!t [byte], info: &i [int], c: int, keep: bool) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+fn free_after[&mv, &md, &s, &b, &t, &i](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], sec: &!b [byte], tab: &!t [byte], info: &i [int], c: int, keep: bool) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
     var bad = 0;
     var given = 0;
     region r {
@@ -285,7 +285,7 @@ fn free_after[&mv, &md, &s, &b, &t, &i](vio: &!mv Mmio("0xa000000..0xa004000,0x3
 }
 
 // Bytes of the file `f` from `from` on, into `into`: how many (0 at its end), or minus why not.
-pub fn read_at[&mv, &md, &s, &f, &t](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], f: &!f [int], from: int, into: &!t [byte]) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+pub fn read_at[&mv, &md, &s, &f, &t](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], f: &!f [int], from: int, into: &!t [byte]) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
     if from < 0 {
         return 0 - 22;
     }
@@ -337,7 +337,7 @@ pub fn read_at[&mv, &md, &s, &f, &t](vio: &!mv Mmio("0xa000000..0xa004000,0x3f30
 
 // The name `text[from..to]` in the directory whose first cluster is `dir`, into `f`: 1 a file of that name is there, 0 none
 // is, -21 it is a directory, -1 the disk failed.
-pub fn find[&mv, &md, &s, &r, &f](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], dir: int, text: &r [byte], from: int, to: int, f: &!f [int]) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+pub fn find[&mv, &md, &s, &r, &f](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], dir: int, text: &r [byte], from: int, to: int, f: &!f [int]) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
     var answer = 0 - 1;
     region r {
         let sec = alloc_slice[r](512, byte_of(0));
@@ -366,7 +366,7 @@ pub fn find[&mv, &md, &s, &r, &f](vio: &!mv Mmio("0xa000000..0xa004000,0x3f30000
 // A new file `text[from..to]`, empty, in the directory whose first cluster is `dir`, described into `f`: one sector written
 // (a directory that has no room is given another cluster first). 0, or minus why not (17 there is one, 5 the disk failed or
 // is full, 36 not a name). Nothing is printed: what `disk.place` would say is not a program's to read.
-pub fn make[&mc, &mv, &md, &s, &r, &f](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], dir: int, text: &r [byte], from: int, to: int, f: &!f [int]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+pub fn make[&mc, &mv, &md, &s, &r, &f](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], dir: int, text: &r [byte], from: int, to: int, f: &!f [int]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
     var answer = 0 - 5;
     let quiet = k[4267];
     k[4267] = 1;
@@ -401,7 +401,7 @@ pub fn make[&mc, &mv, &md, &s, &r, &f](con: &!mc Mmio("0x9000000..0x9000048,0x3f
 
 // The file `text[from..to]` of the directory `dir` taken away: its name (the pieces of a long one first, its entry last),
 // then its clusters given back. 0, or minus why not (2 there is none, 21 it is a directory, 5 the disk failed).
-pub fn remove[&mv, &md, &s, &r](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], dir: int, text: &r [byte], from: int, to: int) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+pub fn remove[&mv, &md, &s, &r](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], dir: int, text: &r [byte], from: int, to: int) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
     var answer = 0 - 5;
     region r {
         let sec = alloc_slice[r](512, byte_of(0));
@@ -443,7 +443,7 @@ pub fn owned_at[&hd](h: &!hd [int], fd: int) -> [] int {
 
 // Is `name` under directory handle `dir` in a directory a program may change files in place under? An agent's key: one its
 // own line names with `own:`. An owner's and the console: one any line names (KEYS.TXT as it is now). A reader's: none.
-pub fn owned[&mv, &md, &s, &hd, &r](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], h: &!hd [int], dir: int, name: &r [byte]) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] bool {
+pub fn owned[&mv, &md, &s, &hd, &r](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], h: &!hd [int], dir: int, name: &r [byte]) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] bool {
     var yes = false;
     region r {
         let full = alloc_slice[r](600, byte_of(0));
@@ -464,7 +464,7 @@ pub fn owned[&mv, &md, &s, &hd, &r](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300
 
 // A line in the record for `name` under directory handle `dir`: `own-make` or `own-remove`, by whoever runs the program. 0, or
 // minus why not (5: the record could not be read or added to, or does not follow and the change was not the console's).
-pub fn own_line[&mc, &mv, &md, &s, &hd, &r](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], h: &!hd [int], dir: int, name: &r [byte], making: bool) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+pub fn own_line[&mc, &mv, &md, &s, &hd, &r](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], h: &!hd [int], dir: int, name: &r [byte], making: bool) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
     var answer = 0 - 5;
     var who = 0;
     if k[26] != 0 {
@@ -504,7 +504,7 @@ pub fn own_line[&mc, &mv, &md, &s, &hd, &r](con: &!mc Mmio("0x9000000..0x9000048
 // `name` under directory handle `dir`, a file of a program's own, opened: `how` 0 one that is there (`open_rw`), 1 one that
 // must not be there yet (`open_new`, `dir_open_new`), 2 one to add to, made if it is not there (`dir_open_append`). A file
 // made is made on the disk at once, empty, after its line in the record. Its handle, or minus why not.
-pub fn own_open[&mc, &mv, &md, &s, &hd, &r](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], h: &!hd [int], dir: int, name: &r [byte], how: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+pub fn own_open[&mc, &mv, &md, &s, &hd, &r](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], h: &!hd [int], dir: int, name: &r [byte], how: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
     let at = table.held(h, dir, 1);
     if at < 0 {
         return 0 - 9;
@@ -563,7 +563,7 @@ pub fn own_open[&mc, &mv, &md, &s, &hd, &r](con: &!mc Mmio("0x9000000..0x9000048
 
 // A change to the file of handle place `at`: `what` 0 bytes at `from` (`file_pwrite`, and `file_write` at the handle's place),
 // 1 the file made `from` bytes long (`file_truncate`). What the change answers.
-pub fn own_change[&mv, &md, &s, &hd, &p](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], h: &!hd [int], at: int, what: int, from: int, bytes: &p [byte]) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+pub fn own_change[&mv, &md, &s, &hd, &p](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], h: &!hd [int], at: int, what: int, from: int, bytes: &p [byte]) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
     var answer = 0 - 5;
     region r {
         let f = alloc_slice[r](4, 0);

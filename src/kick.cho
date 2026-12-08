@@ -1,0 +1,90 @@
+edition 14;
+
+module kick;
+
+import base;
+
+// kick.cho -- the wire that says the kernel's loop is alive (docs/training.md, 5.1). A stop outside this machine holds a
+// switch in the arm's supply closed while a header pin goes on changing, and opens it when the pin is still or changes
+// too fast (cancho-hdl, DESIGN=stop: eight edges in a row 10 ms to 2 s apart for power, 2 s without one for none).
+//
+// The pin is GPIO 23, pin 16 of the header, with ground beside it on pin 14. It is held by one capability, `pulse`: the
+// function word of GPIO 20 to 29 (GPFSEL2), the words that set and clear a pin (GPSET0, GPCLR0) and the one that reads
+// the pins (GPLEV0), on a Pi 3 and on a Pi 4. QEMU's virt has no pins, and every function here does nothing on it.
+//
+// Nothing is kept in the kernel's memory. Whether the supply is asked for is the pin's own function: an output while it
+// is, an input when it is not, which is also what a restart leaves. While it is asked for, the pin's level is a function
+// of the clock: the parity of the 250 ms slot the clock is in, written only in a slot's first 200 ms, so two edges are
+// never closer than 50 ms and a loop that passes every 10 ms makes one every 250. A loop held for about 1.75 s or more
+// misses the stop's 2 s, and that is the point of it. (The first numbers were 40 ms and 150 ms: on a real Pi 4 `help`,
+// `list`, `hash` and `servo scan` each held the loop longer than that, docs/kick.md.)
+
+fn pin() -> [] int {
+    return 23;
+}
+
+fn slot_us() -> [] int {
+    return 250000;
+}
+
+// the part of a slot in which an edge may be written: the rest is kept clear, for the next slot's edge
+fn early_us() -> [] int {
+    return 200000;
+}
+
+// The pins' registers on this board, 0 when it has none: they are 0x1000 below the console's, as `uart_init` has it.
+fn pins_at[&s](k: &!s [int]) -> [] int {
+    if k[1] == 3 || k[1] == 4 {
+        return k[0] - 0x1000;
+    }
+    return 0;
+}
+
+// Is the supply asked for: is the pin an output.
+pub fn asked[&mk, &s](pulse: &!mk Mmio("0x3f200008..0x3f20000c,0x3f20001c..0x3f200020,0x3f200028..0x3f20002c,0x3f200034..0x3f200038,0xfe200008..0xfe20000c,0xfe20001c..0xfe200020,0xfe200028..0xfe20002c,0xfe200034..0xfe200038"), k: &!s [int]) -> [mmio("0x3f200008..0x3f20000c,0x3f20001c..0x3f200020,0x3f200028..0x3f20002c,0x3f200034..0x3f200038,0xfe200008..0xfe20000c,0xfe20001c..0xfe200020,0xfe200028..0xfe20002c,0xfe200034..0xfe200038")] bool {
+    let g = pins_at(k);
+    if g == 0 {
+        return false;
+    }
+    return mmio_read32(pulse, g + 0x08) >> 9 & 7 == 1;
+}
+
+// `arm power on` and `arm power off`: the pin an output, low first, or an input again. 1 when the board has the pin.
+pub fn ask[&mk, &s](pulse: &!mk Mmio("0x3f200008..0x3f20000c,0x3f20001c..0x3f200020,0x3f200028..0x3f20002c,0x3f200034..0x3f200038,0xfe200008..0xfe20000c,0xfe20001c..0xfe200020,0xfe200028..0xfe20002c,0xfe200034..0xfe200038"), k: &!s [int], on: bool) -> [mmio("0x3f200008..0x3f20000c,0x3f20001c..0x3f200020,0x3f200028..0x3f20002c,0x3f200034..0x3f200038,0xfe200008..0xfe20000c,0xfe20001c..0xfe200020,0xfe200028..0xfe20002c,0xfe200034..0xfe200038")] int {
+    let g = pins_at(k);
+    if g == 0 {
+        return 0;
+    }
+    let sel = mmio_read32(pulse, g + 0x08) & ~(7 << 9);
+    if on {
+        mmio_write32(pulse, g + 0x28, 1 << pin());
+        mmio_write32(pulse, g + 0x08, sel | 1 << 9);
+    } else {
+        mmio_write32(pulse, g + 0x08, sel);
+    }
+    return 1;
+}
+
+// One pass of a loop that is alive: the pin is made what the clock says it is, if it is not and the slot is young.
+// 1 when an edge was written. Called from the kernel's own loop and from the waits inside a step of the arm.
+pub fn beat[&f, &mk, &s](cpu: &!f Cpu, pulse: &!mk Mmio("0x3f200008..0x3f20000c,0x3f20001c..0x3f200020,0x3f200028..0x3f20002c,0x3f200034..0x3f200038,0xfe200008..0xfe20000c,0xfe20001c..0xfe200020,0xfe200028..0xfe20002c,0xfe200034..0xfe200038"), k: &!s [int]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x3f200008..0x3f20000c,0x3f20001c..0x3f200020,0x3f200028..0x3f20002c,0x3f200034..0x3f200038,0xfe200008..0xfe20000c,0xfe20001c..0xfe200020,0xfe200028..0xfe20002c,0xfe200034..0xfe200038")] int {
+    if !asked(pulse, k) {
+        return 0;
+    }
+    let g = pins_at(k);
+    let now = base.now_us(cpu);
+    if now % slot_us() >= early_us() {
+        return 0;
+    }
+    let want = now / slot_us() & 1;
+    let level = mmio_read32(pulse, g + 0x34) >> pin() & 1;
+    if want == level {
+        return 0;
+    }
+    if want == 1 {
+        mmio_write32(pulse, g + 0x1c, 1 << pin());
+    } else {
+        mmio_write32(pulse, g + 0x28, 1 << pin());
+    }
+    return 1;
+}
