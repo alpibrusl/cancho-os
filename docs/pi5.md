@@ -211,8 +211,12 @@ from its first instructions, with the MMU off, before any console.
 
 - The firmware's own steps: it shows those with its own codes on the same LED, before the kernel.
 - Anything after the shell. This is for a board whose console cannot be seen, not a status light.
-- A test in QEMU or CI beyond building: no QEMU board has this LED. A small check under Linux can first confirm the
-  address and the polarity, by writing the word through `/dev/mem` and watching the LED.
+- A test in QEMU or CI beyond building: no QEMU board has this LED.
+
+Checked under Linux on 2026-12-08, through `/dev/mem`, 32 bits at a time: pin 9 is an output (`IODIR` bit 9 clear);
+Linux lighting the LED reads as `DATA` bit 9 clear and putting it out as set, so it is lit when low; writing bit 9 of
+`DATA` directly moved it the same way. The firmware leaves it lit at the hand-over, which is the light seen on the
+silent boot.
 
 ### To decide
 
