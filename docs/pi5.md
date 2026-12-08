@@ -62,7 +62,8 @@ If nothing at all is printed, the first three are where to look, in that order; 
 
 ## A second console: UART2 on the header, behind RP1
 
-> **Design, nothing built.** For the owner to decide: the end of this section.
+> **Design, nothing built.** The owner took the three decisions at the end of this section on
+> 2026-12-08, all three as proposed.
 
 ### Why
 
@@ -118,7 +119,7 @@ At 50 MHz, 115,200 baud is a divisor of 27 and 8/64 (`IBRD` 27, `FBRD` 8): 115,2
 - Anything in QEMU or CI beyond the build and `authority.sh`: no QEMU model has RP1. As for the rest of
   this file, the first boot is the test.
 
-### For the owner to decide
+### Decided (2026-12-08, as proposed)
 
 1. **Two consoles, or only UART2 on a Pi 5.** Proposed: two, so no Pi 5 needs a setting.
 2. **The pins: GPIO 4 and 5.** UART0 on GPIO 14 and 15 is the usual header console, and the one a
