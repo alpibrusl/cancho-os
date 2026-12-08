@@ -1,0 +1,421 @@
+edition 12;
+
+module kbd_drive;
+
+// kbd_drive.cho -- the deciding half of a USB keyboard's driver (keyboard driver step 01).
+//
+// The module keeps its state in a block of 16 words of a slice of numbers `d` the caller owns, beginning at `at`
+// (word i is d[at + i]). It never touches a device. Nothing here traps on any input: every function asks `inside`
+// first and touches no word when the block is not inside the slice.
+//
+// words: 0 the state; 1 to 6 the keyboard; 7 flags; 8 errors in a row; 9 the millisecond of the last poll;
+// 10 why; 11 reports taken; 12 to 15 settings (layout, mode, delay, period).
+
+// The one judge of the block's place: true exactly when at >= 0 and at <= len(d) - 16.
+fn inside[&d](d: &d [int], at: int) -> [] bool {
+    return at >= 0 && at <= len(d) - 16;
+}
+
+// The words of the block together with the 102 words that stand straight after it in the kernel.
+pub fn room() -> [] int {
+    return 118;
+}
+
+// How many receives one poll may make.
+pub fn most() -> [] int {
+    return 4;
+}
+
+// begin(d, at): starts the block. Answers -1 when the block is not inside d (nothing written), otherwise 0,
+// with words 0 to 11 set to 0 and words 12, 13, 14, 15 set to 1, 0, 500, 50.
+pub fn begin[&d](d: &!d [int], at: int) -> [] int {
+    if !inside(d, at) {
+        return 0 - 1;
+    }
+    var i = 0;
+    while i < 12 {
+        d[at + i] = 0;
+        i = i + 1;
+    }
+    d[at + 12] = 1;
+    d[at + 13] = 0;
+    d[at + 14] = 500;
+    d[at + 15] = 50;
+    return 0;
+}
+
+// word(d, at, i): the word i of the block at `at`. Answers 0 when the block is not inside d, or i is not 0 to 15.
+// It writes nothing.
+pub fn word[&d](d: &d [int], at: int, i: int) -> [] int {
+    if !inside(d, at) || i < 0 || i > 15 {
+        return 0;
+    }
+    return d[at + i];
+}
+
+pub fn switch[&d](d: &!d [int], at: int, on: int) -> [] int {
+    if !inside(d, at) {
+        return 0 - 1;
+    }
+    if on != 0 && on != 1 {
+        return 0 - 2;
+    }
+    if on == 0 {
+        var i = 0;
+        while i < 12 {
+            d[at + i] = 0;
+            i = i + 1;
+        }
+        return 0;
+    }
+    let state = d[at];
+    if state == 0 || state == 6 {
+        var j = 1;
+        while j < 12 {
+            d[at + j] = 0;
+            j = j + 1;
+        }
+        d[at] = 1;
+        return 1;
+    }
+    return state;
+}
+
+pub fn lost[&d](d: &!d [int], at: int) -> [] int {
+    if !inside(d, at) {
+        return 0 - 1;
+    }
+    let state = d[at];
+    if state == 0 {
+        return 0;
+    }
+    var i = 1;
+    while i < 9 {
+        d[at + i] = 0;
+        i = i + 1;
+    }
+    d[at + 10] = 0;
+    d[at] = 1;
+    return 1;
+}
+
+pub fn set[&d](d: &!d [int], at: int, which: int, value: int) -> [] int {
+    if !inside(d, at) {
+        return 0 - 1;
+    }
+    var ok = false;
+    if which == 12 && (value == 1 || value == 2) {
+        ok = true;
+    }
+    if which == 13 && (value == 0 || value == 1) {
+        ok = true;
+    }
+    if (which == 14 || which == 15) && value >= 1 && value <= 60000 {
+        ok = true;
+    }
+    if !ok {
+        return 0 - 2;
+    }
+    d[at + which] = value;
+    return 0;
+}
+
+pub fn found[&d, &m](d: &!d [int], at: int, slot: int, n: int, kb: int, m: &m [int]) -> [] int {
+    if !inside(d, at) {
+        return 0 - 1;
+    }
+    if d[at] != 1 {
+        return 0 - 2;
+    }
+    if slot < 1 || slot > 63 {
+        return 0 - 3;
+    }
+    if n == 0 - 1 {
+        d[at + 10] = 0 - 1;
+        return 2;
+    }
+    if n < 0 || kb < 0 {
+        return 0;
+    }
+    if len(m) < 5 {
+        return 0 - 4;
+    }
+    if m[0] < 0 || m[0] > 255 || m[1] < 0 || m[1] > 255 || m[2] < 129 || m[2] > 143 || m[3] < 1 || m[3] > 1024 || m[4] < 0 || m[4] > 255 {
+        return 0;
+    }
+    d[at + 1] = slot;
+    d[at + 2] = m[0];
+    d[at + 3] = m[1];
+    d[at + 4] = m[2];
+    d[at + 5] = m[3];
+    d[at + 6] = m[4];
+    d[at] = 2;
+    return 1;
+}
+
+fn flags[&d](d: &d [int], at: int) -> [] int {
+    let w = d[at + 7];
+    if w < 0 || w > 15 {
+        return 0;
+    }
+    return w;
+}
+
+pub fn next[&d](d: &d [int], at: int) -> [] int {
+    if !inside(d, at) {
+        return 0 - 1;
+    }
+    let state = d[at];
+    if state == 2 {
+        return 1;
+    }
+    if state == 3 {
+        return 2;
+    }
+    if state == 4 {
+        return 3;
+    }
+    if state == 5 {
+        return 4;
+    }
+    return 0;
+}
+
+pub fn due[&d](d: &!d [int], at: int, now: int) -> [] int {
+    if !inside(d, at) {
+        return 0 - 1;
+    }
+    if d[at] != 5 {
+        return 0;
+    }
+    if now < 0 || now > 4611686018427387904 {
+        return 0;
+    }
+    if now == d[at + 9] {
+        return 0;
+    }
+    d[at + 9] = now;
+    return 1;
+}
+
+pub fn lamps[&d](d: &!d [int], at: int, changed: int) -> [] int {
+    if !inside(d, at) {
+        return 0 - 1;
+    }
+    if d[at] != 5 {
+        return 0;
+    }
+    if changed == 1 && flags(d, at) / 2 % 2 == 0 && flags(d, at) % 2 == 0 {
+        d[at + 7] = flags(d, at) + 1;
+    }
+    if flags(d, at) % 2 == 1 {
+        return 1;
+    }
+    return 0;
+}
+
+fn lose[&d](d: &!d [int], at: int, got: int) -> [] int {
+    var i = 1;
+    while i < 9 {
+        d[at + i] = 0;
+        i = i + 1;
+    }
+    d[at + 10] = got;
+    d[at] = 1;
+    return 0;
+}
+
+fn fault[&d](d: &!d [int], at: int, got: int) -> [] bool {
+    if d[at + 8] < 3 {
+        d[at + 8] = d[at + 8] + 1;
+    }
+    if d[at + 8] >= 3 {
+        d[at] = 6;
+        d[at + 10] = got;
+        return true;
+    }
+    return false;
+}
+
+pub fn received[&d](d: &!d [int], at: int, got: int) -> [] int {
+    if !inside(d, at) {
+        return 0 - 1;
+    }
+    if d[at] != 5 {
+        return 0 - 2;
+    }
+    if got > 0 {
+        d[at + 8] = 0;
+        if d[at + 11] < 1000000000 {
+            d[at + 11] = d[at + 11] + 1;
+        }
+        return 1;
+    }
+    if got == 0 || got == 0 - 10 {
+        return 0;
+    }
+    if got == 0 - 1 || got == 0 - 2 {
+        lose(d, at, got);
+        return 2;
+    }
+    if fault(d, at, got) {
+        return 2;
+    }
+    return 0;
+}
+
+// answered(d, at, action, answer, lamps): the layer's answer to the action the driver took. Answers the state after
+// it (3, 4, 5, 6 or 1), -2 when the action is refused (nothing changed), or -1 when the block is not inside d.
+pub fn answered[&d](d: &!d [int], at: int, action: int, answer: int, locks: int) -> [] int {
+    if !inside(d, at) {
+        return 0 - 1;
+    }
+    let nx = next(d, at);
+    let state = d[at];
+    var legal = false;
+    if (action == 1 || action == 2 || action == 3) && action == nx {
+        legal = true;
+    }
+    if action == 5 && state == 5 && flags(d, at) % 2 == 1 {
+        legal = true;
+    }
+    if !legal {
+        return 0 - 2;
+    }
+    var a = answer;
+    if a > 0 {
+        a = 0;
+    }
+    if action == 1 {
+        if a == 0 {
+            d[at] = 3;
+        } else {
+            d[at] = 6;
+            d[at + 10] = a;
+        }
+    }
+    if action == 2 {
+        if a == 0 {
+            d[at] = 4;
+        } else if a == 0 - 16 {
+            with_flag(d, at, 4, true);
+            d[at] = 4;
+        } else {
+            d[at] = 6;
+            d[at + 10] = a;
+        }
+    }
+    if action == 3 {
+        if a == 0 {
+            reach5(d, at, locks);
+        } else if a == 0 - 16 {
+            with_flag(d, at, 8, true);
+            reach5(d, at, locks);
+        } else {
+            d[at] = 6;
+            d[at + 10] = a;
+        }
+    }
+    if action == 5 {
+        if a == 0 {
+            with_flag(d, at, 1, false);
+        } else if a == 0 - 16 {
+            with_flag(d, at, 1, false);
+            with_flag(d, at, 2, true);
+        } else if a == 0 - 1 || a == 0 - 2 {
+            lose(d, at, a);
+        } else {
+            with_flag(d, at, 1, false);
+            let stopped = fault(d, at, a);
+            if stopped {
+                d[at] = 6;
+            }
+        }
+    }
+    return d[at];
+}
+
+// with_flag(d, at, f, on): word 7 becomes its flags with the flag f set (on) or cleared (not on), the others as they were.
+fn with_flag[&d](d: &!d [int], at: int, f: int, on: bool) -> [] int {
+    let w = flags(d, at);
+    var v = w;
+    if on {
+        if w / f % 2 == 0 {
+            v = w + f;
+        }
+    } else if w / f % 2 == 1 {
+        v = w - f;
+    }
+    d[at + 7] = v;
+    return 0;
+}
+
+// reach5(d, at, locks): the state becomes 5; word 8 is 0, word 9 is -1, and flag 1 is set when the locks are 1 to 7.
+fn reach5[&d](d: &!d [int], at: int, locks: int) -> [] int {
+    d[at + 8] = 0;
+    d[at + 9] = 0 - 1;
+    with_flag(d, at, 1, locks >= 1 && locks <= 7);
+    d[at] = 5;
+    return 0;
+}
+
+fn spells[&l, &w](line: &l [byte], n: int, word: &w [byte]) -> [] bool {
+    if n != len(word) {
+        return false;
+    }
+    var i = 0;
+    while i < n {
+        if int_of(line[i]) != int_of(word[i]) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn keyboard_prefix[&l](line: &l [byte], n: int) -> [] bool {
+    if n < 13 {
+        return false;
+    }
+    return spells(line, 13, "usb keyboard ");
+}
+
+pub fn setup[&b, &o](b: &b [byte], out: &!o [int]) -> [] int {
+    if len(b) < 8 || len(out) < 5 {
+        return 0 - 1;
+    }
+    out[0] = int_of(b[0]);
+    out[1] = int_of(b[1]);
+    out[2] = int_of(b[2]) + 256 * int_of(b[3]);
+    out[3] = int_of(b[4]) + 256 * int_of(b[5]);
+    out[4] = int_of(b[6]) + 256 * int_of(b[7]);
+    return 0;
+}
+
+pub fn asked[&l](line: &l [byte], n: int) -> [] int {
+    if n < 0 || n > len(line) {
+        return 0;
+    }
+    if spells(line, n, "usb") || spells(line, n, "usb trace") {
+        return 1;
+    }
+    if spells(line, n, "usb keyboard") {
+        return 2;
+    }
+    if spells(line, n, "usb keyboard on") {
+        return 3;
+    }
+    if spells(line, n, "usb keyboard off") {
+        return 4;
+    }
+    if spells(line, n, "usb keyboard layout us") {
+        return 5;
+    }
+    if spells(line, n, "usb keyboard layout es") {
+        return 6;
+    }
+    if keyboard_prefix(line, n) {
+        return 7;
+    }
+    return 0;
+}

@@ -3,6 +3,7 @@
 behind QEMU's serial adapter.
 
     python3 tests/usb/peer.py keys <qmp socket> a b shift-c     press and let go each key, through QEMU's monitor
+                                                                (`a=1500` holds it 1,500 ms)
     python3 tests/usb/peer.py servo <socket>                    answer as servos 1 to 6, 9 and 10 would (`bad` after it: servo 3 holds a range that is backwards): a ping
                                                                 (ff ff id 02 01 sum) with ff ff id 02 00 sum, a
                                                                 read of the position with 2000 + 10 * id ticks
@@ -32,11 +33,14 @@ def keys(path, names):
     f.flush()
     f.readline()
     for name in names:
+        # `a=1500` holds the key for 1,500 ms (for the keys that repeat); 60 ms when no time is given
+        name, _, held = name.partition("=")
+        hold = int(held) if held else 60
         chord = [{"type": "qcode", "data": k} for k in name.split("-")]
-        f.write(json.dumps({"execute": "send-key", "arguments": {"keys": chord, "hold-time": 60}}) + "\n")
+        f.write(json.dumps({"execute": "send-key", "arguments": {"keys": chord, "hold-time": hold}}) + "\n")
         f.flush()
         f.readline()
-        time.sleep(0.25)
+        time.sleep(0.19 + hold / 1000)
 
 
 def servo(path, bad=False):
@@ -82,7 +86,7 @@ def sim(path, program, log):
     """Bytes from the adapter to the simulator and back, as test.sh's pipes do for the second serial port."""
     import subprocess, threading
     s = connect(path)
-    p = subprocess.Popen([program], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
+    p = subprocess.Popen(program.split(), stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
     kept = open(log, "wb", buffering=0) if log else None
 
     def back():

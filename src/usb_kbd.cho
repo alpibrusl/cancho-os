@@ -1,0 +1,227 @@
+edition 14;
+
+module usb_kbd;
+
+import base;
+import hid_kbd;
+import kbd_drive;
+import table;
+import typed;
+import usb_dev;
+
+// usb_kbd.cho -- a USB keyboard, driven (docs/keyboard.md, 9.3). The thin part: it decides nothing. What to do
+// next and what an answer means is kbd_drive's (pure, built from requests and judged on the host); which bytes a
+// configuration holds and which a request is made of is hid_kbd's; what a report types is typed's. Here they are
+// joined to the layer below (usb_dev: a configuration, an endpoint opened, a request, what came in).
+//
+// It holds nothing of its own: 118 words of the kernel's state (typed's 102, then kbd_drive's 16), and inside a
+// call a region. No board and no chip is named: any USB keyboard that has a boot interface, on any controller
+// usb_dev drives.
+//
+// Nothing is by interrupt. `poll` is called from the console's wait (console.cho) and touches no register unless
+// a keyboard is being read and a millisecond has passed.
+
+// where the 118 words are: before the words of a line's file, which are placed from the end (table.cho)
+pub fn block[&s](k: &!s [int]) -> [] int {
+    return table.splice_at(k) - kbd_drive.room();
+}
+
+// the driver's 16 words follow typed's 102
+fn drive[&s](k: &!s [int]) -> [] int {
+    return block(k) + 102;
+}
+
+// The keyboard looked for and brought to where its reports are read: every slot asked for its configuration
+// until one holds a boot keyboard, then opened, asked for no idle reports and for the boot protocol. `again` is 1
+// after the controller was started over (what was open is gone). Answers the driver's state after.
+pub fn started[&f, &mx, &s](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), k: &!s [int], again: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
+    let t = block(k);
+    let d = drive(k);
+    if k[t + 78] == 0 {
+        kbd_drive.begin(k, d);
+        typed.begun(k, t, kbd_drive.word(k, d, 12), kbd_drive.word(k, d, 13), kbd_drive.word(k, d, 14), kbd_drive.word(k, d, 15));
+    } else {
+        typed.settings(k, t, kbd_drive.word(k, d, 12), kbd_drive.word(k, d, 13), kbd_drive.word(k, d, 14), kbd_drive.word(k, d, 15));
+    }
+    if again == 1 {
+        if kbd_drive.lost(k, d) == 1 {
+            typed.gone(k, t);
+        }
+    } else {
+        kbd_drive.switch(k, d, 1);
+    }
+    if kbd_drive.word(k, d, 0) != 1 {
+        return kbd_drive.word(k, d, 0);
+    }
+    region r {
+        let cfg = alloc_slice[r](1024, byte_of(0));
+        let m = alloc_slice[r](5, 0);
+        let b = alloc_slice[r](8, byte_of(0));
+        let f = alloc_slice[r](5, 0);
+        var slot = 1;
+        var looking = true;
+        while looking && slot <= 63 {
+            let n = usb_dev.configuration(cpu, xh, k, slot, cfg, 1024);
+            var kb = 0 - 1;
+            if n >= 0 {
+                kb = hid_kbd.boot_keyboard(cfg, n, m);
+            }
+            if kbd_drive.found(k, d, slot, n, kb, m) != 0 {
+                looking = false;
+            }
+            slot = slot + 1;
+        }
+        var action = kbd_drive.next(k, d);
+        while action >= 1 && action <= 3 {
+            let dev = kbd_drive.word(k, d, 1);
+            var answer = 0 - 2;
+            if action == 1 {
+                answer = usb_dev.open(cpu, xh, k, dev, kbd_drive.word(k, d, 2), kbd_drive.word(k, d, 4), 3, kbd_drive.word(k, d, 5), kbd_drive.word(k, d, 6), 0, 0);
+            } else {
+                var pick = 2;
+                if action == 3 {
+                    pick = 1;
+                }
+                if hid_kbd.request(pick, kbd_drive.word(k, d, 3), b) == 8 && kbd_drive.setup(b, f) == 0 {
+                    answer = usb_dev.request(cpu, xh, k, dev, f[0], f[1], f[2], f[3], b, 0);
+                }
+            }
+            kbd_drive.answered(k, d, action, answer, hid_kbd.lamps(k, t + 9));
+            action = kbd_drive.next(k, d);
+        }
+    }
+    return kbd_drive.word(k, d, 0);
+}
+
+// One poll: what came is fed to typed, the keys that repeat are typed, and the lamps are told when they changed.
+// Answers 1 when it asked the controller anything, else 0.
+pub fn poll[&f, &mx, &s](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), k: &!s [int]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
+    let t = block(k);
+    let d = drive(k);
+    let now = base.uptime_ms(cpu);
+    if kbd_drive.due(k, d, now) != 1 {
+        return 0;
+    }
+    let dev = kbd_drive.word(k, d, 1);
+    region r {
+        let rep = alloc_slice[r](8, byte_of(0));
+        let b = alloc_slice[r](8, byte_of(0));
+        let f = alloc_slice[r](5, 0);
+        var left = kbd_drive.most();
+        while left > 0 {
+            left = left - 1;
+            let got = usb_dev.receive(cpu, xh, k, dev, rep, 8, 0);
+            let what = kbd_drive.received(k, d, got);
+            if what == 1 {
+                if typed.fed(k, t, rep, got, now) == 1 {
+                    kbd_drive.lamps(k, d, 1);
+                }
+            } else {
+                if what == 2 {
+                    typed.gone(k, t);
+                }
+                left = 0;
+            }
+        }
+        if kbd_drive.word(k, d, 0) == 5 {
+            typed.ticked(k, t, now);
+            if kbd_drive.lamps(k, d, 0) == 1 {
+                var answer = 0 - 2;
+                if hid_kbd.request(3, kbd_drive.word(k, d, 3), b) == 8 && kbd_drive.setup(b, f) == 0 {
+                    b[0] = byte_of(hid_kbd.lamps(k, t + 9));
+                    answer = usb_dev.request(cpu, xh, k, dev, f[0], f[1], f[2], f[3], b, 1);
+                }
+                if kbd_drive.answered(k, d, 5, answer, 0) != 5 {
+                    typed.gone(k, t);
+                }
+            }
+        }
+    }
+    return 1;
+}
+
+fn said[&mc, &s, &r](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], label: &r [byte], v: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+    base.puts(con, k, label);
+    if v < 0 {
+        base.puts(con, k, "-");
+        base.put_dec(con, k, 0 - v);
+    } else {
+        base.put_dec(con, k, v);
+    }
+    return 0;
+}
+
+// one line of what the 118 words hold
+fn report[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+    let t = block(k);
+    let d = drive(k);
+    let state = kbd_drive.word(k, d, 0);
+    base.puts(con, k, "keyboard: ");
+    if state == 0 {
+        base.puts(con, k, "off");
+    } else if state == 1 {
+        base.puts(con, k, "on, none found");
+    } else if state == 5 {
+        base.puts(con, k, "read");
+    } else if state == 6 {
+        base.puts(con, k, "ended");
+    } else {
+        base.puts(con, k, "found, not yet read");
+    }
+    if state >= 2 && state <= 5 {
+        said(con, k, ", slot ", kbd_drive.word(k, d, 1));
+        said(con, k, ", endpoint ", kbd_drive.word(k, d, 4));
+    }
+    if kbd_drive.word(k, d, 12) == 2 {
+        base.puts(con, k, ", layout es");
+    } else {
+        base.puts(con, k, ", layout us");
+    }
+    said(con, k, ", reports ", kbd_drive.word(k, d, 11));
+    said(con, k, ", bytes lost ", k[t + 12 + typed.lost_at()]);
+    said(con, k, ", short ", k[t + hid_kbd.short_at()]);
+    said(con, k, ", rollover ", k[t + hid_kbd.rollover_at()]);
+    said(con, k, ", flags ", kbd_drive.word(k, d, 7));
+    said(con, k, ", why ", kbd_drive.word(k, d, 10));
+    base.puts(con, k, "\r\n");
+    return 0;
+}
+
+// What was typed after `usb`: the keyboard's lines are answered here, every other is usb_dev's (and after a
+// `usb` that started the controller over, a keyboard that is on is looked for again).
+pub fn typed[&f, &mc, &mx, &s, &r](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), k: &!s [int], b: int, line: &r [byte], typed_n: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
+    let t = block(k);
+    let d = drive(k);
+    let what = kbd_drive.asked(line, typed_n);
+    if what == 0 {
+        return usb_dev.typed(cpu, con, xh, k, b, line, typed_n);
+    }
+    if what == 1 {
+        let answer = usb_dev.typed(cpu, con, xh, k, b, line, typed_n);
+        if k[t + 78] != 0 && kbd_drive.word(k, d, 0) != 0 {
+            started(cpu, xh, k, 1);
+            report(con, k);
+        }
+        return answer;
+    }
+    if what == 3 {
+        started(cpu, xh, k, 0);
+    } else if what == 4 {
+        if k[t + 78] != 0 {
+            kbd_drive.switch(k, d, 0);
+            typed.gone(k, t);
+        }
+    } else if what == 5 || what == 6 {
+        if k[t + 78] == 0 {
+            kbd_drive.begin(k, d);
+            typed.begun(k, t, kbd_drive.word(k, d, 12), kbd_drive.word(k, d, 13), kbd_drive.word(k, d, 14), kbd_drive.word(k, d, 15));
+        }
+        kbd_drive.set(k, d, 12, what - 4);
+        typed.settings(k, t, kbd_drive.word(k, d, 12), kbd_drive.word(k, d, 13), kbd_drive.word(k, d, 14), kbd_drive.word(k, d, 15));
+    } else if what == 7 {
+        base.puts(con, k, "usb keyboard | usb keyboard on | usb keyboard off | usb keyboard layout us | usb keyboard layout es\r\n");
+        return 0;
+    }
+    report(con, k);
+    return 0;
+}

@@ -1,0 +1,387 @@
+edition 12;
+
+import std.test;
+import typed;
+
+// Held-out examples of keyboard step 16b, made by tests/keyboard/oracle.py. The builder never sees this file.
+
+// one number made of every word of an array: it changes when any word changes
+fn mix[&a](a: &a [int]) -> [] int {
+    var h = 7;
+    var i = 0;
+    while i < len(a) {
+        var x = a[i];
+        var neg = 0;
+        if x < 0 {
+            x = 0 - (x + 1);
+            neg = 1000003;
+        }
+        h = (h * 131 + x % 1000003 + 1 + neg) % 1000000007;
+        i = i + 1;
+    }
+    return h;
+}
+
+fn test_key_typed_under_the_blocks_modifiers_and_locks() -> [] int {
+    region r {
+        let blk = alloc_slice[r](110, 777);
+        // the block at blk[4]; the words around it are 777
+        typed.begun(blk, 4, 1, 0, 500, 50);
+        blk[4] = 0;
+        blk[13] = 0;
+        test.assert(typed.key_typed(blk, 4, 4) == 1 && mix(blk) == 448676715);
+        test.assert(typed.key_typed(blk, 4, 30) == 1 && mix(blk) == 899595883);
+        test.assert(typed.key_typed(blk, 4, 44) == 1 && mix(blk) == 172140370);
+        test.assert(typed.key_typed(blk, 4, 40) == 1 && mix(blk) == 461355860);
+        test.assert(typed.key_typed(blk, 4, 56) == 1 && mix(blk) == 336418809);
+        blk[4] = 2;
+        blk[13] = 0;
+        test.assert(typed.key_typed(blk, 4, 4) == 1 && mix(blk) == 5632252);
+        test.assert(typed.key_typed(blk, 4, 30) == 1 && mix(blk) == 349665470);
+        test.assert(typed.key_typed(blk, 4, 56) == 1 && mix(blk) == 176878684);
+        blk[4] = 32;
+        blk[13] = 2;
+        test.assert(typed.key_typed(blk, 4, 4) == 1 && mix(blk) == 574241);
+        test.assert(typed.key_typed(blk, 4, 30) == 1 && mix(blk) == 22753506);
+        blk[4] = 1;
+        blk[13] = 0;
+        test.assert(typed.key_typed(blk, 4, 4) == 1 && mix(blk) == 76876025);
+        test.assert(typed.key_typed(blk, 4, 44) == 1 && mix(blk) == 749967259);
+        test.assert(typed.key_typed(blk, 4, 30) == 0 && mix(blk) == 749967259);
+        test.assert(typed.key_typed(blk, 4, 47) == 1 && mix(blk) == 737546653);
+        blk[4] = 16;
+        blk[13] = 2;
+        test.assert(typed.key_typed(blk, 4, 29) == 1 && mix(blk) == 432229951);
+        test.assert(typed.key_typed(blk, 4, 42) == 1 && mix(blk) == 769231686);
+        blk[4] = 64;
+        blk[13] = 0;
+        test.assert(typed.key_typed(blk, 4, 4) == 0 && mix(blk) == 318670938);
+        test.assert(typed.key_typed(blk, 4, 30) == 0 && mix(blk) == 318670938);
+        blk[4] = 0;
+        blk[13] = 1;
+        test.assert(typed.key_typed(blk, 4, 89) == 1 && mix(blk) == 721641146);
+        test.assert(typed.key_typed(blk, 4, 98) == 1 && mix(blk) == 979710983);
+        test.assert(typed.key_typed(blk, 4, 99) == 1 && mix(blk) == 498684686);
+        test.assert(typed.key_typed(blk, 4, 84) == 1 && mix(blk) == 748735173);
+        test.assert(typed.key_typed(blk, 4, 88) == 1 && mix(blk) == 829411342);
+        blk[4] = 0;
+        blk[13] = 6;
+        test.assert(typed.key_typed(blk, 4, 89) == 0 && mix(blk) == 503121848);
+        test.assert(typed.key_typed(blk, 4, 93) == 0 && mix(blk) == 503121848);
+        test.assert(typed.key_typed(blk, 4, 87) == 1 && mix(blk) == 474819156);
+        blk[4] = 256;
+        blk[13] = 8;
+        test.assert(typed.key_typed(blk, 4, 4) == 1 && mix(blk) == 496312148);
+        test.assert(typed.key_typed(blk, 4, 89) == 0 && mix(blk) == 496312148);
+        blk[4] = 0 - 1;
+        blk[13] = 0 - 1;
+        test.assert(typed.key_typed(blk, 4, 4) == 1 && mix(blk) == 154891450);
+        blk[4] = 9223372036854775807;
+        blk[13] = 0 - 9223372036854775807 - 1;
+        test.assert(typed.key_typed(blk, 4, 5) == 1 && mix(blk) == 338888352);
+        test.assert(typed.waiting(blk, 16) == 24 && mix(blk) == 338888352);
+    }
+    return 0;
+}
+
+fn test_key_typed_by_the_mode_and_the_layout() -> [] int {
+    region r {
+        let blk = alloc_slice[r](110, 777);
+        typed.begun(blk, 4, 1, 1, 500, 50);
+        blk[83] = 1;
+        test.assert(typed.key_typed(blk, 4, 82) == 3 && mix(blk) == 752942876);
+        test.assert(typed.key_typed(blk, 4, 79) == 3 && mix(blk) == 208180147);
+        test.assert(typed.key_typed(blk, 4, 74) == 4 && mix(blk) == 948316009);
+        test.assert(typed.key_typed(blk, 4, 78) == 4 && mix(blk) == 738057195);
+        test.assert(typed.key_typed(blk, 4, 90) == 3 && mix(blk) == 928594620);
+        test.assert(typed.key_typed(blk, 4, 4) == 1 && mix(blk) == 972351073);
+        blk[83] = 0;
+        test.assert(typed.key_typed(blk, 4, 82) == 0 && mix(blk) == 883823610);
+        test.assert(typed.key_typed(blk, 4, 79) == 0 && mix(blk) == 883823610);
+        test.assert(typed.key_typed(blk, 4, 74) == 0 && mix(blk) == 883823610);
+        test.assert(typed.key_typed(blk, 4, 78) == 0 && mix(blk) == 883823610);
+        test.assert(typed.key_typed(blk, 4, 90) == 0 && mix(blk) == 883823610);
+        test.assert(typed.key_typed(blk, 4, 4) == 1 && mix(blk) == 109362660);
+        blk[83] = 2;
+        test.assert(typed.key_typed(blk, 4, 82) == 0 && mix(blk) == 286417586);
+        test.assert(typed.key_typed(blk, 4, 79) == 0 && mix(blk) == 286417586);
+        test.assert(typed.key_typed(blk, 4, 74) == 0 && mix(blk) == 286417586);
+        test.assert(typed.key_typed(blk, 4, 78) == 0 && mix(blk) == 286417586);
+        test.assert(typed.key_typed(blk, 4, 90) == 0 && mix(blk) == 286417586);
+        test.assert(typed.key_typed(blk, 4, 4) == 1 && mix(blk) == 154565668);
+        blk[83] = 0 - 1;
+        test.assert(typed.key_typed(blk, 4, 82) == 0 && mix(blk) == 705473442);
+        test.assert(typed.key_typed(blk, 4, 79) == 0 && mix(blk) == 705473442);
+        test.assert(typed.key_typed(blk, 4, 74) == 0 && mix(blk) == 705473442);
+        test.assert(typed.key_typed(blk, 4, 78) == 0 && mix(blk) == 705473442);
+        test.assert(typed.key_typed(blk, 4, 90) == 0 && mix(blk) == 705473442);
+        test.assert(typed.key_typed(blk, 4, 4) == 1 && mix(blk) == 28908612);
+        blk[83] = 9223372036854775807;
+        test.assert(typed.key_typed(blk, 4, 82) == 0 && mix(blk) == 791499689);
+        test.assert(typed.key_typed(blk, 4, 79) == 0 && mix(blk) == 791499689);
+        test.assert(typed.key_typed(blk, 4, 74) == 0 && mix(blk) == 791499689);
+        test.assert(typed.key_typed(blk, 4, 78) == 0 && mix(blk) == 791499689);
+        test.assert(typed.key_typed(blk, 4, 90) == 0 && mix(blk) == 791499689);
+        test.assert(typed.key_typed(blk, 4, 4) == 1 && mix(blk) == 309250029);
+        blk[83] = 1;
+        blk[13] = 1;
+        test.assert(typed.key_typed(blk, 4, 90) == 1 && mix(blk) == 851173606);
+        blk[13] = 0;
+        blk[82] = 0;
+        test.assert(typed.key_typed(blk, 4, 4) == 0 && mix(blk) == 919333933);
+        test.assert(typed.key_typed(blk, 4, 40) == 1 && mix(blk) == 10008288);
+        test.assert(typed.key_typed(blk, 4, 82) == 3 && mix(blk) == 443865629);
+        test.assert(typed.key_typed(blk, 4, 87) == 1 && mix(blk) == 582235525);
+        test.assert(typed.key_typed(blk, 4, 44) == 0 && mix(blk) == 582235525);
+        blk[82] = 3;
+        test.assert(typed.key_typed(blk, 4, 4) == 0 && mix(blk) == 373528239);
+        test.assert(typed.key_typed(blk, 4, 40) == 1 && mix(blk) == 154385954);
+        test.assert(typed.key_typed(blk, 4, 82) == 3 && mix(blk) == 106244699);
+        test.assert(typed.key_typed(blk, 4, 87) == 1 && mix(blk) == 926925244);
+        test.assert(typed.key_typed(blk, 4, 44) == 0 && mix(blk) == 926925244);
+        blk[82] = 0 - 1;
+        test.assert(typed.key_typed(blk, 4, 4) == 0 && mix(blk) == 498745558);
+        test.assert(typed.key_typed(blk, 4, 40) == 1 && mix(blk) == 953466235);
+        test.assert(typed.key_typed(blk, 4, 82) == 3 && mix(blk) == 323281411);
+        test.assert(typed.key_typed(blk, 4, 87) == 1 && mix(blk) == 80451663);
+        test.assert(typed.key_typed(blk, 4, 44) == 0 && mix(blk) == 80451663);
+        blk[82] = 9223372036854775807;
+        test.assert(typed.key_typed(blk, 4, 4) == 0 && mix(blk) == 979882057);
+        test.assert(typed.key_typed(blk, 4, 40) == 1 && mix(blk) == 210241704);
+        test.assert(typed.key_typed(blk, 4, 82) == 3 && mix(blk) == 741720266);
+        test.assert(typed.key_typed(blk, 4, 87) == 1 && mix(blk) == 18326635);
+        test.assert(typed.key_typed(blk, 4, 44) == 0 && mix(blk) == 18326635);
+        blk[82] = 0 - 9223372036854775807 - 1;
+        test.assert(typed.key_typed(blk, 4, 4) == 0 && mix(blk) == 381439670);
+        test.assert(typed.key_typed(blk, 4, 40) == 1 && mix(blk) == 889049933);
+        test.assert(typed.key_typed(blk, 4, 82) == 3 && mix(blk) == 15660203);
+        test.assert(typed.key_typed(blk, 4, 87) == 1 && mix(blk) == 327891690);
+        test.assert(typed.key_typed(blk, 4, 44) == 0 && mix(blk) == 327891690);
+        test.assert(typed.waiting(blk, 16) == 48 && mix(blk) == 327891690);
+    }
+    return 0;
+}
+
+fn test_keys_that_type_nothing_leave_the_block() -> [] int {
+    region r {
+        let blk = alloc_slice[r](110, 777);
+        typed.begun(blk, 4, 1, 1, 500, 50);
+        test.assert(typed.key_typed(blk, 4, 0) == 0 && mix(blk) == 642488927);
+        test.assert(typed.key_typed(blk, 4, 1) == 0 && mix(blk) == 642488927);
+        test.assert(typed.key_typed(blk, 4, 3) == 0 && mix(blk) == 642488927);
+        test.assert(typed.key_typed(blk, 4, 57) == 0 && mix(blk) == 642488927);
+        test.assert(typed.key_typed(blk, 4, 58) == 0 && mix(blk) == 642488927);
+        test.assert(typed.key_typed(blk, 4, 69) == 0 && mix(blk) == 642488927);
+        test.assert(typed.key_typed(blk, 4, 71) == 0 && mix(blk) == 642488927);
+        test.assert(typed.key_typed(blk, 4, 83) == 0 && mix(blk) == 642488927);
+        test.assert(typed.key_typed(blk, 4, 93) == 0 && mix(blk) == 642488927);
+        test.assert(typed.key_typed(blk, 4, 101) == 0 && mix(blk) == 642488927);
+        test.assert(typed.key_typed(blk, 4, 224) == 0 && mix(blk) == 642488927);
+        test.assert(typed.key_typed(blk, 4, 231) == 0 && mix(blk) == 642488927);
+        test.assert(typed.key_typed(blk, 4, 255) == 0 && mix(blk) == 642488927);
+        test.assert(typed.key_typed(blk, 4, 256) == 0 && mix(blk) == 642488927);
+        test.assert(typed.key_typed(blk, 4, 260) == 0 && mix(blk) == 642488927);
+        test.assert(typed.key_typed(blk, 4, 0 - 1) == 0 && mix(blk) == 642488927);
+        test.assert(typed.key_typed(blk, 4, 0 - 4) == 0 && mix(blk) == 642488927);
+        test.assert(typed.key_typed(blk, 4, 9223372036854775807) == 0 && mix(blk) == 642488927);
+        test.assert(typed.key_typed(blk, 4, 0 - 9223372036854775807 - 1) == 0 && mix(blk) == 642488927);
+        blk[4] = 1;
+        test.assert(typed.key_typed(blk, 4, 30) == 0 && mix(blk) == 63716495);
+        blk[4] = 64;
+        test.assert(typed.key_typed(blk, 4, 4) == 0 && mix(blk) == 601053538);
+    }
+    return 0;
+}
+
+fn test_a_queue_that_cannot_take_the_bytes() -> [] int {
+    region r {
+        let blk = alloc_slice[r](110, 777);
+        // the answer is still how many the key gave
+        typed.begun(blk, 4, 1, 1, 500, 50);
+        blk[16] = 60;
+        test.assert(typed.key_typed(blk, 4, 76) == 4 && mix(blk) == 133039258);
+        blk[16] = 61;
+        test.assert(typed.key_typed(blk, 4, 76) == 4 && mix(blk) == 424394312);
+        blk[16] = 61;
+        test.assert(typed.key_typed(blk, 4, 82) == 3 && mix(blk) == 344980993);
+        blk[16] = 61;
+        test.assert(typed.key_typed(blk, 4, 4) == 1 && mix(blk) == 411976113);
+        blk[16] = 62;
+        test.assert(typed.key_typed(blk, 4, 82) == 3 && mix(blk) == 144947666);
+        blk[16] = 62;
+        test.assert(typed.key_typed(blk, 4, 4) == 1 && mix(blk) == 566618949);
+        blk[16] = 63;
+        test.assert(typed.key_typed(blk, 4, 4) == 1 && mix(blk) == 272731247);
+        blk[16] = 64;
+        test.assert(typed.key_typed(blk, 4, 4) == 1 && mix(blk) == 850388436);
+        blk[16] = 64;
+        test.assert(typed.key_typed(blk, 4, 76) == 4 && mix(blk) == 161017171);
+        blk[16] = 64;
+        test.assert(typed.key_typed(blk, 4, 58) == 0 && mix(blk) == 161017171);
+        blk[16] = 65;
+        test.assert(typed.key_typed(blk, 4, 4) == 1 && mix(blk) == 834108405);
+        blk[16] = 0 - 1;
+        test.assert(typed.key_typed(blk, 4, 4) == 1 && mix(blk) == 331740547);
+        blk[16] = 9223372036854775807;
+        test.assert(typed.key_typed(blk, 4, 76) == 4 && mix(blk) == 206331016);
+        blk[16] = 0 - 9223372036854775807 - 1;
+        test.assert(typed.key_typed(blk, 4, 82) == 3 && mix(blk) == 454893067);
+        blk[16] = 65;
+        test.assert(typed.key_typed(blk, 4, 58) == 0 && mix(blk) == 834108405);
+        blk[16] = 64;
+        blk[17] = 999999998;
+        test.assert(typed.key_typed(blk, 4, 76) == 4 && mix(blk) == 175504037);
+        test.assert(typed.key_typed(blk, 4, 76) == 4 && mix(blk) == 175504037);
+    }
+    return 0;
+}
+
+fn test_key_typed_where_there_is_no_block() -> [] int {
+    region r {
+        let blk = alloc_slice[r](110, 777);
+        let s = alloc_slice[r](101, 0);
+        typed.begun(blk, 4, 1, 0, 500, 50);
+        test.assert(typed.key_typed(blk, 0 - 1, 4) == 0 - 1 && mix(blk) == 553961464);
+        test.assert(typed.key_typed(blk, 0 - 1, 58) == 0 - 1 && mix(blk) == 553961464);
+        test.assert(typed.key_typed(blk, 9, 4) == 0 - 1 && mix(blk) == 553961464);
+        test.assert(typed.key_typed(blk, 9, 58) == 0 - 1 && mix(blk) == 553961464);
+        test.assert(typed.key_typed(blk, 110, 4) == 0 - 1 && mix(blk) == 553961464);
+        test.assert(typed.key_typed(blk, 110, 58) == 0 - 1 && mix(blk) == 553961464);
+        test.assert(typed.key_typed(blk, 9223372036854775807, 4) == 0 - 1 && mix(blk) == 553961464);
+        test.assert(typed.key_typed(blk, 9223372036854775807, 58) == 0 - 1 && mix(blk) == 553961464);
+        test.assert(typed.key_typed(blk, 0 - 9223372036854775807 - 1, 4) == 0 - 1 && mix(blk) == 553961464);
+        test.assert(typed.key_typed(blk, 0 - 9223372036854775807 - 1, 58) == 0 - 1 && mix(blk) == 553961464);
+        test.assert(typed.key_typed(blk, 8, 4) == 0 && mix(blk) == 553961464);
+        test.assert(typed.key_typed(blk, 8, 58) == 0 && mix(blk) == 553961464);
+        test.assert(typed.key_typed(s, 0, 4) == 0 - 1 && mix(s) == 263757119);
+        test.assert(typed.key_typed(blk, 0, 4) == 0 && mix(blk) == 553961464);
+    }
+    return 0;
+}
+
+fn test_ticked_types_the_key_that_repeats() -> [] int {
+    region r {
+        let blk = alloc_slice[r](110, 777);
+        // one repeat a call, typed with the modifiers and locks of now
+        typed.begun(blk, 4, 1, 0, 500, 50);
+        typed.pressed(blk, 14, 4, 1000, 500, 50);
+        test.assert(typed.ticked(blk, 4, 0) == 0 && mix(blk) == 654859898);
+        test.assert(typed.ticked(blk, 4, 1499) == 0 && mix(blk) == 654859898);
+        test.assert(typed.ticked(blk, 4, 1500) == 1 && mix(blk) == 297126986);
+        test.assert(typed.ticked(blk, 4, 1500) == 0 && mix(blk) == 297126986);
+        test.assert(typed.ticked(blk, 4, 1549) == 0 && mix(blk) == 297126986);
+        test.assert(typed.ticked(blk, 4, 1550) == 1 && mix(blk) == 788164134);
+        blk[4] = 2;
+        test.assert(typed.ticked(blk, 4, 1600) == 1 && mix(blk) == 612651785);
+        blk[13] = 2;
+        test.assert(typed.ticked(blk, 4, 1650) == 1 && mix(blk) == 223090830);
+        blk[4] = 65;
+        test.assert(typed.ticked(blk, 4, 1700) == 0 && mix(blk) == 507979710);
+        test.assert(typed.ticked(blk, 4, 1750) == 0 && mix(blk) == 255531547);
+        blk[4] = 1;
+        test.assert(typed.ticked(blk, 4, 90000) == 1 && mix(blk) == 339521073);
+        test.assert(typed.ticked(blk, 4, 90049) == 0 && mix(blk) == 339521073);
+        test.assert(typed.ticked(blk, 4, 90050) == 1 && mix(blk) == 393297481);
+        test.assert(typed.waiting(blk, 16) == 6 && mix(blk) == 393297481);
+        // the block's own delay and period are the ones used
+        typed.settings(blk, 4, 1, 1, 7, 3);
+        typed.pressed(blk, 14, 80, 100, 7, 3);
+        test.assert(typed.ticked(blk, 4, 106) == 0 && mix(blk) == 47567993);
+        test.assert(typed.ticked(blk, 4, 107) == 3 && mix(blk) == 878709010);
+        test.assert(typed.ticked(blk, 4, 109) == 0 && mix(blk) == 878709010);
+        test.assert(typed.ticked(blk, 4, 110) == 3 && mix(blk) == 295637789);
+        test.assert(typed.ticked(blk, 4, 111) == 0 && mix(blk) == 295637789);
+        test.assert(typed.ticked(blk, 4, 113) == 3 && mix(blk) == 930812006);
+        test.assert(typed.ticked(blk, 4, 200) == 3 && mix(blk) == 918502518);
+        test.assert(typed.ticked(blk, 4, 202) == 0 && mix(blk) == 918502518);
+        test.assert(typed.ticked(blk, 4, 203) == 3 && mix(blk) == 49120581);
+        test.assert(typed.ticked(blk, 4, 4611686018427387904) == 3 && mix(blk) == 49318853);
+    }
+    return 0;
+}
+
+fn test_a_key_that_types_nothing_now_goes_on_repeating() -> [] int {
+    region r {
+        let blk = alloc_slice[r](110, 777);
+        typed.begun(blk, 4, 1, 0, 500, 50);
+        typed.pressed(blk, 14, 82, 0, 500, 50);
+        test.assert(typed.ticked(blk, 4, 499) == 0 && mix(blk) == 353516891);
+        test.assert(typed.ticked(blk, 4, 500) == 0 && mix(blk) == 101068728);
+        test.assert(typed.ticked(blk, 4, 550) == 0 && mix(blk) == 848620572);
+        test.assert(typed.ticked(blk, 4, 551) == 0 && mix(blk) == 848620572);
+        blk[83] = 1;
+        test.assert(typed.ticked(blk, 4, 600) == 3 && mix(blk) == 795153821);
+        blk[83] = 0;
+        test.assert(typed.ticked(blk, 4, 650) == 0 && mix(blk) == 454178195);
+        // with the queue full the repeat is typed and lost
+        blk[83] = 1;
+        blk[16] = 63;
+        test.assert(typed.ticked(blk, 4, 700) == 3 && mix(blk) == 408702808);
+        test.assert(typed.ticked(blk, 4, 750) == 3 && mix(blk) == 889226205);
+    }
+    return 0;
+}
+
+fn test_ticked_refusals_and_blocks_begun_did_not_write() -> [] int {
+    region r {
+        let blk = alloc_slice[r](110, 777);
+        typed.begun(blk, 4, 1, 0, 500, 50);
+        typed.pressed(blk, 14, 4, 0, 500, 50);
+        test.assert(typed.ticked(blk, 0 - 1, 600) == 0 - 1 && mix(blk) == 703823123);
+        test.assert(typed.ticked(blk, 0 - 1, 0 - 1) == 0 - 1 && mix(blk) == 703823123);
+        test.assert(typed.ticked(blk, 9, 600) == 0 - 1 && mix(blk) == 703823123);
+        test.assert(typed.ticked(blk, 9, 0 - 1) == 0 - 1 && mix(blk) == 703823123);
+        test.assert(typed.ticked(blk, 110, 600) == 0 - 1 && mix(blk) == 703823123);
+        test.assert(typed.ticked(blk, 110, 0 - 1) == 0 - 1 && mix(blk) == 703823123);
+        test.assert(typed.ticked(blk, 9223372036854775807, 600) == 0 - 1 && mix(blk) == 703823123);
+        test.assert(typed.ticked(blk, 9223372036854775807, 0 - 1) == 0 - 1 && mix(blk) == 703823123);
+        test.assert(typed.ticked(blk, 0 - 9223372036854775807 - 1, 600) == 0 - 1 && mix(blk) == 703823123);
+        test.assert(typed.ticked(blk, 0 - 9223372036854775807 - 1, 0 - 1) == 0 - 1 && mix(blk) == 703823123);
+        test.assert(typed.ticked(blk, 4, 0 - 1) == 0 - 2 && mix(blk) == 703823123);
+        test.assert(typed.ticked(blk, 4, 4611686018427387905) == 0 - 2 && mix(blk) == 703823123);
+        test.assert(typed.ticked(blk, 4, 9223372036854775807) == 0 - 2 && mix(blk) == 703823123);
+        test.assert(typed.ticked(blk, 4, 0 - 9223372036854775807 - 1) == 0 - 2 && mix(blk) == 703823123);
+        blk[84] = 0;
+        test.assert(typed.ticked(blk, 4, 600) == 0 - 3 && mix(blk) == 549138151);
+        blk[84] = 500;
+        blk[84] = 60001;
+        test.assert(typed.ticked(blk, 4, 600) == 0 - 3 && mix(blk) == 119644028);
+        blk[84] = 500;
+        blk[84] = 0 - 1;
+        test.assert(typed.ticked(blk, 4, 600) == 0 - 3 && mix(blk) == 944008098);
+        blk[84] = 500;
+        blk[84] = 9223372036854775807;
+        test.assert(typed.ticked(blk, 4, 600) == 0 - 3 && mix(blk) == 232272147);
+        blk[84] = 500;
+        blk[85] = 0;
+        test.assert(typed.ticked(blk, 4, 600) == 0 - 3 && mix(blk) == 21262290);
+        blk[85] = 50;
+        blk[85] = 60001;
+        test.assert(typed.ticked(blk, 4, 600) == 0 - 3 && mix(blk) == 727907378);
+        blk[85] = 50;
+        blk[85] = 0 - 9223372036854775807 - 1;
+        test.assert(typed.ticked(blk, 4, 600) == 0 - 3 && mix(blk) == 685979882);
+        blk[85] = 50;
+        // repeat's word is no usage: no repeat is due
+        blk[14] = 0;
+        test.assert(typed.ticked(blk, 4, 600) == 0 && mix(blk) == 29479848);
+        blk[14] = 256;
+        test.assert(typed.ticked(blk, 4, 600) == 0 && mix(blk) == 187449147);
+        blk[14] = 0 - 1;
+        test.assert(typed.ticked(blk, 4, 600) == 0 && mix(blk) == 602807204);
+        blk[14] = 300;
+        test.assert(typed.ticked(blk, 4, 600) == 0 && mix(blk) == 605225123);
+        blk[14] = 9223372036854775807;
+        test.assert(typed.ticked(blk, 4, 600) == 0 && mix(blk) == 449860777);
+        blk[14] = 0 - 9223372036854775807 - 1;
+        test.assert(typed.ticked(blk, 4, 600) == 0 && mix(blk) == 23188126);
+        blk[14] = 255;
+        test.assert(typed.ticked(blk, 4, 600) == 0 && mix(blk) == 511518848);
+        blk[14] = 4;
+        blk[15] = 0 - 9223372036854775807 - 1;
+        test.assert(typed.ticked(blk, 4, 700) == 1 && mix(blk) == 336297566);
+        blk[15] = 9223372036854775807;
+        test.assert(typed.ticked(blk, 4, 4611686018427387904) == 0 && mix(blk) == 255999991);
+    }
+    return 0;
+}
