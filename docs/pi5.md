@@ -314,6 +314,9 @@ A is kept in the word after the second console's (`k[4538]`, the second of the e
 `bus_clock` has run. B and C are read when the report is blinked. Only on a Pi 5, like the count; it adds about six
 seconds.
 
+**As built:** `bcm2712_led.report`, called after count 7; the PLL's word is `base.arrival_at()`, set by
+`rp1_uart.bus_clock`. Both backends build, `authority.sh` passes, QEMU's Pi 3, Pi 4 and virt boot as before.
+
 ## What a first boot needs
 
 - **A cable for the debug connector**: three pins (JST-SH, 1 mm), 3.3 V, 115,200 baud. Raspberry Pi's

@@ -72,6 +72,7 @@ import std.json;
 //   k[6] translation tables used  k[7] peripheral window start   k[8] its end
 //   k[9] servo bus UART base (0: the board has no second serial port)
 //   k[4537] the second console's registers, after the grants (base.second_at(); 0: none; a Pi 5's header, docs/pi5.md)
+//   k[4538] on a Pi 5, whether RP1's system PLL was locked when the kernel came to it (base.arrival_at(): 1 yes, 2 no)
 //   k[15] the virtio network card's registers (0: none)   k[16] k[17] k[18] its queues' counters   k[19] its address
 //   k[14] where RAM starts: 0 on a Pi, 1 GB on QEMU's virt. The image, the tables and the fault note are at the same offsets from it
 //   k[20] segments TCP took without a reply   k[21] k[22] the one neighbour remembered: its address, its card   k[23] pings sent
@@ -1667,6 +1668,7 @@ fn kernel_with[&f, &mc, &mp, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &
             k[4253] = network.fw_clock(fw, dma, k, 12);
         }
         bcm2712_led.count(cpu, pins, k, 7);
+        bcm2712_led.report(cpu, pins, k);
         bcm2712_led.done(pins, k);
         shell(cpu, con, irq, bus, rng, fw, pm, stage, vio, dma, tab, code, probe, k, heap, io, args, hd, fs, clk, up, progs, pc, xh, wl, px);
     }

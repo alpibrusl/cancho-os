@@ -73,3 +73,27 @@ pub fn done[&mp, &s](pins: &!mp Mmio("0x3f200004..0x3f200008,0xfe200004..0xfe200
     }
     return lit(pins, true);
 }
+
+// After count 7, three groups of one or two blinks (docs/pi5.md, "The third boot"): A, RP1's system PLL was locked when
+// the kernel came to it; B, the second console is still there; C, GPIO 4's CTRL reads function 2. One blink: yes.
+pub fn report[&f, &mp, &s](cpu: &!f Cpu, pins: &!mp Mmio("0x3f200004..0x3f200008,0xfe200004..0xfe200008,0x1000124068..0x100012406c,0x107d517c04..0x107d517c0c,0x1f00018054..0x1f00018064,0x1f00020000..0x1f00020014,0x1f000d0024..0x1f000d0030,0x1f000f0014..0x1f000f001c"), k: &s [int]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x3f200004..0x3f200008,0xfe200004..0xfe200008,0x1000124068..0x100012406c,0x107d517c04..0x107d517c0c,0x1f00018054..0x1f00018064,0x1f00020000..0x1f00020014,0x1f000d0024..0x1f000d0030,0x1f000f0014..0x1f000f001c")] int {
+    if k[1] != 5 {
+        return 0;
+    }
+    var a = 2;
+    if k[base.arrival_at()] == 1 {
+        a = 1;
+    }
+    var b = 2;
+    if base.second(k) != 0 {
+        b = 1;
+    }
+    var c = 2;
+    if mmio_read32(pins, 0x1f000d0024) & 0x1f == 2 {
+        c = 1;
+    }
+    blinks(cpu, pins, k, a, 400);
+    blinks(cpu, pins, k, b, 400);
+    blinks(cpu, pins, k, c, 400);
+    return 0;
+}

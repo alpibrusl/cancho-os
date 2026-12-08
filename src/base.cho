@@ -65,6 +65,12 @@ pub fn putc[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048
     return mmio_write32(con, uart, c);
 }
 
+// The word of `k` that says whether RP1's system PLL was locked when the kernel came to it: 1 yes, 2 no, 0 not looked
+// at (the second of the eight numbered words after the grants: second_at() is the first).
+pub fn arrival_at() -> [] int {
+    return second_at() + 1;
+}
+
 // The second console's registers, or 0 (a state too short to hold the word has none).
 pub fn second[&s](k: &s [int]) -> [] int {
     if len(k) <= second_at() {
