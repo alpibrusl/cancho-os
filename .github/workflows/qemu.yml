@@ -1397,6 +1397,7 @@ jobs:
           python3 tests/checklog.py iout/LOG.TXT iout > ilog.txt || { cat ilog.txt; exit 1; }
           tail -3 ilog.txt
       - name: "try: a kernel started once, kept only if it comes up, and the kept one back by itself if not"
+        if: matrix.shard == 4
         # docs/successor.md, 5.1 (#117). On QEMU's virt machine, which starts `-kernel` (the kept kernel) at every start, its
         # own resets too. A wrong hash writes nothing; a good kernel (this one, its version all nines) is tried and kept, and
         # KERNEL8.IMG is it byte for byte; one that traps at once and one that hangs are tried once, and the next start is
