@@ -334,11 +334,61 @@ not rely on the firmware either: its `bcmpciehostbridge.cpp` brings the controll
 window, opens the root port (`enable_bridge`) and turns RP1's memory decoding on (`enable_device`) before it touches
 RP1 at `0x1F00xxxxxx` (its `bcm2712.h`), and its `config.txt` for the Pi 5 has no `pciex4_reset` line at all.
 
-### Proposed next (not designed yet)
+## Opening the path to RP1
 
-Bring the path up as Circle and Linux do, with the same controller this kernel already drives on the Pi 4
-(`pcie.cho`, the Pi 4's VL805): a short design first, then a boot whose LED report says whether a read from RP1 still
-returns all ones.
+> **Design, not built.** Proposed 2026-12-08; the decisions at the end are the owner's.
+
+### The facts
+
+The controller between the processor and RP1 is the same Broadcom part as the Pi 4's, which `pcie.cho` already sets up
+for the VL805; Linux drives both with `pcie-brcmstb.c`. On the Pi 5 it is `pcie@1000120000` (`brcm,bcm2712-pcie`,
+`0x9310` bytes of registers, as on the Pi 4).
+
+| what | value | from |
+|---|---|---|
+| the controller | `0x10_0012_0000` | `bcm2712.dtsi`, `pcie2` |
+| its registers that differ from the Pi 4's | the hard-debug word at `0x4304` (Pi 4 `0x4204`), the interrupt block at `0x4400`; the device's reset is another register (`perst_set_7278`) | `pcie_offsets_bcm7712`, `bcm2712_cfg` |
+| its registers that are the Pi 4's | status `0x4068`; the outbound window `0x400c` (PCI address, low), `0x4010` (high), `0x4070` (CPU base and limit in MB, low 12 bits each), `0x4080`, `0x4084` (their high bits); config index `0x9000`, data `0x8000` | `pcie_offsets_bcm7712`; `brcm_pcie_set_outbound_win` |
+| what Linux maps | CPU `0x1f_0000_0000` is PCI `0`, ~4 GB, 32-bit, not prefetchable | `ranges` of `pcie2` |
+| what RP1 is reached at | RP1's `0x40_0000_0000 + 0x4000_0000`, 4 MB, is PCI `0` | `rp1_target` `ranges` in the Pi 5's board file |
+| what Circle does | sets the outbound window, then the root port (bus numbers 0/1/1, memory base and limit, command: memory, bus master), then RP1 (its BARs, command: memory, bus master) | `bcmpciehostbridge.cpp`: `pcie_set_outbound_win`, `enable_bridge`, `enable_device` |
+
+The link itself is up when the kernel starts (count 3); bringing it up again from reset needs more than the Pi 4 did
+(the PHY's MDIO writes in `brcm_pcie_post_setup_bcm2712`, a reset controller for the "rescal" block, another register
+for the device's reset), none of it known to work bare.
+
+### The design
+
+0. **First, read what Linux sets,** on the same board, through `/dev/mem`, reads only: the outbound window's five
+   words, the root port's bus numbers, memory window and command, and through the index RP1's identity, BARs and
+   command. A helper script, as for the LED. This gives the values to write, and shows which of them the firmware's
+   hand-over lacks once the kernel reads them too.
+1. **No reset.** The link is up, so the kernel does not take it down: it opens what is behind it.
+2. **The outbound window:** CPU `0x1f_0000_0000` to `0x1f_003f_ffff` is PCI `0` (4 MB, all of RP1's peripherals).
+3. **The root port** (the controller's own configuration, its first 4 KB): bus 1 behind it, PCI `0` to `0x3fffff` as
+   its memory window, memory and bus master on.
+4. **RP1** (bus 1, device 0, through the index): read its identity first (Raspberry Pi's vendor number, `0x1de4`; all
+   ones means no answer, and the kernel stops here with one console). Then its 4 MB BAR at PCI `0`, and memory and bus
+   master on. Which BAR that is, step 0 says.
+5. **A new module, `bcm2712_pcie.cho`,** named for the chip, called from `rp1_uart.start` after the link check and
+   before RP1 is touched. Its registers join `pins`, like the rest of the set-up: the window's five words, the index
+   and data words, the root port's three. `pcie.cho` is left as it is: its registers, its window and its device are
+   the Pi 4's.
+6. **The LED's report** changes to: A, RP1 answered its identity; B, the path had to be opened (it was closed at the
+   hand-over); C, GPIO 4's `CTRL` reads function 2 (as now, so all ones is ruled out). The count gains no step.
+
+### What it will not show
+
+- RP1's interrupts (the MSI controller), the Ethernet, USB: only the path for the processor's reads and writes.
+- Whether the firmware ever opens the path: decision B of the report shows it once.
+
+### To decide
+
+1. **Open the path without a reset,** or bring the link up from reset as Linux and Circle do. Proposed: without; a
+   reset is the next step only if this fails.
+2. **Read Linux's values first** (step 0), at the cost of one more trip through Linux. Proposed: yes; it replaces
+   guesses about the BAR and the window with numbers from this board.
+3. **A module of its own** (`bcm2712_pcie.cho`) rather than a Pi 5 branch inside `pcie.cho`. Proposed: its own.
 
 ## What a first boot needs
 
