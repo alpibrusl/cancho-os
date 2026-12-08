@@ -9,7 +9,7 @@
 > see "#95, as built"): servos found, positions, the pose, and a motion judged. **The positions are the ones a second
 > reader gets** (see "The positions, checked"); the pose is not checked. **The scan reaches the wheels** (0.0.102, QEMU only;
 > see "The whole robot on its two buses"). **Each arm's ranges are read from its own servos** (0.0.103, QEMU only; see
-> "An arm brings its own ranges" at the end). No key is decoded (PR 170). Nothing that moves a servo exists here.
+> "An arm brings its own ranges" at the end). A keyboard types at the console in QEMU, by the driver on top of this layer ([`keyboard.md`](keyboard.md) 9.7); on a board that is not tried. Nothing that moves a servo exists here.
 > **The camera before its stream** (descriptors, configuration, probe and commit, by control transfers) is
 > [`uvc.md`](uvc.md) (#196, #197).
 > **Isochronous IN (the camera's stream) is built and ran on one Pi 4** (#198): [`usb-isoch.md`](usb-isoch.md), "As built".

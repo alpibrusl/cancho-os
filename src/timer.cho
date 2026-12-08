@@ -30,6 +30,11 @@ fn at[&s](k: &!s [int]) -> [] int {
     return disk.cut_at(k) - room();
 }
 
+// Where the words before the timer's end: the temperature guard's (src/temp.cho) are just below.
+pub fn below[&s](k: &!s [int]) -> [] int {
+    return at(k);
+}
+
 pub fn start[&f, &mi, &s](cpu: &!f Cpu, irq: &!mi Mmio("0x8000000..0x8000420,0x8010000..0x8010014,0x40000040..0x40000064,0xff841000..0xff842014,0x107fff9000..0x107fffa014"), k: &!s [int], hz: int) -> [cpu("cntfrq_el0"), cpu("cntv_ctl_el0"), cpu("cntv_cval_el0"), cpu("cntvct_el0"), mmio("0x8000000..0x8000420,0x8010000..0x8010014,0x40000040..0x40000064,0xff841000..0xff842014,0x107fff9000..0x107fffa014")] int {
     k[4] = cpu_read(cpu, "cntfrq_el0") / hz;
     if k[2] != 0 {

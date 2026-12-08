@@ -40,8 +40,9 @@ touch, and a version that wants more is refused by every key that might lend it,
   connection was refused, as in QEMU (demonstration 2 with no person, [`docs/lending.md`](docs/lending.md));
 - names what is plugged into its USB sockets, through hubs, and reads two real SO-101 arms through their own
   USB adapters: every servo found, its position, the arm's pose, and a motion judged by the safety core with
-  nothing sent; the positions are the ones a second machine reads. A keyboard's key reports are read too
-  ([`docs/usb.md`](docs/usb.md));
+  nothing sent; the positions are the ones a second machine reads. A keyboard's key reports are read too,
+  and in QEMU a USB keyboard types at the console after `usb keyboard on` (not yet tried on a board;
+  [`docs/keyboard.md`](docs/keyboard.md), [`docs/usb.md`](docs/usb.md));
 - has moved a real servo, by what the safety core approved: the left arm's wrist rolled about 12 degrees and
   back to the same tick, at a 30 % torque limit, with every other servo still; and a real model (Qwen, run on
   another machine, no key) rolled it 9 degrees and back through `agent --arm` ([`docs/demo-arm.md`](docs/demo-arm.md));
@@ -83,7 +84,7 @@ touch, and a version that wants more is refused by every key that might lend it,
 properties that can be failed. The injection suite holds fourteen checks of fourteen in QEMU; the comparison with
 another system has not been made.
 
-**Not yet:** budgets for what a key spends, one key lending to another, a USB keyboard that types, an arm's pose measured another way, a Wi-Fi board that joins again by itself, more than one
+**Not yet:** budgets for what a key spends, one key lending to another, a USB keyboard typing on a real board, an arm's pose measured another way, a Wi-Fi board that joins again by itself, more than one
 core, a fallback from a kernel that arrives whole and does not
 boot, and the Pi 5, whose code is written and has never run ([`docs/pi5.md`](docs/pi5.md)). The models in the tests
 are scripts. cancho-ssh has been read by nobody but its author: for a network you trust.

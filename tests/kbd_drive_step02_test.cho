@@ -1,0 +1,141 @@
+edition 12;
+
+import std.test;
+import kbd_drive;
+
+// True when the two arrays hold the same numbers: every word is read after a call, not only the answer.
+fn same[&a, &b](a: &a [int], b: &b [int]) -> [] bool {
+    if len(a) != len(b) {
+        return false;
+    }
+    var i = 0;
+    while i < len(a) {
+        if a[i] != b[i] {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// The block begun at 3 in d, and what it must hold in e. The test owns the slice: it writes a word itself.
+fn fresh[&d, &e](d: &!d [int], e: &!e [int]) -> [] int {
+    kbd_drive.begin(d, 3);
+    kbd_drive.begin(e, 3);
+    return 0;
+}
+
+fn fill[&d](d: &!d [int], v: int) -> [] int {
+    var i = 3;
+    while i < 15 {
+        d[i] = v;
+        i = i + 1;
+    }
+    return 0;
+}
+
+fn test_switch() -> [] int {
+    region r {
+        let d = alloc_slice[r](22, 7);
+        let e = alloc_slice[r](22, 7);
+        fresh(d, e);
+        test.assert(kbd_drive.switch(d, 3, 1) == 1);
+        e[3] = 1;
+        test.assert(same(d, e));
+        // looking already: left as it is
+        d[13] = 0 - 14;
+        e[13] = 0 - 14;
+        test.assert(kbd_drive.switch(d, 3, 1) == 1);
+        test.assert(same(d, e));
+        // being read (state 5): not disturbed
+        fill(d, 5);
+        fill(e, 5);
+        test.assert(kbd_drive.switch(d, 3, 1) == 5);
+        test.assert(same(d, e));
+        test.assert(kbd_drive.switch(d, 3, 2) == 0 - 2);
+        test.assert(kbd_drive.switch(d, 3, 0 - 1) == 0 - 2);
+        test.assert(same(d, e));
+        // ended (state 6): on again, words 1 to 11 forgotten, the settings kept
+        d[3] = 6;
+        d[17] = 250;
+        test.assert(kbd_drive.switch(d, 3, 1) == 1);
+        fill(e, 0);
+        e[3] = 1;
+        e[17] = 250;
+        test.assert(same(d, e));
+        fill(d, 9);
+        test.assert(kbd_drive.switch(d, 3, 1) == 9);
+        test.assert(kbd_drive.switch(d, 3, 0) == 0);
+        e[3] = 0;
+        test.assert(same(d, e));
+        test.assert(kbd_drive.switch(d, 7, 1) == 0 - 1);
+        test.assert(kbd_drive.switch(d, 0 - 1, 5) == 0 - 1);
+        test.assert(same(d, e));
+    }
+    return 0;
+}
+
+fn test_lost() -> [] int {
+    region r {
+        let d = alloc_slice[r](22, 7);
+        let e = alloc_slice[r](22, 7);
+        fresh(d, e);
+        d[13] = 0 - 14;
+        e[13] = 0 - 14;
+        test.assert(kbd_drive.lost(d, 3) == 0);
+        test.assert(same(d, e));
+        fill(d, 5);
+        test.assert(kbd_drive.lost(d, 3) == 1);
+        fill(e, 0);
+        e[3] = 1;
+        e[12] = 5;
+        e[14] = 5;
+        test.assert(same(d, e));
+        d[3] = 6;
+        d[13] = 0 - 14;
+        test.assert(kbd_drive.lost(d, 3) == 1);
+        test.assert(same(d, e));
+        d[3] = 0 - 4;
+        test.assert(kbd_drive.lost(d, 3) == 1);
+        test.assert(same(d, e));
+        test.assert(kbd_drive.lost(d, 7) == 0 - 1);
+        test.assert(same(d, e));
+    }
+    return 0;
+}
+
+fn test_set() -> [] int {
+    region r {
+        let d = alloc_slice[r](22, 7);
+        let e = alloc_slice[r](22, 7);
+        fresh(d, e);
+        test.assert(kbd_drive.set(d, 3, 12, 2) == 0);
+        test.assert(kbd_drive.set(d, 3, 13, 1) == 0);
+        test.assert(kbd_drive.set(d, 3, 14, 60000) == 0);
+        test.assert(kbd_drive.set(d, 3, 15, 1) == 0);
+        e[15] = 2;
+        e[16] = 1;
+        e[17] = 60000;
+        e[18] = 1;
+        test.assert(same(d, e));
+        test.assert(kbd_drive.set(d, 3, 12, 0) == 0 - 2);
+        test.assert(kbd_drive.set(d, 3, 12, 3) == 0 - 2);
+        test.assert(kbd_drive.set(d, 3, 13, 2) == 0 - 2);
+        test.assert(kbd_drive.set(d, 3, 13, 0 - 1) == 0 - 2);
+        test.assert(kbd_drive.set(d, 3, 14, 0) == 0 - 2);
+        test.assert(kbd_drive.set(d, 3, 15, 60001) == 0 - 2);
+        test.assert(kbd_drive.set(d, 3, 11, 1) == 0 - 2);
+        test.assert(kbd_drive.set(d, 3, 16, 1) == 0 - 2);
+        test.assert(kbd_drive.set(d, 3, 0, 1) == 0 - 2);
+        test.assert(kbd_drive.set(d, 3, 0 - 9223372036854775807, 1) == 0 - 2);
+        test.assert(kbd_drive.set(d, 7, 12, 1) == 0 - 1);
+        test.assert(kbd_drive.set(d, 7, 99, 99) == 0 - 1);
+        test.assert(same(d, e));
+        test.assert(kbd_drive.set(d, 3, 12, 1) == 0);
+        test.assert(kbd_drive.set(d, 3, 13, 0) == 0);
+        e[15] = 1;
+        e[16] = 0;
+        test.assert(same(d, e));
+    }
+    return 0;
+}

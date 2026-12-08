@@ -1,0 +1,492 @@
+edition 12;
+
+import std.test;
+import typed;
+
+// Held-out examples of keyboard step 16a, made by tests/keyboard/oracle.py. The builder never sees this file.
+
+// one number made of every word of an array: it changes when any word changes
+fn mix[&a](a: &a [int]) -> [] int {
+    var h = 7;
+    var i = 0;
+    while i < len(a) {
+        var x = a[i];
+        var neg = 0;
+        if x < 0 {
+            x = 0 - (x + 1);
+            neg = 1000003;
+        }
+        h = (h * 131 + x % 1000003 + 1 + neg) % 1000000007;
+        i = i + 1;
+    }
+    return h;
+}
+
+// how many of a[lo] to a[hi - 1] are v
+fn count[&a](a: &a [int], lo: int, hi: int, v: int) -> [] int {
+    var k = 0;
+    var i = lo;
+    while i < hi {
+        if a[i] == v {
+            k = k + 1;
+        }
+        i = i + 1;
+    }
+    return k;
+}
+
+fn test_begun_writes_the_whole_block_and_no_more() -> [] int {
+    region r {
+        let blk = alloc_slice[r](110, 0);
+        // the block at blk[4]; every word differs from every other
+        var g1 = 0;
+        while g1 < 110 {
+            blk[g1] = 1000 + 3 * g1;
+            g1 = g1 + 1;
+        }
+        test.assert(typed.begun(blk, 4, 1, 0, 500, 50) == 0 && mix(blk) == 749066885 && count(blk, 4, 106, 0) == 99 && blk[82] == 1 && blk[83] == 0 && blk[84] == 500 && blk[85] == 50 && blk[3] == 1009 && blk[106] == 1318);
+        var g7 = 0;
+        while g7 < 110 {
+            blk[g7] = 1000 + 3 * g7;
+            g7 = g7 + 1;
+        }
+        test.assert(typed.begun(blk, 4, 1, 1, 1, 1) == 0 && mix(blk) == 642309134 && blk[82] == 1 && blk[83] == 1 && blk[84] == 1 && blk[85] == 1);
+        var g13 = 0;
+        while g13 < 110 {
+            blk[g13] = 1000 + 3 * g13;
+            g13 = g13 + 1;
+        }
+        test.assert(typed.begun(blk, 4, 2, 0, 60000, 60000) == 0 && mix(blk) == 144109030 && blk[82] == 2 && blk[83] == 0 && blk[84] == 60000 && blk[85] == 60000);
+        var g19 = 0;
+        while g19 < 110 {
+            blk[g19] = 1000 + 3 * g19;
+            g19 = g19 + 1;
+        }
+        test.assert(typed.begun(blk, 4, 77, 1, 59999, 2) == 0 && mix(blk) == 200953576 && blk[82] == 77 && blk[83] == 1 && blk[84] == 59999 && blk[85] == 2);
+        var g25 = 0;
+        while g25 < 110 {
+            blk[g25] = 1000 + 3 * g25;
+            g25 = g25 + 1;
+        }
+        test.assert(typed.begun(blk, 4, 9223372036854775807, 0, 2, 59999) == 0 && mix(blk) == 33228319 && blk[82] == 9223372036854775807 && blk[83] == 0 && blk[84] == 2 && blk[85] == 59999);
+        var g31 = 0;
+        while g31 < 110 {
+            blk[g31] = 1000 + 3 * g31;
+            g31 = g31 + 1;
+        }
+        test.assert(typed.begun(blk, 0, 1, 0, 500, 50) == 0 && mix(blk) == 211863248);
+        test.assert(typed.begun(blk, 8, 3, 1, 250, 25) == 0 && mix(blk) == 620021084);
+    }
+    return 0;
+}
+
+fn test_begun_refusals_in_their_order() -> [] int {
+    region r {
+        let blk = alloc_slice[r](110, 0);
+        // the block, the mode, the layout, the delay, the period
+        var g1 = 0;
+        while g1 < 110 {
+            blk[g1] = 1000 + 3 * g1;
+            g1 = g1 + 1;
+        }
+        test.assert(typed.begun(blk, 0 - 1, 1, 0, 500, 50) == 0 - 1 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 0 - 1, 0, 2, 0, 0) == 0 - 1 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 9, 1, 0, 500, 50) == 0 - 1 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 9, 0, 2, 0, 0) == 0 - 1 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 110, 1, 0, 500, 50) == 0 - 1 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 110, 0, 2, 0, 0) == 0 - 1 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 9223372036854775807, 1, 0, 500, 50) == 0 - 1 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 9223372036854775807, 0, 2, 0, 0) == 0 - 1 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 0 - 9223372036854775807 - 1, 1, 0, 500, 50) == 0 - 1 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 0 - 9223372036854775807 - 1, 0, 2, 0, 0) == 0 - 1 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 0 - 102, 1, 0, 500, 50) == 0 - 1 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 0 - 102, 0, 2, 0, 0) == 0 - 1 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 2, 500, 50) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0, 2, 500, 50) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0, 2, 0, 0) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 2, 0, 50) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 2, 500, 0) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 0 - 1, 500, 50) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0, 0 - 1, 500, 50) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0, 0 - 1, 0, 0) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 0 - 1, 0, 50) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 0 - 1, 500, 0) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 3, 500, 50) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0, 3, 500, 50) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0, 3, 0, 0) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 3, 0, 50) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 3, 500, 0) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 256, 500, 50) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0, 256, 500, 50) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0, 256, 0, 0) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 256, 0, 50) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 256, 500, 0) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 257, 500, 50) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0, 257, 500, 50) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0, 257, 0, 0) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 257, 0, 50) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 257, 500, 0) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 9223372036854775807, 500, 50) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0, 9223372036854775807, 500, 50) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0, 9223372036854775807, 0, 0) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 9223372036854775807, 0, 50) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 9223372036854775807, 500, 0) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 0 - 9223372036854775807 - 1, 500, 50) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0, 0 - 9223372036854775807 - 1, 500, 50) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0, 0 - 9223372036854775807 - 1, 0, 0) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 0 - 9223372036854775807 - 1, 0, 50) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 0 - 9223372036854775807 - 1, 500, 0) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0, 0, 500, 50) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0, 0, 0, 50) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0, 0, 500, 0) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0, 0, 60001, 60001) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0, 1, 500, 50) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0, 1, 0, 50) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0, 1, 500, 0) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0, 1, 60001, 60001) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0 - 1, 0, 500, 50) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0 - 1, 0, 0, 50) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0 - 1, 0, 500, 0) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0 - 1, 0, 60001, 60001) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0 - 1, 1, 500, 50) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0 - 1, 1, 0, 50) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0 - 1, 1, 500, 0) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0 - 1, 1, 60001, 60001) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0 - 2, 0, 500, 50) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0 - 2, 0, 0, 50) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0 - 2, 0, 500, 0) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0 - 2, 0, 60001, 60001) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0 - 2, 1, 500, 50) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0 - 2, 1, 0, 50) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0 - 2, 1, 500, 0) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0 - 2, 1, 60001, 60001) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0 - 9223372036854775807 - 1, 0, 500, 50) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0 - 9223372036854775807 - 1, 0, 0, 50) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0 - 9223372036854775807 - 1, 0, 500, 0) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0 - 9223372036854775807 - 1, 0, 60001, 60001) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0 - 9223372036854775807 - 1, 1, 500, 50) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0 - 9223372036854775807 - 1, 1, 0, 50) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0 - 9223372036854775807 - 1, 1, 500, 0) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 0 - 9223372036854775807 - 1, 1, 60001, 60001) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 1, 0, 50) == 0 - 4 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 1, 0, 0) == 0 - 4 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 1, 0, 60001) == 0 - 4 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 1, 60001, 50) == 0 - 4 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 1, 60001, 0) == 0 - 4 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 1, 60001, 60001) == 0 - 4 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 1, 0 - 1, 50) == 0 - 4 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 1, 0 - 1, 0) == 0 - 4 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 1, 0 - 1, 60001) == 0 - 4 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 1, 0 - 500, 50) == 0 - 4 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 1, 0 - 500, 0) == 0 - 4 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 1, 0 - 500, 60001) == 0 - 4 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 1, 9223372036854775807, 50) == 0 - 4 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 1, 9223372036854775807, 0) == 0 - 4 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 1, 9223372036854775807, 60001) == 0 - 4 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 1, 0 - 9223372036854775807 - 1, 50) == 0 - 4 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 1, 0 - 9223372036854775807 - 1, 0) == 0 - 4 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 1, 0 - 9223372036854775807 - 1, 60001) == 0 - 4 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 0, 500, 0) == 0 - 5 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 0, 1, 0) == 0 - 5 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 0, 500, 60001) == 0 - 5 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 0, 1, 60001) == 0 - 5 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 0, 500, 0 - 1) == 0 - 5 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 0, 1, 0 - 1) == 0 - 5 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 0, 500, 0 - 50) == 0 - 5 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 0, 1, 0 - 50) == 0 - 5 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 0, 500, 9223372036854775807) == 0 - 5 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 0, 1, 9223372036854775807) == 0 - 5 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 0, 500, 0 - 9223372036854775807 - 1) == 0 - 5 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 4, 1, 0, 1, 0 - 9223372036854775807 - 1) == 0 - 5 && mix(blk) == 397366203);
+        test.assert(typed.begun(blk, 8, 1, 1, 60000, 1) == 0 && mix(blk) == 47591204);
+    }
+    return 0;
+}
+
+fn test_settings_writes_four_words() -> [] int {
+    region r {
+        let blk = alloc_slice[r](110, 0);
+        var g0 = 0;
+        while g0 < 110 {
+            blk[g0] = 1000 + 3 * g0;
+            g0 = g0 + 1;
+        }
+        test.assert(typed.settings(blk, 4, 1, 0, 500, 50) == 0 && mix(blk) == 641726619 && blk[82] == 1 && blk[83] == 0 && blk[84] == 500 && blk[85] == 50);
+        test.assert(typed.settings(blk, 4, 1, 1, 1, 1) == 0 && mix(blk) == 534968868 && blk[82] == 1 && blk[83] == 1 && blk[84] == 1 && blk[85] == 1);
+        test.assert(typed.settings(blk, 4, 9, 0, 60000, 60000) == 0 && mix(blk) == 216451768 && blk[82] == 9 && blk[83] == 0 && blk[84] == 60000 && blk[85] == 60000);
+        test.assert(typed.settings(blk, 4, 9223372036854775807, 1, 2, 59999) == 0 && mix(blk) == 14415516 && blk[82] == 9223372036854775807 && blk[83] == 1 && blk[84] == 2 && blk[85] == 59999);
+        test.assert(typed.settings(blk, 0, 5, 1, 6, 7) == 0 && mix(blk) == 926997877 && blk[78] == 5 && blk[79] == 1 && blk[80] == 6 && blk[81] == 7);
+        test.assert(typed.settings(blk, 8, 5, 1, 6, 7) == 0 && mix(blk) == 684991255 && blk[86] == 5 && blk[87] == 1 && blk[88] == 6 && blk[89] == 7);
+    }
+    return 0;
+}
+
+fn test_settings_refusals_in_their_order() -> [] int {
+    region r {
+        let blk = alloc_slice[r](110, 0);
+        var g0 = 0;
+        while g0 < 110 {
+            blk[g0] = 1000 + 3 * g0;
+            g0 = g0 + 1;
+        }
+        test.assert(typed.settings(blk, 0 - 1, 1, 0, 500, 50) == 0 - 1 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 0 - 1, 0, 2, 0, 0) == 0 - 1 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 9, 1, 0, 500, 50) == 0 - 1 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 9, 0, 2, 0, 0) == 0 - 1 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 110, 1, 0, 500, 50) == 0 - 1 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 110, 0, 2, 0, 0) == 0 - 1 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 9223372036854775807, 1, 0, 500, 50) == 0 - 1 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 9223372036854775807, 0, 2, 0, 0) == 0 - 1 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 0 - 9223372036854775807 - 1, 1, 0, 500, 50) == 0 - 1 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 0 - 9223372036854775807 - 1, 0, 2, 0, 0) == 0 - 1 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 0 - 102, 1, 0, 500, 50) == 0 - 1 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 0 - 102, 0, 2, 0, 0) == 0 - 1 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 2, 500, 50) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0, 2, 500, 50) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0, 2, 0, 0) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 2, 0, 50) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 2, 500, 0) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 0 - 1, 500, 50) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0, 0 - 1, 500, 50) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0, 0 - 1, 0, 0) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 0 - 1, 0, 50) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 0 - 1, 500, 0) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 3, 500, 50) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0, 3, 500, 50) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0, 3, 0, 0) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 3, 0, 50) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 3, 500, 0) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 256, 500, 50) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0, 256, 500, 50) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0, 256, 0, 0) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 256, 0, 50) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 256, 500, 0) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 257, 500, 50) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0, 257, 500, 50) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0, 257, 0, 0) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 257, 0, 50) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 257, 500, 0) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 9223372036854775807, 500, 50) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0, 9223372036854775807, 500, 50) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0, 9223372036854775807, 0, 0) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 9223372036854775807, 0, 50) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 9223372036854775807, 500, 0) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 0 - 9223372036854775807 - 1, 500, 50) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0, 0 - 9223372036854775807 - 1, 500, 50) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0, 0 - 9223372036854775807 - 1, 0, 0) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 0 - 9223372036854775807 - 1, 0, 50) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 0 - 9223372036854775807 - 1, 500, 0) == 0 - 2 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0, 0, 500, 50) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0, 0, 0, 50) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0, 0, 500, 0) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0, 0, 60001, 60001) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0, 1, 500, 50) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0, 1, 0, 50) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0, 1, 500, 0) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0, 1, 60001, 60001) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0 - 1, 0, 500, 50) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0 - 1, 0, 0, 50) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0 - 1, 0, 500, 0) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0 - 1, 0, 60001, 60001) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0 - 1, 1, 500, 50) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0 - 1, 1, 0, 50) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0 - 1, 1, 500, 0) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0 - 1, 1, 60001, 60001) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0 - 2, 0, 500, 50) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0 - 2, 0, 0, 50) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0 - 2, 0, 500, 0) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0 - 2, 0, 60001, 60001) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0 - 2, 1, 500, 50) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0 - 2, 1, 0, 50) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0 - 2, 1, 500, 0) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0 - 2, 1, 60001, 60001) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0 - 9223372036854775807 - 1, 0, 500, 50) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0 - 9223372036854775807 - 1, 0, 0, 50) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0 - 9223372036854775807 - 1, 0, 500, 0) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0 - 9223372036854775807 - 1, 0, 60001, 60001) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0 - 9223372036854775807 - 1, 1, 500, 50) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0 - 9223372036854775807 - 1, 1, 0, 50) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0 - 9223372036854775807 - 1, 1, 500, 0) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 0 - 9223372036854775807 - 1, 1, 60001, 60001) == 0 - 3 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 1, 0, 50) == 0 - 4 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 1, 0, 0) == 0 - 4 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 1, 0, 60001) == 0 - 4 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 1, 60001, 50) == 0 - 4 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 1, 60001, 0) == 0 - 4 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 1, 60001, 60001) == 0 - 4 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 1, 0 - 1, 50) == 0 - 4 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 1, 0 - 1, 0) == 0 - 4 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 1, 0 - 1, 60001) == 0 - 4 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 1, 0 - 500, 50) == 0 - 4 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 1, 0 - 500, 0) == 0 - 4 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 1, 0 - 500, 60001) == 0 - 4 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 1, 9223372036854775807, 50) == 0 - 4 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 1, 9223372036854775807, 0) == 0 - 4 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 1, 9223372036854775807, 60001) == 0 - 4 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 1, 0 - 9223372036854775807 - 1, 50) == 0 - 4 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 1, 0 - 9223372036854775807 - 1, 0) == 0 - 4 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 1, 0 - 9223372036854775807 - 1, 60001) == 0 - 4 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 0, 500, 0) == 0 - 5 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 0, 1, 0) == 0 - 5 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 0, 500, 60001) == 0 - 5 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 0, 1, 60001) == 0 - 5 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 0, 500, 0 - 1) == 0 - 5 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 0, 1, 0 - 1) == 0 - 5 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 0, 500, 0 - 50) == 0 - 5 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 0, 1, 0 - 50) == 0 - 5 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 0, 500, 9223372036854775807) == 0 - 5 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 0, 1, 9223372036854775807) == 0 - 5 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 0, 500, 0 - 9223372036854775807 - 1) == 0 - 5 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 4, 1, 0, 1, 0 - 9223372036854775807 - 1) == 0 - 5 && mix(blk) == 397366203);
+        test.assert(typed.settings(blk, 8, 1, 1, 60000, 1) == 0 && mix(blk) == 287814043);
+    }
+    return 0;
+}
+
+fn test_judged_reads_no_word() -> [] int {
+    region r {
+        let blk = alloc_slice[r](110, 0);
+        var g0 = 0;
+        while g0 < 110 {
+            blk[g0] = 1000 + 3 * g0;
+            g0 = g0 + 1;
+        }
+        test.assert(typed.judged(blk, 4, 0) == 0);
+        test.assert(typed.judged(blk, 4, 1) == 0);
+        test.assert(typed.judged(blk, 4, 500) == 0);
+        test.assert(typed.judged(blk, 4, 4611686018427387903) == 0);
+        test.assert(typed.judged(blk, 4, 4611686018427387904) == 0);
+        test.assert(typed.judged(blk, 4, 4611686018427387905) == 0 - 2);
+        test.assert(typed.judged(blk, 4, 0 - 1) == 0 - 2);
+        test.assert(typed.judged(blk, 4, 9223372036854775807) == 0 - 2);
+        test.assert(typed.judged(blk, 4, 0 - 9223372036854775807 - 1) == 0 - 2);
+        test.assert(typed.judged(blk, 0, 0) == 0);
+        test.assert(typed.judged(blk, 0, 1) == 0);
+        test.assert(typed.judged(blk, 0, 500) == 0);
+        test.assert(typed.judged(blk, 0, 4611686018427387903) == 0);
+        test.assert(typed.judged(blk, 0, 4611686018427387904) == 0);
+        test.assert(typed.judged(blk, 0, 4611686018427387905) == 0 - 2);
+        test.assert(typed.judged(blk, 0, 0 - 1) == 0 - 2);
+        test.assert(typed.judged(blk, 0, 9223372036854775807) == 0 - 2);
+        test.assert(typed.judged(blk, 0, 0 - 9223372036854775807 - 1) == 0 - 2);
+        test.assert(typed.judged(blk, 8, 0) == 0);
+        test.assert(typed.judged(blk, 8, 1) == 0);
+        test.assert(typed.judged(blk, 8, 500) == 0);
+        test.assert(typed.judged(blk, 8, 4611686018427387903) == 0);
+        test.assert(typed.judged(blk, 8, 4611686018427387904) == 0);
+        test.assert(typed.judged(blk, 8, 4611686018427387905) == 0 - 2);
+        test.assert(typed.judged(blk, 8, 0 - 1) == 0 - 2);
+        test.assert(typed.judged(blk, 8, 9223372036854775807) == 0 - 2);
+        test.assert(typed.judged(blk, 8, 0 - 9223372036854775807 - 1) == 0 - 2);
+        test.assert(typed.judged(blk, 9, 0) == 0 - 1);
+        test.assert(typed.judged(blk, 9, 1) == 0 - 1);
+        test.assert(typed.judged(blk, 9, 500) == 0 - 1);
+        test.assert(typed.judged(blk, 9, 4611686018427387903) == 0 - 1);
+        test.assert(typed.judged(blk, 9, 4611686018427387904) == 0 - 1);
+        test.assert(typed.judged(blk, 9, 4611686018427387905) == 0 - 1);
+        test.assert(typed.judged(blk, 9, 0 - 1) == 0 - 1);
+        test.assert(typed.judged(blk, 9, 9223372036854775807) == 0 - 1);
+        test.assert(typed.judged(blk, 9, 0 - 9223372036854775807 - 1) == 0 - 1);
+        test.assert(typed.judged(blk, 0 - 1, 0) == 0 - 1);
+        test.assert(typed.judged(blk, 0 - 1, 1) == 0 - 1);
+        test.assert(typed.judged(blk, 0 - 1, 500) == 0 - 1);
+        test.assert(typed.judged(blk, 0 - 1, 4611686018427387903) == 0 - 1);
+        test.assert(typed.judged(blk, 0 - 1, 4611686018427387904) == 0 - 1);
+        test.assert(typed.judged(blk, 0 - 1, 4611686018427387905) == 0 - 1);
+        test.assert(typed.judged(blk, 0 - 1, 0 - 1) == 0 - 1);
+        test.assert(typed.judged(blk, 0 - 1, 9223372036854775807) == 0 - 1);
+        test.assert(typed.judged(blk, 0 - 1, 0 - 9223372036854775807 - 1) == 0 - 1);
+        test.assert(typed.judged(blk, 110, 0) == 0 - 1);
+        test.assert(typed.judged(blk, 110, 1) == 0 - 1);
+        test.assert(typed.judged(blk, 110, 500) == 0 - 1);
+        test.assert(typed.judged(blk, 110, 4611686018427387903) == 0 - 1);
+        test.assert(typed.judged(blk, 110, 4611686018427387904) == 0 - 1);
+        test.assert(typed.judged(blk, 110, 4611686018427387905) == 0 - 1);
+        test.assert(typed.judged(blk, 110, 0 - 1) == 0 - 1);
+        test.assert(typed.judged(blk, 110, 9223372036854775807) == 0 - 1);
+        test.assert(typed.judged(blk, 110, 0 - 9223372036854775807 - 1) == 0 - 1);
+        test.assert(typed.judged(blk, 9223372036854775807, 0) == 0 - 1);
+        test.assert(typed.judged(blk, 9223372036854775807, 1) == 0 - 1);
+        test.assert(typed.judged(blk, 9223372036854775807, 500) == 0 - 1);
+        test.assert(typed.judged(blk, 9223372036854775807, 4611686018427387903) == 0 - 1);
+        test.assert(typed.judged(blk, 9223372036854775807, 4611686018427387904) == 0 - 1);
+        test.assert(typed.judged(blk, 9223372036854775807, 4611686018427387905) == 0 - 1);
+        test.assert(typed.judged(blk, 9223372036854775807, 0 - 1) == 0 - 1);
+        test.assert(typed.judged(blk, 9223372036854775807, 9223372036854775807) == 0 - 1);
+        test.assert(typed.judged(blk, 9223372036854775807, 0 - 9223372036854775807 - 1) == 0 - 1);
+        test.assert(typed.judged(blk, 0 - 9223372036854775807 - 1, 0) == 0 - 1);
+        test.assert(typed.judged(blk, 0 - 9223372036854775807 - 1, 1) == 0 - 1);
+        test.assert(typed.judged(blk, 0 - 9223372036854775807 - 1, 500) == 0 - 1);
+        test.assert(typed.judged(blk, 0 - 9223372036854775807 - 1, 4611686018427387903) == 0 - 1);
+        test.assert(typed.judged(blk, 0 - 9223372036854775807 - 1, 4611686018427387904) == 0 - 1);
+        test.assert(typed.judged(blk, 0 - 9223372036854775807 - 1, 4611686018427387905) == 0 - 1);
+        test.assert(typed.judged(blk, 0 - 9223372036854775807 - 1, 0 - 1) == 0 - 1);
+        test.assert(typed.judged(blk, 0 - 9223372036854775807 - 1, 9223372036854775807) == 0 - 1);
+        test.assert(typed.judged(blk, 0 - 9223372036854775807 - 1, 0 - 9223372036854775807 - 1) == 0 - 1);
+        test.assert(mix(blk) == 397366203);
+    }
+    return 0;
+}
+
+fn test_gone_forgets_the_report_state_and_repeat() -> [] int {
+    region r {
+        let blk = alloc_slice[r](110, 0);
+        var g0 = 0;
+        while g0 < 110 {
+            blk[g0] = 1000 + 3 * g0;
+            g0 = g0 + 1;
+        }
+        test.assert(typed.gone(blk, 0 - 1) == 0 - 1 && mix(blk) == 397366203);
+        test.assert(typed.gone(blk, 9) == 0 - 1 && mix(blk) == 397366203);
+        test.assert(typed.gone(blk, 110) == 0 - 1 && mix(blk) == 397366203);
+        test.assert(typed.gone(blk, 9223372036854775807) == 0 - 1 && mix(blk) == 397366203);
+        test.assert(typed.gone(blk, 0 - 9223372036854775807 - 1) == 0 - 1 && mix(blk) == 397366203);
+        test.assert(typed.gone(blk, 4) == 0 && mix(blk) == 842083970 && count(blk, 4, 13, 0) == 9 && blk[13] == 1039 && blk[14] == 0 && blk[15] == 0 && blk[16] == 1048);
+        test.assert(typed.gone(blk, 4) == 0 && mix(blk) == 842083970);
+        var g12 = 0;
+        while g12 < 110 {
+            blk[g12] = 1000 + 3 * g12;
+            g12 = g12 + 1;
+        }
+        test.assert(typed.gone(blk, 0) == 0 && mix(blk) == 809484885);
+        test.assert(typed.gone(blk, 8) == 0 && mix(blk) == 182453275);
+        // after begun and a block in use: the locks, the queue, the settings and the events stay
+        typed.begun(blk, 4, 1, 1, 400, 40);
+        var g21 = 4;
+        while g21 < 82 {
+            blk[g21] = 1000 + 3 * g21;
+            g21 = g21 + 1;
+        }
+        var g26 = 86;
+        while g26 < 106 {
+            blk[g26] = 1000 + 3 * g26;
+            g26 = g26 + 1;
+        }
+        test.assert(typed.gone(blk, 4) == 0 && mix(blk) == 503288843 && count(blk, 4, 106, 0) == 11);
+    }
+    return 0;
+}
+
+fn test_the_smallest_slices() -> [] int {
+    region r {
+        let blk = alloc_slice[r](102, 5);
+        let s = alloc_slice[r](101, 5);
+        let none = alloc_slice[r](0, 5);
+        test.assert(typed.judged(blk, 0, 0) == 0);
+        test.assert(typed.judged(blk, 1, 0) == 0 - 1);
+        test.assert(typed.settings(blk, 0, 1, 1, 2, 3) == 0 && mix(blk) == 949785355);
+        test.assert(typed.gone(blk, 0) == 0 && mix(blk) == 257698472);
+        test.assert(typed.begun(blk, 0, 4, 0, 5, 6) == 0 && mix(blk) == 517260170);
+        test.assert(typed.begun(blk, 1, 4, 0, 5, 6) == 0 - 1 && mix(blk) == 517260170);
+        test.assert(typed.begun(s, 0, 1, 0, 500, 50) == 0 - 1);
+        test.assert(typed.settings(s, 0, 1, 0, 500, 50) == 0 - 1);
+        test.assert(typed.judged(s, 0, 0) == 0 - 1);
+        test.assert(typed.gone(s, 0) == 0 - 1);
+        test.assert(typed.begun(none, 0, 1, 0, 500, 50) == 0 - 1);
+        test.assert(typed.settings(none, 0, 1, 0, 500, 50) == 0 - 1);
+        test.assert(typed.judged(none, 0, 0) == 0 - 1);
+        test.assert(typed.gone(none, 0) == 0 - 1);
+        test.assert(mix(s) == 787707491);
+    }
+    return 0;
+}

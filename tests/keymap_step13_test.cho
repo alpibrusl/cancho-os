@@ -1,0 +1,119 @@
+edition 12;
+
+import std.test;
+import keymap;
+
+// the number a hex digit spells: '0' to '9', 'a' to 'f'
+fn nib(c: int) -> [] int {
+    if c >= 'a' {
+        return c - 'a' + 10;
+    }
+    return c - '0';
+}
+
+// are the first bytes of `out` the ones the hex text spells
+fn same[&o, &w](out: &o [byte], text: &w [byte]) -> [] bool {
+    var ok = true;
+    var i = 0;
+    while 2 * i + 1 < len(text) {
+        ok = ok && int_of(out[i]) == nib(int_of(text[2 * i])) * 16 + nib(int_of(text[2 * i + 1]));
+        i = i + 1;
+    }
+    return ok;
+}
+
+fn test_examples_from_the_request() -> [] int {
+    region r {
+        let out = alloc_slice[r](5, byte_of(165));
+        let three = alloc_slice[r](3, byte_of(165));
+        test.assert(keymap.key_bytes(4, 0, 0, 1, 0, out) == 1 && same(out, "61a5a5a5a5"));
+        test.assert(keymap.key_bytes(4, 2, 0, 1, 0, out) == 1 && same(out, "41a5a5a5a5"));
+        test.assert(keymap.key_bytes(4, 1, 0, 1, 0, out) == 1 && same(out, "01a5a5a5a5"));
+        test.assert(keymap.key_bytes(82, 0, 0, 1, 0, out) == 0 && same(out, "01a5a5a5a5"));
+        test.assert(keymap.key_bytes(82, 0, 0, 1, 1, out) == 3 && same(out, "1b5b41a5a5"));
+        test.assert(keymap.key_bytes(40, 19, 7, 1, 1, out) == 1 && same(out, "0d5b41a5a5"));
+        test.assert(keymap.key_bytes(42, 0, 0, 1, 0, out) == 1 && same(out, "7f5b41a5a5"));
+        test.assert(keymap.key_bytes(76, 1, 0, 1, 1, out) == 4 && same(out, "1b5b337ea5"));
+        test.assert(keymap.key_bytes(80, 16, 2, 1, 1, out) == 3 && same(out, "1b5b447ea5"));
+        test.assert(keymap.key_bytes(89, 0, 1, 1, 0, out) == 1 && same(out, "315b447ea5"));
+        test.assert(keymap.key_bytes(89, 0, 0, 1, 0, out) == 0 && same(out, "315b447ea5"));
+        test.assert(keymap.key_bytes(89, 0, 2, 1, 1, out) == 4 && same(out, "1b5b347ea5"));
+        test.assert(keymap.key_bytes(93, 0, 0, 1, 1, out) == 0 && same(out, "1b5b347ea5"));
+        test.assert(keymap.key_bytes(84, 1, 0, 1, 0, out) == 1 && same(out, "2f5b347ea5"));
+        test.assert(keymap.key_bytes(98, 0, 6, 1, 1, out) == 4 && same(out, "1b5b327ea5"));
+        test.assert(keymap.key_bytes(99, 2, 3, 1, 1, out) == 1 && same(out, "2e5b327ea5"));
+        test.assert(keymap.key_bytes(44, 16, 0, 1, 0, out) == 1 && same(out, "005b327ea5"));
+        test.assert(keymap.key_bytes(30, 1, 0, 1, 0, out) == 0 && same(out, "005b327ea5"));
+        test.assert(keymap.key_bytes(31, 3, 0, 1, 0, out) == 1 && same(out, "005b327ea5"));
+        test.assert(keymap.key_bytes(47, 1, 0, 1, 0, out) == 1 && same(out, "1b5b327ea5"));
+        test.assert(keymap.key_bytes(47, 51, 2, 1, 0, out) == 0 && same(out, "1b5b327ea5"));
+        test.assert(keymap.key_bytes(4, 17, 2, 1, 0, out) == 1 && same(out, "015b327ea5"));
+        test.assert(keymap.key_bytes(4, 0, 2, 1, 0, out) == 1 && same(out, "415b327ea5"));
+        test.assert(keymap.key_bytes(4, 64, 0, 1, 0, out) == 0 && same(out, "415b327ea5"));
+        test.assert(keymap.key_bytes(4, 300, 9, 1, 0, out) == 1 && same(out, "615b327ea5"));
+        test.assert(keymap.key_bytes(58, 0, 0, 1, 1, out) == 0 && same(out, "615b327ea5"));
+        test.assert(keymap.key_bytes(4, 0, 0, 1, 0, three) == 0 - 1 && same(three, "a5a5a5"));
+        test.assert(keymap.key_bytes(58, 0, 0, 1, 0, three) == 0 - 1 && same(three, "a5a5a5"));
+    }
+    return 0;
+}
+
+fn test_more_cases_of_my_own() -> [] int {
+    region r {
+        let out = alloc_slice[r](5, byte_of(165));
+        let four = alloc_slice[r](4, byte_of(165));
+        // Caps with Ctrl-free letter: plain column swapped
+        test.assert_eq(keymap.key_bytes(4, 0, 1, 1, 0, out), 1);
+        test.assert(same(out, "61a5a5a5a5"));
+        // Shift and Caps together swap back to plain
+        test.assert_eq(keymap.key_bytes(4, 2, 2, 1, 0, out), 1);
+        test.assert(same(out, "61a5a5a5a5"));
+        // Shift on the slash key is the shifted place, a brace
+        test.assert_eq(keymap.key_bytes(47, 2, 0, 1, 0, out), 1);
+        test.assert(same(out, "7ba5a5a5a5"));
+        // a sequence key in mode 1
+        test.assert_eq(keymap.key_bytes(79, 0, 0, 1, 1, out), 3);
+        test.assert(same(out, "1b5b43a5a5"));
+        // a keypad digit with Num Lock on
+        test.assert_eq(keymap.key_bytes(98, 0, 1, 1, 0, out), 1);
+        test.assert(same(out, "305b43a5a5"));
+        // Ctrl of a punctuation mark is no byte, and nothing is written
+        test.assert_eq(keymap.key_bytes(45, 1, 0, 1, 0, out), 0);
+        test.assert(same(out, "305b43a5a5"));
+        // Ctrl of a space is the byte 0
+        test.assert_eq(keymap.key_bytes(44, 1, 0, 1, 0, out), 1);
+        test.assert(same(out, "005b43a5a5"));
+        // a mods of 256 is taken as 0
+        test.assert_eq(keymap.key_bytes(4, 256, 0, 1, 0, out), 1);
+        test.assert(same(out, "615b43a5a5"));
+        // layout 0 types nothing
+        test.assert_eq(keymap.key_bytes(4, 0, 0, 0, 0, out), 0);
+        test.assert(same(out, "615b43a5a5"));
+        // a keypad key with Num Lock off, in mode 1
+        test.assert_eq(keymap.key_bytes(89, 0, 0, 1, 1, out), 4);
+        test.assert(same(out, "1b5b347ea5"));
+        test.assert_eq(keymap.key_bytes(89, 0, 0, 1, 0, out), 0);
+        test.assert(same(out, "1b5b347ea5"));
+        // a short array is refused and a fixed key is written into a 4-byte one
+        test.assert_eq(keymap.key_bytes(4, 0, 0, 1, 0, four), 1);
+        test.assert(same(four, "61a5a5a5"));
+        test.assert_eq(keymap.key_bytes(58, 0, 0, 1, 1, four), 0);
+        test.assert(same(four, "61a5a5a5"));
+        // no input makes a trap, and every answer is 0 to 4
+        var usage = 0 - 2;
+        while usage < 105 {
+            var k = 0;
+            while k < 41 {
+                let mods = k * 53 % 260 - 2;
+                let locks = k * 3 % 11 - 2;
+                let layout = k % 2;
+                let mode = k % 4 - 1;
+                let n = keymap.key_bytes(usage, mods, locks, layout, mode, out);
+                test.assert(n >= 0 && n <= 4);
+                k = k + 1;
+            }
+            usage = usage + 1;
+        }
+    }
+    return 0;
+}

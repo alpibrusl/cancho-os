@@ -1,0 +1,1908 @@
+edition 12;
+
+import std.test;
+import kbd_drive;
+
+// Held-out test of step 06 of kbd_drive. Written by judge/oracle.py from the design
+// (docs/keyboard.md, 9.2): every number here is that script's answer, not a request's.
+
+// one number made of every word of an array: it changes when any word changes
+fn mix[&a](a: &a [int]) -> [] int {
+    var h = 7;
+    var i = 0;
+    while i < len(a) {
+        var x = a[i];
+        var neg = 0;
+        if x < 0 {
+            x = 0 - (x + 1);
+            neg = 1000003;
+        }
+        h = (h * 131 + x % 1000003 + 1 + neg) % 1000000007;
+        i = i + 1;
+    }
+    return h;
+}
+
+// the numbers a text spells ("5,-1,20") written at a[at], a[at + 1], ...
+fn load[&a, &w](a: &!a [int], at: int, text: &w [byte]) -> [] int {
+    var k = at;
+    var v = 0;
+    var neg = false;
+    var i = 0;
+    while i <= len(text) {
+        var c = ',';
+        if i < len(text) {
+            c = int_of(text[i]);
+        }
+        if c == ',' {
+            if neg {
+                v = 0 - v;
+            }
+            a[k] = v;
+            k = k + 1;
+            v = 0;
+            neg = false;
+        } else if c == '-' {
+            neg = true;
+        } else {
+            v = v * 10 + (c - '0');
+        }
+        i = i + 1;
+    }
+    return k;
+}
+
+fn test_an_answer_nobody_asked_for_is_refused() -> [] int {
+    region r {
+        let d = alloc_slice[r](22, 0);
+        load(d, 0, "9001,9002,9003,9004,9005,9006,9007,9008,9009,9010,9011,9012,9013,9014,9015,9016,9017,9018,9019,9020,9021,9022");
+        load(d, 3, "0,2,1,0,129,8,10,0,2,44,-3,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 714809160);
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 0 - 2 && mix(d) == 714809160);
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 0) == 0 - 2 && mix(d) == 714809160);
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 0 - 2 && mix(d) == 714809160);
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 0 - 2 && mix(d) == 714809160);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 714809160);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 714809160);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 0 - 2 && mix(d) == 714809160);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 714809160);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 714809160);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 714809160);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 714809160);
+        load(d, 3, "0,2,1,0,129,8,10,1,2,44,-3,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 704771091);
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 0 - 2 && mix(d) == 704771091);
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 0) == 0 - 2 && mix(d) == 704771091);
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 0 - 2 && mix(d) == 704771091);
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 0 - 2 && mix(d) == 704771091);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 704771091);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 704771091);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 0 - 2 && mix(d) == 704771091);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 704771091);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 704771091);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 704771091);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 704771091);
+        load(d, 3, "0,2,1,0,129,8,10,14,2,44,-3,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 574276194);
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 0 - 2 && mix(d) == 574276194);
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 0) == 0 - 2 && mix(d) == 574276194);
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 0 - 2 && mix(d) == 574276194);
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 0 - 2 && mix(d) == 574276194);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 574276194);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 574276194);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 0 - 2 && mix(d) == 574276194);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 574276194);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 574276194);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 574276194);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 574276194);
+        load(d, 3, "0,2,1,0,129,8,10,15,2,44,-3,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 564238125);
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 0 - 2 && mix(d) == 564238125);
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 0) == 0 - 2 && mix(d) == 564238125);
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 0 - 2 && mix(d) == 564238125);
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 0 - 2 && mix(d) == 564238125);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 564238125);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 564238125);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 0 - 2 && mix(d) == 564238125);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 564238125);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 564238125);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 564238125);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 564238125);
+        load(d, 3, "1,2,1,0,129,8,10,0,2,44,-3,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 274476281);
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 0 - 2 && mix(d) == 274476281);
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 0) == 0 - 2 && mix(d) == 274476281);
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 0 - 2 && mix(d) == 274476281);
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 0 - 2 && mix(d) == 274476281);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 274476281);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 274476281);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 0 - 2 && mix(d) == 274476281);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 274476281);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 274476281);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 274476281);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 274476281);
+        load(d, 3, "1,2,1,0,129,8,10,1,2,44,-3,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 264438212);
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 0 - 2 && mix(d) == 264438212);
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 0) == 0 - 2 && mix(d) == 264438212);
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 0 - 2 && mix(d) == 264438212);
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 0 - 2 && mix(d) == 264438212);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 264438212);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 264438212);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 0 - 2 && mix(d) == 264438212);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 264438212);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 264438212);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 264438212);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 264438212);
+        load(d, 3, "1,2,1,0,129,8,10,14,2,44,-3,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 133943315);
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 0 - 2 && mix(d) == 133943315);
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 0) == 0 - 2 && mix(d) == 133943315);
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 0 - 2 && mix(d) == 133943315);
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 0 - 2 && mix(d) == 133943315);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 133943315);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 133943315);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 0 - 2 && mix(d) == 133943315);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 133943315);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 133943315);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 133943315);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 133943315);
+        load(d, 3, "1,2,1,0,129,8,10,15,2,44,-3,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 123905246);
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 0 - 2 && mix(d) == 123905246);
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 0) == 0 - 2 && mix(d) == 123905246);
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 0 - 2 && mix(d) == 123905246);
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 0 - 2 && mix(d) == 123905246);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 123905246);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 123905246);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 0 - 2 && mix(d) == 123905246);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 123905246);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 123905246);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 123905246);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 123905246);
+        load(d, 3, "2,2,1,0,129,8,10,0,2,44,-3,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 834143409);
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 0 - 2 && mix(d) == 834143409);
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 0 - 2 && mix(d) == 834143409);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 834143409);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 834143409);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 0 - 2 && mix(d) == 834143409);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 834143409);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 834143409);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 834143409);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 834143409);
+        load(d, 3, "2,2,1,0,129,8,10,1,2,44,-3,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 824105340);
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 0 - 2 && mix(d) == 824105340);
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 0 - 2 && mix(d) == 824105340);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 824105340);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 824105340);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 0 - 2 && mix(d) == 824105340);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 824105340);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 824105340);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 824105340);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 824105340);
+        load(d, 3, "2,2,1,0,129,8,10,14,2,44,-3,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 693610443);
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 0 - 2 && mix(d) == 693610443);
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 0 - 2 && mix(d) == 693610443);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 693610443);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 693610443);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 0 - 2 && mix(d) == 693610443);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 693610443);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 693610443);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 693610443);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 693610443);
+        load(d, 3, "2,2,1,0,129,8,10,15,2,44,-3,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 683572374);
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 0 - 2 && mix(d) == 683572374);
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 0 - 2 && mix(d) == 683572374);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 683572374);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 683572374);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 0 - 2 && mix(d) == 683572374);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 683572374);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 683572374);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 683572374);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 683572374);
+        load(d, 3, "3,2,1,0,129,8,10,0,2,44,-3,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 393810530);
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 0 - 2 && mix(d) == 393810530);
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 0) == 0 - 2 && mix(d) == 393810530);
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 0 - 2 && mix(d) == 393810530);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 393810530);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 393810530);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 0 - 2 && mix(d) == 393810530);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 393810530);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 393810530);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 393810530);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 393810530);
+        load(d, 3, "3,2,1,0,129,8,10,1,2,44,-3,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 383772461);
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 0 - 2 && mix(d) == 383772461);
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 0) == 0 - 2 && mix(d) == 383772461);
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 0 - 2 && mix(d) == 383772461);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 383772461);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 383772461);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 0 - 2 && mix(d) == 383772461);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 383772461);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 383772461);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 383772461);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 383772461);
+        load(d, 3, "3,2,1,0,129,8,10,14,2,44,-3,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 253277564);
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 0 - 2 && mix(d) == 253277564);
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 0) == 0 - 2 && mix(d) == 253277564);
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 0 - 2 && mix(d) == 253277564);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 253277564);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 253277564);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 0 - 2 && mix(d) == 253277564);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 253277564);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 253277564);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 253277564);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 253277564);
+        load(d, 3, "3,2,1,0,129,8,10,15,2,44,-3,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 243239495);
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 0 - 2 && mix(d) == 243239495);
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 0) == 0 - 2 && mix(d) == 243239495);
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 0 - 2 && mix(d) == 243239495);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 243239495);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 243239495);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 0 - 2 && mix(d) == 243239495);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 243239495);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 243239495);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 243239495);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 243239495);
+        load(d, 3, "4,2,1,0,129,8,10,0,2,44,-3,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 953477658);
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 0 - 2 && mix(d) == 953477658);
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 0) == 0 - 2 && mix(d) == 953477658);
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 0 - 2 && mix(d) == 953477658);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 953477658);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 953477658);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 0 - 2 && mix(d) == 953477658);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 953477658);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 953477658);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 953477658);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 953477658);
+        load(d, 3, "4,2,1,0,129,8,10,1,2,44,-3,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 943439589);
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 0 - 2 && mix(d) == 943439589);
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 0) == 0 - 2 && mix(d) == 943439589);
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 0 - 2 && mix(d) == 943439589);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 943439589);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 943439589);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 0 - 2 && mix(d) == 943439589);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 943439589);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 943439589);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 943439589);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 943439589);
+        load(d, 3, "4,2,1,0,129,8,10,14,2,44,-3,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 812944692);
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 0 - 2 && mix(d) == 812944692);
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 0) == 0 - 2 && mix(d) == 812944692);
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 0 - 2 && mix(d) == 812944692);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 812944692);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 812944692);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 0 - 2 && mix(d) == 812944692);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 812944692);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 812944692);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 812944692);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 812944692);
+        load(d, 3, "4,2,1,0,129,8,10,15,2,44,-3,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 802906623);
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 0 - 2 && mix(d) == 802906623);
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 0) == 0 - 2 && mix(d) == 802906623);
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 0 - 2 && mix(d) == 802906623);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 802906623);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 802906623);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 0 - 2 && mix(d) == 802906623);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 802906623);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 802906623);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 802906623);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 802906623);
+        load(d, 3, "5,2,1,0,129,8,10,0,2,44,-3,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 513144779);
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 0 - 2 && mix(d) == 513144779);
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 0) == 0 - 2 && mix(d) == 513144779);
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 0 - 2 && mix(d) == 513144779);
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 0 - 2 && mix(d) == 513144779);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 513144779);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 513144779);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 0 - 2 && mix(d) == 513144779);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 513144779);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 513144779);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 513144779);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 513144779);
+        load(d, 3, "5,2,1,0,129,8,10,1,2,44,-3,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 503106710);
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 0 - 2 && mix(d) == 503106710);
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 0) == 0 - 2 && mix(d) == 503106710);
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 0 - 2 && mix(d) == 503106710);
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 0 - 2 && mix(d) == 503106710);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 503106710);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 503106710);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 503106710);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 503106710);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 503106710);
+        load(d, 3, "5,2,1,0,129,8,10,14,2,44,-3,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 372611813);
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 0 - 2 && mix(d) == 372611813);
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 0) == 0 - 2 && mix(d) == 372611813);
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 0 - 2 && mix(d) == 372611813);
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 0 - 2 && mix(d) == 372611813);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 372611813);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 372611813);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 0 - 2 && mix(d) == 372611813);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 372611813);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 372611813);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 372611813);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 372611813);
+        load(d, 3, "5,2,1,0,129,8,10,15,2,44,-3,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 362573744);
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 0 - 2 && mix(d) == 362573744);
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 0) == 0 - 2 && mix(d) == 362573744);
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 0 - 2 && mix(d) == 362573744);
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 0 - 2 && mix(d) == 362573744);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 362573744);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 362573744);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 362573744);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 362573744);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 362573744);
+        load(d, 3, "6,2,1,0,129,8,10,0,2,44,-3,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 72811900);
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 0 - 2 && mix(d) == 72811900);
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 0) == 0 - 2 && mix(d) == 72811900);
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 0 - 2 && mix(d) == 72811900);
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 0 - 2 && mix(d) == 72811900);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 72811900);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 72811900);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 0 - 2 && mix(d) == 72811900);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 72811900);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 72811900);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 72811900);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 72811900);
+        load(d, 3, "6,2,1,0,129,8,10,1,2,44,-3,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 62773831);
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 0 - 2 && mix(d) == 62773831);
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 0) == 0 - 2 && mix(d) == 62773831);
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 0 - 2 && mix(d) == 62773831);
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 0 - 2 && mix(d) == 62773831);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 62773831);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 62773831);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 0 - 2 && mix(d) == 62773831);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 62773831);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 62773831);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 62773831);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 62773831);
+        load(d, 3, "6,2,1,0,129,8,10,14,2,44,-3,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 932278941);
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 0 - 2 && mix(d) == 932278941);
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 0) == 0 - 2 && mix(d) == 932278941);
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 0 - 2 && mix(d) == 932278941);
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 0 - 2 && mix(d) == 932278941);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 932278941);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 932278941);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 0 - 2 && mix(d) == 932278941);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 932278941);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 932278941);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 932278941);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 932278941);
+        load(d, 3, "6,2,1,0,129,8,10,15,2,44,-3,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 922240872);
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 0 - 2 && mix(d) == 922240872);
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 0) == 0 - 2 && mix(d) == 922240872);
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 0 - 2 && mix(d) == 922240872);
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 0 - 2 && mix(d) == 922240872);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 922240872);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 922240872);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 0 - 2 && mix(d) == 922240872);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 922240872);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 922240872);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 922240872);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 922240872);
+        load(d, 3, "7,2,1,0,129,8,10,0,2,44,-3,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 632479028);
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 0 - 2 && mix(d) == 632479028);
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 0) == 0 - 2 && mix(d) == 632479028);
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 0 - 2 && mix(d) == 632479028);
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 0 - 2 && mix(d) == 632479028);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 632479028);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 632479028);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 0 - 2 && mix(d) == 632479028);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 632479028);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 632479028);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 632479028);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 632479028);
+        load(d, 3, "7,2,1,0,129,8,10,1,2,44,-3,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 622440959);
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 0 - 2 && mix(d) == 622440959);
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 0) == 0 - 2 && mix(d) == 622440959);
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 0 - 2 && mix(d) == 622440959);
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 0 - 2 && mix(d) == 622440959);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 622440959);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 622440959);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 0 - 2 && mix(d) == 622440959);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 622440959);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 622440959);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 622440959);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 622440959);
+        load(d, 3, "7,2,1,0,129,8,10,14,2,44,-3,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 491946062);
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 0 - 2 && mix(d) == 491946062);
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 0) == 0 - 2 && mix(d) == 491946062);
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 0 - 2 && mix(d) == 491946062);
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 0 - 2 && mix(d) == 491946062);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 491946062);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 491946062);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 0 - 2 && mix(d) == 491946062);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 491946062);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 491946062);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 491946062);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 491946062);
+        load(d, 3, "7,2,1,0,129,8,10,15,2,44,-3,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 481907993);
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 0 - 2 && mix(d) == 481907993);
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 0) == 0 - 2 && mix(d) == 481907993);
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 0 - 2 && mix(d) == 481907993);
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 0 - 2 && mix(d) == 481907993);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 481907993);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 481907993);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 0 - 2 && mix(d) == 481907993);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 481907993);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 481907993);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 481907993);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 481907993);
+        load(d, 3, "-1,2,1,0,129,8,10,0,2,44,-3,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 517892861);
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 0 - 2 && mix(d) == 517892861);
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 0) == 0 - 2 && mix(d) == 517892861);
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 0 - 2 && mix(d) == 517892861);
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 0 - 2 && mix(d) == 517892861);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 517892861);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 517892861);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 0 - 2 && mix(d) == 517892861);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 517892861);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 517892861);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 517892861);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 517892861);
+        load(d, 3, "-1,2,1,0,129,8,10,1,2,44,-3,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 507854792);
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 0 - 2 && mix(d) == 507854792);
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 0) == 0 - 2 && mix(d) == 507854792);
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 0 - 2 && mix(d) == 507854792);
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 0 - 2 && mix(d) == 507854792);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 507854792);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 507854792);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 0 - 2 && mix(d) == 507854792);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 507854792);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 507854792);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 507854792);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 507854792);
+        load(d, 3, "-1,2,1,0,129,8,10,14,2,44,-3,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 377359895);
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 0 - 2 && mix(d) == 377359895);
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 0) == 0 - 2 && mix(d) == 377359895);
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 0 - 2 && mix(d) == 377359895);
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 0 - 2 && mix(d) == 377359895);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 377359895);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 377359895);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 0 - 2 && mix(d) == 377359895);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 377359895);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 377359895);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 377359895);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 377359895);
+        load(d, 3, "-1,2,1,0,129,8,10,15,2,44,-3,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 367321826);
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 0 - 2 && mix(d) == 367321826);
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 0) == 0 - 2 && mix(d) == 367321826);
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 0 - 2 && mix(d) == 367321826);
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 0 - 2 && mix(d) == 367321826);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 367321826);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 367321826);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 0 - 2 && mix(d) == 367321826);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 367321826);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 367321826);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 367321826);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 367321826);
+        load(d, 3, "0,2,1,0,129,8,10,0,2,44,-3,9,1,0,500,50");
+        d[3] = 9223372036854775807;
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 549055416);
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 0 - 2 && mix(d) == 549055416);
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 0) == 0 - 2 && mix(d) == 549055416);
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 0 - 2 && mix(d) == 549055416);
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 0 - 2 && mix(d) == 549055416);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 549055416);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 549055416);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 0 - 2 && mix(d) == 549055416);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 549055416);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 549055416);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 549055416);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 549055416);
+        load(d, 3, "0,2,1,0,129,8,10,1,2,44,-3,9,1,0,500,50");
+        d[3] = 9223372036854775807;
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 539017347);
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 0 - 2 && mix(d) == 539017347);
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 0) == 0 - 2 && mix(d) == 539017347);
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 0 - 2 && mix(d) == 539017347);
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 0 - 2 && mix(d) == 539017347);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 539017347);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 539017347);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 0 - 2 && mix(d) == 539017347);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 539017347);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 539017347);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 539017347);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 539017347);
+        load(d, 3, "0,2,1,0,129,8,10,14,2,44,-3,9,1,0,500,50");
+        d[3] = 9223372036854775807;
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 408522450);
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 0 - 2 && mix(d) == 408522450);
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 0) == 0 - 2 && mix(d) == 408522450);
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 0 - 2 && mix(d) == 408522450);
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 0 - 2 && mix(d) == 408522450);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 408522450);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 408522450);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 0 - 2 && mix(d) == 408522450);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 408522450);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 408522450);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 408522450);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 408522450);
+        load(d, 3, "0,2,1,0,129,8,10,15,2,44,-3,9,1,0,500,50");
+        d[3] = 9223372036854775807;
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 398484381);
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 0 - 2 && mix(d) == 398484381);
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 0) == 0 - 2 && mix(d) == 398484381);
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 0 - 2 && mix(d) == 398484381);
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 0 - 2 && mix(d) == 398484381);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 398484381);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 398484381);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 0 - 2 && mix(d) == 398484381);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 398484381);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 398484381);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 398484381);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 398484381);
+        load(d, 3, "0,2,1,0,129,8,10,0,2,44,-3,9,1,0,500,50");
+        d[3] = 0 - 9223372036854775807 - 1;
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 352139117);
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 0 - 2 && mix(d) == 352139117);
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 0) == 0 - 2 && mix(d) == 352139117);
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 0 - 2 && mix(d) == 352139117);
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 0 - 2 && mix(d) == 352139117);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 352139117);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 352139117);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 0 - 2 && mix(d) == 352139117);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 352139117);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 352139117);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 352139117);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 352139117);
+        load(d, 3, "0,2,1,0,129,8,10,1,2,44,-3,9,1,0,500,50");
+        d[3] = 0 - 9223372036854775807 - 1;
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 342101048);
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 0 - 2 && mix(d) == 342101048);
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 0) == 0 - 2 && mix(d) == 342101048);
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 0 - 2 && mix(d) == 342101048);
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 0 - 2 && mix(d) == 342101048);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 342101048);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 342101048);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 0 - 2 && mix(d) == 342101048);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 342101048);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 342101048);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 342101048);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 342101048);
+        load(d, 3, "0,2,1,0,129,8,10,14,2,44,-3,9,1,0,500,50");
+        d[3] = 0 - 9223372036854775807 - 1;
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 211606151);
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 0 - 2 && mix(d) == 211606151);
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 0) == 0 - 2 && mix(d) == 211606151);
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 0 - 2 && mix(d) == 211606151);
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 0 - 2 && mix(d) == 211606151);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 211606151);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 211606151);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 0 - 2 && mix(d) == 211606151);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 211606151);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 211606151);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 211606151);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 211606151);
+        load(d, 3, "0,2,1,0,129,8,10,15,2,44,-3,9,1,0,500,50");
+        d[3] = 0 - 9223372036854775807 - 1;
+        test.assert(kbd_drive.answered(d, 3, 0, 0, 1) == 0 - 2 && mix(d) == 201568082);
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 0 - 2 && mix(d) == 201568082);
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 0) == 0 - 2 && mix(d) == 201568082);
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 0 - 2 && mix(d) == 201568082);
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 0 - 2 && mix(d) == 201568082);
+        test.assert(kbd_drive.answered(d, 3, 4, 0, 1) == 0 - 2 && mix(d) == 201568082);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 201568082);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 0 - 2 && mix(d) == 201568082);
+        test.assert(kbd_drive.answered(d, 3, 6, 0, 1) == 0 - 2 && mix(d) == 201568082);
+        test.assert(kbd_drive.answered(d, 3, 0 - 1, 0, 1) == 0 - 2 && mix(d) == 201568082);
+        test.assert(kbd_drive.answered(d, 3, 9223372036854775807, 0, 1) == 0 - 2 && mix(d) == 201568082);
+        test.assert(kbd_drive.answered(d, 3, 0 - 9223372036854775807 - 1, 0, 1) == 0 - 2 && mix(d) == 201568082);
+        // the lamps answer with a flags word outside 0 to 15: the lamps are not due, so refused
+        load(d, 3, "5,2,1,0,129,8,10,17,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 740866141);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 1, 1) == 0 - 2 && mix(d) == 740866141);
+        load(d, 3, "5,2,1,0,129,8,10,31,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 600333175);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 1, 1) == 0 - 2 && mix(d) == 600333175);
+        load(d, 3, "5,2,1,0,129,8,10,-1,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 812469373);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 1, 1) == 0 - 2 && mix(d) == 812469373);
+        load(d, 3, "5,2,1,0,129,8,10,99,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 917744490);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 1, 1) == 0 - 2 && mix(d) == 917744490);
+        load(d, 3, "5,2,1,0,129,8,10,0,0,0,0,0,1,0,500,50");
+        d[10] = 9223372036854775807;
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 761890031);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 1, 1) == 0 - 2 && mix(d) == 761890031);
+        load(d, 3, "5,2,1,0,129,8,10,0,0,0,0,0,1,0,500,50");
+        d[10] = 0 - 9223372036854775807 - 1;
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 1) == 0 - 2 && mix(d) == 662846090);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 1, 1) == 0 - 2 && mix(d) == 662846090);
+    }
+    return 0;
+}
+
+fn test_action_1_every_answer() -> [] int {
+    region r {
+        let d = alloc_slice[r](22, 0);
+        load(d, 0, "9001,9002,9003,9004,9005,9006,9007,9008,9009,9010,9011,9012,9013,9014,9015,9016,9017,9018,9019,9020,9021,9022");
+        load(d, 3, "2,2,1,0,129,8,10,0,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 0) == 3 && mix(d) == 629270905 && d[3] == 3 && d[10] == 0 && d[11] == 2 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 0: 3
+        load(d, 3, "2,2,1,0,129,8,10,15,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 0) == 3 && mix(d) == 478699870 && d[3] == 3 && d[10] == 15 && d[11] == 2 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 0: 3
+        load(d, 3, "2,2,1,0,129,8,10,14,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 5) == 3 && mix(d) == 488737939 && d[3] == 3 && d[10] == 14 && d[11] == 2 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 0: 3
+        load(d, 3, "2,2,1,0,129,8,10,0,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 1, 0) == 3 && mix(d) == 629270905 && d[3] == 3 && d[10] == 0 && d[11] == 2 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 0: 3
+        load(d, 3, "2,2,1,0,129,8,10,15,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 1, 0) == 3 && mix(d) == 478699870 && d[3] == 3 && d[10] == 15 && d[11] == 2 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 0: 3
+        load(d, 3, "2,2,1,0,129,8,10,14,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 1, 5) == 3 && mix(d) == 488737939 && d[3] == 3 && d[10] == 14 && d[11] == 2 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 0: 3
+        load(d, 3, "2,2,1,0,129,8,10,0,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 34, 0) == 3 && mix(d) == 629270905 && d[3] == 3 && d[10] == 0 && d[11] == 2 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 0: 3
+        load(d, 3, "2,2,1,0,129,8,10,15,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 34, 0) == 3 && mix(d) == 478699870 && d[3] == 3 && d[10] == 15 && d[11] == 2 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 0: 3
+        load(d, 3, "2,2,1,0,129,8,10,14,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 34, 5) == 3 && mix(d) == 488737939 && d[3] == 3 && d[10] == 14 && d[11] == 2 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 0: 3
+        load(d, 3, "2,2,1,0,129,8,10,0,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 9223372036854775807, 0) == 3 && mix(d) == 629270905 && d[3] == 3 && d[10] == 0 && d[11] == 2 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 0: 3
+        load(d, 3, "2,2,1,0,129,8,10,15,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 9223372036854775807, 0) == 3 && mix(d) == 478699870 && d[3] == 3 && d[10] == 15 && d[11] == 2 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 0: 3
+        load(d, 3, "2,2,1,0,129,8,10,14,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 9223372036854775807, 5) == 3 && mix(d) == 488737939 && d[3] == 3 && d[10] == 14 && d[11] == 2 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 0: 3
+        load(d, 3, "2,2,1,0,129,8,10,0,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 16, 0) == 6 && mix(d) == 277444574 && d[3] == 6 && d[10] == 0 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 16);
+        // words after, where changed: 0: 6, 10: 0 - 16
+        load(d, 3, "2,2,1,0,129,8,10,15,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 16, 0) == 6 && mix(d) == 126873539 && d[3] == 6 && d[10] == 15 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 16);
+        // words after, where changed: 0: 6, 10: 0 - 16
+        load(d, 3, "2,2,1,0,129,8,10,14,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 16, 5) == 6 && mix(d) == 136911608 && d[3] == 6 && d[10] == 14 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 16);
+        // words after, where changed: 0: 6, 10: 0 - 16
+        load(d, 3, "2,2,1,0,129,8,10,0,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 1, 0) == 6 && mix(d) == 349022260 && d[3] == 6 && d[10] == 0 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 1);
+        // words after, where changed: 0: 6, 10: 0 - 1
+        load(d, 3, "2,2,1,0,129,8,10,15,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 1, 0) == 6 && mix(d) == 198451225 && d[3] == 6 && d[10] == 15 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 1);
+        // words after, where changed: 0: 6, 10: 0 - 1
+        load(d, 3, "2,2,1,0,129,8,10,14,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 1, 5) == 6 && mix(d) == 208489294 && d[3] == 6 && d[10] == 14 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 1);
+        // words after, where changed: 0: 6, 10: 0 - 1
+        load(d, 3, "2,2,1,0,129,8,10,0,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 2, 0) == 6 && mix(d) == 210917080 && d[3] == 6 && d[10] == 0 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 2);
+        // words after, where changed: 0: 6, 10: 0 - 2
+        load(d, 3, "2,2,1,0,129,8,10,15,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 2, 0) == 6 && mix(d) == 60346045 && d[3] == 6 && d[10] == 15 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 2);
+        // words after, where changed: 0: 6, 10: 0 - 2
+        load(d, 3, "2,2,1,0,129,8,10,14,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 2, 5) == 6 && mix(d) == 70384114 && d[3] == 6 && d[10] == 14 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 2);
+        // words after, where changed: 0: 6, 10: 0 - 2
+        load(d, 3, "2,2,1,0,129,8,10,0,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 3, 0) == 6 && mix(d) == 72811900 && d[3] == 6 && d[10] == 0 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 3);
+        // words after, where changed: 0: 6, 10: 0 - 3
+        load(d, 3, "2,2,1,0,129,8,10,15,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 3, 0) == 6 && mix(d) == 922240872 && d[3] == 6 && d[10] == 15 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 3);
+        // words after, where changed: 0: 6, 10: 0 - 3
+        load(d, 3, "2,2,1,0,129,8,10,14,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 3, 5) == 6 && mix(d) == 932278941 && d[3] == 6 && d[10] == 14 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 3);
+        // words after, where changed: 0: 6, 10: 0 - 3
+        load(d, 3, "2,2,1,0,129,8,10,0,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 10, 0) == 6 && mix(d) == 106075647 && d[3] == 6 && d[10] == 0 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 10);
+        // words after, where changed: 0: 6, 10: 0 - 10
+        load(d, 3, "2,2,1,0,129,8,10,15,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 10, 0) == 6 && mix(d) == 955504619 && d[3] == 6 && d[10] == 15 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 10);
+        // words after, where changed: 0: 6, 10: 0 - 10
+        load(d, 3, "2,2,1,0,129,8,10,14,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 10, 5) == 6 && mix(d) == 965542688 && d[3] == 6 && d[10] == 14 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 10);
+        // words after, where changed: 0: 6, 10: 0 - 10
+        load(d, 3, "2,2,1,0,129,8,10,0,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 0) == 6 && mix(d) == 553654934 && d[3] == 6 && d[10] == 0 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 14);
+        // words after, where changed: 0: 6, 10: 0 - 14
+        load(d, 3, "2,2,1,0,129,8,10,15,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 0) == 6 && mix(d) == 403083899 && d[3] == 6 && d[10] == 15 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 14);
+        // words after, where changed: 0: 6, 10: 0 - 14
+        load(d, 3, "2,2,1,0,129,8,10,14,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 5) == 6 && mix(d) == 413121968 && d[3] == 6 && d[10] == 14 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 14);
+        // words after, where changed: 0: 6, 10: 0 - 14
+        load(d, 3, "2,2,1,0,129,8,10,0,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 15, 0) == 6 && mix(d) == 415549754 && d[3] == 6 && d[10] == 0 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 15);
+        // words after, where changed: 0: 6, 10: 0 - 15
+        load(d, 3, "2,2,1,0,129,8,10,15,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 15, 0) == 6 && mix(d) == 264978719 && d[3] == 6 && d[10] == 15 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 15);
+        // words after, where changed: 0: 6, 10: 0 - 15
+        load(d, 3, "2,2,1,0,129,8,10,14,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 15, 5) == 6 && mix(d) == 275016788 && d[3] == 6 && d[10] == 14 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 15);
+        // words after, where changed: 0: 6, 10: 0 - 15
+        load(d, 3, "2,2,1,0,129,8,10,0,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 17, 0) == 6 && mix(d) == 139339394 && d[3] == 6 && d[10] == 0 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 17);
+        // words after, where changed: 0: 6, 10: 0 - 17
+        load(d, 3, "2,2,1,0,129,8,10,15,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 17, 0) == 6 && mix(d) == 988768366 && d[3] == 6 && d[10] == 15 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 17);
+        // words after, where changed: 0: 6, 10: 0 - 17
+        load(d, 3, "2,2,1,0,129,8,10,14,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 17, 5) == 6 && mix(d) == 998806435 && d[3] == 6 && d[10] == 14 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 17);
+        // words after, where changed: 0: 6, 10: 0 - 17
+        load(d, 3, "2,2,1,0,129,8,10,0,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 9223372036854775807 - 1, 0) == 6 && mix(d) == 844993223 && d[3] == 6 && d[10] == 0 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 9223372036854775807 - 1);
+        // words after, where changed: 0: 6, 10: 0 - 9223372036854775807 - 1
+        load(d, 3, "2,2,1,0,129,8,10,15,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 9223372036854775807 - 1, 0) == 6 && mix(d) == 694422188 && d[3] == 6 && d[10] == 15 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 9223372036854775807 - 1);
+        // words after, where changed: 0: 6, 10: 0 - 9223372036854775807 - 1
+        load(d, 3, "2,2,1,0,129,8,10,14,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 9223372036854775807 - 1, 5) == 6 && mix(d) == 704460257 && d[3] == 6 && d[10] == 14 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 9223372036854775807 - 1);
+        // words after, where changed: 0: 6, 10: 0 - 9223372036854775807 - 1
+        // answered once: the same answer again is refused
+        load(d, 3, "2,2,1,0,129,8,10,0,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 0) == 3 && mix(d) == 792179065);
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 0) == 0 - 2 && mix(d) == 792179065);
+    }
+    return 0;
+}
+
+fn test_action_2_every_answer() -> [] int {
+    region r {
+        let d = alloc_slice[r](22, 0);
+        load(d, 0, "9001,9002,9003,9004,9005,9006,9007,9008,9009,9010,9011,9012,9013,9014,9015,9016,9017,9018,9019,9020,9021,9022");
+        load(d, 3, "3,2,1,0,129,8,10,0,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 0) == 4 && mix(d) == 188938026 && d[3] == 4 && d[10] == 0 && d[11] == 2 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 0: 4
+        load(d, 3, "3,2,1,0,129,8,10,15,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 0) == 4 && mix(d) == 38366991 && d[3] == 4 && d[10] == 15 && d[11] == 2 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 0: 4
+        load(d, 3, "3,2,1,0,129,8,10,14,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 5) == 4 && mix(d) == 48405060 && d[3] == 4 && d[10] == 14 && d[11] == 2 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 0: 4
+        load(d, 3, "3,2,1,0,129,8,10,0,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 1, 0) == 4 && mix(d) == 188938026 && d[3] == 4 && d[10] == 0 && d[11] == 2 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 0: 4
+        load(d, 3, "3,2,1,0,129,8,10,15,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 1, 0) == 4 && mix(d) == 38366991 && d[3] == 4 && d[10] == 15 && d[11] == 2 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 0: 4
+        load(d, 3, "3,2,1,0,129,8,10,14,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 1, 5) == 4 && mix(d) == 48405060 && d[3] == 4 && d[10] == 14 && d[11] == 2 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 0: 4
+        load(d, 3, "3,2,1,0,129,8,10,0,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 34, 0) == 4 && mix(d) == 188938026 && d[3] == 4 && d[10] == 0 && d[11] == 2 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 0: 4
+        load(d, 3, "3,2,1,0,129,8,10,15,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 34, 0) == 4 && mix(d) == 38366991 && d[3] == 4 && d[10] == 15 && d[11] == 2 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 0: 4
+        load(d, 3, "3,2,1,0,129,8,10,14,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 34, 5) == 4 && mix(d) == 48405060 && d[3] == 4 && d[10] == 14 && d[11] == 2 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 0: 4
+        load(d, 3, "3,2,1,0,129,8,10,0,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 9223372036854775807, 0) == 4 && mix(d) == 188938026 && d[3] == 4 && d[10] == 0 && d[11] == 2 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 0: 4
+        load(d, 3, "3,2,1,0,129,8,10,15,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 9223372036854775807, 0) == 4 && mix(d) == 38366991 && d[3] == 4 && d[10] == 15 && d[11] == 2 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 0: 4
+        load(d, 3, "3,2,1,0,129,8,10,14,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 9223372036854775807, 5) == 4 && mix(d) == 48405060 && d[3] == 4 && d[10] == 14 && d[11] == 2 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 0: 4
+        load(d, 3, "3,2,1,0,129,8,10,0,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 0 - 16, 0) == 4 && mix(d) == 148785750 && d[3] == 4 && d[10] == 4 && d[11] == 2 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 0: 4, 7: 4
+        load(d, 3, "3,2,1,0,129,8,10,15,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 0 - 16, 0) == 4 && mix(d) == 38366991 && d[3] == 4 && d[10] == 15 && d[11] == 2 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 0: 4
+        load(d, 3, "3,2,1,0,129,8,10,14,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 0 - 16, 5) == 4 && mix(d) == 48405060 && d[3] == 4 && d[10] == 14 && d[11] == 2 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 0: 4
+        load(d, 3, "3,2,1,0,129,8,10,0,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 0 - 1, 0) == 6 && mix(d) == 349022260 && d[3] == 6 && d[10] == 0 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 1);
+        // words after, where changed: 0: 6, 10: 0 - 1
+        load(d, 3, "3,2,1,0,129,8,10,15,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 0 - 1, 0) == 6 && mix(d) == 198451225 && d[3] == 6 && d[10] == 15 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 1);
+        // words after, where changed: 0: 6, 10: 0 - 1
+        load(d, 3, "3,2,1,0,129,8,10,14,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 0 - 1, 5) == 6 && mix(d) == 208489294 && d[3] == 6 && d[10] == 14 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 1);
+        // words after, where changed: 0: 6, 10: 0 - 1
+        load(d, 3, "3,2,1,0,129,8,10,0,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 0 - 2, 0) == 6 && mix(d) == 210917080 && d[3] == 6 && d[10] == 0 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 2);
+        // words after, where changed: 0: 6, 10: 0 - 2
+        load(d, 3, "3,2,1,0,129,8,10,15,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 0 - 2, 0) == 6 && mix(d) == 60346045 && d[3] == 6 && d[10] == 15 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 2);
+        // words after, where changed: 0: 6, 10: 0 - 2
+        load(d, 3, "3,2,1,0,129,8,10,14,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 0 - 2, 5) == 6 && mix(d) == 70384114 && d[3] == 6 && d[10] == 14 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 2);
+        // words after, where changed: 0: 6, 10: 0 - 2
+        load(d, 3, "3,2,1,0,129,8,10,0,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 0 - 3, 0) == 6 && mix(d) == 72811900 && d[3] == 6 && d[10] == 0 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 3);
+        // words after, where changed: 0: 6, 10: 0 - 3
+        load(d, 3, "3,2,1,0,129,8,10,15,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 0 - 3, 0) == 6 && mix(d) == 922240872 && d[3] == 6 && d[10] == 15 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 3);
+        // words after, where changed: 0: 6, 10: 0 - 3
+        load(d, 3, "3,2,1,0,129,8,10,14,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 0 - 3, 5) == 6 && mix(d) == 932278941 && d[3] == 6 && d[10] == 14 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 3);
+        // words after, where changed: 0: 6, 10: 0 - 3
+        load(d, 3, "3,2,1,0,129,8,10,0,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 0 - 10, 0) == 6 && mix(d) == 106075647 && d[3] == 6 && d[10] == 0 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 10);
+        // words after, where changed: 0: 6, 10: 0 - 10
+        load(d, 3, "3,2,1,0,129,8,10,15,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 0 - 10, 0) == 6 && mix(d) == 955504619 && d[3] == 6 && d[10] == 15 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 10);
+        // words after, where changed: 0: 6, 10: 0 - 10
+        load(d, 3, "3,2,1,0,129,8,10,14,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 0 - 10, 5) == 6 && mix(d) == 965542688 && d[3] == 6 && d[10] == 14 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 10);
+        // words after, where changed: 0: 6, 10: 0 - 10
+        load(d, 3, "3,2,1,0,129,8,10,0,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 0 - 14, 0) == 6 && mix(d) == 553654934 && d[3] == 6 && d[10] == 0 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 14);
+        // words after, where changed: 0: 6, 10: 0 - 14
+        load(d, 3, "3,2,1,0,129,8,10,15,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 0 - 14, 0) == 6 && mix(d) == 403083899 && d[3] == 6 && d[10] == 15 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 14);
+        // words after, where changed: 0: 6, 10: 0 - 14
+        load(d, 3, "3,2,1,0,129,8,10,14,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 0 - 14, 5) == 6 && mix(d) == 413121968 && d[3] == 6 && d[10] == 14 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 14);
+        // words after, where changed: 0: 6, 10: 0 - 14
+        load(d, 3, "3,2,1,0,129,8,10,0,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 0 - 15, 0) == 6 && mix(d) == 415549754 && d[3] == 6 && d[10] == 0 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 15);
+        // words after, where changed: 0: 6, 10: 0 - 15
+        load(d, 3, "3,2,1,0,129,8,10,15,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 0 - 15, 0) == 6 && mix(d) == 264978719 && d[3] == 6 && d[10] == 15 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 15);
+        // words after, where changed: 0: 6, 10: 0 - 15
+        load(d, 3, "3,2,1,0,129,8,10,14,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 0 - 15, 5) == 6 && mix(d) == 275016788 && d[3] == 6 && d[10] == 14 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 15);
+        // words after, where changed: 0: 6, 10: 0 - 15
+        load(d, 3, "3,2,1,0,129,8,10,0,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 0 - 17, 0) == 6 && mix(d) == 139339394 && d[3] == 6 && d[10] == 0 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 17);
+        // words after, where changed: 0: 6, 10: 0 - 17
+        load(d, 3, "3,2,1,0,129,8,10,15,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 0 - 17, 0) == 6 && mix(d) == 988768366 && d[3] == 6 && d[10] == 15 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 17);
+        // words after, where changed: 0: 6, 10: 0 - 17
+        load(d, 3, "3,2,1,0,129,8,10,14,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 0 - 17, 5) == 6 && mix(d) == 998806435 && d[3] == 6 && d[10] == 14 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 17);
+        // words after, where changed: 0: 6, 10: 0 - 17
+        load(d, 3, "3,2,1,0,129,8,10,0,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 0 - 9223372036854775807 - 1, 0) == 6 && mix(d) == 844993223 && d[3] == 6 && d[10] == 0 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 9223372036854775807 - 1);
+        // words after, where changed: 0: 6, 10: 0 - 9223372036854775807 - 1
+        load(d, 3, "3,2,1,0,129,8,10,15,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 0 - 9223372036854775807 - 1, 0) == 6 && mix(d) == 694422188 && d[3] == 6 && d[10] == 15 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 9223372036854775807 - 1);
+        // words after, where changed: 0: 6, 10: 0 - 9223372036854775807 - 1
+        load(d, 3, "3,2,1,0,129,8,10,14,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 0 - 9223372036854775807 - 1, 5) == 6 && mix(d) == 704460257 && d[3] == 6 && d[10] == 14 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 9223372036854775807 - 1);
+        // words after, where changed: 0: 6, 10: 0 - 9223372036854775807 - 1
+        // answered once: the same answer again is refused
+        load(d, 3, "3,2,1,0,129,8,10,0,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 0) == 4 && mix(d) == 351846186);
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 0) == 0 - 2 && mix(d) == 351846186);
+    }
+    return 0;
+}
+
+fn test_action_3_every_answer() -> [] int {
+    region r {
+        let d = alloc_slice[r](22, 0);
+        load(d, 0, "9001,9002,9003,9004,9005,9006,9007,9008,9009,9010,9011,9012,9013,9014,9015,9016,9017,9018,9019,9020,9021,9022");
+        load(d, 3, "4,2,1,0,129,8,10,0,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 0) == 5 && mix(d) == 104118966 && d[3] == 5 && d[10] == 0 && d[11] == 0 && d[12] == 0 - 1 && d[13] == 77);
+        // words after, where changed: 0: 5, 8: 0, 9: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,1,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 5 && mix(d) == 94080897 && d[3] == 5 && d[10] == 1 && d[11] == 0 && d[12] == 0 - 1 && d[13] == 77);
+        // words after, where changed: 0: 5, 8: 0, 9: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,4,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 7) == 5 && mix(d) == 53928621 && d[3] == 5 && d[10] == 5 && d[11] == 0 && d[12] == 0 - 1 && d[13] == 77);
+        // words after, where changed: 0: 5, 7: 5, 8: 0, 9: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,8,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 8) == 5 && mix(d) == 23814414 && d[3] == 5 && d[10] == 8 && d[11] == 0 && d[12] == 0 - 1 && d[13] == 77);
+        // words after, where changed: 0: 5, 8: 0, 9: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,15,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 0) == 5 && mix(d) == 963586007 && d[3] == 5 && d[10] == 14 && d[11] == 0 && d[12] == 0 - 1 && d[13] == 77);
+        // words after, where changed: 0: 5, 7: 14, 8: 0, 9: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,14,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 5) == 5 && mix(d) == 953547938 && d[3] == 5 && d[10] == 15 && d[11] == 0 && d[12] == 0 - 1 && d[13] == 77);
+        // words after, where changed: 0: 5, 7: 15, 8: 0, 9: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,3,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 0 - 1) == 5 && mix(d) == 84042828 && d[3] == 5 && d[10] == 2 && d[11] == 0 && d[12] == 0 - 1 && d[13] == 77);
+        // words after, where changed: 0: 5, 7: 2, 8: 0, 9: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,13,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 2) == 5 && mix(d) == 973624076 && d[3] == 5 && d[10] == 13 && d[11] == 0 && d[12] == 0 - 1 && d[13] == 77);
+        // words after, where changed: 0: 5, 8: 0, 9: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,0,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 1, 0) == 5 && mix(d) == 104118966 && d[3] == 5 && d[10] == 0 && d[11] == 0 && d[12] == 0 - 1 && d[13] == 77);
+        // words after, where changed: 0: 5, 8: 0, 9: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,1,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 1, 1) == 5 && mix(d) == 94080897 && d[3] == 5 && d[10] == 1 && d[11] == 0 && d[12] == 0 - 1 && d[13] == 77);
+        // words after, where changed: 0: 5, 8: 0, 9: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,4,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 1, 7) == 5 && mix(d) == 53928621 && d[3] == 5 && d[10] == 5 && d[11] == 0 && d[12] == 0 - 1 && d[13] == 77);
+        // words after, where changed: 0: 5, 7: 5, 8: 0, 9: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,8,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 1, 8) == 5 && mix(d) == 23814414 && d[3] == 5 && d[10] == 8 && d[11] == 0 && d[12] == 0 - 1 && d[13] == 77);
+        // words after, where changed: 0: 5, 8: 0, 9: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,15,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 1, 0) == 5 && mix(d) == 963586007 && d[3] == 5 && d[10] == 14 && d[11] == 0 && d[12] == 0 - 1 && d[13] == 77);
+        // words after, where changed: 0: 5, 7: 14, 8: 0, 9: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,14,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 1, 5) == 5 && mix(d) == 953547938 && d[3] == 5 && d[10] == 15 && d[11] == 0 && d[12] == 0 - 1 && d[13] == 77);
+        // words after, where changed: 0: 5, 7: 15, 8: 0, 9: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,3,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 1, 0 - 1) == 5 && mix(d) == 84042828 && d[3] == 5 && d[10] == 2 && d[11] == 0 && d[12] == 0 - 1 && d[13] == 77);
+        // words after, where changed: 0: 5, 7: 2, 8: 0, 9: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,13,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 1, 2) == 5 && mix(d) == 973624076 && d[3] == 5 && d[10] == 13 && d[11] == 0 && d[12] == 0 - 1 && d[13] == 77);
+        // words after, where changed: 0: 5, 8: 0, 9: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,0,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 34, 0) == 5 && mix(d) == 104118966 && d[3] == 5 && d[10] == 0 && d[11] == 0 && d[12] == 0 - 1 && d[13] == 77);
+        // words after, where changed: 0: 5, 8: 0, 9: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,1,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 34, 1) == 5 && mix(d) == 94080897 && d[3] == 5 && d[10] == 1 && d[11] == 0 && d[12] == 0 - 1 && d[13] == 77);
+        // words after, where changed: 0: 5, 8: 0, 9: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,4,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 34, 7) == 5 && mix(d) == 53928621 && d[3] == 5 && d[10] == 5 && d[11] == 0 && d[12] == 0 - 1 && d[13] == 77);
+        // words after, where changed: 0: 5, 7: 5, 8: 0, 9: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,8,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 34, 8) == 5 && mix(d) == 23814414 && d[3] == 5 && d[10] == 8 && d[11] == 0 && d[12] == 0 - 1 && d[13] == 77);
+        // words after, where changed: 0: 5, 8: 0, 9: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,15,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 34, 0) == 5 && mix(d) == 963586007 && d[3] == 5 && d[10] == 14 && d[11] == 0 && d[12] == 0 - 1 && d[13] == 77);
+        // words after, where changed: 0: 5, 7: 14, 8: 0, 9: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,14,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 34, 5) == 5 && mix(d) == 953547938 && d[3] == 5 && d[10] == 15 && d[11] == 0 && d[12] == 0 - 1 && d[13] == 77);
+        // words after, where changed: 0: 5, 7: 15, 8: 0, 9: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,3,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 34, 0 - 1) == 5 && mix(d) == 84042828 && d[3] == 5 && d[10] == 2 && d[11] == 0 && d[12] == 0 - 1 && d[13] == 77);
+        // words after, where changed: 0: 5, 7: 2, 8: 0, 9: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,13,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 34, 2) == 5 && mix(d) == 973624076 && d[3] == 5 && d[10] == 13 && d[11] == 0 && d[12] == 0 - 1 && d[13] == 77);
+        // words after, where changed: 0: 5, 8: 0, 9: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,0,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 9223372036854775807, 0) == 5 && mix(d) == 104118966 && d[3] == 5 && d[10] == 0 && d[11] == 0 && d[12] == 0 - 1 && d[13] == 77);
+        // words after, where changed: 0: 5, 8: 0, 9: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,1,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 9223372036854775807, 1) == 5 && mix(d) == 94080897 && d[3] == 5 && d[10] == 1 && d[11] == 0 && d[12] == 0 - 1 && d[13] == 77);
+        // words after, where changed: 0: 5, 8: 0, 9: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,4,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 9223372036854775807, 7) == 5 && mix(d) == 53928621 && d[3] == 5 && d[10] == 5 && d[11] == 0 && d[12] == 0 - 1 && d[13] == 77);
+        // words after, where changed: 0: 5, 7: 5, 8: 0, 9: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,8,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 9223372036854775807, 8) == 5 && mix(d) == 23814414 && d[3] == 5 && d[10] == 8 && d[11] == 0 && d[12] == 0 - 1 && d[13] == 77);
+        // words after, where changed: 0: 5, 8: 0, 9: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,15,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 9223372036854775807, 0) == 5 && mix(d) == 963586007 && d[3] == 5 && d[10] == 14 && d[11] == 0 && d[12] == 0 - 1 && d[13] == 77);
+        // words after, where changed: 0: 5, 7: 14, 8: 0, 9: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,14,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 9223372036854775807, 5) == 5 && mix(d) == 953547938 && d[3] == 5 && d[10] == 15 && d[11] == 0 && d[12] == 0 - 1 && d[13] == 77);
+        // words after, where changed: 0: 5, 7: 15, 8: 0, 9: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,3,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 9223372036854775807, 0 - 1) == 5 && mix(d) == 84042828 && d[3] == 5 && d[10] == 2 && d[11] == 0 && d[12] == 0 - 1 && d[13] == 77);
+        // words after, where changed: 0: 5, 7: 2, 8: 0, 9: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,13,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 9223372036854775807, 2) == 5 && mix(d) == 973624076 && d[3] == 5 && d[10] == 13 && d[11] == 0 && d[12] == 0 - 1 && d[13] == 77);
+        // words after, where changed: 0: 5, 8: 0, 9: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,0,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 16, 0) == 5 && mix(d) == 23814414 && d[3] == 5 && d[10] == 8 && d[11] == 0 && d[12] == 0 - 1 && d[13] == 77);
+        // words after, where changed: 0: 5, 7: 8, 8: 0, 9: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,1,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 16, 1) == 5 && mix(d) == 13776345 && d[3] == 5 && d[10] == 9 && d[11] == 0 && d[12] == 0 - 1 && d[13] == 77);
+        // words after, where changed: 0: 5, 7: 9, 8: 0, 9: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,4,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 16, 7) == 5 && mix(d) == 973624076 && d[3] == 5 && d[10] == 13 && d[11] == 0 && d[12] == 0 - 1 && d[13] == 77);
+        // words after, where changed: 0: 5, 7: 13, 8: 0, 9: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,8,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 16, 8) == 5 && mix(d) == 23814414 && d[3] == 5 && d[10] == 8 && d[11] == 0 && d[12] == 0 - 1 && d[13] == 77);
+        // words after, where changed: 0: 5, 8: 0, 9: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,15,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 16, 0) == 5 && mix(d) == 963586007 && d[3] == 5 && d[10] == 14 && d[11] == 0 && d[12] == 0 - 1 && d[13] == 77);
+        // words after, where changed: 0: 5, 7: 14, 8: 0, 9: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,14,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 16, 5) == 5 && mix(d) == 953547938 && d[3] == 5 && d[10] == 15 && d[11] == 0 && d[12] == 0 - 1 && d[13] == 77);
+        // words after, where changed: 0: 5, 7: 15, 8: 0, 9: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,3,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 16, 0 - 1) == 5 && mix(d) == 3738276 && d[3] == 5 && d[10] == 10 && d[11] == 0 && d[12] == 0 - 1 && d[13] == 77);
+        // words after, where changed: 0: 5, 7: 10, 8: 0, 9: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,13,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 16, 2) == 5 && mix(d) == 973624076 && d[3] == 5 && d[10] == 13 && d[11] == 0 && d[12] == 0 - 1 && d[13] == 77);
+        // words after, where changed: 0: 5, 8: 0, 9: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,0,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 1, 0) == 6 && mix(d) == 349022260 && d[3] == 6 && d[10] == 0 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 1);
+        // words after, where changed: 0: 6, 10: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,1,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 1, 1) == 6 && mix(d) == 338984191 && d[3] == 6 && d[10] == 1 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 1);
+        // words after, where changed: 0: 6, 10: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,4,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 1, 7) == 6 && mix(d) == 308869984 && d[3] == 6 && d[10] == 4 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 1);
+        // words after, where changed: 0: 6, 10: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,8,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 1, 8) == 6 && mix(d) == 268717708 && d[3] == 6 && d[10] == 8 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 1);
+        // words after, where changed: 0: 6, 10: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,15,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 1, 0) == 6 && mix(d) == 198451225 && d[3] == 6 && d[10] == 15 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 1);
+        // words after, where changed: 0: 6, 10: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,14,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 1, 5) == 6 && mix(d) == 208489294 && d[3] == 6 && d[10] == 14 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 1);
+        // words after, where changed: 0: 6, 10: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,3,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 1, 0 - 1) == 6 && mix(d) == 318908053 && d[3] == 6 && d[10] == 3 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 1);
+        // words after, where changed: 0: 6, 10: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,13,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 1, 2) == 6 && mix(d) == 218527363 && d[3] == 6 && d[10] == 13 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 1);
+        // words after, where changed: 0: 6, 10: 0 - 1
+        load(d, 3, "4,2,1,0,129,8,10,0,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 2, 0) == 6 && mix(d) == 210917080 && d[3] == 6 && d[10] == 0 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 2);
+        // words after, where changed: 0: 6, 10: 0 - 2
+        load(d, 3, "4,2,1,0,129,8,10,1,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 2, 1) == 6 && mix(d) == 200879011 && d[3] == 6 && d[10] == 1 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 2);
+        // words after, where changed: 0: 6, 10: 0 - 2
+        load(d, 3, "4,2,1,0,129,8,10,4,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 2, 7) == 6 && mix(d) == 170764804 && d[3] == 6 && d[10] == 4 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 2);
+        // words after, where changed: 0: 6, 10: 0 - 2
+        load(d, 3, "4,2,1,0,129,8,10,8,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 2, 8) == 6 && mix(d) == 130612528 && d[3] == 6 && d[10] == 8 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 2);
+        // words after, where changed: 0: 6, 10: 0 - 2
+        load(d, 3, "4,2,1,0,129,8,10,15,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 2, 0) == 6 && mix(d) == 60346045 && d[3] == 6 && d[10] == 15 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 2);
+        // words after, where changed: 0: 6, 10: 0 - 2
+        load(d, 3, "4,2,1,0,129,8,10,14,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 2, 5) == 6 && mix(d) == 70384114 && d[3] == 6 && d[10] == 14 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 2);
+        // words after, where changed: 0: 6, 10: 0 - 2
+        load(d, 3, "4,2,1,0,129,8,10,3,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 2, 0 - 1) == 6 && mix(d) == 180802873 && d[3] == 6 && d[10] == 3 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 2);
+        // words after, where changed: 0: 6, 10: 0 - 2
+        load(d, 3, "4,2,1,0,129,8,10,13,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 2, 2) == 6 && mix(d) == 80422183 && d[3] == 6 && d[10] == 13 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 2);
+        // words after, where changed: 0: 6, 10: 0 - 2
+        load(d, 3, "4,2,1,0,129,8,10,0,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 3, 0) == 6 && mix(d) == 72811900 && d[3] == 6 && d[10] == 0 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 3);
+        // words after, where changed: 0: 6, 10: 0 - 3
+        load(d, 3, "4,2,1,0,129,8,10,1,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 3, 1) == 6 && mix(d) == 62773831 && d[3] == 6 && d[10] == 1 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 3);
+        // words after, where changed: 0: 6, 10: 0 - 3
+        load(d, 3, "4,2,1,0,129,8,10,4,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 3, 7) == 6 && mix(d) == 32659624 && d[3] == 6 && d[10] == 4 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 3);
+        // words after, where changed: 0: 6, 10: 0 - 3
+        load(d, 3, "4,2,1,0,129,8,10,8,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 3, 8) == 6 && mix(d) == 992507355 && d[3] == 6 && d[10] == 8 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 3);
+        // words after, where changed: 0: 6, 10: 0 - 3
+        load(d, 3, "4,2,1,0,129,8,10,15,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 3, 0) == 6 && mix(d) == 922240872 && d[3] == 6 && d[10] == 15 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 3);
+        // words after, where changed: 0: 6, 10: 0 - 3
+        load(d, 3, "4,2,1,0,129,8,10,14,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 3, 5) == 6 && mix(d) == 932278941 && d[3] == 6 && d[10] == 14 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 3);
+        // words after, where changed: 0: 6, 10: 0 - 3
+        load(d, 3, "4,2,1,0,129,8,10,3,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 3, 0 - 1) == 6 && mix(d) == 42697693 && d[3] == 6 && d[10] == 3 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 3);
+        // words after, where changed: 0: 6, 10: 0 - 3
+        load(d, 3, "4,2,1,0,129,8,10,13,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 3, 2) == 6 && mix(d) == 942317010 && d[3] == 6 && d[10] == 13 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 3);
+        // words after, where changed: 0: 6, 10: 0 - 3
+        load(d, 3, "4,2,1,0,129,8,10,0,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 10, 0) == 6 && mix(d) == 106075647 && d[3] == 6 && d[10] == 0 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 10);
+        // words after, where changed: 0: 6, 10: 0 - 10
+        load(d, 3, "4,2,1,0,129,8,10,1,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 10, 1) == 6 && mix(d) == 96037578 && d[3] == 6 && d[10] == 1 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 10);
+        // words after, where changed: 0: 6, 10: 0 - 10
+        load(d, 3, "4,2,1,0,129,8,10,4,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 10, 7) == 6 && mix(d) == 65923371 && d[3] == 6 && d[10] == 4 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 10);
+        // words after, where changed: 0: 6, 10: 0 - 10
+        load(d, 3, "4,2,1,0,129,8,10,8,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 10, 8) == 6 && mix(d) == 25771095 && d[3] == 6 && d[10] == 8 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 10);
+        // words after, where changed: 0: 6, 10: 0 - 10
+        load(d, 3, "4,2,1,0,129,8,10,15,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 10, 0) == 6 && mix(d) == 955504619 && d[3] == 6 && d[10] == 15 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 10);
+        // words after, where changed: 0: 6, 10: 0 - 10
+        load(d, 3, "4,2,1,0,129,8,10,14,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 10, 5) == 6 && mix(d) == 965542688 && d[3] == 6 && d[10] == 14 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 10);
+        // words after, where changed: 0: 6, 10: 0 - 10
+        load(d, 3, "4,2,1,0,129,8,10,3,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 10, 0 - 1) == 6 && mix(d) == 75961440 && d[3] == 6 && d[10] == 3 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 10);
+        // words after, where changed: 0: 6, 10: 0 - 10
+        load(d, 3, "4,2,1,0,129,8,10,13,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 10, 2) == 6 && mix(d) == 975580757 && d[3] == 6 && d[10] == 13 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 10);
+        // words after, where changed: 0: 6, 10: 0 - 10
+        load(d, 3, "4,2,1,0,129,8,10,0,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 14, 0) == 6 && mix(d) == 553654934 && d[3] == 6 && d[10] == 0 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 14);
+        // words after, where changed: 0: 6, 10: 0 - 14
+        load(d, 3, "4,2,1,0,129,8,10,1,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 14, 1) == 6 && mix(d) == 543616865 && d[3] == 6 && d[10] == 1 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 14);
+        // words after, where changed: 0: 6, 10: 0 - 14
+        load(d, 3, "4,2,1,0,129,8,10,4,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 14, 7) == 6 && mix(d) == 513502658 && d[3] == 6 && d[10] == 4 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 14);
+        // words after, where changed: 0: 6, 10: 0 - 14
+        load(d, 3, "4,2,1,0,129,8,10,8,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 14, 8) == 6 && mix(d) == 473350382 && d[3] == 6 && d[10] == 8 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 14);
+        // words after, where changed: 0: 6, 10: 0 - 14
+        load(d, 3, "4,2,1,0,129,8,10,15,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 14, 0) == 6 && mix(d) == 403083899 && d[3] == 6 && d[10] == 15 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 14);
+        // words after, where changed: 0: 6, 10: 0 - 14
+        load(d, 3, "4,2,1,0,129,8,10,14,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 14, 5) == 6 && mix(d) == 413121968 && d[3] == 6 && d[10] == 14 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 14);
+        // words after, where changed: 0: 6, 10: 0 - 14
+        load(d, 3, "4,2,1,0,129,8,10,3,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 14, 0 - 1) == 6 && mix(d) == 523540727 && d[3] == 6 && d[10] == 3 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 14);
+        // words after, where changed: 0: 6, 10: 0 - 14
+        load(d, 3, "4,2,1,0,129,8,10,13,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 14, 2) == 6 && mix(d) == 423160037 && d[3] == 6 && d[10] == 13 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 14);
+        // words after, where changed: 0: 6, 10: 0 - 14
+        load(d, 3, "4,2,1,0,129,8,10,0,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 15, 0) == 6 && mix(d) == 415549754 && d[3] == 6 && d[10] == 0 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 15);
+        // words after, where changed: 0: 6, 10: 0 - 15
+        load(d, 3, "4,2,1,0,129,8,10,1,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 15, 1) == 6 && mix(d) == 405511685 && d[3] == 6 && d[10] == 1 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 15);
+        // words after, where changed: 0: 6, 10: 0 - 15
+        load(d, 3, "4,2,1,0,129,8,10,4,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 15, 7) == 6 && mix(d) == 375397478 && d[3] == 6 && d[10] == 4 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 15);
+        // words after, where changed: 0: 6, 10: 0 - 15
+        load(d, 3, "4,2,1,0,129,8,10,8,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 15, 8) == 6 && mix(d) == 335245202 && d[3] == 6 && d[10] == 8 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 15);
+        // words after, where changed: 0: 6, 10: 0 - 15
+        load(d, 3, "4,2,1,0,129,8,10,15,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 15, 0) == 6 && mix(d) == 264978719 && d[3] == 6 && d[10] == 15 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 15);
+        // words after, where changed: 0: 6, 10: 0 - 15
+        load(d, 3, "4,2,1,0,129,8,10,14,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 15, 5) == 6 && mix(d) == 275016788 && d[3] == 6 && d[10] == 14 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 15);
+        // words after, where changed: 0: 6, 10: 0 - 15
+        load(d, 3, "4,2,1,0,129,8,10,3,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 15, 0 - 1) == 6 && mix(d) == 385435547 && d[3] == 6 && d[10] == 3 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 15);
+        // words after, where changed: 0: 6, 10: 0 - 15
+        load(d, 3, "4,2,1,0,129,8,10,13,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 15, 2) == 6 && mix(d) == 285054857 && d[3] == 6 && d[10] == 13 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 15);
+        // words after, where changed: 0: 6, 10: 0 - 15
+        load(d, 3, "4,2,1,0,129,8,10,0,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 17, 0) == 6 && mix(d) == 139339394 && d[3] == 6 && d[10] == 0 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 17);
+        // words after, where changed: 0: 6, 10: 0 - 17
+        load(d, 3, "4,2,1,0,129,8,10,1,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 17, 1) == 6 && mix(d) == 129301325 && d[3] == 6 && d[10] == 1 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 17);
+        // words after, where changed: 0: 6, 10: 0 - 17
+        load(d, 3, "4,2,1,0,129,8,10,4,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 17, 7) == 6 && mix(d) == 99187118 && d[3] == 6 && d[10] == 4 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 17);
+        // words after, where changed: 0: 6, 10: 0 - 17
+        load(d, 3, "4,2,1,0,129,8,10,8,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 17, 8) == 6 && mix(d) == 59034842 && d[3] == 6 && d[10] == 8 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 17);
+        // words after, where changed: 0: 6, 10: 0 - 17
+        load(d, 3, "4,2,1,0,129,8,10,15,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 17, 0) == 6 && mix(d) == 988768366 && d[3] == 6 && d[10] == 15 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 17);
+        // words after, where changed: 0: 6, 10: 0 - 17
+        load(d, 3, "4,2,1,0,129,8,10,14,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 17, 5) == 6 && mix(d) == 998806435 && d[3] == 6 && d[10] == 14 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 17);
+        // words after, where changed: 0: 6, 10: 0 - 17
+        load(d, 3, "4,2,1,0,129,8,10,3,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 17, 0 - 1) == 6 && mix(d) == 109225187 && d[3] == 6 && d[10] == 3 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 17);
+        // words after, where changed: 0: 6, 10: 0 - 17
+        load(d, 3, "4,2,1,0,129,8,10,13,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 17, 2) == 6 && mix(d) == 8844497 && d[3] == 6 && d[10] == 13 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 17);
+        // words after, where changed: 0: 6, 10: 0 - 17
+        load(d, 3, "4,2,1,0,129,8,10,0,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 9223372036854775807 - 1, 0) == 6 && mix(d) == 844993223 && d[3] == 6 && d[10] == 0 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 9223372036854775807 - 1);
+        // words after, where changed: 0: 6, 10: 0 - 9223372036854775807 - 1
+        load(d, 3, "4,2,1,0,129,8,10,1,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 9223372036854775807 - 1, 1) == 6 && mix(d) == 834955154 && d[3] == 6 && d[10] == 1 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 9223372036854775807 - 1);
+        // words after, where changed: 0: 6, 10: 0 - 9223372036854775807 - 1
+        load(d, 3, "4,2,1,0,129,8,10,4,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 9223372036854775807 - 1, 7) == 6 && mix(d) == 804840947 && d[3] == 6 && d[10] == 4 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 9223372036854775807 - 1);
+        // words after, where changed: 0: 6, 10: 0 - 9223372036854775807 - 1
+        load(d, 3, "4,2,1,0,129,8,10,8,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 9223372036854775807 - 1, 8) == 6 && mix(d) == 764688671 && d[3] == 6 && d[10] == 8 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 9223372036854775807 - 1);
+        // words after, where changed: 0: 6, 10: 0 - 9223372036854775807 - 1
+        load(d, 3, "4,2,1,0,129,8,10,15,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 9223372036854775807 - 1, 0) == 6 && mix(d) == 694422188 && d[3] == 6 && d[10] == 15 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 9223372036854775807 - 1);
+        // words after, where changed: 0: 6, 10: 0 - 9223372036854775807 - 1
+        load(d, 3, "4,2,1,0,129,8,10,14,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 9223372036854775807 - 1, 5) == 6 && mix(d) == 704460257 && d[3] == 6 && d[10] == 14 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 9223372036854775807 - 1);
+        // words after, where changed: 0: 6, 10: 0 - 9223372036854775807 - 1
+        load(d, 3, "4,2,1,0,129,8,10,3,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 9223372036854775807 - 1, 0 - 1) == 6 && mix(d) == 814879016 && d[3] == 6 && d[10] == 3 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 9223372036854775807 - 1);
+        // words after, where changed: 0: 6, 10: 0 - 9223372036854775807 - 1
+        load(d, 3, "4,2,1,0,129,8,10,13,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 9223372036854775807 - 1, 2) == 6 && mix(d) == 714498326 && d[3] == 6 && d[10] == 13 && d[11] == 2 && d[12] == 44 && d[13] == 0 - 9223372036854775807 - 1);
+        // words after, where changed: 0: 6, 10: 0 - 9223372036854775807 - 1
+        // the lamps wanted at the end of the setup: 1 to 7 and no other number
+        load(d, 3, "4,2,1,0,129,8,10,0,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 0) == 5 && mix(d) == 182820398 && d[10] == 0 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,1,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 0) == 5 && mix(d) == 182820398 && d[10] == 0 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,6,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 0) == 5 && mix(d) == 122591984 && d[10] == 6 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,15,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 0) == 5 && mix(d) == 42287432 && d[10] == 14 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,2,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 16, 0) == 5 && mix(d) == 82439708 && d[10] == 10 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,0,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 5 && mix(d) == 172782329 && d[10] == 1 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,1,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 5 && mix(d) == 172782329 && d[10] == 1 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,6,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 5 && mix(d) == 112553915 && d[10] == 7 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,15,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 5 && mix(d) == 32249363 && d[10] == 15 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,2,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 16, 1) == 5 && mix(d) == 72401639 && d[10] == 11 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,0,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 2) == 5 && mix(d) == 172782329 && d[10] == 1 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,1,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 2) == 5 && mix(d) == 172782329 && d[10] == 1 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,6,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 2) == 5 && mix(d) == 112553915 && d[10] == 7 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,15,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 2) == 5 && mix(d) == 32249363 && d[10] == 15 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,2,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 16, 2) == 5 && mix(d) == 72401639 && d[10] == 11 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,0,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 3) == 5 && mix(d) == 172782329 && d[10] == 1 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,1,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 3) == 5 && mix(d) == 172782329 && d[10] == 1 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,6,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 3) == 5 && mix(d) == 112553915 && d[10] == 7 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,15,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 3) == 5 && mix(d) == 32249363 && d[10] == 15 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,2,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 16, 3) == 5 && mix(d) == 72401639 && d[10] == 11 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,0,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 4) == 5 && mix(d) == 172782329 && d[10] == 1 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,1,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 4) == 5 && mix(d) == 172782329 && d[10] == 1 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,6,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 4) == 5 && mix(d) == 112553915 && d[10] == 7 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,15,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 4) == 5 && mix(d) == 32249363 && d[10] == 15 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,2,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 16, 4) == 5 && mix(d) == 72401639 && d[10] == 11 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,0,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 5) == 5 && mix(d) == 172782329 && d[10] == 1 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,1,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 5) == 5 && mix(d) == 172782329 && d[10] == 1 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,6,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 5) == 5 && mix(d) == 112553915 && d[10] == 7 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,15,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 5) == 5 && mix(d) == 32249363 && d[10] == 15 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,2,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 16, 5) == 5 && mix(d) == 72401639 && d[10] == 11 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,0,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 6) == 5 && mix(d) == 172782329 && d[10] == 1 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,1,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 6) == 5 && mix(d) == 172782329 && d[10] == 1 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,6,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 6) == 5 && mix(d) == 112553915 && d[10] == 7 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,15,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 6) == 5 && mix(d) == 32249363 && d[10] == 15 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,2,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 16, 6) == 5 && mix(d) == 72401639 && d[10] == 11 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,0,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 7) == 5 && mix(d) == 172782329 && d[10] == 1 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,1,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 7) == 5 && mix(d) == 172782329 && d[10] == 1 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,6,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 7) == 5 && mix(d) == 112553915 && d[10] == 7 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,15,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 7) == 5 && mix(d) == 32249363 && d[10] == 15 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,2,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 16, 7) == 5 && mix(d) == 72401639 && d[10] == 11 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,0,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 8) == 5 && mix(d) == 182820398 && d[10] == 0 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,1,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 8) == 5 && mix(d) == 182820398 && d[10] == 0 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,6,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 8) == 5 && mix(d) == 122591984 && d[10] == 6 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,15,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 8) == 5 && mix(d) == 42287432 && d[10] == 14 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,2,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 16, 8) == 5 && mix(d) == 82439708 && d[10] == 10 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,0,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 9) == 5 && mix(d) == 182820398 && d[10] == 0 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,1,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 9) == 5 && mix(d) == 182820398 && d[10] == 0 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,6,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 9) == 5 && mix(d) == 122591984 && d[10] == 6 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,15,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 9) == 5 && mix(d) == 42287432 && d[10] == 14 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,2,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 16, 9) == 5 && mix(d) == 82439708 && d[10] == 10 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,0,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 15) == 5 && mix(d) == 182820398 && d[10] == 0 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,1,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 15) == 5 && mix(d) == 182820398 && d[10] == 0 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,6,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 15) == 5 && mix(d) == 122591984 && d[10] == 6 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,15,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 15) == 5 && mix(d) == 42287432 && d[10] == 14 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,2,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 16, 15) == 5 && mix(d) == 82439708 && d[10] == 10 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,0,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 16) == 5 && mix(d) == 182820398 && d[10] == 0 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,1,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 16) == 5 && mix(d) == 182820398 && d[10] == 0 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,6,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 16) == 5 && mix(d) == 122591984 && d[10] == 6 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,15,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 16) == 5 && mix(d) == 42287432 && d[10] == 14 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,2,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 16, 16) == 5 && mix(d) == 82439708 && d[10] == 10 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,0,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 0 - 1) == 5 && mix(d) == 182820398 && d[10] == 0 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,1,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 0 - 1) == 5 && mix(d) == 182820398 && d[10] == 0 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,6,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 0 - 1) == 5 && mix(d) == 122591984 && d[10] == 6 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,15,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 0 - 1) == 5 && mix(d) == 42287432 && d[10] == 14 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,2,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 16, 0 - 1) == 5 && mix(d) == 82439708 && d[10] == 10 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,0,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 0 - 7) == 5 && mix(d) == 182820398 && d[10] == 0 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,1,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 0 - 7) == 5 && mix(d) == 182820398 && d[10] == 0 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,6,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 0 - 7) == 5 && mix(d) == 122591984 && d[10] == 6 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,15,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 0 - 7) == 5 && mix(d) == 42287432 && d[10] == 14 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,2,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 16, 0 - 7) == 5 && mix(d) == 82439708 && d[10] == 10 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,0,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 256) == 5 && mix(d) == 182820398 && d[10] == 0 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,1,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 256) == 5 && mix(d) == 182820398 && d[10] == 0 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,6,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 256) == 5 && mix(d) == 122591984 && d[10] == 6 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,15,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 256) == 5 && mix(d) == 42287432 && d[10] == 14 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,2,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 16, 256) == 5 && mix(d) == 82439708 && d[10] == 10 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,0,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 257) == 5 && mix(d) == 182820398 && d[10] == 0 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,1,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 257) == 5 && mix(d) == 182820398 && d[10] == 0 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,6,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 257) == 5 && mix(d) == 122591984 && d[10] == 6 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,15,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 257) == 5 && mix(d) == 42287432 && d[10] == 14 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,2,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 16, 257) == 5 && mix(d) == 82439708 && d[10] == 10 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,0,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 9223372036854775807) == 5 && mix(d) == 182820398 && d[10] == 0 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,1,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 9223372036854775807) == 5 && mix(d) == 182820398 && d[10] == 0 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,6,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 9223372036854775807) == 5 && mix(d) == 122591984 && d[10] == 6 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,15,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 9223372036854775807) == 5 && mix(d) == 42287432 && d[10] == 14 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,2,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 16, 9223372036854775807) == 5 && mix(d) == 82439708 && d[10] == 10 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,0,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 0 - 9223372036854775807 - 1) == 5 && mix(d) == 182820398 && d[10] == 0 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,1,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 0 - 9223372036854775807 - 1) == 5 && mix(d) == 182820398 && d[10] == 0 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,6,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 0 - 9223372036854775807 - 1) == 5 && mix(d) == 122591984 && d[10] == 6 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,15,1,3,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 0 - 9223372036854775807 - 1) == 5 && mix(d) == 42287432 && d[10] == 14 && d[11] == 0 && d[12] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,2,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 16, 0 - 9223372036854775807 - 1) == 5 && mix(d) == 82439708 && d[10] == 10 && d[11] == 0 && d[12] == 0 - 1);
+        // answered once: the same answer again is refused
+        load(d, 3, "4,2,1,0,129,8,10,0,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 0) == 5 && mix(d) == 182820398);
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 0) == 0 - 2 && mix(d) == 182820398);
+    }
+    return 0;
+}
+
+fn test_the_lamps_answer() -> [] int {
+    region r {
+        let d = alloc_slice[r](22, 0);
+        load(d, 0, "9001,9002,9003,9004,9005,9006,9007,9008,9009,9010,9011,9012,9013,9014,9015,9016,9017,9018,9019,9020,9021,9022");
+        load(d, 3, "5,2,1,0,129,8,10,1,0,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 7) == 5 && mix(d) == 794559934 && d[3] == 5 && d[10] == 0 && d[11] == 0 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 0
+        load(d, 3, "5,2,1,0,129,8,10,3,1,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 7) == 5 && mix(d) == 751506406 && d[3] == 5 && d[10] == 2 && d[11] == 1 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 2
+        load(d, 3, "5,2,1,0,129,8,10,13,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 7) == 5 && mix(d) == 628148326 && d[3] == 5 && d[10] == 12 && d[11] == 2 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 12
+        load(d, 3, "5,2,1,0,129,8,10,15,0,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 7) == 5 && mix(d) == 654026968 && d[3] == 5 && d[10] == 14 && d[11] == 0 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 14
+        load(d, 3, "5,2,1,0,129,8,10,5,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 7) == 5 && mix(d) == 708452878 && d[3] == 5 && d[10] == 4 && d[11] == 2 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 4
+        load(d, 3, "5,2,1,0,129,8,10,9,3,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 7) == 5 && mix(d) == 645323212 && d[3] == 5 && d[10] == 8 && d[11] == 3 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 8
+        load(d, 3, "5,2,1,0,129,8,10,1,-1,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 7) == 5 && mix(d) == 335788603 && d[3] == 5 && d[10] == 0 && d[11] == 0 - 1 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 0
+        load(d, 3, "5,2,1,0,129,8,10,1,0,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 1, 7) == 5 && mix(d) == 794559934 && d[3] == 5 && d[10] == 0 && d[11] == 0 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 0
+        load(d, 3, "5,2,1,0,129,8,10,13,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 1, 7) == 5 && mix(d) == 628148326 && d[3] == 5 && d[10] == 12 && d[11] == 2 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 12
+        load(d, 3, "5,2,1,0,129,8,10,15,0,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 1, 7) == 5 && mix(d) == 654026968 && d[3] == 5 && d[10] == 14 && d[11] == 0 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 14
+        load(d, 3, "5,2,1,0,129,8,10,5,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 1, 7) == 5 && mix(d) == 708452878 && d[3] == 5 && d[10] == 4 && d[11] == 2 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 4
+        load(d, 3, "5,2,1,0,129,8,10,1,0,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 34, 7) == 5 && mix(d) == 794559934 && d[3] == 5 && d[10] == 0 && d[11] == 0 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 0
+        load(d, 3, "5,2,1,0,129,8,10,13,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 34, 7) == 5 && mix(d) == 628148326 && d[3] == 5 && d[10] == 12 && d[11] == 2 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 12
+        load(d, 3, "5,2,1,0,129,8,10,15,0,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 34, 7) == 5 && mix(d) == 654026968 && d[3] == 5 && d[10] == 14 && d[11] == 0 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 14
+        load(d, 3, "5,2,1,0,129,8,10,5,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 34, 7) == 5 && mix(d) == 708452878 && d[3] == 5 && d[10] == 4 && d[11] == 2 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 4
+        load(d, 3, "5,2,1,0,129,8,10,1,0,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 9223372036854775807, 7) == 5 && mix(d) == 794559934 && d[3] == 5 && d[10] == 0 && d[11] == 0 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 0
+        load(d, 3, "5,2,1,0,129,8,10,13,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 9223372036854775807, 7) == 5 && mix(d) == 628148326 && d[3] == 5 && d[10] == 12 && d[11] == 2 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 12
+        load(d, 3, "5,2,1,0,129,8,10,15,0,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 9223372036854775807, 7) == 5 && mix(d) == 654026968 && d[3] == 5 && d[10] == 14 && d[11] == 0 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 14
+        load(d, 3, "5,2,1,0,129,8,10,5,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 9223372036854775807, 7) == 5 && mix(d) == 708452878 && d[3] == 5 && d[10] == 4 && d[11] == 2 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 4
+        load(d, 3, "5,2,1,0,129,8,10,1,0,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 16, 7) == 5 && mix(d) == 774483796 && d[3] == 5 && d[10] == 2 && d[11] == 0 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 2
+        load(d, 3, "5,2,1,0,129,8,10,3,1,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 16, 7) == 5 && mix(d) == 751506406 && d[3] == 5 && d[10] == 2 && d[11] == 1 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 2
+        load(d, 3, "5,2,1,0,129,8,10,13,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 16, 7) == 5 && mix(d) == 608072188 && d[3] == 5 && d[10] == 14 && d[11] == 2 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 14
+        load(d, 3, "5,2,1,0,129,8,10,15,0,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 16, 7) == 5 && mix(d) == 654026968 && d[3] == 5 && d[10] == 14 && d[11] == 0 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 14
+        load(d, 3, "5,2,1,0,129,8,10,5,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 16, 7) == 5 && mix(d) == 688376740 && d[3] == 5 && d[10] == 6 && d[11] == 2 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 6
+        load(d, 3, "5,2,1,0,129,8,10,9,3,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 16, 7) == 5 && mix(d) == 625247074 && d[3] == 5 && d[10] == 10 && d[11] == 3 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 10
+        load(d, 3, "5,2,1,0,129,8,10,1,-1,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 16, 7) == 5 && mix(d) == 315712465 && d[3] == 5 && d[10] == 2 && d[11] == 0 - 1 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 2
+        load(d, 3, "5,2,1,0,129,8,10,1,0,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 1, 7) == 1 && mix(d) == 123427951 && d[3] == 1 && d[10] == 0 && d[11] == 0 && d[12] == 44 && d[13] == 0 - 1);
+        // words after, where changed: 0: 1, 1: 0, 2: 0, 4: 0, 5: 0, 6: 0, 7: 0, 10: 0 - 1
+        load(d, 3, "5,2,1,0,129,8,10,3,1,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 1, 7) == 1 && mix(d) == 123427951 && d[3] == 1 && d[10] == 0 && d[11] == 0 && d[12] == 44 && d[13] == 0 - 1);
+        // words after, where changed: 0: 1, 1: 0, 2: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 10: 0 - 1
+        load(d, 3, "5,2,1,0,129,8,10,13,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 1, 7) == 1 && mix(d) == 123427951 && d[3] == 1 && d[10] == 0 && d[11] == 0 && d[12] == 44 && d[13] == 0 - 1);
+        // words after, where changed: 0: 1, 1: 0, 2: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 10: 0 - 1
+        load(d, 3, "5,2,1,0,129,8,10,15,0,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 1, 7) == 1 && mix(d) == 123427951 && d[3] == 1 && d[10] == 0 && d[11] == 0 && d[12] == 44 && d[13] == 0 - 1);
+        // words after, where changed: 0: 1, 1: 0, 2: 0, 4: 0, 5: 0, 6: 0, 7: 0, 10: 0 - 1
+        load(d, 3, "5,2,1,0,129,8,10,5,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 1, 7) == 1 && mix(d) == 123427951 && d[3] == 1 && d[10] == 0 && d[11] == 0 && d[12] == 44 && d[13] == 0 - 1);
+        // words after, where changed: 0: 1, 1: 0, 2: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 10: 0 - 1
+        load(d, 3, "5,2,1,0,129,8,10,9,3,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 1, 7) == 1 && mix(d) == 123427951 && d[3] == 1 && d[10] == 0 && d[11] == 0 && d[12] == 44 && d[13] == 0 - 1);
+        // words after, where changed: 0: 1, 1: 0, 2: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 10: 0 - 1
+        load(d, 3, "5,2,1,0,129,8,10,1,-1,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 1, 7) == 1 && mix(d) == 123427951 && d[3] == 1 && d[10] == 0 && d[11] == 0 && d[12] == 44 && d[13] == 0 - 1);
+        // words after, where changed: 0: 1, 1: 0, 2: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 10: 0 - 1
+        load(d, 3, "5,2,1,0,129,8,10,1,0,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 2, 7) == 1 && mix(d) == 985322778 && d[3] == 1 && d[10] == 0 && d[11] == 0 && d[12] == 44 && d[13] == 0 - 2);
+        // words after, where changed: 0: 1, 1: 0, 2: 0, 4: 0, 5: 0, 6: 0, 7: 0, 10: 0 - 2
+        load(d, 3, "5,2,1,0,129,8,10,3,1,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 2, 7) == 1 && mix(d) == 985322778 && d[3] == 1 && d[10] == 0 && d[11] == 0 && d[12] == 44 && d[13] == 0 - 2);
+        // words after, where changed: 0: 1, 1: 0, 2: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 10: 0 - 2
+        load(d, 3, "5,2,1,0,129,8,10,13,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 2, 7) == 1 && mix(d) == 985322778 && d[3] == 1 && d[10] == 0 && d[11] == 0 && d[12] == 44 && d[13] == 0 - 2);
+        // words after, where changed: 0: 1, 1: 0, 2: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 10: 0 - 2
+        load(d, 3, "5,2,1,0,129,8,10,15,0,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 2, 7) == 1 && mix(d) == 985322778 && d[3] == 1 && d[10] == 0 && d[11] == 0 && d[12] == 44 && d[13] == 0 - 2);
+        // words after, where changed: 0: 1, 1: 0, 2: 0, 4: 0, 5: 0, 6: 0, 7: 0, 10: 0 - 2
+        load(d, 3, "5,2,1,0,129,8,10,5,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 2, 7) == 1 && mix(d) == 985322778 && d[3] == 1 && d[10] == 0 && d[11] == 0 && d[12] == 44 && d[13] == 0 - 2);
+        // words after, where changed: 0: 1, 1: 0, 2: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 10: 0 - 2
+        load(d, 3, "5,2,1,0,129,8,10,9,3,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 2, 7) == 1 && mix(d) == 985322778 && d[3] == 1 && d[10] == 0 && d[11] == 0 && d[12] == 44 && d[13] == 0 - 2);
+        // words after, where changed: 0: 1, 1: 0, 2: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 10: 0 - 2
+        load(d, 3, "5,2,1,0,129,8,10,1,-1,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 2, 7) == 1 && mix(d) == 985322778 && d[3] == 1 && d[10] == 0 && d[11] == 0 && d[12] == 44 && d[13] == 0 - 2);
+        // words after, where changed: 0: 1, 1: 0, 2: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 10: 0 - 2
+        load(d, 3, "5,2,1,0,129,8,10,1,0,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 3, 7) == 5 && mix(d) == 771582544 && d[3] == 5 && d[10] == 0 && d[11] == 1 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 0, 8: 1
+        load(d, 3, "5,2,1,0,129,8,10,3,1,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 3, 7) == 5 && mix(d) == 728529016 && d[3] == 5 && d[10] == 2 && d[11] == 2 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 2, 8: 2
+        load(d, 3, "5,2,1,0,129,8,10,13,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 3, 7) == 6 && mix(d) == 929377689 && d[3] == 6 && d[10] == 12 && d[11] == 3 && d[12] == 44 && d[13] == 0 - 3);
+        // words after, where changed: 0: 6, 7: 12, 8: 3, 10: 0 - 3
+        load(d, 3, "5,2,1,0,129,8,10,15,0,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 3, 7) == 5 && mix(d) == 631049578 && d[3] == 5 && d[10] == 14 && d[11] == 1 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 14, 8: 1
+        load(d, 3, "5,2,1,0,129,8,10,5,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 3, 7) == 6 && mix(d) == 9682234 && d[3] == 6 && d[10] == 4 && d[11] == 3 && d[12] == 44 && d[13] == 0 - 3);
+        // words after, where changed: 0: 6, 7: 4, 8: 3, 10: 0 - 3
+        load(d, 3, "5,2,1,0,129,8,10,9,3,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 3, 7) == 6 && mix(d) == 969529965 && d[3] == 6 && d[10] == 8 && d[11] == 3 && d[12] == 44 && d[13] == 0 - 3);
+        // words after, where changed: 0: 6, 7: 8, 10: 0 - 3
+        load(d, 3, "5,2,1,0,129,8,10,1,-1,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 3, 7) == 5 && mix(d) == 794559934 && d[3] == 5 && d[10] == 0 && d[11] == 0 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 0, 8: 0
+        load(d, 3, "5,2,1,0,129,8,10,1,0,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 10, 7) == 5 && mix(d) == 771582544 && d[3] == 5 && d[10] == 0 && d[11] == 1 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 0, 8: 1
+        load(d, 3, "5,2,1,0,129,8,10,13,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 10, 7) == 6 && mix(d) == 962641436 && d[3] == 6 && d[10] == 12 && d[11] == 3 && d[12] == 44 && d[13] == 0 - 10);
+        // words after, where changed: 0: 6, 7: 12, 8: 3, 10: 0 - 10
+        load(d, 3, "5,2,1,0,129,8,10,15,0,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 10, 7) == 5 && mix(d) == 631049578 && d[3] == 5 && d[10] == 14 && d[11] == 1 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 14, 8: 1
+        load(d, 3, "5,2,1,0,129,8,10,5,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 10, 7) == 6 && mix(d) == 42945981 && d[3] == 6 && d[10] == 4 && d[11] == 3 && d[12] == 44 && d[13] == 0 - 10);
+        // words after, where changed: 0: 6, 7: 4, 8: 3, 10: 0 - 10
+        load(d, 3, "5,2,1,0,129,8,10,1,0,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 7) == 5 && mix(d) == 771582544 && d[3] == 5 && d[10] == 0 && d[11] == 1 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 0, 8: 1
+        load(d, 3, "5,2,1,0,129,8,10,3,1,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 7) == 5 && mix(d) == 728529016 && d[3] == 5 && d[10] == 2 && d[11] == 2 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 2, 8: 2
+        load(d, 3, "5,2,1,0,129,8,10,13,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 7) == 6 && mix(d) == 410220716 && d[3] == 6 && d[10] == 12 && d[11] == 3 && d[12] == 44 && d[13] == 0 - 14);
+        // words after, where changed: 0: 6, 7: 12, 8: 3, 10: 0 - 14
+        load(d, 3, "5,2,1,0,129,8,10,15,0,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 7) == 5 && mix(d) == 631049578 && d[3] == 5 && d[10] == 14 && d[11] == 1 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 14, 8: 1
+        load(d, 3, "5,2,1,0,129,8,10,5,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 7) == 6 && mix(d) == 490525268 && d[3] == 6 && d[10] == 4 && d[11] == 3 && d[12] == 44 && d[13] == 0 - 14);
+        // words after, where changed: 0: 6, 7: 4, 8: 3, 10: 0 - 14
+        load(d, 3, "5,2,1,0,129,8,10,9,3,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 7) == 6 && mix(d) == 450372992 && d[3] == 6 && d[10] == 8 && d[11] == 3 && d[12] == 44 && d[13] == 0 - 14);
+        // words after, where changed: 0: 6, 7: 8, 10: 0 - 14
+        load(d, 3, "5,2,1,0,129,8,10,1,-1,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 7) == 5 && mix(d) == 794559934 && d[3] == 5 && d[10] == 0 && d[11] == 0 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 0, 8: 0
+        load(d, 3, "5,2,1,0,129,8,10,1,0,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 15, 7) == 5 && mix(d) == 771582544 && d[3] == 5 && d[10] == 0 && d[11] == 1 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 0, 8: 1
+        load(d, 3, "5,2,1,0,129,8,10,13,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 15, 7) == 6 && mix(d) == 272115536 && d[3] == 6 && d[10] == 12 && d[11] == 3 && d[12] == 44 && d[13] == 0 - 15);
+        // words after, where changed: 0: 6, 7: 12, 8: 3, 10: 0 - 15
+        load(d, 3, "5,2,1,0,129,8,10,15,0,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 15, 7) == 5 && mix(d) == 631049578 && d[3] == 5 && d[10] == 14 && d[11] == 1 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 14, 8: 1
+        load(d, 3, "5,2,1,0,129,8,10,5,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 15, 7) == 6 && mix(d) == 352420088 && d[3] == 6 && d[10] == 4 && d[11] == 3 && d[12] == 44 && d[13] == 0 - 15);
+        // words after, where changed: 0: 6, 7: 4, 8: 3, 10: 0 - 15
+        load(d, 3, "5,2,1,0,129,8,10,1,0,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 17, 7) == 5 && mix(d) == 771582544 && d[3] == 5 && d[10] == 0 && d[11] == 1 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 0, 8: 1
+        load(d, 3, "5,2,1,0,129,8,10,13,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 17, 7) == 6 && mix(d) == 995905183 && d[3] == 6 && d[10] == 12 && d[11] == 3 && d[12] == 44 && d[13] == 0 - 17);
+        // words after, where changed: 0: 6, 7: 12, 8: 3, 10: 0 - 17
+        load(d, 3, "5,2,1,0,129,8,10,15,0,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 17, 7) == 5 && mix(d) == 631049578 && d[3] == 5 && d[10] == 14 && d[11] == 1 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 14, 8: 1
+        load(d, 3, "5,2,1,0,129,8,10,5,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 17, 7) == 6 && mix(d) == 76209728 && d[3] == 6 && d[10] == 4 && d[11] == 3 && d[12] == 44 && d[13] == 0 - 17);
+        // words after, where changed: 0: 6, 7: 4, 8: 3, 10: 0 - 17
+        load(d, 3, "5,2,1,0,129,8,10,1,0,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 9223372036854775807 - 1, 7) == 5 && mix(d) == 771582544 && d[3] == 5 && d[10] == 0 && d[11] == 1 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 0, 8: 1
+        load(d, 3, "5,2,1,0,129,8,10,3,1,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 9223372036854775807 - 1, 7) == 5 && mix(d) == 728529016 && d[3] == 5 && d[10] == 2 && d[11] == 2 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 2, 8: 2
+        load(d, 3, "5,2,1,0,129,8,10,13,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 9223372036854775807 - 1, 7) == 6 && mix(d) == 701559005 && d[3] == 6 && d[10] == 12 && d[11] == 3 && d[12] == 44 && d[13] == 0 - 9223372036854775807 - 1);
+        // words after, where changed: 0: 6, 7: 12, 8: 3, 10: 0 - 9223372036854775807 - 1
+        load(d, 3, "5,2,1,0,129,8,10,15,0,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 9223372036854775807 - 1, 7) == 5 && mix(d) == 631049578 && d[3] == 5 && d[10] == 14 && d[11] == 1 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 14, 8: 1
+        load(d, 3, "5,2,1,0,129,8,10,5,2,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 9223372036854775807 - 1, 7) == 6 && mix(d) == 781863557 && d[3] == 6 && d[10] == 4 && d[11] == 3 && d[12] == 44 && d[13] == 0 - 9223372036854775807 - 1);
+        // words after, where changed: 0: 6, 7: 4, 8: 3, 10: 0 - 9223372036854775807 - 1
+        load(d, 3, "5,2,1,0,129,8,10,9,3,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 9223372036854775807 - 1, 7) == 6 && mix(d) == 741711281 && d[3] == 6 && d[10] == 8 && d[11] == 3 && d[12] == 44 && d[13] == 0 - 9223372036854775807 - 1);
+        // words after, where changed: 0: 6, 7: 8, 10: 0 - 9223372036854775807 - 1
+        load(d, 3, "5,2,1,0,129,8,10,1,-1,44,77,9,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 9223372036854775807 - 1, 7) == 5 && mix(d) == 794559934 && d[3] == 5 && d[10] == 0 && d[11] == 0 && d[12] == 44 && d[13] == 77);
+        // words after, where changed: 7: 0, 8: 0
+        // an answer of 0 or more does not put the error count back; three errors in a row end the keyboard
+        load(d, 3, "5,2,1,0,129,8,10,1,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 5 && mix(d) == 888535924 && d[10] == 0 && d[11] == 1);
+        d[10] = 1;
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 0) == 5 && mix(d) == 888535924 && d[10] == 0 && d[11] == 1);
+        d[10] = 1;
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 3, 0) == 5 && mix(d) == 865558534 && d[10] == 0 && d[11] == 2);
+        d[10] = 1;
+        test.assert(kbd_drive.answered(d, 3, 5, 5, 0) == 5 && mix(d) == 865558534 && d[10] == 0 && d[11] == 2);
+        d[10] = 1;
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 16, 0) == 5 && mix(d) == 845482396 && d[10] == 2 && d[11] == 2);
+        d[10] = 3;
+        d[10] = 1;
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 9, 0) == 6 && mix(d) == 704058034 && d[3] == 6 && d[10] == 0 && d[11] == 3 && d[12] == 0 && d[13] == 0 - 9);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 0) == 0 - 2 && mix(d) == 704058034);
+    }
+    return 0;
+}
+
+fn test_a_flags_word_outside_0_to_15() -> [] int {
+    region r {
+        let d = alloc_slice[r](22, 0);
+        // settled: read as 0, and the next write of a flag starts from 0; a call that writes no flag leaves the word
+        load(d, 0, "9001,9002,9003,9004,9005,9006,9007,9008,9009,9010,9011,9012,9013,9014,9015,9016,9017,9018,9019,9020,9021,9022");
+        // flags written: the word becomes the flags alone
+        load(d, 3, "3,2,1,0,129,8,10,16,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 0 - 16, 0) == 4 && mix(d) == 311693910 && d[10] == 4);
+        load(d, 3, "4,2,1,0,129,8,10,16,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 5 && mix(d) == 172782329 && d[10] == 1);
+        load(d, 3, "4,2,1,0,129,8,10,16,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 7) == 5 && mix(d) == 172782329 && d[10] == 1);
+        load(d, 3, "4,2,1,0,129,8,10,16,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 16, 0) == 5 && mix(d) == 102515846 && d[10] == 8);
+        load(d, 3, "4,2,1,0,129,8,10,16,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 16, 3) == 5 && mix(d) == 92477777 && d[10] == 9);
+        load(d, 3, "3,2,1,0,129,8,10,17,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 0 - 16, 0) == 4 && mix(d) == 311693910 && d[10] == 4);
+        load(d, 3, "4,2,1,0,129,8,10,17,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 5 && mix(d) == 172782329 && d[10] == 1);
+        load(d, 3, "4,2,1,0,129,8,10,17,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 7) == 5 && mix(d) == 172782329 && d[10] == 1);
+        load(d, 3, "4,2,1,0,129,8,10,17,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 16, 0) == 5 && mix(d) == 102515846 && d[10] == 8);
+        load(d, 3, "4,2,1,0,129,8,10,17,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 16, 3) == 5 && mix(d) == 92477777 && d[10] == 9);
+        load(d, 3, "3,2,1,0,129,8,10,99,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 0 - 16, 0) == 4 && mix(d) == 311693910 && d[10] == 4);
+        load(d, 3, "4,2,1,0,129,8,10,99,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 5 && mix(d) == 172782329 && d[10] == 1);
+        load(d, 3, "4,2,1,0,129,8,10,99,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 7) == 5 && mix(d) == 172782329 && d[10] == 1);
+        load(d, 3, "4,2,1,0,129,8,10,99,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 16, 0) == 5 && mix(d) == 102515846 && d[10] == 8);
+        load(d, 3, "4,2,1,0,129,8,10,99,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 16, 3) == 5 && mix(d) == 92477777 && d[10] == 9);
+        load(d, 3, "3,2,1,0,129,8,10,-1,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 0 - 16, 0) == 4 && mix(d) == 311693910 && d[10] == 4);
+        load(d, 3, "4,2,1,0,129,8,10,-1,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 5 && mix(d) == 172782329 && d[10] == 1);
+        load(d, 3, "4,2,1,0,129,8,10,-1,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 7) == 5 && mix(d) == 172782329 && d[10] == 1);
+        load(d, 3, "4,2,1,0,129,8,10,-1,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 16, 0) == 5 && mix(d) == 102515846 && d[10] == 8);
+        load(d, 3, "4,2,1,0,129,8,10,-1,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 16, 3) == 5 && mix(d) == 92477777 && d[10] == 9);
+        load(d, 3, "3,2,1,0,129,8,10,0,0,0,0,0,1,0,500,50");
+        d[10] = 9223372036854775807;
+        test.assert(kbd_drive.answered(d, 3, 2, 0 - 16, 0) == 4 && mix(d) == 311693910 && d[10] == 4);
+        load(d, 3, "4,2,1,0,129,8,10,0,0,0,0,0,1,0,500,50");
+        d[10] = 9223372036854775807;
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 5 && mix(d) == 172782329 && d[10] == 1);
+        load(d, 3, "4,2,1,0,129,8,10,0,0,0,0,0,1,0,500,50");
+        d[10] = 9223372036854775807;
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 7) == 5 && mix(d) == 172782329 && d[10] == 1);
+        load(d, 3, "4,2,1,0,129,8,10,0,0,0,0,0,1,0,500,50");
+        d[10] = 9223372036854775807;
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 16, 0) == 5 && mix(d) == 102515846 && d[10] == 8);
+        load(d, 3, "4,2,1,0,129,8,10,0,0,0,0,0,1,0,500,50");
+        d[10] = 9223372036854775807;
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 16, 3) == 5 && mix(d) == 92477777 && d[10] == 9);
+        load(d, 3, "3,2,1,0,129,8,10,0,0,0,0,0,1,0,500,50");
+        d[10] = 0 - 9223372036854775807 - 1;
+        test.assert(kbd_drive.answered(d, 3, 2, 0 - 16, 0) == 4 && mix(d) == 311693910 && d[10] == 4);
+        load(d, 3, "4,2,1,0,129,8,10,0,0,0,0,0,1,0,500,50");
+        d[10] = 0 - 9223372036854775807 - 1;
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 1) == 5 && mix(d) == 172782329 && d[10] == 1);
+        load(d, 3, "4,2,1,0,129,8,10,0,0,0,0,0,1,0,500,50");
+        d[10] = 0 - 9223372036854775807 - 1;
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 7) == 5 && mix(d) == 172782329 && d[10] == 1);
+        load(d, 3, "4,2,1,0,129,8,10,0,0,0,0,0,1,0,500,50");
+        d[10] = 0 - 9223372036854775807 - 1;
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 16, 0) == 5 && mix(d) == 102515846 && d[10] == 8);
+        load(d, 3, "4,2,1,0,129,8,10,0,0,0,0,0,1,0,500,50");
+        d[10] = 0 - 9223372036854775807 - 1;
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 16, 3) == 5 && mix(d) == 92477777 && d[10] == 9);
+        // no flag written: the word is left
+        load(d, 3, "2,2,1,0,129,8,10,16,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 3 && mix(d) == 631569961 && d[10] == 16);
+        load(d, 3, "2,2,1,0,129,8,10,16,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 1) == 6 && mix(d) == 921855207 && d[10] == 16);
+        load(d, 3, "3,2,1,0,129,8,10,16,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 4 && mix(d) == 191237082 && d[10] == 16);
+        load(d, 3, "3,2,1,0,129,8,10,16,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 0 - 14, 1) == 6 && mix(d) == 921855207 && d[10] == 16);
+        load(d, 3, "4,2,1,0,129,8,10,16,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 14, 1) == 6 && mix(d) == 921855207 && d[10] == 16);
+        load(d, 3, "2,2,1,0,129,8,10,99,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 3 && mix(d) == 798410241 && d[10] == 99);
+        load(d, 3, "2,2,1,0,129,8,10,99,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 1) == 6 && mix(d) == 88695480 && d[10] == 99);
+        load(d, 3, "3,2,1,0,129,8,10,99,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 4 && mix(d) == 358077362 && d[10] == 99);
+        load(d, 3, "3,2,1,0,129,8,10,99,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 0 - 14, 1) == 6 && mix(d) == 88695480 && d[10] == 99);
+        load(d, 3, "4,2,1,0,129,8,10,99,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 14, 1) == 6 && mix(d) == 88695480 && d[10] == 99);
+        load(d, 3, "2,2,1,0,129,8,10,-1,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 3 && mix(d) == 693135124 && d[10] == 0 - 1);
+        load(d, 3, "2,2,1,0,129,8,10,-1,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 1) == 6 && mix(d) == 983420370 && d[10] == 0 - 1);
+        load(d, 3, "3,2,1,0,129,8,10,-1,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 4 && mix(d) == 252802245 && d[10] == 0 - 1);
+        load(d, 3, "3,2,1,0,129,8,10,-1,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 2, 0 - 14, 1) == 6 && mix(d) == 983420370 && d[10] == 0 - 1);
+        load(d, 3, "4,2,1,0,129,8,10,-1,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 14, 1) == 6 && mix(d) == 983420370 && d[10] == 0 - 1);
+        load(d, 3, "2,2,1,0,129,8,10,0,0,0,0,0,1,0,500,50");
+        d[10] = 9223372036854775807;
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 1) == 3 && mix(d) == 642555782 && d[10] == 9223372036854775807);
+        load(d, 3, "2,2,1,0,129,8,10,0,0,0,0,0,1,0,500,50");
+        d[10] = 9223372036854775807;
+        test.assert(kbd_drive.answered(d, 3, 1, 0 - 14, 1) == 6 && mix(d) == 932841028 && d[10] == 9223372036854775807);
+        load(d, 3, "3,2,1,0,129,8,10,0,0,0,0,0,1,0,500,50");
+        d[10] = 9223372036854775807;
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 1) == 4 && mix(d) == 202222903 && d[10] == 9223372036854775807);
+        load(d, 3, "3,2,1,0,129,8,10,0,0,0,0,0,1,0,500,50");
+        d[10] = 9223372036854775807;
+        test.assert(kbd_drive.answered(d, 3, 2, 0 - 14, 1) == 6 && mix(d) == 932841028 && d[10] == 9223372036854775807);
+        load(d, 3, "4,2,1,0,129,8,10,0,0,0,0,0,1,0,500,50");
+        d[10] = 9223372036854775807;
+        test.assert(kbd_drive.answered(d, 3, 3, 0 - 14, 1) == 6 && mix(d) == 932841028 && d[10] == 9223372036854775807);
+    }
+    return 0;
+}
+
+fn test_a_flags_word_outside_0_to_15_and_a_flag_cleared() -> [] int {
+    region r {
+        let d = alloc_slice[r](22, 0);
+        // the request's reading: clearing a flag writes the word too, so it becomes 0
+        load(d, 0, "9001,9002,9003,9004,9005,9006,9007,9008,9009,9010,9011,9012,9013,9014,9015,9016,9017,9018,9019,9020,9021,9022");
+        load(d, 3, "4,2,1,0,129,8,10,16,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 0) == 5 && mix(d) == 182820398 && d[10] == 0);
+        load(d, 3, "4,2,1,0,129,8,10,16,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 8) == 5 && mix(d) == 182820398 && d[10] == 0);
+        load(d, 3, "4,2,1,0,129,8,10,16,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 0 - 1) == 5 && mix(d) == 182820398 && d[10] == 0);
+        load(d, 3, "4,2,1,0,129,8,10,17,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 0) == 5 && mix(d) == 182820398 && d[10] == 0);
+        load(d, 3, "4,2,1,0,129,8,10,17,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 8) == 5 && mix(d) == 182820398 && d[10] == 0);
+        load(d, 3, "4,2,1,0,129,8,10,17,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 0 - 1) == 5 && mix(d) == 182820398 && d[10] == 0);
+        load(d, 3, "4,2,1,0,129,8,10,99,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 0) == 5 && mix(d) == 182820398 && d[10] == 0);
+        load(d, 3, "4,2,1,0,129,8,10,99,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 8) == 5 && mix(d) == 182820398 && d[10] == 0);
+        load(d, 3, "4,2,1,0,129,8,10,99,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 0 - 1) == 5 && mix(d) == 182820398 && d[10] == 0);
+        load(d, 3, "4,2,1,0,129,8,10,-1,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 0) == 5 && mix(d) == 182820398 && d[10] == 0);
+        load(d, 3, "4,2,1,0,129,8,10,-1,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 8) == 5 && mix(d) == 182820398 && d[10] == 0);
+        load(d, 3, "4,2,1,0,129,8,10,-1,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 0 - 1) == 5 && mix(d) == 182820398 && d[10] == 0);
+        load(d, 3, "4,2,1,0,129,8,10,0,0,0,0,0,1,0,500,50");
+        d[10] = 9223372036854775807;
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 0) == 5 && mix(d) == 182820398 && d[10] == 0);
+        load(d, 3, "4,2,1,0,129,8,10,0,0,0,0,0,1,0,500,50");
+        d[10] = 9223372036854775807;
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 8) == 5 && mix(d) == 182820398 && d[10] == 0);
+        load(d, 3, "4,2,1,0,129,8,10,0,0,0,0,0,1,0,500,50");
+        d[10] = 9223372036854775807;
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 0 - 1) == 5 && mix(d) == 182820398 && d[10] == 0);
+        load(d, 3, "4,2,1,0,129,8,10,0,0,0,0,0,1,0,500,50");
+        d[10] = 0 - 9223372036854775807 - 1;
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 0) == 5 && mix(d) == 182820398 && d[10] == 0);
+        load(d, 3, "4,2,1,0,129,8,10,0,0,0,0,0,1,0,500,50");
+        d[10] = 0 - 9223372036854775807 - 1;
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 8) == 5 && mix(d) == 182820398 && d[10] == 0);
+        load(d, 3, "4,2,1,0,129,8,10,0,0,0,0,0,1,0,500,50");
+        d[10] = 0 - 9223372036854775807 - 1;
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 0 - 1) == 5 && mix(d) == 182820398 && d[10] == 0);
+    }
+    return 0;
+}
+
+fn test_a_whole_life() -> [] int {
+    region r {
+        let d = alloc_slice[r](22, 0);
+        // with the other blocks' functions: next, due, lamps, received
+        load(d, 0, "9001,9002,9003,9004,9005,9006,9007,9008,9009,9010,9011,9012,9013,9014,9015,9016,9017,9018,9019,9020,9021,9022");
+        load(d, 3, "2,2,1,0,129,8,10,0,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.next(d, 3) == 1 && mix(d) == 232511937);
+        test.assert(kbd_drive.answered(d, 3, 2, 0, 0) == 0 - 2 && mix(d) == 232511937);
+        test.assert(kbd_drive.answered(d, 3, 1, 0, 0) == 3 && mix(d) == 792179065);
+        test.assert(kbd_drive.next(d, 3) == 2 && mix(d) == 792179065);
+        test.assert(kbd_drive.answered(d, 3, 2, 0 - 16, 0) == 4 && mix(d) == 311693910);
+        test.assert(kbd_drive.next(d, 3) == 3 && mix(d) == 311693910);
+        test.assert(kbd_drive.lamps(d, 3, 1) == 0 && mix(d) == 311693910);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 0) == 0 - 2 && mix(d) == 311693910);
+        test.assert(kbd_drive.answered(d, 3, 3, 0, 2) == 5 && mix(d) == 132630053);
+        test.assert(kbd_drive.next(d, 3) == 4 && mix(d) == 132630053);
+        test.assert(kbd_drive.lamps(d, 3, 0) == 1 && mix(d) == 132630053);
+        test.assert(kbd_drive.due(d, 3, 0) == 1 && mix(d) == 861322969);
+        test.assert(kbd_drive.due(d, 3, 0) == 0 && mix(d) == 861322969);
+        test.assert(kbd_drive.received(d, 3, 0 - 14) == 0 && mix(d) == 838345579);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 14, 0) == 5 && mix(d) == 825406258);
+        test.assert(kbd_drive.lamps(d, 3, 0) == 0 && mix(d) == 825406258);
+        test.assert(kbd_drive.lamps(d, 3, 1) == 1 && mix(d) == 815368189);
+        test.assert(kbd_drive.received(d, 3, 8) == 1 && mix(d) == 478589339);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 0) == 5 && mix(d) == 488627408);
+        test.assert(kbd_drive.lamps(d, 3, 1) == 1 && mix(d) == 478589339);
+        test.assert(kbd_drive.answered(d, 3, 5, 0 - 16, 0) == 5 && mix(d) == 468551270);
+        test.assert(kbd_drive.lamps(d, 3, 1) == 0 && mix(d) == 468551270);
+        test.assert(kbd_drive.lamps(d, 3, 0) == 0 && mix(d) == 468551270);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 0) == 0 - 2 && mix(d) == 468551270);
+        test.assert(kbd_drive.received(d, 3, 0 - 3) == 0 && mix(d) == 445573880);
+        test.assert(kbd_drive.received(d, 3, 0 - 3) == 0 && mix(d) == 422596490);
+        test.assert(kbd_drive.due(d, 3, 1) == 1 && mix(d) == 330818036);
+        test.assert(kbd_drive.received(d, 3, 0 - 3) == 2 && mix(d) == 997948616 && d[3] == 6 && d[4] == 2 && d[5] == 1 && d[6] == 0 && d[7] == 129 && d[8] == 8 && d[9] == 10 && d[10] == 6 && d[11] == 3 && d[12] == 1 && d[13] == 0 - 3 && d[14] == 1 && d[15] == 1 && d[16] == 0 && d[17] == 500 && d[18] == 50);
+        test.assert(kbd_drive.answered(d, 3, 5, 0, 0) == 0 - 2 && mix(d) == 997948616);
+        test.assert(kbd_drive.next(d, 3) == 0 && mix(d) == 997948616);
+    }
+    return 0;
+}
+
+fn test_a_block_not_inside() -> [] int {
+    region r {
+        let d = alloc_slice[r](22, 0);
+        let s15 = alloc_slice[r](15, 2);
+        load(d, 0, "9001,9002,9003,9004,9005,9006,9007,9008,9009,9010,9011,9012,9013,9014,9015,9016,9017,9018,9019,9020,9021,9022");
+        test.assert(kbd_drive.answered(d, 7, 1, 0, 0) == 0 - 1 && mix(d) == 272824747);
+        test.assert(kbd_drive.answered(d, 7, 2, 0, 0) == 0 - 1 && mix(d) == 272824747);
+        test.assert(kbd_drive.answered(d, 7, 3, 0, 0) == 0 - 1 && mix(d) == 272824747);
+        test.assert(kbd_drive.answered(d, 7, 5, 0, 0) == 0 - 1 && mix(d) == 272824747);
+        test.assert(kbd_drive.answered(d, 7, 0, 0, 0) == 0 - 1 && mix(d) == 272824747);
+        test.assert(kbd_drive.answered(d, 22, 1, 0, 0) == 0 - 1 && mix(d) == 272824747);
+        test.assert(kbd_drive.answered(d, 22, 2, 0, 0) == 0 - 1 && mix(d) == 272824747);
+        test.assert(kbd_drive.answered(d, 22, 3, 0, 0) == 0 - 1 && mix(d) == 272824747);
+        test.assert(kbd_drive.answered(d, 22, 5, 0, 0) == 0 - 1 && mix(d) == 272824747);
+        test.assert(kbd_drive.answered(d, 22, 0, 0, 0) == 0 - 1 && mix(d) == 272824747);
+        test.assert(kbd_drive.answered(d, 0 - 1, 1, 0, 0) == 0 - 1 && mix(d) == 272824747);
+        test.assert(kbd_drive.answered(d, 0 - 1, 2, 0, 0) == 0 - 1 && mix(d) == 272824747);
+        test.assert(kbd_drive.answered(d, 0 - 1, 3, 0, 0) == 0 - 1 && mix(d) == 272824747);
+        test.assert(kbd_drive.answered(d, 0 - 1, 5, 0, 0) == 0 - 1 && mix(d) == 272824747);
+        test.assert(kbd_drive.answered(d, 0 - 1, 0, 0, 0) == 0 - 1 && mix(d) == 272824747);
+        test.assert(kbd_drive.answered(d, 9223372036854775807, 1, 0, 0) == 0 - 1 && mix(d) == 272824747);
+        test.assert(kbd_drive.answered(d, 9223372036854775807, 2, 0, 0) == 0 - 1 && mix(d) == 272824747);
+        test.assert(kbd_drive.answered(d, 9223372036854775807, 3, 0, 0) == 0 - 1 && mix(d) == 272824747);
+        test.assert(kbd_drive.answered(d, 9223372036854775807, 5, 0, 0) == 0 - 1 && mix(d) == 272824747);
+        test.assert(kbd_drive.answered(d, 9223372036854775807, 0, 0, 0) == 0 - 1 && mix(d) == 272824747);
+        test.assert(kbd_drive.answered(d, 0 - 9223372036854775807 - 1, 1, 0, 0) == 0 - 1 && mix(d) == 272824747);
+        test.assert(kbd_drive.answered(d, 0 - 9223372036854775807 - 1, 2, 0, 0) == 0 - 1 && mix(d) == 272824747);
+        test.assert(kbd_drive.answered(d, 0 - 9223372036854775807 - 1, 3, 0, 0) == 0 - 1 && mix(d) == 272824747);
+        test.assert(kbd_drive.answered(d, 0 - 9223372036854775807 - 1, 5, 0, 0) == 0 - 1 && mix(d) == 272824747);
+        test.assert(kbd_drive.answered(d, 0 - 9223372036854775807 - 1, 0, 0, 0) == 0 - 1 && mix(d) == 272824747);
+        test.assert(kbd_drive.answered(s15, 0, 1, 0, 0) == 0 - 1 && mix(s15) == 671480344);
+        // the first and the last place inside
+        load(d, 0, "9001,9002,9003,9004,9005,9006,9007,9008,9009,9010,9011,9012,9013,9014,9015,9016,9017,9018,9019,9020,9021,9022");
+        load(d, 0, "4,2,1,0,129,8,10,0,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 0, 3, 0 - 16, 1) == 5 && mix(d) == 81269327);
+        test.assert(kbd_drive.answered(d, 0, 5, 0 - 2, 0) == 1 && mix(d) == 969831686);
+        load(d, 0, "9001,9002,9003,9004,9005,9006,9007,9008,9009,9010,9011,9012,9013,9014,9015,9016,9017,9018,9019,9020,9021,9022");
+        load(d, 6, "4,2,1,0,129,8,10,0,0,0,0,0,1,0,500,50");
+        test.assert(kbd_drive.answered(d, 6, 3, 0 - 16, 1) == 5 && mix(d) == 921698463);
+        test.assert(kbd_drive.answered(d, 6, 5, 0 - 2, 0) == 1 && mix(d) == 535394546);
+    }
+    return 0;
+}
