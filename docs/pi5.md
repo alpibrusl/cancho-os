@@ -317,6 +317,29 @@ seconds.
 **As built:** `bcm2712_led.report`, called after count 7; the PLL's word is `base.arrival_at()`, set by
 `rp1_uart.bus_clock`. Both backends build, `authority.sh` passes, QEMU's Pi 3, Pi 4 and virt boot as before.
 
+## The fourth boot: the report said 1, 2, 2
+
+### What it means (2026-12-08)
+
+A: the system PLL read as locked. B: the second console was dropped, its FIFO full. C: GPIO 4's `CTRL` did not read
+function 2 after the kernel wrote it. One explanation fits all three, and the earlier counts too: **every read from
+RP1's window returns all ones.** That is what a PCIe controller gives for a request nobody answers. Then bit 31 (the
+lock), bit 28 (the UART clock running) and bit 5 (the FIFO full) all read set, function 2 never reads back, and nothing
+the kernel writes arrives. The PCIe status word that said the link was up is the controller's own register, not RP1's.
+
+So the link is up, but the path from the processor's window at `0x1f_0000_0000` to RP1's registers is not open when the
+firmware hands over: the controller's outbound window, the root port's memory window and command word, or RP1's own
+BAR and command word. Linux sets all of them when it starts. Circle, the other kernel that runs bare on a Pi 5, does
+not rely on the firmware either: its `bcmpciehostbridge.cpp` brings the controller up itself, sets the outbound
+window, opens the root port (`enable_bridge`) and turns RP1's memory decoding on (`enable_device`) before it touches
+RP1 at `0x1F00xxxxxx` (its `bcm2712.h`), and its `config.txt` for the Pi 5 has no `pciex4_reset` line at all.
+
+### Proposed next (not designed yet)
+
+Bring the path up as Circle and Linux do, with the same controller this kernel already drives on the Pi 4
+(`pcie.cho`, the Pi 4's VL805): a short design first, then a boot whose LED report says whether a read from RP1 still
+returns all ones.
+
 ## What a first boot needs
 
 - **A cable for the debug connector**: three pins (JST-SH, 1 mm), 3.3 V, 115,200 baud. Raspberry Pi's
