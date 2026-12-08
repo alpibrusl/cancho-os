@@ -61,7 +61,14 @@ pub fn rule_deadman() -> [] int {
     return 7;
 }
 
+pub fn rule_hot_board() -> [] int {
+    return 8;
+}
+
 pub fn rule_name(rule: int) -> [] &static [byte] {
+    if rule == rule_hot_board() {
+        return "hot.board";
+    }
     if rule == rule_joint() {
         return "limit.joint";
     }

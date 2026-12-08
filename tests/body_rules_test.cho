@@ -166,6 +166,23 @@ fn test_the_tower_travel_is_one_arc_even_across_0() -> [] int {
     return 0;
 }
 
+fn test_the_board_is_hot_at_its_bound_and_cool_5_under() -> [] int {
+    test.assert_eq(body_rules.board_bound(), 75);
+    test.assert(body_rules.board_hot(75000, 75));
+    test.assert(!body_rules.board_hot(74999, 75));
+    test.assert(body_rules.board_hot(41000, 40));
+    test.assert(!body_rules.board_hot(0 - 1, 75));
+    test.assert(!body_rules.board_hot(0 - 1, 1));
+    test.assert(body_rules.board_cool(69999, 75));
+    test.assert(!body_rules.board_cool(70000, 75));
+    test.assert(!body_rules.board_cool(0 - 1, 75));
+    test.assert(body_rules.bound_ok(1));
+    test.assert(body_rules.bound_ok(75));
+    test.assert(!body_rules.bound_ok(76));
+    test.assert(!body_rules.bound_ok(0));
+    return 0;
+}
+
 fn test_wheels_go_reads_its_line_and_plans_its_pulses() -> [] int {
     region a {
         let w = alloc_slice[a](4, 0);

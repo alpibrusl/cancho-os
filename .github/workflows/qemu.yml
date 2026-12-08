@@ -877,9 +877,9 @@ jobs:
         # 256 MB the board's `authority` is the same bytes as this machine's. Typed over SSH: the line is longer than the console's.
         run: |
           rm -rf big && mkdir big
-          cp src/base.cho src/clock.cho src/disk.cho src/fat.cho src/files.cho src/inet.cho src/keys.cho src/ksys.cho src/knet.cho src/ledger.cho src/network.cho src/pi_screen.cho src/hello.cho src/term.cho src/paint.cho src/own.cho src/record.cho src/sdcard.cho src/sshd.cho src/table.cho src/timer.cho src/cyw43_link.cho src/sdhost.cho src/sdio.cho src/cyw43_frame.cho src/armline.cho src/safety.cho src/kinematics.cho src/so101.cho /tmp/cancho-ssh/src/*.cho big/
+          cp src/base.cho src/clock.cho src/disk.cho src/fat.cho src/files.cho src/inet.cho src/keys.cho src/ksys.cho src/knet.cho src/ledger.cho src/network.cho src/pi_screen.cho src/hello.cho src/term.cho src/paint.cho src/own.cho src/record.cho src/sdcard.cho src/sshd.cho src/table.cho src/timer.cho src/firmware.cho src/temp.cho src/body_rules.cho src/cyw43_link.cho src/sdhost.cho src/sdio.cho src/cyw43_frame.cho src/armline.cho src/safety.cho src/kinematics.cho src/so101.cho /tmp/cancho-ssh/src/*.cho big/
           printf 'edition 14;\n\nimport ksys;\n\nfn main(world: World) -> [] int {\n    release(world);\n    return 0;\n}\n' > big/main.cho
-          F="main.cho base.cho clock.cho disk.cho fat.cho files.cho inet.cho keys.cho ksys.cho knet.cho ledger.cho network.cho pi_screen.cho hello.cho term.cho paint.cho own.cho record.cho sdcard.cho sshd.cho table.cho timer.cho cyw43_link.cho sdhost.cho sdio.cho cyw43_frame.cho armline.cho safety.cho kinematics.cho so101.cho auth.cho channel.cho cipher.cho kex.cho server.cho sha256.cho slot.cho wire.cho"
+          F="main.cho base.cho clock.cho disk.cho fat.cho files.cho inet.cho keys.cho ksys.cho knet.cho ledger.cho network.cho pi_screen.cho hello.cho term.cho paint.cho own.cho record.cho sdcard.cho sshd.cho table.cho timer.cho firmware.cho temp.cho body_rules.cho cyw43_link.cho sdhost.cho sdio.cho cyw43_frame.cho armline.cho safety.cho kinematics.cho so101.cho auth.cho channel.cho cipher.cho kex.cho server.cho sha256.cho slot.cho wire.cho"
           (cd big && /tmp/cancho-out/cancho authority --std $F) > big-want.txt 2>&1
           mkfs.fat -F 32 -s 1 -C big.img 65536 > /dev/null
           mcopy -i big.img big/* ::
@@ -1607,6 +1607,25 @@ jobs:
           PY
           MACHINE=virt SSHKEY=/tmp/sshkey SSHCMD='wheels spin 10 10 500' ./test.sh 'net up' 'net ssh on' | tr -d '\r' > body-ssh.txt
           grep -q "^ssh: the wheels and the tower are moved at the console only$" body-ssh.txt
+      - name: "the board's temperature and supply, and the bound over which nothing moves (docs/temperature.md)"
+        # QEMU's raspi3b answers the mailbox's tags (25 C, a limit of 99 C, voltages of 0): `temp` prints them; a bound
+        # over 75 or under 1 is refused; under QEMU's 25 C an `arm step` and `arm hold` are refused with hot.board before
+        # the bus is touched, the shell says once that the board is over its bound, and once that it is under again. On
+        # virt there is no firmware. Over SSH, `temp` answers and `temp bound` is the console's.
+        shell: bash
+        run: |
+          ./test.sh temp 'temp bound 80' 'temp bound 0' 'arm step 0 0 0 0 0' 'temp bound 20' 'arm step 0 0 0 0 0' 'arm hold' 'echo a' 'echo b' 'echo c' 'echo d' 'echo e' 'temp bound 40' 'echo f' 'echo g' 'echo h' 'echo i' 'echo j' 'echo k' | tr -d '\r' > temp.txt; grep -v "key:\|card " temp.txt
+          grep -q "^board: 25.0 C (the firmware's limit 99.0 C); moves refused at 75 C$" temp.txt
+          grep -q "^voltages: core 0.0000, memory 0.0000 / 0.0000 / 0.0000 V$" temp.txt
+          grep -q "^supply, now: none; since boot: none$" temp.txt
+          test "$(grep -c '^temp bound <1 to 75>: the bound is only ever lowered, until the next boot$' temp.txt)" = 2
+          grep -q "^joint 1: no answer$" temp.txt
+          test "$(grep -c '^refused: hot.board$' temp.txt)" = 2
+          grep -q "^(the board is at 25.0 C, over its bound of 20 C: the arm, the wheels and the tower are not moved)$" temp.txt
+          grep -q "^(the board is at 25.0 C again, under its bound)$" temp.txt
+          MACHINE=virt SSHAT=3 SSHKEY=/tmp/sshkey SSHIN='temp\ntemp bound 20\nexit\n' ./test.sh temp 'net up' 'net ssh on' | tr -d '\r' > temp-virt.txt; grep -v "key:\|card " temp-virt.txt
+          test "$(grep -c 'no firmware to ask: this board does not say its temperature$' temp-virt.txt)" = 2
+          grep -q "the bound is lowered at the console only$" temp-virt.txt
       - name: "a model with a key moves the arm: use:arm (docs/arm-key.md)"
         # Over SSH, `agent --arm` is lent the arm only when the run's key has `use:arm` on its line of KEYS.TXT, an
         # owner's or an agent's; without the word it is refused five times and nothing is written. The record names the
