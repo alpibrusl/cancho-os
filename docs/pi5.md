@@ -336,7 +336,8 @@ RP1 at `0x1F00xxxxxx` (its `bcm2712.h`), and its `config.txt` for the Pi 5 has n
 
 ## Opening the path to RP1
 
-> **Design, not built.** Proposed 2026-12-08; the decisions at the end are the owner's.
+> **Built** (`src/bcm2712_pcie.cho`), **not yet booted on the board.** The owner took the decisions at the end on
+> 2026-12-08, as proposed.
 
 ### The facts
 
@@ -394,12 +395,24 @@ BAR2) and RP1's command as Linux writes it.
 6. **The LED's report** changes to: A, RP1 answered its identity; B, the path had to be opened (it was closed at the
    hand-over); C, GPIO 4's `CTRL` reads function 2 (as now, so all ones is ruled out). The count gains no step.
 
+### As built
+
+- **`bcm2712_pcie.open`,** called from `rp1_uart.start` right after count 3. It reads RP1's identity first; if it is
+  not Raspberry Pi's, the first console says so and the board goes on with one console. If everything already reads
+  as Linux leaves it, nothing is written.
+- **Its words are in `pins`:** the root port's command, buses and memory window, the window's five words with the
+  status word, the index, and RP1's first eight configuration words. `0x9210` is not among them.
+- **What it found is kept** in `k[4539]` (`base.path_at()`): 1 open already, 2 opened, 3 RP1 did not answer.
+- **The report** after count 7 is now the design's: A, RP1 answered; B, the path was open already; C, GPIO 4 reads
+  function 2 (only looked at when RP1 answered).
+- **Checked:** both backends build, `authority.sh` passes, QEMU's Pi 3, Pi 4 and virt boot as before.
+
 ### What it will not show
 
 - RP1's interrupts (the MSI controller), the Ethernet, USB: only the path for the processor's reads and writes.
 - Whether the firmware ever opens the path: decision B of the report shows it once.
 
-### To decide
+### Decided (2026-12-08, as proposed)
 
 1. **Open the path without a reset,** or bring the link up from reset as Linux and Circle do. Proposed: without; a
    reset is the next step only if this fails.

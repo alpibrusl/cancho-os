@@ -71,6 +71,12 @@ pub fn arrival_at() -> [] int {
     return second_at() + 1;
 }
 
+// The word of `k` that says what the path to RP1 was (bcm2712_pcie.open): 1 open already, 2 opened by the kernel, 3 RP1
+// did not answer, 0 not looked at. The third of the eight numbered words after the grants.
+pub fn path_at() -> [] int {
+    return second_at() + 2;
+}
+
 // The second console's registers, or 0 (a state too short to hold the word has none).
 pub fn second[&s](k: &s [int]) -> [] int {
     if len(k) <= second_at() {
