@@ -1475,7 +1475,13 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                     if pi_screen.tryboot_set(fw, dma, k) != 0 {
                         base.puts(con, k, "tryboot: the firmware did not take the flag; nothing restarts\r\n");
                     } else {
-                        base.puts(con, k, "tryboot: the firmware took the flag\r\n");
+                        base.puts(con, k, "tryboot: the firmware took the flag; its flags now ");
+                        base.put_dec(con, k, pi_screen.tryboot_flags(fw, dma, k));
+                        if pi_screen.notify_reboot(fw, dma, k) == 0 {
+                            base.puts(con, k, "; told a restart comes\r\n");
+                        } else {
+                            base.puts(con, k, "; did not answer the restart's notice\r\n");
+                        }
                         restart_soon(con, vio, dma, k, 0);
                     }
                 } else if n > 5 && same(line, 5, "load ") {
