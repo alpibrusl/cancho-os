@@ -1,8 +1,8 @@
 # The arm learns with nobody at it: training through cancho-os
 
-> **Status: design, nothing built.** Written 2026-12-08 from main at 0.0.117 and the open pull requests of
-> cancho-os, cancho-robot, cancho-rl, cancho-gpu and cancho-hdl. Sections 1 to 6 are the design; the owner decides
-> section 7. What was read in a document is marked **[read]** with where, what was measured **[measured]**, what is
+> **Status: design, nothing built; the owner took section 7 as proposed (2026-12-08).** Written 2026-12-08 from main
+> at 0.0.117 and the open pull requests of cancho-os, cancho-robot, cancho-rl, cancho-gpu and cancho-hdl. Sections 1
+> to 6 are the design; section 7 is what was decided. What was read in a document is marked **[read]** with where, what was measured **[measured]**, what is
 > chosen here **[choice]**, and what nobody knows yet **[unknown]**.
 
 ## 1. What is asked
@@ -212,7 +212,9 @@ ends (docs/ssh-certificates.md). Widening any of them is the one thing that goes
 T2 and T3 to T4 do not wait for each other. T6 can begin on QEMU's episodes to fix the interface, and is believed
 only on T5's.
 
-## 7. Decided here, for the owner to overrule
+## 7. Decided
+
+Proposed here and taken by the owner as proposed, all ten, on 2026-12-08 ("follow your recommendation").
 
 1. **The stop comes first**, and until it passes every run has the owner at the power.
 2. **The stop cuts the supply** and the arm falls limp. The other stop, a gate in the data line that turns torque off
