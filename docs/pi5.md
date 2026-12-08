@@ -243,6 +243,46 @@ silent boot.
 3. **Leave it in once the console works,** or take it out. Proposed: keep it, off by default from then on (decision 1
    becomes "only when asked"), since the next Pi 5 change can stop early too.
 
+## The second boot: counts 1 to 4, then nothing
+
+### What the LED said (2026-12-08)
+
+With the count built in, the owner counted 1, 2, 3 and 4 and nothing after. So on the bench's Pi 5 the kernel runs,
+knows the board, sets up the debug console, finds the PCIe link to RP1 up (`pciex4_reset=0` works), and starts RP1's
+UART clock (`CTRL` bit 28 comes). It then stops before count 5: in the PL011's set-up, or writing the line after it.
+The probe received one zero byte, as the pin changed function, and nothing more.
+
+### Why, most likely: UART2's other clock
+
+Linux's device tree gives each RP1 UART two clocks (`rp1.dtsi`, `serial@38000`): `uartclk`, which the kernel starts,
+and `apb_pclk`, the clock its registers are read and written with: `pll_sys_pri_ph`, the primary phase output of RP1's
+system PLL. Linux sets that PLL to 1 GHz and the phase output to 100 MHz before any driver runs (`assigned-clocks` on
+`clocks@18000`), which is why the same writes worked under Linux. What the firmware leaves when it hands over is not
+known. If that output is off, the UART's registers do not answer: the access stalls, or the "transmit FIFO full" flag
+never clears and `putc` waits for ever. Either one is a stop between counts 4 and 5.
+
+| what | value | from |
+|---|---|---|
+| the system PLL | `CS` at `0x1f00020000` (bit 31: locked; bits 0-5: reference divider), `PWR` +4 (bits 0-5: power-downs), `FBDIV_INT` +8, `FBDIV_FRAC` +0xc, `PRIM` +0x10 | `clk-rp1.c`: `PLL_SYS_*`, offsets from the clock block at `0x1f00018000` |
+| how Linux starts it | if not locked: `PWR` all power-downs (0x3f), `FBDIV_INT` 20, `FBDIV_FRAC` 0, `CS` reference divider 1; then `PWR` only `DSMPD` (bit 2); then wait for the lock | `rp1_pll_core_on`: 50 MHz × 20 = 1 GHz |
+| its primary output | `PRIM` bits 16-18 and 12-14 are two post-dividers (1 GHz / 5 / 1 = 200 MHz); bit 4 enables the phase output, bits 0-1 its phase | `rp1_pll_set_rate`, `rp1_pll_ph_on`; `pll_sys_pri_ph` divides by 2 more: 100 MHz |
+
+### The design
+
+1. **Before the PL011 is touched, the bus clock.** If the PLL is not locked, it is started as Linux starts it and
+   waited for, at most 100,000 reads; if it does not lock, the first console says so and the board goes on with one.
+   If either post-divider is zero, they are set to 5 and 1. Then the phase output is enabled, phase 0. A PLL that is
+   already locked is not reset: RP1's own bus may be running from it.
+2. **A new count, 5,** once that is done. The second console becomes 6 and the shell 7.
+3. **A second console cannot stop the kernel.** `putc` waits a bounded time for the second console's FIFO; if it stays
+   full, the second console is dropped (its word set to 0) and the board goes on with the first.
+4. **The capability:** `pins` gains the five PLL words, `0x1f00020000..0x1f00020014`.
+
+### What it will not show
+
+- What the firmware left, unless the next boot gets to count 7: a dropped second console and a stall look alike from
+  the LED, and the PLL's state is not counted. If count 5 comes and 6 does not, that is the next question.
+
 ## What a first boot needs
 
 - **A cable for the debug connector**: three pins (JST-SH, 1 mm), 3.3 V, 115,200 baud. Raspberry Pi's
