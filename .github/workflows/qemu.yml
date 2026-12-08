@@ -1583,6 +1583,22 @@ jobs:
           CANCHO=/tmp/cancho-out/cancho ./episode.sh episode.img > episode.txt 2>&1 || { cat episode.txt; grep -v "key\|card " build/episode/console.txt | tail -40 | cut -c1-300; exit 1; }
           cat episode.txt
           test "$(grep -c '^ok' episode.txt)" = 26
+      - name: "stage 0: a seeded plan of small moves, and the fit of how each joint follows its goal"
+        if: matrix.shard == 5
+        # docs/stage0.md. Two cancho programs for the trainer's machine, not parts of the kernel, each held to a judge
+        # in Python that shares no code with it: train/plan.cho (a plan is inside its box or on the walk to it, in
+        # steps the safety core takes, from where the arm is and back) and train/fit.cho (its sums are the judge's to
+        # the last digit; an arm made from a model is explained, one that is at once where it is asked is not).
+        # Thirty-two checks and twelve. The bench's episodes are not here: no real arm's numbers are judged in CI.
+        run: |
+          mkdir -p build
+          /tmp/cancho-out/cancho build train/plan.cho --std -o build/plan
+          /tmp/cancho-out/cancho build train/fit.cho --std -o build/fit
+          python3 tests/planjudge.py build/plan > plan.txt 2>&1 || { cat plan.txt; exit 1; }
+          test "$(grep -c '^ok' plan.txt)" = 32
+          python3 tests/fitjudge.py build/fit > fit.txt 2>&1 || { cat fit.txt; exit 1; }
+          cat fit.txt
+          test "$(grep -c '^ok' fit.txt)" = 12
       - name: "arm step: a servo is written to only what the safety core approved"
         if: matrix.shard == 5
         # docs/demo-arm.md, step 1, against the simulated servos, which take writes since 0.0.107. Every byte the board
