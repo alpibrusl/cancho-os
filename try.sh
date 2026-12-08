@@ -74,7 +74,9 @@ out() {
 
 # 1 a wrong hash: nothing written, no restart
 volume wrong good no; start wrong; upto wrong 'cancho-os booted'
-say "try NEXT.IMG $(cat $D/trap.sum)" 3
+say "try NEXT.IMG $(cat $D/trap.sum)"
+# the kernel reads the whole of NEXT.IMG (4.8 MB) to hash it: its answer is waited for, not a fixed time
+upto wrong 'nothing was written' 1 60
 say 'about' 2
 stop; out wrong
 
