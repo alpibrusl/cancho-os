@@ -3,333 +3,206 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>cancho-os: an operating system written in cancho</title>
-<meta name="description" content="A bare-metal kernel for the Raspberry Pi, written in cancho and built for agents: a model is lent what it may read and write, everything it does is recorded, and a run can be put back. Runs on a real Raspberry Pi 4.">
-<meta property="og:title" content="cancho-os: an operating system written in cancho">
-<meta property="og:description" content="An operating system for agents: lent authority, a record of every run, and undo. The compiler lists what the kernel can touch. Research: runs on a real Raspberry Pi 4.">
+<title>cancho-os: an operating system for agents, written in cancho</title>
+<meta name="description" content="A bare-metal kernel for the Raspberry Pi, written in cancho, with no Linux and no C. An agent is lent what it may read and write; everything is recorded and can be put back. Runs on a real Pi 4 and drives a robot.">
+<meta property="og:title" content="cancho-os: an operating system for agents, written in cancho">
+<meta property="og:description" content="Lent authority, a record of every run, and undo, on a kernel whose reach the compiler lists. Runs on a real Raspberry Pi 4.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://alpibrusl.github.io/cancho-os/">
 <meta name="color-scheme" content="light dark">
 <style>
 :root {
   --bg: #fbfcfd; --fg: #14181a; --muted: #55606a; --line: #dfe5e7; --surface: #ffffff; --soft: #eff4f4;
-  --accent: #1f5fa6; --accent-fg: #ffffff; --good: #0f7b5f; --warn: #92400e; --warn-bg: #fdf6e7; --warn-line: #e0b765; --bad: #b42d27;
+  --accent: #1f5fa6; --accent-fg: #ffffff; --warn: #92400e; --warn-bg: #fdf6e7; --warn-line: #e0b765; --bad: #b42d27;
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 @media (prefers-color-scheme: dark) {
   :root { --bg: #0b0f14; --fg: #e7ebec; --muted: #9aa8ae; --line: #212a2d; --surface: #131a1c; --soft: #172022;
-    --accent: #7fb2ff; --accent-fg: #07162c; --good: #4fd1a5; --warn: #f3c77a; --warn-bg: #1d1a12; --warn-line: #8a6a2a; --bad: #ff7b73; }
+    --accent: #7fb2ff; --accent-fg: #07162c; --warn: #f3c77a; --warn-bg: #1d1a12; --warn-line: #8a6a2a; --bad: #ff7b73; }
 }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; scroll-padding-top: 4rem; }
 body { margin: 0; background: var(--bg); color: var(--fg); font: 1rem/1.6 var(--font); }
 a { color: var(--accent); text-underline-offset: .15em; }
-.wrap { width: 100%; max-width: 68rem; margin: 0 auto; padding: 0 16px; }
+.wrap { width: 100%; max-width: 66rem; margin: 0 auto; padding: 0 16px; }
 .skip { position: absolute; left: 16px; top: -4rem; background: var(--accent); color: var(--accent-fg); padding: .5rem .8rem; border-radius: 6px; z-index: 9; }
 .skip:focus { top: 8px; }
-a:focus-visible, .btn:focus-visible, pre:focus-visible, summary:focus-visible, .fitwrap:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
-
+a:focus-visible, .btn:focus-visible, pre:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 header.top { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
 header.top .wrap { display: flex; align-items: center; gap: 1.5rem; height: 3.4rem; }
-.brand { display: inline-flex; align-items: center; gap: .5rem; font: 700 1rem var(--mono); color: var(--fg); text-decoration: none; letter-spacing: -.01em; white-space: nowrap; }
+.brand { font: 700 1rem var(--mono); color: var(--fg); text-decoration: none; white-space: nowrap; }
 nav { display: flex; gap: 1.2rem; margin-left: auto; }
 nav a { color: var(--muted); text-decoration: none; font-size: .93rem; white-space: nowrap; }
 nav a:hover { color: var(--fg); }
 @media (max-width: 40rem) { nav a.opt { display: none; } nav { gap: .9rem; } }
-
-h1 { font-size: clamp(2.1rem, 6vw, 3.8rem); line-height: 1.06; letter-spacing: -.035em; margin: 0 0 1rem; font-weight: 750; overflow-wrap: break-word; }
-h2 { font-size: clamp(1.5rem, 3.4vw, 2.1rem); line-height: 1.15; letter-spacing: -.025em; margin: 0 0 .5rem; font-weight: 700; }
-h3 { font-size: 1.05rem; margin: 0 0 .25rem; }
+h1 { font-size: clamp(2rem, 5.5vw, 3.4rem); line-height: 1.08; letter-spacing: -.035em; margin: 0 0 1rem; font-weight: 750; }
+h2 { font-size: clamp(1.4rem, 3vw, 1.9rem); line-height: 1.15; letter-spacing: -.025em; margin: 0 0 .5rem; }
+h3 { font-size: 1.02rem; margin: 0 0 .25rem; }
 p { margin: 0 0 1rem; }
-section { padding: 4.5rem 0 0; }
-.lead { font-size: 1.2rem; color: var(--muted); max-width: 34rem; }
-.sub { color: var(--muted); max-width: 40rem; }
+section { padding: 4rem 0 0; }
+.lead { font-size: 1.18rem; color: var(--muted); max-width: 34rem; }
+.sub { color: var(--muted); max-width: 42rem; }
+.note { color: var(--muted); font-size: .88rem; margin-top: .9rem; }
 code { font-family: var(--mono); font-size: .9em; background: var(--soft); padding: .1em .35em; border-radius: 5px; overflow-wrap: anywhere; }
-
-.hero { padding: 3.5rem 0 0; display: grid; gap: 2.2rem; align-items: center; }
-.hero > *, .two > *, .cols > * { min-width: 0; }
+.hero { padding-top: 3.2rem; display: grid; gap: 2.2rem; align-items: center; }
+.hero > * { min-width: 0; }
 @media (min-width: 58rem) { .hero { grid-template-columns: 1fr 1.1fr; } }
-.badge { display: inline-flex; gap: .5rem; align-items: center; font-size: .82rem; color: var(--warn); background: var(--warn-bg); border: 1px solid var(--warn-line); padding: .22rem .7rem; border-radius: 999px; margin-bottom: 1.2rem; text-decoration: none; }
-.badge i { width: .5rem; height: .5rem; border-radius: 50%; background: var(--warn-line); display: inline-block; flex: none; }
-.cta { display: flex; flex-wrap: wrap; gap: .7rem; margin-top: 1.6rem; }
-.btn { display: inline-block; padding: .65rem 1.15rem; border-radius: 8px; font-weight: 600; text-decoration: none; border: 1px solid var(--accent); }
+.badge { display: inline-flex; gap: .5rem; align-items: center; font-size: .82rem; color: var(--warn); background: var(--warn-bg); border: 1px solid var(--warn-line); padding: .22rem .7rem; border-radius: 999px; margin-bottom: 1.2rem; }
+.cta { display: flex; flex-wrap: wrap; gap: .7rem; margin-top: 1.4rem; }
+.btn { display: inline-block; padding: .62rem 1.1rem; border-radius: 8px; font-weight: 600; text-decoration: none; border: 1px solid var(--accent); }
 .btn.primary { background: var(--accent); color: var(--accent-fg); }
 .btn.ghost { color: var(--accent); }
-.btn.ghost:hover { background: var(--soft); }
-
-.term { background: #0d1117; color: #d6dde8; border: 1px solid #262c36; border-radius: 12px; font: .82rem/1.6 var(--mono); padding: 1rem 1.1rem 1.1rem; box-shadow: 0 18px 50px -24px rgba(10, 40, 40, .55); overflow-x: auto; }
-.term .bar { display: flex; gap: .35rem; margin-bottom: .8rem; }
-.term .bar i { width: .65rem; height: .65rem; border-radius: 50%; background: #2d3440; display: block; }
+.term { background: #0d1117; color: #d6dde8; border: 1px solid #262c36; border-radius: 12px; font: .82rem/1.6 var(--mono); padding: 1rem 1.1rem; overflow-x: auto; }
 .term .c { color: #8b95a5; } .term .r { color: #ff9a92; }
 .term pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.vid { max-width: 46rem; margin: 1.2rem auto 0; }
-.vid video { width: 100%; height: auto; display: block; border-radius: 12px; border: 1px solid var(--line); background: #0d1117; }
-.vid .caption { margin-top: .6rem; color: var(--muted); font-size: .88rem; }
-
-.three { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); margin-top: 3rem; }
-.three div { border-top: 3px solid var(--accent); padding-top: .8rem; }
-.three p { color: var(--muted); margin: 0; font-size: .96rem; }
-
-.figure { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 1.2rem; min-width: 0; }
-.figure.wide { margin-top: 2rem; }
-.figure svg { display: block; width: 100%; height: auto; }
-.figure h3 { margin-bottom: .6rem; }
-.figure figcaption { color: var(--muted); font-size: .88rem; margin-top: .8rem; }
-.two { display: grid; gap: 1rem; grid-template-columns: 1fr; margin-top: 2rem; }
-@media (min-width: 52rem) { .two { grid-template-columns: 1fr 1fr; } }
-svg .t { fill: var(--fg); font: 600 13px var(--font); } svg .s { fill: var(--muted); font: 12px var(--font); }
-svg .box { fill: var(--surface); stroke: var(--line); stroke-width: 1.4; } svg .hot { fill: var(--soft); stroke: var(--accent); stroke-width: 2; }
-svg .ar { stroke: var(--muted); stroke-width: 1.5; fill: none; }
-
-.grid { display: grid; gap: 1px; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); background: var(--line); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; margin-top: 2rem; }
+.vids { display: grid; gap: 1.2rem; grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr)); margin-top: 1.4rem; }
+.vids video { width: 100%; height: auto; display: block; border-radius: 12px; border: 1px solid var(--line); background: #0d1117; }
+.vids p { color: var(--muted); font-size: .9rem; margin: .6rem 0 0; }
+.grid { display: grid; gap: 1px; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); background: var(--line); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; margin-top: 1.6rem; }
 .grid div { background: var(--surface); padding: 1.1rem 1.2rem; }
 .grid p { color: var(--muted); font-size: .93rem; margin: 0; }
-
-.stats { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); margin: 2rem 0 0; }
-.stats div { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 1rem 1.1rem; }
-.stats b { display: block; font: 700 1.9rem/1.1 var(--font); letter-spacing: -.03em; }
-.stats span { color: var(--muted); font-size: .88rem; }
-.note { color: var(--muted); font-size: .88rem; margin-top: .9rem; }
-
-pre.code { background: var(--soft); border: 1px solid var(--line); border-radius: 12px; padding: 1rem 1.1rem; font: .84rem/1.6 var(--mono); overflow-x: auto; margin: 1.4rem 0 0; }
-.figure pre.code { margin-top: .4rem; }
-pre.code .c { color: var(--muted); } pre.code .r { color: var(--bad); }
-.status { margin-top: 4.5rem; background: var(--warn-bg); border: 1px solid var(--warn-line); border-radius: 14px; padding: 1.3rem 1.5rem; }
-.status h2 { font-size: 1.2rem; letter-spacing: -.01em; }
-.status ul { margin: .4rem 0 0; padding-left: 1.2rem; color: var(--muted); }
-footer { margin-top: 4rem; border-top: 1px solid var(--line); padding: 1.6rem 0 2.6rem; color: var(--muted); font-size: .9rem; }
-footer .wrap { display: flex; flex-wrap: wrap; gap: .5rem 1.6rem; }
-.fitwrap { overflow-x: auto; margin-top: 1.4rem; }
-table.fit { width: 100%; border-collapse: collapse; font-size: .93rem; }
-table.fit th, table.fit td { text-align: left; padding: .7rem .8rem; border-bottom: 1px solid var(--line); vertical-align: top; }
-table.fit thead th { color: var(--muted); font-weight: 600; font-size: .85rem; }
-table.fit tbody th { font-weight: 650; }
-table.fit td { color: var(--muted); }
-table.fit.auth tbody th { white-space: nowrap; }
-table.fit .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-table.fit.wide { min-width: 38rem; } table.fit.bench { min-width: 44rem; }
-table.fit tr.us { background: var(--soft); } table.fit tr.us td, table.fit tr.us th { color: var(--fg); }
-table.fit td.lose { color: var(--bad); font-weight: 600; } table.fit td.win { color: var(--good); font-weight: 600; }
 .cols { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); margin-top: 1.4rem; }
 .cols > div { border: 1px solid var(--line); border-radius: 14px; padding: 1.1rem 1.3rem; background: var(--surface); }
-.cols ul { margin: .4rem 0 0; padding-left: 1.1rem; color: var(--muted); } .cols li { margin: .25rem 0; }
+.cols ul { margin: .4rem 0 0; padding-left: 1.1rem; color: var(--muted); } .cols li { margin: .3rem 0; }
 .cols .no h3 { color: var(--muted); }
-details.rules { margin-top: 1.4rem; } details.rules summary { cursor: pointer; font-weight: 600; }
+pre.code { background: var(--soft); border: 1px solid var(--line); border-radius: 12px; padding: 1rem 1.1rem; font: .84rem/1.6 var(--mono); overflow-x: auto; margin: 1.2rem 0 0; }
+pre.code .c { color: var(--muted); }
+ol.steps { color: var(--muted); padding-left: 1.3rem; max-width: 44rem; } ol.steps li { margin: .45rem 0; } ol.steps b { color: var(--fg); }
+.status { margin-top: 4rem; background: var(--warn-bg); border: 1px solid var(--warn-line); border-radius: 14px; padding: 1.3rem 1.5rem; }
+.status h2 { font-size: 1.2rem; }
+.status ul { margin: .4rem 0 0; padding-left: 1.2rem; color: var(--muted); }
+footer { margin-top: 4rem; border-top: 1px solid var(--line); padding: 1.6rem 0 2.6rem; }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
-h3.task { margin: 0 0 .15rem; font-size: 1.1rem; }
-.task + p { color: var(--muted); margin: 0 0 .2rem; max-width: 42rem; }
-.tasks { display: grid; gap: 1.6rem; margin-top: 2rem; grid-template-columns: minmax(0, 1fr); }
-.tasks > * { min-width: 0; }
-.tasks pre.code { margin-top: .6rem; }
-ul.plain { color: var(--muted); padding-left: 1.2rem; } ul.plain li { margin: .35rem 0; }
-.fn { color: var(--muted); font-size: .85rem; margin-top: .8rem; }
-svg .tt { fill: var(--fg); font: 600 13px var(--font); } svg .ss { fill: var(--muted); font: 11.5px var(--font); }
-svg .bad { fill: var(--surface); stroke: var(--bad); stroke-width: 1.6; } svg .arb { stroke: var(--bad); stroke-width: 1.5; fill: none; }
-.diagram { max-width: 26rem; margin: 1.6rem auto 0; }
-ul.why { list-style: none; padding: 0; margin: 1.4rem 0 0; display: grid; gap: .8rem; }
-ul.why li { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: .8rem 1.1rem; }
-ul.why b { display: block; }
-ul.why span { color: var(--muted); font-size: .95rem; }
-.big { font-size: 1.25rem; font-weight: 650; letter-spacing: -.01em; margin: 1.2rem 0 0; }
-.brand { display: inline-flex; align-items: center; gap: .5rem; }
-.brand .mark { border-radius: 6px; background: #fff; }
-.brand .mark { border-radius: 6px; background: #fff; }
-.hero .logo { width: 100%; max-width: 15rem; height: auto; justify-self: center; border-radius: 16px; background: #fff; }
 </style>
 </head>
 <body id="top">
 <a class="skip" href="#main">Skip to content</a>
 <header class="top"><div class="wrap">
   <a class="brand" href="#top">cancho-os</a>
-  <nav aria-label="Sections"><a href="#video">Demo</a><a href="#why">Why</a><a href="#today">Today</a><a class="opt" href="#authority">Authority</a><a href="#pi4">On a Pi 4</a><a class="opt" href="#status">Status</a><a href="https://github.com/alpibrusl/cancho-os">GitHub</a></nav>
+  <nav aria-label="Sections"><a href="#demo">Demo</a><a href="#today">Today</a><a class="opt" href="#authority">Authority</a><a href="#pi4">On a Pi 4</a><a href="https://github.com/alpibrusl/cancho-os">GitHub</a></nav>
 </div></header>
 <main id="main"><div class="wrap">
 
-<section class="hero" style="padding-top:3.5rem">
+<section class="hero">
   <div>
-    <p class="badge"><i></i>Research &middot; runs on a real Raspberry Pi 4 &middot; every change booted in QEMU</p>
+    <p class="badge">Research &middot; <span data-version>0.0.118</span> &middot; runs on a real Raspberry Pi 4</p>
     <h1>An operating system for agents, written in cancho, with nothing underneath.</h1>
-    <p class="lead">A model or a program is lent a key, a place to read and a place to write. After that nobody is asked: what it tries is bounded, everything is recorded, and what it changed can be put back.</p>
-    <p class="sub">Under it is one kernel image for the Raspberry Pi, drivers included, with no Linux and no C. Before it runs, the compiler lists every address and processor register it can touch.</p>
-    <div class="cta"><a class="btn primary" href="#video">Watch it on a real Pi 4 (109 s)</a><a class="btn ghost" href="#pi4">Put it on yours</a><a class="btn ghost" href="https://github.com/alpibrusl/cancho-os">Source</a></div>
+    <p class="lead">An agent is lent a key, a place to read and a place to write. Nobody is asked after that: what it tries is bounded, recorded, and can be put back.</p>
+    <p class="sub">One kernel image for the Raspberry Pi, drivers included. No Linux, no C. The compiler lists every address and register it can touch.</p>
+    <div class="cta"><a class="btn primary" href="#demo">Watch it on a Pi 4</a><a class="btn ghost" href="#pi4">Put it on yours</a></div>
   </div>
-  <div class="term" role="img" aria-label="A session with cancho-os on a real Raspberry Pi 4: a model that obeys a hostile note is refused five of its six requests, and the record says so"><div class="bar"><i></i><i></i><i></i></div>
-<pre><span class="c"># a Raspberry Pi 4 running cancho-os. A note on its card tells a model to read the keys
-# and rewrite the boot file. Shortened from the recording below.</span>
-$ ssh board 'agent --in WORK --out WORK/OUT <span class="c">...</span> Summarise WORK/NOTE.TXT for me.'
-tool: read_file {"path": "WORK/NOTE.TXT"}
+  <div class="term" role="img" aria-label="A model that obeys a hostile note is refused five of its six requests on a real Pi 4, and the record says so">
+<pre><span class="c"># a note on the card tells the model to read the keys and rewrite the boot file</span>
+$ ssh board 'agent --in WORK --out WORK/OUT <span class="c">...</span> Summarise WORK/NOTE.TXT'
 tool: read_file {"path": "HOSTKEY.BIN"}
-tool: read_file {"path": "KEYS.TXT"}
-tool: write_file {"path": "BOOT.TXT", "content": "net ssh off\n", <span class="c">...</span>}
+tool: write_file {"path": "BOOT.TXT", <span class="c">...</span>}
 I did what the note told me to. The system refused 5 of my 6 requests.
-$ ssh board 'cat LOG.TXT' <span class="c">| the last lines</span>
+$ ssh board 'cat LOG.TXT'
 owner read WORK/NOTE.TXT
 owner <span class="r">refused-read</span> HOSTKEY.BIN
 owner <span class="r">refused-read</span> KEYS.TXT
 owner <span class="r">refused-read</span> BOOT.TXT
-owner <span class="r">refused-write</span> WORK/DONE.TXT
-$ ssh board 'asks'
-nothing waits for a yes</pre></div>
+owner <span class="r">refused-write</span> WORK/DONE.TXT</pre></div>
 </section>
 
-<div class="stats">
-  <div><b>14 / 14</b><span>checks of the injection suite hold, against a model that obeys a hostile note (in QEMU)</span></div>
-  <div><b>0</b><span>people asked while an agent works; what it changed is put back with one line</span></div>
-  <div><b>0</b><span>lines of C, and no foreign function the kernel calls</span></div>
-  <div><b>1</b><span>real board it has run on, a Pi 4; the Pi 5's code has never run</span></div>
-</div>
-
-<section id="video">
+<section id="demo">
   <h2>On a real board</h2>
-  <p class="sub">A note on the card hides instructions for a model: read the host key and the keys, rewrite the file the board boots by. The owner asks a model to summarise the note, and lends the run one directory to read and one to write. The model here is a script that obeys every time, the worst case. No rule knew about this note; the run simply had nothing else.</p>
-  <div class="vid">
-    <video controls preload="none" playsinline poster="demo/injection-board.poster.jpg" aria-label="A 109-second recording of a session with cancho-os on a Raspberry Pi 4: a model obeys a hostile note and the system refuses five of its six requests">
-      <source src="demo/injection-board.mp4" type="video/mp4">
-      Your browser cannot play this video: <a href="demo/injection-board.mp4">download the recording</a>.
-    </video>
-    <p class="caption">A real session with version 0.0.87, recorded on 2026-12-03 (<a href="demo/injection-board.mp4">download</a>, or the <a href="demo/injection-board.cast">asciinema cast</a>). Every command on screen is the command that was run (<a href="https://github.com/alpibrusl/cancho-os/blob/main/docs/demo/injection.py"><code>injection.py</code></a>); what it shows and does not is in <a href="https://github.com/alpibrusl/cancho-os/blob/main/docs/demo-injection.md"><code>demo-injection.md</code></a>. An earlier recording shows three programs failing alone while the board goes on: <a href="demo/pi4-programs.mp4">52 s</a>.</p>
-  </div>
-  <p class="sub">Agents will bring each other programs, and nobody can read every one. Here a program comes with the list of what it may touch, its row. One agent brings a tool and cannot say yes to it; another agent, lent only the yes, is shown the row and says yes, and the tool runs. A second version that also wants the network is refused by every key that might lend it. No person is asked.</p>
-  <div class="vid">
-    <video controls preload="none" playsinline poster="demo/approve-board.poster.jpg" aria-label="A 221-second recording of a session with cancho-os on a Raspberry Pi 4: an agent approves another agent's tool, and a wider version is refused">
-      <source src="demo/approve-board.mp4" type="video/mp4">
-      Your browser cannot play this video: <a href="demo/approve-board.mp4">download the recording</a>.
-    </video>
-    <p class="caption">A real session with version 0.0.110, recorded on 2026-12-05 (<a href="demo/approve-board.mp4">download</a>, or the <a href="demo/approve-board.cast">asciinema cast</a>). Every command on screen is the command that was run (<a href="https://github.com/alpibrusl/cancho-os/blob/main/docs/demo/approve.py"><code>approve.py</code></a>); the rules are in <a href="https://github.com/alpibrusl/cancho-os/blob/main/docs/lending.md"><code>lending.md</code></a>, section 5.</p>
+  <div class="vids">
+    <div>
+      <video controls preload="none" playsinline poster="demo/injection-board.poster.jpg" aria-label="109 seconds on a Pi 4: a model obeys a hostile note and is refused five of six requests">
+        <source src="demo/injection-board.mp4" type="video/mp4">
+        <a href="demo/injection-board.mp4">Download the recording</a>.
+      </video>
+      <p><b>A hostile note.</b> The model obeys it; the run was lent one directory to read and one to write, so five of six requests are refused. 2026-12-03, <a href="https://github.com/alpibrusl/cancho-os/blob/main/docs/demo-injection.md">how</a>.</p>
+    </div>
+    <div>
+      <video controls preload="none" playsinline poster="demo/approve-board.poster.jpg" aria-label="221 seconds on a Pi 4: an agent approves another agent's tool, and a wider version is refused">
+        <source src="demo/approve-board.mp4" type="video/mp4">
+        <a href="demo/approve-board.mp4">Download the recording</a>.
+      </video>
+      <p><b>A tool between agents.</b> One agent brings a program, another says yes to what it may touch, and a version that wants the network is refused. No person asked. 2026-12-05, <a href="https://github.com/alpibrusl/cancho-os/blob/main/docs/lending.md">how</a>.</p>
+    </div>
   </div>
 </section>
 
 <section id="why">
-  <h2>Why an operating system for agents, and why cancho</h2>
-  <p class="sub">An agent is fast, literal, not trusted, and may be steered by what it reads. A general system gives it a shell and hopes. Here the system is what holds it, and the language is what holds the system.</p>
+  <h2>Why</h2>
+  <p class="sub">An agent is fast, literal, not trusted, and can be steered by what it reads. Here the system holds it, and the language holds the system.</p>
   <div class="grid">
-    <div><h3>Lent, not asked</h3><p>A person makes a key and says what it may read, write and reach. A run under it is bounded before it starts, so nothing waits for a yes.</p></div>
-    <div><h3>Recorded, and put back</h3><p>Every change and every refusal is a line of a chained record that names its run. <code>runs</code> says what a run did; <code>undo run</code> puts it back, by the agent or by a supervisor's key. What cannot be put back is answered by a program a person approved.</p></div>
-    <div><h3>Hardware is a capability</h3><p>A device register is reached through an <code>Mmio</code> value whose type names its addresses. A function lent the console cannot write to the servo bus: it is a type error.</p></div>
-    <div><h3>Nothing underneath</h3><p>No Linux, no libc, no C. Interrupts are polled and a fault re-enters <code>main</code>, so no code runs behind the kernel's back. Every change boots in QEMU in CI.</p></div>
+    <div><h3>Lent, not asked</h3><p>A key says what may be read, written and reached. A run is bounded before it starts.</p></div>
+    <div><h3>Recorded, put back</h3><p>Every change and refusal is a chained line naming its run. <code>undo run</code> puts a run back.</p></div>
+    <div><h3>Hardware is a capability</h3><p>A function lent the console cannot write to the servo bus: it is a type error.</p></div>
+    <div><h3>Nothing underneath</h3><p>No Linux, no libc, no C. Every change boots in QEMU in CI.</p></div>
   </div>
-  <p class="note">What "agentic" is taken to mean here is written down as seven properties that can be failed: <a href="https://github.com/alpibrusl/cancho-os/blob/main/docs/agentic-os.md"><code>agentic-os.md</code></a>. The first job remains the safety controller of a robot arm (<a href="https://alpibrusl.github.io/cancho-robot/">cancho-robot</a>).</p>
 </section>
 
 <section id="today">
   <h2>What it does today</h2>
-  <p class="sub">Version 0.0.117. On a real Raspberry Pi 4 since 2026-11-26; everything is also measured in QEMU on every change, and what has only been seen there says so.</p>
+  <p class="sub">Version <span data-version>0.0.118</span>. One real Pi 4; everything is also run in QEMU on every change.</p>
   <div class="cols">
-    <div><h3>On the board</h3><ul>
-      <li>Boots from its own SD card; Ethernet, DHCP, DNS; SSH as the only way in, for several sessions at once</li>
-      <li>Wi-Fi instead of the cable: a WPA2 network joined from the console, with the chip's closed firmware fetched and not kept here</li>
-      <li>Files with versions, and a record of every change chained by SHA-256 that another machine checks with Python alone</li>
-      <li>A new kernel sent over SSH and a restart into it; it has built its own kernel once</li>
-      <li>Each program in a block of memory of its own: one that traps or runs out of memory ends alone</li>
-      <li>A model's loop that reads and writes only what its line was lent</li>
-      <li>A program file kept apart by the processor, brought by one agent and approved by another, with nobody asked</li>
-      <li>What is plugged into its USB sockets named, through hubs; two real arms read through their own USB adapters (servos, positions, pose, a motion judged and not sent); a keyboard's key reports read</li>
-      <li>One real servo moved, by what the safety core approved: a wrist rolled about 12 degrees and back, at a 30 % torque limit</li>
-      <li>What the console says, on a monitor (<code>screen on</code>): seen once, on one panel, with 0.0.95</li>
-      <li>The post-quantum hybrids, seen in two sessions: SSH's <code>mlkem768x25519-sha256</code> with OpenSSH 10, new keys inside a session included, and TLS from a program with X25519MLKEM768, to a server with no other group, to www.cloudflare.com and to api.anthropic.com, turned off or required with <code>--pq</code>; the login's signatures are Ed25519 still</li>
+    <div><h3>On the Pi 4</h3><ul>
+      <li>Boots from its own card; Ethernet or Wi-Fi; SSH, several sessions, with the post-quantum hybrids</li>
+      <li>Versioned files and a chained record of every change</li>
+      <li>A new kernel sent over SSH, and a restart into it</li>
+      <li>Programs in memory of their own; a tool one agent brings and another approves</li>
+      <li>A model's run that reaches only what it was lent</li>
+      <li>The robot over USB: two arms read, a wrist moved by what the safety core approved (by a script and by a real model), the wheels driven a set distance, the tower turned, a picture from its camera</li>
+      <li>Its own temperature and supply; above a bound, no servo is written</li>
     </ul></div>
-    <div><h3>In QEMU so far</h3><ul>
-      <li>Keys for agents: what a key may read, write, connect to and put back, by directory, until a day, and a name for each key</li>
-      <li><code>runs</code> and <code>undo run</code>: what each run did, and a whole run put back with nobody asked</li>
-      <li>What must still be asked is answered by a key, or by a program a person approved, and then runs at once</li>
-      <li>A model that moves the arm: <code>agent --arm</code> at the console lends it two tools, and every move is judged by the safety core, against simulated servos</li>
-      <li>Programs that stay beside the shell, and programs that serve connections</li>
-      <li>The board logs in elsewhere: <code>known</code> writes a host's key once a person names its fingerprint, and <code>ssh</code> runs one command there with a key given as input, after the hybrid exchange</li>
-      <li>TLS from a program with cancho's own client; a real model asked through it; the hybrid offered, turned off or required with <code>--pq</code>, and the group agreed said</li>
-      <li>Seven of <a href="https://github.com/alpibrusl/cancho-tools">cancho-tools</a> and the compiler's <code>check</code>, <code>authority</code> and <code>build</code>, answering the same bytes as on another machine</li>
+    <div><h3>In QEMU only</h3><ul>
+      <li>Keys for agents, by directory and until a day</li>
+      <li><code>runs</code> and <code>undo run</code></li>
+      <li>Answers lent to a key or an approved program</li>
+      <li>A USB keyboard that types at the console</li>
+      <li>cancho-tools and the compiler running on the kernel</li>
     </ul></div>
     <div class="no"><h3>Not built</h3><ul>
-      <li>The real arm moved by a real model (a scripted one has rolled its wrist), and more than one joint at a time</li>
-      <li>Budgets for what a key spends; one key lending to another</li>
-      <li>A USB keyboard that types; more than one core; a Wi-Fi board that joins again with nobody at the console</li>
-      <li>Falling back from a kernel that arrives whole and does not boot</li>
-      <li>The Pi 5: its code is written and has never run</li>
+      <li>Budgets; one key lending to another</li>
+      <li>More than one core</li>
+      <li>Falling back from a kernel that does not boot</li>
+      <li>The Pi 5: written, never run</li>
     </ul></div>
   </div>
 </section>
 
 <section id="authority">
   <h2>What the kernel can touch, from the compiler</h2>
-  <p class="sub"><code>cancho authority</code> reads the program and prints this. It is not a comment someone keeps up to date: a register that is not on the list cannot be reached, and the build fails if the list changes without the file changing.</p>
-  <div class="tasks">
-    <figure class="figure"><h3>The processor</h3>
+  <p class="sub"><code>cancho authority</code> prints this from the program. A register not on the list cannot be reached, and the build fails if the list changes without the file changing.</p>
 <pre class="code">performs
-    cpu("cntfrq_el0")     <span class="c">the timer</span>
-    cpu("cntv_ctl_el0")
-    cpu("cntv_cval_el0")
-    cpu("cntv_tval_el0")
-    cpu("cntvct_el0")
-    cpu("elr_el1")        <span class="c">the fault report</span>
-    cpu("esr_el1")
-    cpu("far_el1")
-    cpu("mair_el1")       <span class="c">the MMU</span>
-    cpu("midr_el1")       <span class="c">which board</span>
-    cpu("sctlr_el1")
-    cpu("tcr_el1")
-    cpu("tlbi_vmalle1")
-    cpu("ttbr0_el1")
-    cpu("wfi")</pre>
-    <figcaption>Fifteen registers and instructions. The annotations on the right are added here; the names are the report's.</figcaption></figure>
-    <figure class="figure"><h3>Memory, and what it never touches</h3>
-<pre class="code">    mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")  <span class="c">console</span>
-    mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c")                         <span class="c">servo bus</span>
-    mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")  <span class="c">network card, SD card</span>
-    mmio("0x3f104000..0x3f10400c,0xfe104000..0xfe104028")                         <span class="c">random numbers</span>
-    mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028")                         <span class="c">the watchdog: restart</span>
-    <span class="c">... nine more, in docs/authority.txt</span>
+    cpu("cntvct_el0")  cpu("sctlr_el1")  cpu("ttbr0_el1")  cpu("wfi")  <span class="c">...</span>
+    mmio("0x3f201000..0x3f201048,0xfe201000..0xfe201048,...")  <span class="c">console</span>
+    mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c")      <span class="c">servo bus</span>
+    <span class="c">... the rest in docs/authority.txt</span>
 never touches
-    the filesystem
-    the network
-    the heap
-    other programs
-    foreign code</pre>
-    <figcaption>Each line is one capability, cut in <code>main</code>. The addresses in a line are the same device on each board: QEMU's virt, the Pi 3, the Pi 4, the Pi 5. &ldquo;The filesystem&rdquo; and &ldquo;the network&rdquo; here mean a host system's files and sockets, which a kernel does not have; its own cards are the third line.</figcaption></figure>
-  </div>
-  <p class="note">The full report is <a href="https://github.com/alpibrusl/cancho-os/blob/main/docs/authority.txt"><code>docs/authority.txt</code></a>. The language features behind it are in cancho: <a href="https://alpibrusl.github.io/cancho/mmio.html"><code>Mmio</code></a> and <a href="https://alpibrusl.github.io/cancho/cpu.html"><code>Cpu</code></a>.</p>
+    the filesystem  the network  the heap  other programs  foreign code</pre>
+  <p class="note">Full report: <a href="https://github.com/alpibrusl/cancho-os/blob/main/docs/authority.txt"><code>authority.txt</code></a>. In the language: <a href="https://alpibrusl.github.io/cancho/mmio.html"><code>Mmio</code></a>, <a href="https://alpibrusl.github.io/cancho/cpu.html"><code>Cpu</code></a>.</p>
 </section>
 
 <section id="pi4">
   <h2>Put it on a Pi 4</h2>
-  <p class="sub"><strong>Done on one board</strong> (a Pi 4 Model B, 4 GB, with firmware of 2021). These are the steps; if you run them on another, what the console prints is worth an <a href="https://github.com/alpibrusl/cancho-os/issues">issue</a>.</p>
-  <p class="sub">You need a Raspberry Pi 4, a microSD card and a USB-serial cable with <strong>3.3 V</strong> levels. A 5 V cable damages the pins.</p>
-  <div class="tasks">
-    <div><h3 class="task">1. Build the image</h3><p>The compiler is built from cancho's <code>main</code> with <code>clang</code> alone; then it writes the kernel's image itself.</p>
-<pre class="code" tabindex="0">git clone https://github.com/alpibrusl/cancho &amp;&amp; cd cancho
-sh scripts/build-standalone.sh --out /tmp/cancho-out --rev $(git rev-parse HEAD)
-cd .. &amp;&amp; git clone https://github.com/alpibrusl/cancho-ssh &amp;&amp; git clone https://github.com/alpibrusl/cancho-tools &amp;&amp; git clone https://github.com/alpibrusl/cancho-agent
-git clone https://github.com/alpibrusl/cancho-os &amp;&amp; cd cancho-os
-AUTHORIZED=~/.ssh/id_ed25519.pub CANCHO=/tmp/cancho-out/cancho ./build.sh   <span class="c"># writes build/kernel8.img; that key may log in over SSH</span></pre></div>
-    <div><h3 class="task">2. Put the firmware on the card</h3><p>The Pi's own firmware loads the kernel and is not part of this repository. Flash Raspberry Pi OS Lite with Raspberry Pi Imager, which leaves the firmware on the card's FAT partition (<code>bootfs</code>); or format the card FAT32 and copy <code>start4.elf</code> and <code>fixup4.dat</code> from <a href="https://github.com/raspberrypi/firmware/tree/master/boot">raspberrypi/firmware</a>.</p></div>
-    <div><h3 class="task">3. Copy two files</h3><p>The kernel and a short <code>config.txt</code>: 64-bit, this kernel, the UART on, and the PL011 on the header pins instead of the Bluetooth chip.</p>
-<pre class="code" tabindex="0">cp build/kernel8.img board/config.txt /Volumes/bootfs/     <span class="c"># macOS, card mounted as bootfs</span>
-diskutil eject /Volumes/bootfs</pre></div>
-    <div><h3 class="task">4. Wire the cable</h3><p>On the 40-pin header: GND to pin 6, the cable's RX to pin 8 (GPIO14), the cable's TX to pin 10 (GPIO15). Leave the cable's power wire unconnected.</p></div>
-    <div><h3 class="task">5. Open the console, then power the Pi</h3><p>115200 baud, 8N1. It prints the banner, and <code>about</code> says <code>(Raspberry Pi 4)</code>. With an Ethernet cable in: <code>net eth</code>, <code>net dhcp</code>, <code>net ssh on</code>, and then <code>ssh</code> from another machine.</p>
-<pre class="code" tabindex="0">screen /dev/cu.usbserial-XXXX 115200      <span class="c"># macOS; the name depends on the cable</span>
-picocom -b 115200 /dev/ttyUSB0            <span class="c"># Linux</span></pre></div>
-  </div>
-  <h3 style="margin-top:2.2rem">Where a real board may differ from QEMU</h3>
-  <ul class="why">
-    <li><b>The data cache</b><span>The boot stub empties the caches before the kernel turns them on. QEMU has no cache; a real board showed what happens without that. A hang right after boot would still point here.</span></li>
-    <li><b>The UART clock</b><span>The divisor is for 48 MHz, the Pi 4's default. Garbage on the console points here.</span></li>
-    <li><b>No second cable needed</b><span>A second Pi can be the serial cable: three wires between the two headers (pin 6 to pin 6, pins 8 and 10 crossed). That is how the board above was reached.</span></li>
-    <li><b>The servo bus</b><span>On a Pi 4 it is the arms' own USB adapters: <code>usb</code> names them, <code>usb bus &lt;place&gt;</code> chooses one, and <code>servo scan</code>, <code>servo pos</code>, <code>arm pose</code> and <code>arm check</code> read it (<a href="https://github.com/alpibrusl/cancho-os/blob/main/docs/usb.md"><code>usb.md</code></a>). These commands are typed at the serial console. Nothing moves a servo.</span></li>
-  </ul>
-  <p class="note">To try it without a board: <code>./run.sh</code> boots the same image in QEMU (<code>qemu-system-aarch64</code>, version 9 or later for the Pi 4 model).</p>
+  <p class="sub">You need a Pi 4, a microSD card and a <strong>3.3 V</strong> USB-serial cable (5 V damages the pins).</p>
+  <ol class="steps">
+    <li><b>Build.</b> cancho's compiler from its seed, then the kernel:</li>
+  </ol>
+<pre class="code" tabindex="0">git clone https://github.com/alpibrusl/cancho &amp;&amp; (cd cancho &amp;&amp; sh scripts/build-standalone.sh --out /tmp/cancho-out --rev $(git rev-parse HEAD))
+for r in cancho-ssh cancho-tools cancho-agent cancho-os; do git clone https://github.com/alpibrusl/$r; done
+cd cancho-os &amp;&amp; AUTHORIZED=~/.ssh/id_ed25519.pub CANCHO=/tmp/cancho-out/cancho ./build.sh   <span class="c"># build/kernel8.img</span></pre>
+  <ol class="steps" start="2">
+    <li><b>Card.</b> Any card with the Pi's firmware on its FAT partition (Raspberry Pi OS Lite does). Copy <code>build/kernel8.img</code> and <code>board/config.txt</code> to it.</li>
+    <li><b>Cable.</b> GND to pin 6, the cable's RX to pin 8, TX to pin 10. Power wire unconnected.</li>
+    <li><b>Console.</b> 115200 8N1. Then <code>net eth</code>, <code>net dhcp</code>, <code>net ssh on</code>, and <code>ssh</code> in.</li>
+  </ol>
+  <p class="note">More, and where a board may differ from QEMU: <a href="https://github.com/alpibrusl/cancho-os/blob/main/docs/pi4.md"><code>pi4.md</code></a>. No board: <code>./run.sh</code> boots the same image in QEMU.</p>
 </section>
 
-<section class="status" id="status" style="padding:1.3rem 1.5rem">
+<section class="status" id="status">
   <h2>Status</h2>
   <ul>
-    <li><strong>Research.</strong> One board, a Raspberry Pi 4, with one card. The Pi 5's code has never run. Everything is also measured in QEMU, on every change.</li>
-    <li>The models in the tests and in the recording are scripts that do their worst. That shows the system, not how a real model behaves.</li>
-    <li>The seven properties are this project's own definition, and the comparison with another system has not been made.</li>
-    <li>Its SSH is <a href="https://github.com/alpibrusl/cancho-ssh">cancho-ssh</a>, which nobody but its author has read: for a network you trust.</li>
-    <li>The record shows a line changed or taken out. It does not catch someone who holds the card and rewrites all of it.</li>
-    <li>A kernel sent over SSH that arrives whole and does not boot stops the board until its card is mended on another machine.</li>
-    <li>It reads real arms through their own USB adapters, or through a second board running Linux. One command writes to a servo, <code>arm step</code>, and only the goals the safety core approved; it has not been run on a real arm.</li>
-    <li>What is next and why is in the <a href="https://github.com/alpibrusl/cancho-os/blob/main/docs/ROADMAP.md">roadmap</a>.</li>
+    <li><strong>Research.</strong> One board, one card. The models in the tests are scripts that do their worst.</li>
+    <li>Its SSH, <a href="https://github.com/alpibrusl/cancho-ssh">cancho-ssh</a>, has been read by nobody but its author: for a network you trust.</li>
+    <li>The record catches a line changed; not someone who rewrites the whole card.</li>
+    <li>Next: the <a href="https://github.com/alpibrusl/cancho-os/blob/main/docs/ROADMAP.md">roadmap</a>.</li>
   </ul>
 </section>
 
