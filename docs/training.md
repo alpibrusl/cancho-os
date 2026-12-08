@@ -118,9 +118,19 @@ Pi 4 ground ─────────────▶ ground                   
   mean no power. That has to be seen on the bench, not assumed.
 - **The design is written to the board's flash.** Loaded into memory only, as every design so far was, it is gone at
   power-off and the arm could never be powered again without a second machine.
-- **Who kicks.** The episode's own cycle, not the timer's tick: a kernel that still ticks while its loop is stuck must
-  lose the arm. So the supply is on only during a run. A run begins with the arm resting and torque off, ends with a
-  move to a pose it may fall from and `arm rest` (torque off, src/arm.cho), and then stops kicking.
+- **Who kicks** (amended 2026-12-08, on reading the kernel: with the switch in place the servos have no power until
+  eight kicks have come, so a step cannot be the first to kick, and a model's moves are seconds apart). The supply
+  is asked for and given up by name: `arm power on` and `arm power off`, and `arm rest` gives it up after torque is
+  off. Asking is making GPIO 23 an output; giving up is making it an input again, which is also what a restart
+  leaves. While it is asked for, the kernel's own loop kicks at every pass, and so do the waits inside a step: the
+  pin is a function of the clock (its level is the parity of the 40 ms slot the clock is in, written only in a
+  slot's first 30 ms, so two edges are never closer than 10 ms). Nothing is kept in the kernel's memory: what is
+  asked is the pin's own function word, and the level is read from the pin.
+- **What that stops, and what it does not.** A kernel that traps, halts, spins or restarts stops kicking, and so
+  does one whose loop is held for more than about 110 ms by anything (a long write to the card, a key exchange):
+  that is a trip, by design, and on the board it will be measured how often honest work causes one. A program that
+  drives the arm and then hangs while the kernel goes on is **not** stopped by this: the servos hold the last goal,
+  as today, at the 30 % torque limit. `episode` ends its own run (5.4); a bound on a run that does not end is left.
 - **What a trip does.** The arm goes limp and falls where it is. From a pose over the table that is a drop of a few
   centimetres; the box of stage 0 is chosen so that every pose in it is one the arm may fall from.
 - **Measured so far**: kicked at 100 Hz from the Pi 5 through the board's serial port for 20 s a run, a 10 ms timeout
@@ -217,7 +227,7 @@ ends (docs/ssh-certificates.md). Widening any of them is the one thing that goes
 |---|---|---|---|---|
 | T1 | this document | cancho-os | nothing | merged |
 | T2 | the stop: kick by one wire, `power` on a pin, flash | cancho-hdl, then the bench | a driver and a switch; the supply's current measured; the owner | 5.1's pass, on one arm. **The design and its timing: done on the board (5.1); flash, driver and switch are not** |
-| T3 | the kick from the kernel | cancho-os | a header pin's registers in `main`'s bounds | the pin toggles in QEMU's trace at each cycle of `arm step` and at no other time |
+| T3 | the kick from the kernel | cancho-os | a header pin's registers in `main`'s bounds | in QEMU's own trace of the pin's registers: no write before `arm power on`, set and clear by turns while it is on and through an `arm step`, none after `arm power off` or `arm rest`; then the same pin into the board of T2 |
 | T4 | `episode` with a list of requests, and the episode's file | cancho-os | T3 | in QEMU, a plan of 100 requests gives a file whose writes are `buswrites.py`'s, byte for byte |
 | T5 | stage 0 on the real left arm | the bench | T2, T4; the owner at the first run, nobody at the second | an hour of episodes with nobody at it; the fit and its held-out error written down |
 | T6 | the simulator from the fit | cancho-robot | T5's data | cancho-rl's C0: steps a second, a random and a scripted baseline, seeded |
