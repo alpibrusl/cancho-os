@@ -1,6 +1,6 @@
 # The board logs in to another machine
 
-> **Status: decided 2026-12-07 as proposed (section 7); slices (a) and (b) built, c to e not.** Slice 6 of cancho-ssh's `docs/client.md`, whose slices 1 to 5 are merged there
+> **Status: decided 2026-12-07 as proposed (section 7); slices (a) to (c) built, d and e not.** Slice 6 of cancho-ssh's `docs/client.md`, whose slices 1 to 5 are merged there
 > (cancho-ssh `53b2af8`): a client with one Ed25519 key, the hybrid key exchange, `exec` or `shell`, re-keys either side
 > starts, judged against OpenSSH, Dropbear, asyncssh and paramiko, and built for `aarch64-none-elf` and run under
 > qemu. Written after reading, in this repository at `13a2c9b`: `docs/ssh.md`, `docs/network-out.md`, `docs/tls.md`
@@ -95,7 +95,8 @@ known: [10.0.0.5]:2222 ssh-ed25519 AAAAC3Nz...
   top directory anyway. So the kernel reads `KNOWN.TXT` when it starts an `ssh` line, through `ssh_known`, and hands
   the program the keys listed under that host as words of its own after the line's (`--known <base64>`, each a public
   key, so nothing secret enters the kept line or the record). A line that itself names `--known` is refused before
-  anything runs: the trusted keys come from the file alone.
+  anything runs: the trusted keys come from the file alone. (As built, section 6.2: `--known <64 hex>`, handed through
+  the splice area as an `@` word the kernel puts after the host.)
 
 ### 4.3 The user's key, as input
 
@@ -152,8 +153,8 @@ record says which board key ran it, and the remote machine's own log says which 
 |---|---|---|
 | a | `ssh_known` and the fingerprint available to the kernel (build.sh takes `examples/ssh/known.cho` and `examples/sshd/keys.cho` as it takes the server's files: decision 4); `KNOWN.TXT` a kernel's name. **Built**: `src/known.cho` (pure: a host's keys, the fingerprint, the line to add) | `tests/known_test.cho` (against `ssh-keygen -F` and `-lf`, and each byte of the file changed to seven values, and the file cut there: nothing traps); CI's `directories` step: the shell and `write` refuse `KNOWN.TXT`, a `refused-write` line, no file |
 | b | `known <host>[:<port>]` and its second step, `--no`, the listing, versions and record lines. **Built**: `src/knownhost.cho` (section 6.1) | `./sshout.sh`'s first part (27 checks, counted in CI) |
-| c | program 10, `ssh ... --key-in`, for the console and an owner's key; `--known` from the file | `./sshout.sh`; the secret not on the card or in a frame |
-| d | `ssh:` grants for agents; the refusals and record lines | `./sshout.sh`'s second part; `filter-dump` |
+| c | program 10, `ssh ... --key-in`, for the console and an owner's key; `--known` from the file. **Built**: `src/sshprog.cho`, `knownhost.prepare` (section 6.2) | `./sshrun.sh` (27 checks, counted in CI): the bytes and status OpenSSH's `ssh` gets; the secret not on the card or in a frame |
+| d | `ssh:` grants for agents; the refusals and record lines | `./sshrun.sh`, more of it; `filter-dump` |
 | e | the real Pi 4 | docs/pi4.md, one board, one session |
 
 ### 6.1 Slice b, as designed (before the code), then measured
@@ -196,6 +197,47 @@ record says which board key ran it, and the remote machine's own log says which 
   back with `known --no` (as an `approve` line's does); and the asking needs nine words of the pool (eight for the
   client, one for TCP's first number), or it says the generator has not given enough yet. `./undo.sh` and `./keys.sh`
   still pass, and `./authority.sh` says "as recorded": the command adds no capability to the kernel.
+
+### 6.2 Slice c, as built, then measured
+
+- **Where.** `src/sshprog.cho`, module `sshprog`, run by `run.inside` as program 10; `first_tool()` is 11. It is a
+  program like `fetch`: lent `args`, `fs` (for `/dev/urandom` only), `io` and the network, and reaching the host
+  through `tcp_connect`, `conn_read` and `conn_write`, so `may_connect` and the connection's record line are the ones
+  every program has. Its input is taken as `agent`'s is (`takes_input`, the word `--key-in`), and it is not on the
+  reader's list.
+- **The keys KNOWN.TXT lists**, without a new lent function (`ksys.cho` has no room): before the line is put in the
+  table, `knownhost.prepare` refuses a key that is neither the console's nor an owner's (`ssh.not-granted`), a word
+  `--known` (`ssh.known`) and any `@` word (`ssh.at-word`), reads `KNOWN.TXT` and writes `--known <64 hex>` for each key
+  listed under the host (sixteen at most) into the splice area (`table.splice_at`, docs/build.md), then puts ` @` after
+  the host word. `ksys.argument` gives those words where the `@` stands, as for `build @FILE`. Hexadecimal, not base64:
+  the program reads it with what it reads the user key with. The `@` is in the line, so the kept line and the run's
+  first record line show it; the keys do not appear there.
+- **The program**: the host and port; the `--known` words; the user; `--key-in`, `--pq`, `--`; the command (16 KB at
+  most). The key line is read and checked before anything connects; 32 bytes are drawn from `/dev/urandom`; then
+  cancho-ssh's client, `exec` of the command, and the bare probe's loop (section 4.1). A host key not in the list is
+  said with its fingerprint and refused; the server's banner is shown with its control characters taken out. The last
+  line, on the errors, says the exchange (`mlkem768x25519-sha256` when the hybrid was agreed) and the exit status, or
+  the refusal's tag; the status is the program's, 255 for a refusal.
+- **Judged by** `./sshrun.sh`, a script of its own beside `./sshout.sh`, against the same asyncssh servers
+  (`tests/sshout.py`, which now also lets one user key in and answers `echo`, `whoami`, `cat`, `fail N` and `lines N`
+  itself): each command's bytes and status are compared with what OpenSSH's `ssh` gets from the same server with the
+  same key, the refusals are checked, and the seed is searched for on the card and in every frame.
+- **Measured** (2026-12-08, QEMU's virt machine on this container, the compiler of cancho `d826520a`, cancho-ssh
+  `53b2af8`, both backends): `./sshrun.sh` passes its 27 checks with the native image and with LLVM's. What comes out of
+  `echo`, `whoami`, `cat` (with input after the key line), `fail 3` and `lines 3000` (189,000 bytes, in about 2 seconds
+  from the line being typed over SSH to the status) is what OpenSSH's `ssh` gets, byte for byte, and so is the status;
+  the server logged six logins, each after `mlkem768x25519-sha256`; a host whose key is not the one listed and a host
+  with no key listed were connected to and sent no USERAUTH_REQUEST; the seed is in neither the card nor the frames (in
+  hexadecimal either case, or its 32 bytes); the record has a `net` line a connection, the run's (`ssh:<run>`), and its
+  chain holds. Four things the design did not say, found while building it:
+  - Over the board's SSH a program has one stream: what the program writes to its errors comes out with its output
+    (the program keeps them apart; the session does not). The comparison is with OpenSSH's output followed by its errors.
+  - A server that closes the channel, or disconnects, after the exit status is the ordinary end: cancho-ssh's client
+    calls that `ssh-host-closed` (`ended_cleanly`), and the program says the status, not a refusal.
+  - At the console the key is shown as it is typed, as `fetch --header-in`'s secret is (docs/tls.md): over SSH it is not.
+  - A line with no host word gets no `@`, and the program gives its usage.
+  The `ssh` record line of section 4.5 is slice d's: until then a run's record is its `net` lines. `./sshout.sh` still
+  passes its 27, and `./authority.sh` says "as recorded".
 
 ## 7. What the owner was asked to decide
 

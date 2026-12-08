@@ -107,6 +107,11 @@ Rules of the road
   (`src/knownhost.cho`), in two steps, the second naming the fingerprint offered then. Its asking is a key exchange and
   nothing more (cancho-ssh's client told no at `want_host_key`): never let it reach a login. `./sshout.sh` is the judge
   (27 checks, counted in CI), with asyncssh's servers, whose logs must show no USERAUTH_REQUEST.
+  Program 10, `ssh <host>[:<port>] <user> --key-in [--] <command>` (`src/sshprog.cho`, docs/ssh-client.md 6.2), logs in
+  with a key that is the input's first line (never a word, never a file) to a host `KNOWN.TXT` lists: `knownhost.prepare`
+  refuses `--known` and `@` words, puts the listed keys in the splice area and an `@` after the host, so the trusted keys
+  come from the file alone. Console and owner only until slice d (`ssh:` grants). `./sshrun.sh` is the judge (27 checks,
+  counted in CI): bytes and status as OpenSSH's `ssh` gets them, the seed on neither the card nor a frame.
 - `tcp_connect` is a name of cancho's prelude, and `where` a keyword: `inet` says `tcp_dial`.
   A command that waits on the network (`http`) sets k[39] so `session` leaves the shell's connection alone.
 - Randomness (docs/random.md): `rng_word` reads the generator, the pool at k[4136..] is what other code takes
@@ -234,7 +239,7 @@ Rules of the road
   (`PCAP=file ./test.sh ...` keeps the frames).
 - The board's own build (docs/build.md): program 8, `cancho build`, is cancho's `compiler/clibuild.cho` (an image by the native
   backend, nothing else), built in like program 5 and not a reader's to run (`changes`); `build ...` is its short name. The tools
-  begin at `first_tool()` 10 since 0.0.69. `@NAME` on a line that runs a program is the words of a file of the top directory (`run.spliced`,
+  begin at `first_tool()` 11 since program 10, `ssh`. `@NAME` on a line that runs a program is the words of a file of the top directory (`run.spliced`,
   `table.splice_at`, one program's at a time; console and owner only). A draft may grow to the kept line while no input is kept
   (`ksys.draft_room`). build.sh writes `build/kernel.files`; `board/tree.sh` makes a card's tree from it. A block's stack is a
   quarter of it, at most 64 MB (`run.stack_of`, cancho's runtime). Nothing installs a built kernel yet (slice 3).
@@ -246,7 +251,7 @@ Rules of the road
   `network.net_pump` while they wait (kind 7; `close` is the files' own). `may_connect` is the one place a connection is
   allowed: console and owner any, reader none, agent its `net:` grants (`keys.net_allows`; `covers`/`reaches` skip
   kind 3). The log of connections is at `ksys.log_at()` in `h`; `hosted` closes what is left and writes a record line
-  each (`ledger.note_counts`). Program 4 is `fetch`, 5 `cancho`, 6 `serve`, 7 `pages`, 8 `cancho build`, 9 `agent`; tools start at `first_tool()` (10). The TCP table has 32 places.
+  each (`ledger.note_counts`). Program 4 is `fetch`, 5 `cancho`, 6 `serve`, 7 `pages`, 8 `cancho build`, 9 `agent`, 10 `ssh`; tools start at `first_tool()` (11). The TCP table has 32 places.
   `./netout.sh` is the test; its capture (filter-dump) is the judge of "refused before a packet leaves".
 - How a program is run lives in `src/run.cho` (program numbers, `hosted`, the connection log into the record);
   kernel.cho was split to stay under 2,000 lines. The block also lends SSH's `si`/`sb` (19 values of the 20): over SSH
