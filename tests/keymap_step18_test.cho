@@ -1,0 +1,88 @@
+edition 12;
+
+import std.test;
+import keymap;
+
+fn test_examples_from_the_request() -> [] int {
+    test.assert(keymap.place(2, 4, 0) == 97);
+    test.assert(keymap.place(2, 4, 1) == 65);
+    test.assert(keymap.place(2, 4, 2) == 0);
+    test.assert(keymap.place(2, 31, 2) == 64);
+    test.assert(keymap.place(2, 47, 0) == 128);
+    test.assert(keymap.place(2, 34, 0) == 53);
+    test.assert(keymap.place(2, 34, 1) == 37);
+    test.assert(keymap.place(2, 34, 2) == 0);
+    test.assert(keymap.place(2, 100, 0) == 60);
+    test.assert(keymap.place(2, 44, 0) == 32);
+    test.assert(keymap.place(2, 44, 2) == 0);
+    test.assert(keymap.place(2, 4, 3) == 0);
+    test.assert(keymap.place(2, 4, 0 - 1) == 0);
+    test.assert(keymap.place(2, 40, 0) == 0);
+    test.assert(keymap.place(2, 3, 0) == 0);
+    test.assert(keymap.place(2, 101, 1) == 0);
+    test.assert(keymap.place(3, 4, 0) == 0);
+    test.assert(keymap.place(0, 30, 0) == 0);
+    test.assert(keymap.place(1, 51, 0) == 59);
+    test.assert(keymap.place(1, 31, 1) == 64);
+    test.assert(keymap.place(1, 100, 0) == 92);
+    test.assert(keymap.place(1, 30, 2) == 0);
+    test.assert(keymap.place(2, 30, 0) == 49 && keymap.place(2, 30, 1) == 33 && keymap.place(2, 30, 2) == 124);
+    test.assert(keymap.place(2, 31, 0) == 50 && keymap.place(2, 31, 1) == 34 && keymap.place(2, 31, 2) == 64);
+    test.assert(keymap.place(2, 32, 0) == 51 && keymap.place(2, 32, 1) == 0 && keymap.place(2, 32, 2) == 35);
+    test.assert(keymap.place(2, 33, 0) == 52 && keymap.place(2, 33, 1) == 36 && keymap.place(2, 33, 2) == 126);
+    test.assert(keymap.place(2, 35, 0) == 54 && keymap.place(2, 35, 1) == 38 && keymap.place(2, 35, 2) == 0);
+    test.assert(keymap.place(2, 36, 0) == 55 && keymap.place(2, 36, 1) == 47 && keymap.place(2, 36, 2) == 0);
+    test.assert(keymap.place(2, 37, 0) == 56 && keymap.place(2, 37, 1) == 40 && keymap.place(2, 37, 2) == 0);
+    test.assert(keymap.place(2, 38, 0) == 57 && keymap.place(2, 38, 1) == 41 && keymap.place(2, 38, 2) == 0);
+    test.assert(keymap.place(2, 39, 0) == 48 && keymap.place(2, 39, 1) == 61 && keymap.place(2, 39, 2) == 0);
+    test.assert(keymap.place(2, 45, 0) == 39 && keymap.place(2, 45, 1) == 63 && keymap.place(2, 45, 2) == 0);
+    test.assert(keymap.place(2, 46, 0) == 0 && keymap.place(2, 46, 1) == 0 && keymap.place(2, 46, 2) == 0);
+    test.assert(keymap.place(2, 47, 0) == 128 && keymap.place(2, 47, 1) == 129 && keymap.place(2, 47, 2) == 91);
+    test.assert(keymap.place(2, 48, 0) == 43 && keymap.place(2, 48, 1) == 42 && keymap.place(2, 48, 2) == 93);
+    test.assert(keymap.place(2, 49, 0) == 0 && keymap.place(2, 49, 1) == 0 && keymap.place(2, 49, 2) == 125);
+    test.assert(keymap.place(2, 50, 0) == 0 && keymap.place(2, 50, 1) == 0 && keymap.place(2, 50, 2) == 125);
+    test.assert(keymap.place(2, 51, 0) == 0 && keymap.place(2, 51, 1) == 0 && keymap.place(2, 51, 2) == 0);
+    test.assert(keymap.place(2, 52, 0) == 130 && keymap.place(2, 52, 1) == 131 && keymap.place(2, 52, 2) == 123);
+    test.assert(keymap.place(2, 53, 0) == 0 && keymap.place(2, 53, 1) == 0 && keymap.place(2, 53, 2) == 92);
+    test.assert(keymap.place(2, 54, 0) == 44 && keymap.place(2, 54, 1) == 59 && keymap.place(2, 54, 2) == 0);
+    test.assert(keymap.place(2, 55, 0) == 46 && keymap.place(2, 55, 1) == 58 && keymap.place(2, 55, 2) == 0);
+    test.assert(keymap.place(2, 56, 0) == 45 && keymap.place(2, 56, 1) == 95 && keymap.place(2, 56, 2) == 0);
+    test.assert(keymap.place(2, 100, 0) == 60 && keymap.place(2, 100, 1) == 62 && keymap.place(2, 100, 2) == 0);
+    return 0;
+}
+
+fn test_my_own_cases_on_layout_two() -> [] int {
+    // a 0 in a row's AltGr column types nothing, and so does a 0 in its plain column
+    test.assert_eq(keymap.place(2, 0x33, 0), 0);
+    test.assert_eq(keymap.place(2, 0x32, 0), 0);
+    test.assert_eq(keymap.place(2, 0x2E, 1), 0);
+    // the digit key 0x22 has no row: it is as US
+    test.assert_eq(keymap.place(2, 0x22, 1), 37);
+    // the layout 1 answers are unchanged
+    test.assert_eq(keymap.place(1, 0x33, 0), 59);
+    // a key that types nothing in US types nothing here
+    test.assert_eq(keymap.place(2, 40, 1), 0);
+    // the bounds of the usage and the column
+    test.assert_eq(keymap.place(2, 0x03, 0), 0);
+    test.assert_eq(keymap.place(2, 0x65, 0), 0);
+    test.assert_eq(keymap.place(2, 4, 0 - 1), 0);
+    return 0;
+}
+
+fn test_no_input_makes_a_trap() -> [] int {
+    var layout = 0 - 2;
+    while layout < 4 {
+        var usage = 0 - 3;
+        while usage < 105 {
+            var col = 0 - 2;
+            while col < 4 {
+                let v = keymap.place(layout, usage, col);
+                test.assert(v == 0 || v >= 32 && v <= 126 || layout == 2 && v >= 128 && v <= 131);
+                col = col + 1;
+            }
+            usage = usage + 1;
+        }
+        layout = layout + 1;
+    }
+    return 0;
+}

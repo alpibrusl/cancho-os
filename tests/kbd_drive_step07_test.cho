@@ -1,0 +1,105 @@
+edition 12;
+
+import std.test;
+import kbd_drive;
+
+// True when the two arrays hold the same numbers: every word is read after a call, not only the answer.
+fn same[&a, &b](a: &a [int], b: &b [int]) -> [] bool {
+    if len(a) != len(b) {
+        return false;
+    }
+    var i = 0;
+    while i < len(a) {
+        if a[i] != b[i] {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn n_of[&l](line: &l [byte]) -> [] int {
+    return kbd_drive.asked(line, len(line));
+}
+
+fn test_setup() -> [] int {
+    region r {
+        let b = alloc_slice[r](9, byte_of(0));
+        let o = alloc_slice[r](6, 7);
+        let e = alloc_slice[r](6, 7);
+        let b7 = alloc_slice[r](7, byte_of(1));
+        let o4 = alloc_slice[r](4, 7);
+        let e4 = alloc_slice[r](4, 7);
+        // Set_Report for the lamps on interface 2: 21 09 00 02 02 00 01 00
+        b[0] = byte_of(33);
+        b[1] = byte_of(9);
+        b[3] = byte_of(2);
+        b[4] = byte_of(2);
+        b[6] = byte_of(1);
+        b[8] = byte_of(99);
+        test.assert(kbd_drive.setup(b, o) == 0);
+        e[0] = 33;
+        e[1] = 9;
+        e[2] = 512;
+        e[3] = 2;
+        e[4] = 1;
+        test.assert(same(o, e));
+        var i = 0;
+        while i < 8 {
+            b[i] = byte_of(255 - i);
+            i = i + 1;
+        }
+        test.assert(kbd_drive.setup(b, o) == 0);
+        e[0] = 255;
+        e[1] = 254;
+        e[2] = 253 + 256 * 252;
+        e[3] = 251 + 256 * 250;
+        e[4] = 249 + 256 * 248;
+        test.assert(same(o, e));
+        test.assert(kbd_drive.setup(b7, o) == 0 - 1);
+        test.assert(kbd_drive.setup(b, o4) == 0 - 1);
+        test.assert(kbd_drive.setup(b7, o4) == 0 - 1);
+        test.assert(same(o, e));
+        test.assert(same(o4, e4));
+    }
+    return 0;
+}
+
+fn test_asked() -> [] int {
+    test.assert(n_of("usb") == 1);
+    test.assert(n_of("usb trace") == 1);
+    test.assert(n_of("usb keyboard") == 2);
+    test.assert(n_of("usb keyboard on") == 3);
+    test.assert(n_of("usb keyboard off") == 4);
+    test.assert(n_of("usb keyboard layout us") == 5);
+    test.assert(n_of("usb keyboard layout es") == 6);
+    // exact: one byte more is another line
+    test.assert(n_of("usb keyboard on ") == 7);
+    test.assert(n_of("usb keyboard ") == 7);
+    test.assert(n_of("usb keyboard layout") == 7);
+    test.assert(n_of("usb keyboard layout fr") == 7);
+    test.assert(n_of("usb keyboard  on") == 7);
+    test.assert(n_of("usb keyboards") == 0);
+    test.assert(n_of("usb ") == 0);
+    test.assert(n_of("usb trace ") == 0);
+    test.assert(n_of("usb 3") == 0);
+    test.assert(n_of("USB") == 0);
+    test.assert(n_of("usbx") == 0);
+    test.assert(n_of(" usb") == 0);
+    test.assert(n_of("us") == 0);
+    test.assert(n_of("") == 0);
+    test.assert(n_of("keyboard on") == 0);
+    // only the first n bytes are the line
+    let l = "usb keyboard on now";
+    test.assert(kbd_drive.asked(l, 3) == 1);
+    test.assert(kbd_drive.asked(l, 4) == 0);
+    test.assert(kbd_drive.asked(l, 12) == 2);
+    test.assert(kbd_drive.asked(l, 13) == 7);
+    test.assert(kbd_drive.asked(l, 15) == 3);
+    test.assert(kbd_drive.asked(l, 19) == 7);
+    test.assert(kbd_drive.asked(l, 20) == 0);
+    test.assert(kbd_drive.asked(l, 0 - 1) == 0);
+    test.assert(kbd_drive.asked(l, 9223372036854775807) == 0);
+    test.assert(kbd_drive.asked(l, 0) == 0);
+    return 0;
+}

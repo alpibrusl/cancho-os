@@ -1,0 +1,461 @@
+edition 12;
+
+import std.test;
+import hid_kbd;
+
+// Held-out examples of keyboard step 04, made by tests/keyboard/oracle.py. The builder never sees this file.
+
+// the number a hex digit spells: '0' to '9', 'a' to 'f'
+fn nib(c: int) -> [] int {
+    if c >= 'a' {
+        return c - 'a' + 10;
+    }
+    return c - '0';
+}
+
+// writes the bytes a hex text spells ("0902" is 9 then 2) at out[at], out[at + 1], ...
+fn hex[&o, &w](out: &!o [byte], at: int, text: &w [byte]) -> [] int {
+    var i = 0;
+    while 2 * i + 1 < len(text) {
+        out[at + i] = byte_of(nib(int_of(text[2 * i])) * 16 + nib(int_of(text[2 * i + 1])));
+        i = i + 1;
+    }
+    return at + i;
+}
+
+fn test_found_and_not_found() -> [] int {
+    region r {
+        let b = alloc_slice[r](100, byte_of(0));
+        let m = alloc_slice[r](6, 555);
+        hex(b, 0, "09025400020100a032090400000103010100092111010001223f0005");
+        hex(b, 28, "24030a11070502030800010705830208000107058301400001090584");
+        hex(b, 56, "0b1018c8000007058503080001090401000103000000070586030400");
+        hex(b, 84, "08");
+        test.assert(hid_kbd.candidate_endpoint(b, 85, false, 18, m) == 1 && m[0] == 132 && m[1] == 16 && m[2] == 200 && m[3] == 53 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 85, false, 27, m) == 1 && m[0] == 132 && m[1] == 16 && m[2] == 200 && m[3] == 53 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 85, false, 32, m) == 1 && m[0] == 132 && m[1] == 16 && m[2] == 200 && m[3] == 53 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 85, false, 39, m) == 1 && m[0] == 132 && m[1] == 16 && m[2] == 200 && m[3] == 53 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 85, false, 46, m) == 1 && m[0] == 132 && m[1] == 16 && m[2] == 200 && m[3] == 53 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 85, false, 53, m) == 1 && m[0] == 132 && m[1] == 16 && m[2] == 200 && m[3] == 53 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 85, false, 62, m) == 1 && m[0] == 133 && m[1] == 8 && m[2] == 1 && m[3] == 62 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 85, false, 69, m) == 0 && m[0] == 133 && m[1] == 8 && m[2] == 1 && m[3] == 69 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 85, false, 78, m) == 1 && m[0] == 134 && m[1] == 4 && m[2] == 8 && m[3] == 78 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 85, false, 85, m) == 0 && m[0] == 134 && m[1] == 4 && m[2] == 8 && m[3] == 85 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 85, false, 9, m) == 0 && m[0] == 134 && m[1] == 4 && m[2] == 8 && m[3] == 9 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 85, false, 0, m) == 0 && m[0] == 134 && m[1] == 4 && m[2] == 8 && m[3] == 9 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 85, true, 18, m) == 1 && m[0] == 132 && m[1] == 16 && m[2] == 200 && m[3] == 53 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 85, true, 27, m) == 1 && m[0] == 132 && m[1] == 16 && m[2] == 200 && m[3] == 53 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 85, true, 32, m) == 1 && m[0] == 132 && m[1] == 16 && m[2] == 200 && m[3] == 53 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 85, true, 39, m) == 1 && m[0] == 132 && m[1] == 16 && m[2] == 200 && m[3] == 53 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 85, true, 46, m) == 1 && m[0] == 132 && m[1] == 16 && m[2] == 200 && m[3] == 53 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 85, true, 53, m) == 1 && m[0] == 132 && m[1] == 16 && m[2] == 200 && m[3] == 53 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 85, true, 62, m) == 1 && m[0] == 133 && m[1] == 8 && m[2] == 1 && m[3] == 62 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 85, true, 69, m) == 0 && m[0] == 133 && m[1] == 8 && m[2] == 1 && m[3] == 69 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 85, true, 78, m) == 1 && m[0] == 134 && m[1] == 4 && m[2] == 8 && m[3] == 78 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 85, true, 85, m) == 0 && m[0] == 134 && m[1] == 4 && m[2] == 8 && m[3] == 85 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 85, true, 9, m) == 0 && m[0] == 134 && m[1] == 4 && m[2] == 8 && m[3] == 9 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 85, true, 0, m) == 0 && m[0] == 134 && m[1] == 4 && m[2] == 8 && m[3] == 9 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 84, false, 18, m) == 1 && m[0] == 132 && m[1] == 16 && m[2] == 200 && m[3] == 53 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 68, false, 18, m) == 1 && m[0] == 132 && m[1] == 16 && m[2] == 200 && m[3] == 53 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 63, false, 18, m) == 1 && m[0] == 132 && m[1] == 16 && m[2] == 200 && m[3] == 53 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 62, false, 18, m) == 1 && m[0] == 132 && m[1] == 16 && m[2] == 200 && m[3] == 53 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 61, false, 18, m) == 0 - 5 && m[0] == 132 && m[1] == 16 && m[2] == 200 && m[3] == 53 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 60, false, 18, m) == 0 - 5 && m[0] == 132 && m[1] == 16 && m[2] == 200 && m[3] == 53 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 55, false, 18, m) == 0 - 5 && m[0] == 132 && m[1] == 16 && m[2] == 200 && m[3] == 53 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 54, false, 18, m) == 0 - 5 && m[0] == 132 && m[1] == 16 && m[2] == 200 && m[3] == 53 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 53, false, 18, m) == 0 && m[0] == 132 && m[1] == 16 && m[2] == 200 && m[3] == 53 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 52, false, 18, m) == 0 - 5 && m[0] == 132 && m[1] == 16 && m[2] == 200 && m[3] == 53 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 28, false, 18, m) == 0 - 5 && m[0] == 132 && m[1] == 16 && m[2] == 200 && m[3] == 53 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 27, false, 18, m) == 0 && m[0] == 132 && m[1] == 16 && m[2] == 200 && m[3] == 27 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 19, false, 18, m) == 0 - 5 && m[0] == 132 && m[1] == 16 && m[2] == 200 && m[3] == 27 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 18, false, 18, m) == 0 && m[0] == 132 && m[1] == 16 && m[2] == 200 && m[3] == 18 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 84, true, 18, m) == 1 && m[0] == 132 && m[1] == 16 && m[2] == 200 && m[3] == 53 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 68, true, 18, m) == 1 && m[0] == 132 && m[1] == 16 && m[2] == 200 && m[3] == 53 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 63, true, 18, m) == 1 && m[0] == 132 && m[1] == 16 && m[2] == 200 && m[3] == 53 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 62, true, 18, m) == 1 && m[0] == 132 && m[1] == 16 && m[2] == 200 && m[3] == 53 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 61, true, 18, m) == 0 && m[0] == 132 && m[1] == 16 && m[2] == 200 && m[3] == 53 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 60, true, 18, m) == 0 && m[0] == 132 && m[1] == 16 && m[2] == 200 && m[3] == 53 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 55, true, 18, m) == 0 && m[0] == 132 && m[1] == 16 && m[2] == 200 && m[3] == 53 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 54, true, 18, m) == 0 && m[0] == 132 && m[1] == 16 && m[2] == 200 && m[3] == 53 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 53, true, 18, m) == 0 && m[0] == 132 && m[1] == 16 && m[2] == 200 && m[3] == 53 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 52, true, 18, m) == 0 && m[0] == 132 && m[1] == 16 && m[2] == 200 && m[3] == 46 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 28, true, 18, m) == 0 && m[0] == 132 && m[1] == 16 && m[2] == 200 && m[3] == 27 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 27, true, 18, m) == 0 && m[0] == 132 && m[1] == 16 && m[2] == 200 && m[3] == 27 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 19, true, 18, m) == 0 && m[0] == 132 && m[1] == 16 && m[2] == 200 && m[3] == 18 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 18, true, 18, m) == 0 && m[0] == 132 && m[1] == 16 && m[2] == 200 && m[3] == 18 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 100, true, 18, m) == 1 && m[0] == 132 && m[1] == 16 && m[2] == 200 && m[3] == 53 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 100, false, 85, m) == 0 - 5 && m[0] == 132 && m[1] == 16 && m[2] == 200 && m[3] == 53 && m[4] == 555 && m[5] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 100, true, 85, m) == 0 - 5 && m[0] == 132 && m[1] == 16 && m[2] == 200 && m[3] == 53 && m[4] == 555 && m[5] == 555);
+    }
+    return 0;
+}
+
+fn test_packet_size_zero() -> [] int {
+    region r {
+        let b = alloc_slice[r](60, byte_of(0));
+        let m = alloc_slice[r](4, 555);
+        hex(b, 0, "09040000010301010007050102000000070581030000050705820310");
+        hex(b, 28, "0006090401000103010100");
+        test.assert(hid_kbd.candidate_endpoint(b, 39, false, 9, m) == 2 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 23, false, 9, m) == 2 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 22, false, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 39, true, 9, m) == 2 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 23, true, 9, m) == 2 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 22, true, 9, m) == 0 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 16);
+        hex(b, 0, "09040000010301010007050102000000070581030008050705820310");
+        hex(b, 28, "0006090401000103010100");
+        test.assert(hid_kbd.candidate_endpoint(b, 39, false, 9, m) == 2 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 23, false, 9, m) == 2 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 22, false, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 39, true, 9, m) == 2 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 23, true, 9, m) == 2 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 22, true, 9, m) == 0 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 16);
+        hex(b, 0, "09040000010301010007050102000000070581030010050705820310");
+        hex(b, 28, "0006090401000103010100");
+        test.assert(hid_kbd.candidate_endpoint(b, 39, false, 9, m) == 2 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 23, false, 9, m) == 2 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 22, false, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 39, true, 9, m) == 2 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 23, true, 9, m) == 2 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 22, true, 9, m) == 0 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 16);
+        hex(b, 0, "090400000103010100070501020000000705810300f8050705820310");
+        hex(b, 28, "0006090401000103010100");
+        test.assert(hid_kbd.candidate_endpoint(b, 39, false, 9, m) == 2 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 23, false, 9, m) == 2 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 22, false, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 39, true, 9, m) == 2 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 23, true, 9, m) == 2 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 22, true, 9, m) == 0 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 16);
+        hex(b, 0, "09040000010301010007050102000000070581030100050705820310");
+        hex(b, 28, "0006090401000103010100");
+        test.assert(hid_kbd.candidate_endpoint(b, 39, false, 9, m) == 1 && m[0] == 129 && m[1] == 1 && m[2] == 5 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 23, false, 9, m) == 1 && m[0] == 129 && m[1] == 1 && m[2] == 5 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 22, false, 9, m) == 0 - 5 && m[0] == 129 && m[1] == 1 && m[2] == 5 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 39, true, 9, m) == 1 && m[0] == 129 && m[1] == 1 && m[2] == 5 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 23, true, 9, m) == 1 && m[0] == 129 && m[1] == 1 && m[2] == 5 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 22, true, 9, m) == 0 && m[0] == 129 && m[1] == 1 && m[2] == 5 && m[3] == 16);
+        hex(b, 0, "0904000001030101000705010200000007058103ff07050705820310");
+        hex(b, 28, "0006090401000103010100");
+        test.assert(hid_kbd.candidate_endpoint(b, 39, false, 9, m) == 1 && m[0] == 129 && m[1] == 2047 && m[2] == 5 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 23, false, 9, m) == 1 && m[0] == 129 && m[1] == 2047 && m[2] == 5 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 22, false, 9, m) == 0 - 5 && m[0] == 129 && m[1] == 2047 && m[2] == 5 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 39, true, 9, m) == 1 && m[0] == 129 && m[1] == 2047 && m[2] == 5 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 23, true, 9, m) == 1 && m[0] == 129 && m[1] == 2047 && m[2] == 5 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 22, true, 9, m) == 0 && m[0] == 129 && m[1] == 2047 && m[2] == 5 && m[3] == 16);
+        hex(b, 0, "09040000010301010007050102000000070581030108050705820310");
+        hex(b, 28, "0006090401000103010100");
+        test.assert(hid_kbd.candidate_endpoint(b, 39, false, 9, m) == 1 && m[0] == 129 && m[1] == 1 && m[2] == 5 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 23, false, 9, m) == 1 && m[0] == 129 && m[1] == 1 && m[2] == 5 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 22, false, 9, m) == 0 - 5 && m[0] == 129 && m[1] == 1 && m[2] == 5 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 39, true, 9, m) == 1 && m[0] == 129 && m[1] == 1 && m[2] == 5 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 23, true, 9, m) == 1 && m[0] == 129 && m[1] == 1 && m[2] == 5 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 22, true, 9, m) == 0 && m[0] == 129 && m[1] == 1 && m[2] == 5 && m[3] == 16);
+        hex(b, 0, "0904000001030101000705010200000007058103ffff050705820310");
+        hex(b, 28, "0006090401000103010100");
+        test.assert(hid_kbd.candidate_endpoint(b, 39, false, 9, m) == 1 && m[0] == 129 && m[1] == 2047 && m[2] == 5 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 23, false, 9, m) == 1 && m[0] == 129 && m[1] == 2047 && m[2] == 5 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 22, false, 9, m) == 0 - 5 && m[0] == 129 && m[1] == 2047 && m[2] == 5 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 39, true, 9, m) == 1 && m[0] == 129 && m[1] == 2047 && m[2] == 5 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 23, true, 9, m) == 1 && m[0] == 129 && m[1] == 2047 && m[2] == 5 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 22, true, 9, m) == 0 && m[0] == 129 && m[1] == 2047 && m[2] == 5 && m[3] == 16);
+        hex(b, 0, "09040000010301010007050102000000070581034008050705820310");
+        hex(b, 28, "0006090401000103010100");
+        test.assert(hid_kbd.candidate_endpoint(b, 39, false, 9, m) == 1 && m[0] == 129 && m[1] == 64 && m[2] == 5 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 23, false, 9, m) == 1 && m[0] == 129 && m[1] == 64 && m[2] == 5 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 22, false, 9, m) == 0 - 5 && m[0] == 129 && m[1] == 64 && m[2] == 5 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 39, true, 9, m) == 1 && m[0] == 129 && m[1] == 64 && m[2] == 5 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 23, true, 9, m) == 1 && m[0] == 129 && m[1] == 64 && m[2] == 5 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 22, true, 9, m) == 0 && m[0] == 129 && m[1] == 64 && m[2] == 5 && m[3] == 16);
+        // an endpoint of another kind with packet size 0 is passed over
+        hex(b, 0, "09040000010301010007058102000000070501030000050705820310");
+        hex(b, 28, "0006090401000103010100");
+        test.assert(hid_kbd.candidate_endpoint(b, 39, false, 9, m) == 1 && m[0] == 130 && m[1] == 16 && m[2] == 6 && m[3] == 23);
+    }
+    return 0;
+}
+
+fn test_broken_descriptors() -> [] int {
+    region r {
+        let b = alloc_slice[r](60, byte_of(0));
+        let m = alloc_slice[r](4, 555);
+        hex(b, 0, "090400000103010100060581030800aaaaaaaaaaaaaaaa");
+        hex(b, 23, "aaaaaaaaaaaaaa07058103080001");
+        test.assert(hid_kbd.candidate_endpoint(b, 37, false, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 37, true, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        hex(b, 0, "090400000103010100092111010001223f00060581030800aaaaaaaa");
+        hex(b, 28, "aaaa07058103080001");
+        test.assert(hid_kbd.candidate_endpoint(b, 37, false, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 37, true, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        hex(b, 0, "09040000010301010007050103080001060581030800aaaaaaaaaaaa");
+        hex(b, 28, "aaaa07058103080001");
+        test.assert(hid_kbd.candidate_endpoint(b, 37, false, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 37, true, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        hex(b, 0, "090400000103010100092111010001223f000225060581030800aaaa");
+        hex(b, 28, "aaaa07058103080001");
+        test.assert(hid_kbd.candidate_endpoint(b, 37, false, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 37, true, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        hex(b, 0, "0904000001030101000804000001030101aaaaaaaaaaaaaaaa");
+        hex(b, 25, "aaaaaaaaaa07058103080001");
+        test.assert(hid_kbd.candidate_endpoint(b, 37, false, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 37, true, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        hex(b, 0, "090400000103010100092111010001223f000804000001030101aaaa");
+        hex(b, 28, "aaaa07058103080001");
+        test.assert(hid_kbd.candidate_endpoint(b, 37, false, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 37, true, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        hex(b, 0, "090400000103010100070501030800010804000001030101aaaaaaaa");
+        hex(b, 28, "aaaa07058103080001");
+        test.assert(hid_kbd.candidate_endpoint(b, 37, false, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 37, true, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        hex(b, 0, "090400000103010100092111010001223f0002250804000001030101");
+        hex(b, 28, "aaaa07058103080001");
+        test.assert(hid_kbd.candidate_endpoint(b, 37, false, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 37, true, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        hex(b, 0, "0904000001030101000005aaaaaaaaaaaaaaaa");
+        hex(b, 19, "aaaaaaaaaaaaaaaa");
+        hex(b, 27, "aaaaaa07058103080001");
+        test.assert(hid_kbd.candidate_endpoint(b, 37, false, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 37, true, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        hex(b, 0, "090400000103010100092111010001223f000005aaaaaaaaaaaaaaaa");
+        hex(b, 28, "aaaa07058103080001");
+        test.assert(hid_kbd.candidate_endpoint(b, 37, false, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 37, true, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        hex(b, 0, "090400000103010100070501030800010005aaaaaaaaaaaaaaaa");
+        hex(b, 26, "aaaaaaaa07058103080001");
+        test.assert(hid_kbd.candidate_endpoint(b, 37, false, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 37, true, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        hex(b, 0, "090400000103010100092111010001223f0002250005aaaaaaaaaaaa");
+        hex(b, 28, "aaaa07058103080001");
+        test.assert(hid_kbd.candidate_endpoint(b, 37, false, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 37, true, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        hex(b, 0, "0904000001030101000105aaaaaaaaaaaaaaaa");
+        hex(b, 19, "aaaaaaaaaaaaaaaa");
+        hex(b, 27, "aaaaaa07058103080001");
+        test.assert(hid_kbd.candidate_endpoint(b, 37, false, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 37, true, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        hex(b, 0, "090400000103010100092111010001223f000105aaaaaaaaaaaaaaaa");
+        hex(b, 28, "aaaa07058103080001");
+        test.assert(hid_kbd.candidate_endpoint(b, 37, false, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 37, true, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        hex(b, 0, "090400000103010100070501030800010105aaaaaaaaaaaaaaaa");
+        hex(b, 26, "aaaaaaaa07058103080001");
+        test.assert(hid_kbd.candidate_endpoint(b, 37, false, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 37, true, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        hex(b, 0, "090400000103010100092111010001223f0002250105aaaaaaaaaaaa");
+        hex(b, 28, "aaaa07058103080001");
+        test.assert(hid_kbd.candidate_endpoint(b, 37, false, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 37, true, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        hex(b, 0, "0904000001030101000021aaaaaaaaaaaaaaaa");
+        hex(b, 19, "aaaaaaaaaaaaaaaa");
+        hex(b, 27, "aaaaaa07058103080001");
+        test.assert(hid_kbd.candidate_endpoint(b, 37, false, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 37, true, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        hex(b, 0, "090400000103010100092111010001223f000021aaaaaaaaaaaaaaaa");
+        hex(b, 28, "aaaa07058103080001");
+        test.assert(hid_kbd.candidate_endpoint(b, 37, false, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 37, true, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        hex(b, 0, "090400000103010100070501030800010021aaaaaaaaaaaaaaaa");
+        hex(b, 26, "aaaaaaaa07058103080001");
+        test.assert(hid_kbd.candidate_endpoint(b, 37, false, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 37, true, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        hex(b, 0, "090400000103010100092111010001223f0002250021aaaaaaaaaaaa");
+        hex(b, 28, "aaaa07058103080001");
+        test.assert(hid_kbd.candidate_endpoint(b, 37, false, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 37, true, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        hex(b, 0, "0904000001030101000100aaaaaaaaaaaaaaaa");
+        hex(b, 19, "aaaaaaaaaaaaaaaa");
+        hex(b, 27, "aaaaaa07058103080001");
+        test.assert(hid_kbd.candidate_endpoint(b, 37, false, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 37, true, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        hex(b, 0, "090400000103010100092111010001223f000100aaaaaaaaaaaaaaaa");
+        hex(b, 28, "aaaa07058103080001");
+        test.assert(hid_kbd.candidate_endpoint(b, 37, false, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 37, true, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        hex(b, 0, "090400000103010100070501030800010100aaaaaaaaaaaaaaaa");
+        hex(b, 26, "aaaaaaaa07058103080001");
+        test.assert(hid_kbd.candidate_endpoint(b, 37, false, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 37, true, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        hex(b, 0, "090400000103010100092111010001223f0002250100aaaaaaaaaaaa");
+        hex(b, 28, "aaaa07058103080001");
+        test.assert(hid_kbd.candidate_endpoint(b, 37, false, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 37, true, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        hex(b, 0, "0904000001030101000204aaaaaaaaaaaaaaaa");
+        hex(b, 19, "aaaaaaaaaaaaaaaa");
+        hex(b, 27, "aaaaaa07058103080001");
+        test.assert(hid_kbd.candidate_endpoint(b, 37, false, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 37, true, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        hex(b, 0, "090400000103010100092111010001223f000204aaaaaaaaaaaaaaaa");
+        hex(b, 28, "aaaa07058103080001");
+        test.assert(hid_kbd.candidate_endpoint(b, 37, false, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 37, true, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        hex(b, 0, "090400000103010100070501030800010204aaaaaaaaaaaaaaaa");
+        hex(b, 26, "aaaaaaaa07058103080001");
+        test.assert(hid_kbd.candidate_endpoint(b, 37, false, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 37, true, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        hex(b, 0, "090400000103010100092111010001223f0002250204aaaaaaaaaaaa");
+        hex(b, 28, "aaaa07058103080001");
+        test.assert(hid_kbd.candidate_endpoint(b, 37, false, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 37, true, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        hex(b, 0, "0904000001030101000605aaaaaaaaaaaaaaaa");
+        hex(b, 19, "aaaaaaaaaaaaaaaa");
+        hex(b, 27, "aaaaaa07058103080001");
+        test.assert(hid_kbd.candidate_endpoint(b, 37, false, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 37, true, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        hex(b, 0, "090400000103010100092111010001223f000605aaaaaaaaaaaaaaaa");
+        hex(b, 28, "aaaa07058103080001");
+        test.assert(hid_kbd.candidate_endpoint(b, 37, false, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 37, true, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        hex(b, 0, "090400000103010100070501030800010605aaaaaaaaaaaaaaaa");
+        hex(b, 26, "aaaaaaaa07058103080001");
+        test.assert(hid_kbd.candidate_endpoint(b, 37, false, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 37, true, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        hex(b, 0, "090400000103010100092111010001223f0002250605aaaaaaaaaaaa");
+        hex(b, 28, "aaaa07058103080001");
+        test.assert(hid_kbd.candidate_endpoint(b, 37, false, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 37, true, 9, m) == 0 - 5 && m[0] == 555 && m[1] == 555 && m[2] == 555 && m[3] == 555);
+        // a broken descriptor after the endpoint found is not read
+        hex(b, 0, "0904000001030101000705810308000100050104");
+        test.assert(hid_kbd.candidate_endpoint(b, 20, false, 9, m) == 1 && m[0] == 129 && m[1] == 8 && m[2] == 1 && m[3] == 9);
+        // the type-4 descriptor that ends the looking is judged by walk: too short is broken
+        hex(b, 0, "090400000103010100092111010001223f000804010001030101");
+        test.assert(hid_kbd.candidate_endpoint(b, 26, false, 9, m) == 0 - 5 && m[0] == 129 && m[1] == 8 && m[2] == 1 && m[3] == 9);
+        test.assert(hid_kbd.candidate_endpoint(b, 26, true, 9, m) == 0 - 5 && m[0] == 129 && m[1] == 8 && m[2] == 1 && m[3] == 9);
+        test.assert(hid_kbd.candidate_endpoint(b, 25, true, 9, m) == 0 && m[0] == 129 && m[1] == 8 && m[2] == 1 && m[3] == 18);
+        test.assert(hid_kbd.candidate_endpoint(b, 25, false, 9, m) == 0 - 5 && m[0] == 129 && m[1] == 8 && m[2] == 1 && m[3] == 18);
+    }
+    return 0;
+}
+
+fn test_refusals_in_their_order() -> [] int {
+    region r {
+        let b = alloc_slice[r](16, byte_of(0));
+        let e = alloc_slice[r](0, byte_of(0));
+        let m = alloc_slice[r](4, 555);
+        let three = alloc_slice[r](3, 555);
+        let none = alloc_slice[r](0, 555);
+        hex(b, 0, "09040000010301010007058103080001");
+        test.assert(hid_kbd.candidate_endpoint(b, 16, false, 9, three) == 0 - 7 && three[0] == 555 && three[1] == 555 && three[2] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 16, false, 9, none) == 0 - 7);
+        test.assert(hid_kbd.candidate_endpoint(b, 16, false, 9, m) == 1 && m[0] == 129 && m[1] == 8 && m[2] == 1 && m[3] == 9);
+        test.assert(hid_kbd.candidate_endpoint(b, 17, false, 9, three) == 0 - 7 && three[0] == 555 && three[1] == 555 && three[2] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 17, false, 9, none) == 0 - 7);
+        test.assert(hid_kbd.candidate_endpoint(b, 17, false, 9, m) == 0 - 1 && m[0] == 129 && m[1] == 8 && m[2] == 1 && m[3] == 9);
+        test.assert(hid_kbd.candidate_endpoint(b, 16, false, 17, three) == 0 - 7 && three[0] == 555 && three[1] == 555 && three[2] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 16, false, 17, none) == 0 - 7);
+        test.assert(hid_kbd.candidate_endpoint(b, 16, false, 17, m) == 0 - 2 && m[0] == 129 && m[1] == 8 && m[2] == 1 && m[3] == 9);
+        test.assert(hid_kbd.candidate_endpoint(b, 0 - 1, false, 9, three) == 0 - 7 && three[0] == 555 && three[1] == 555 && three[2] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 0 - 1, false, 9, none) == 0 - 7);
+        test.assert(hid_kbd.candidate_endpoint(b, 0 - 1, false, 9, m) == 0 - 1 && m[0] == 129 && m[1] == 8 && m[2] == 1 && m[3] == 9);
+        test.assert(hid_kbd.candidate_endpoint(b, 16, false, 0 - 1, three) == 0 - 7 && three[0] == 555 && three[1] == 555 && three[2] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 16, false, 0 - 1, none) == 0 - 7);
+        test.assert(hid_kbd.candidate_endpoint(b, 16, false, 0 - 1, m) == 0 - 2 && m[0] == 129 && m[1] == 8 && m[2] == 1 && m[3] == 9);
+        test.assert(hid_kbd.candidate_endpoint(b, 9223372036854775807, false, 9, three) == 0 - 7 && three[0] == 555 && three[1] == 555 && three[2] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 9223372036854775807, false, 9, none) == 0 - 7);
+        test.assert(hid_kbd.candidate_endpoint(b, 9223372036854775807, false, 9, m) == 0 - 1 && m[0] == 129 && m[1] == 8 && m[2] == 1 && m[3] == 9);
+        test.assert(hid_kbd.candidate_endpoint(b, 0 - 9223372036854775807 - 1, false, 9, three) == 0 - 7 && three[0] == 555 && three[1] == 555 && three[2] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 0 - 9223372036854775807 - 1, false, 9, none) == 0 - 7);
+        test.assert(hid_kbd.candidate_endpoint(b, 0 - 9223372036854775807 - 1, false, 9, m) == 0 - 1 && m[0] == 129 && m[1] == 8 && m[2] == 1 && m[3] == 9);
+        test.assert(hid_kbd.candidate_endpoint(b, 16, false, 9223372036854775807, three) == 0 - 7 && three[0] == 555 && three[1] == 555 && three[2] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 16, false, 9223372036854775807, none) == 0 - 7);
+        test.assert(hid_kbd.candidate_endpoint(b, 16, false, 9223372036854775807, m) == 0 - 2 && m[0] == 129 && m[1] == 8 && m[2] == 1 && m[3] == 9);
+        test.assert(hid_kbd.candidate_endpoint(b, 16, false, 0 - 9223372036854775807 - 1, three) == 0 - 7 && three[0] == 555 && three[1] == 555 && three[2] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 16, false, 0 - 9223372036854775807 - 1, none) == 0 - 7);
+        test.assert(hid_kbd.candidate_endpoint(b, 16, false, 0 - 9223372036854775807 - 1, m) == 0 - 2 && m[0] == 129 && m[1] == 8 && m[2] == 1 && m[3] == 9);
+        test.assert(hid_kbd.candidate_endpoint(b, 0, false, 0, three) == 0 - 7 && three[0] == 555 && three[1] == 555 && three[2] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 0, false, 0, none) == 0 - 7);
+        test.assert(hid_kbd.candidate_endpoint(b, 0, false, 0, m) == 0 && m[0] == 129 && m[1] == 8 && m[2] == 1 && m[3] == 0);
+        test.assert(hid_kbd.candidate_endpoint(b, 0, false, 1, three) == 0 - 7 && three[0] == 555 && three[1] == 555 && three[2] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 0, false, 1, none) == 0 - 7);
+        test.assert(hid_kbd.candidate_endpoint(b, 0, false, 1, m) == 0 - 2 && m[0] == 129 && m[1] == 8 && m[2] == 1 && m[3] == 0);
+        test.assert(hid_kbd.candidate_endpoint(b, 16, false, 16, three) == 0 - 7 && three[0] == 555 && three[1] == 555 && three[2] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 16, false, 16, none) == 0 - 7);
+        test.assert(hid_kbd.candidate_endpoint(b, 16, false, 16, m) == 0 && m[0] == 129 && m[1] == 8 && m[2] == 1 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 15, false, 9, three) == 0 - 7 && three[0] == 555 && three[1] == 555 && three[2] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 15, false, 9, none) == 0 - 7);
+        test.assert(hid_kbd.candidate_endpoint(b, 15, false, 9, m) == 0 - 5 && m[0] == 129 && m[1] == 8 && m[2] == 1 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 15, false, 15, three) == 0 - 7 && three[0] == 555 && three[1] == 555 && three[2] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 15, false, 15, none) == 0 - 7);
+        test.assert(hid_kbd.candidate_endpoint(b, 15, false, 15, m) == 0 && m[0] == 129 && m[1] == 8 && m[2] == 1 && m[3] == 15);
+        test.assert(hid_kbd.candidate_endpoint(b, 9, false, 9, three) == 0 - 7 && three[0] == 555 && three[1] == 555 && three[2] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 9, false, 9, none) == 0 - 7);
+        test.assert(hid_kbd.candidate_endpoint(b, 9, false, 9, m) == 0 && m[0] == 129 && m[1] == 8 && m[2] == 1 && m[3] == 9);
+        test.assert(hid_kbd.candidate_endpoint(b, 8, false, 9, three) == 0 - 7 && three[0] == 555 && three[1] == 555 && three[2] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 8, false, 9, none) == 0 - 7);
+        test.assert(hid_kbd.candidate_endpoint(b, 8, false, 9, m) == 0 - 2 && m[0] == 129 && m[1] == 8 && m[2] == 1 && m[3] == 9);
+        test.assert(hid_kbd.candidate_endpoint(e, 0, false, 0, m) == 0 && m[0] == 129 && m[1] == 8 && m[2] == 1 && m[3] == 0);
+        test.assert(hid_kbd.candidate_endpoint(e, 1, false, 0, m) == 0 - 1 && m[0] == 129 && m[1] == 8 && m[2] == 1 && m[3] == 0);
+        test.assert(hid_kbd.candidate_endpoint(e, 0, false, 1, m) == 0 - 2 && m[0] == 129 && m[1] == 8 && m[2] == 1 && m[3] == 0);
+        test.assert(hid_kbd.candidate_endpoint(b, 16, true, 9, three) == 0 - 7 && three[0] == 555 && three[1] == 555 && three[2] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 16, true, 9, none) == 0 - 7);
+        test.assert(hid_kbd.candidate_endpoint(b, 16, true, 9, m) == 1 && m[0] == 129 && m[1] == 8 && m[2] == 1 && m[3] == 9);
+        test.assert(hid_kbd.candidate_endpoint(b, 17, true, 9, three) == 0 - 7 && three[0] == 555 && three[1] == 555 && three[2] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 17, true, 9, none) == 0 - 7);
+        test.assert(hid_kbd.candidate_endpoint(b, 17, true, 9, m) == 0 - 1 && m[0] == 129 && m[1] == 8 && m[2] == 1 && m[3] == 9);
+        test.assert(hid_kbd.candidate_endpoint(b, 16, true, 17, three) == 0 - 7 && three[0] == 555 && three[1] == 555 && three[2] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 16, true, 17, none) == 0 - 7);
+        test.assert(hid_kbd.candidate_endpoint(b, 16, true, 17, m) == 0 - 2 && m[0] == 129 && m[1] == 8 && m[2] == 1 && m[3] == 9);
+        test.assert(hid_kbd.candidate_endpoint(b, 0 - 1, true, 9, three) == 0 - 7 && three[0] == 555 && three[1] == 555 && three[2] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 0 - 1, true, 9, none) == 0 - 7);
+        test.assert(hid_kbd.candidate_endpoint(b, 0 - 1, true, 9, m) == 0 - 1 && m[0] == 129 && m[1] == 8 && m[2] == 1 && m[3] == 9);
+        test.assert(hid_kbd.candidate_endpoint(b, 16, true, 0 - 1, three) == 0 - 7 && three[0] == 555 && three[1] == 555 && three[2] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 16, true, 0 - 1, none) == 0 - 7);
+        test.assert(hid_kbd.candidate_endpoint(b, 16, true, 0 - 1, m) == 0 - 2 && m[0] == 129 && m[1] == 8 && m[2] == 1 && m[3] == 9);
+        test.assert(hid_kbd.candidate_endpoint(b, 9223372036854775807, true, 9, three) == 0 - 7 && three[0] == 555 && three[1] == 555 && three[2] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 9223372036854775807, true, 9, none) == 0 - 7);
+        test.assert(hid_kbd.candidate_endpoint(b, 9223372036854775807, true, 9, m) == 0 - 1 && m[0] == 129 && m[1] == 8 && m[2] == 1 && m[3] == 9);
+        test.assert(hid_kbd.candidate_endpoint(b, 0 - 9223372036854775807 - 1, true, 9, three) == 0 - 7 && three[0] == 555 && three[1] == 555 && three[2] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 0 - 9223372036854775807 - 1, true, 9, none) == 0 - 7);
+        test.assert(hid_kbd.candidate_endpoint(b, 0 - 9223372036854775807 - 1, true, 9, m) == 0 - 1 && m[0] == 129 && m[1] == 8 && m[2] == 1 && m[3] == 9);
+        test.assert(hid_kbd.candidate_endpoint(b, 16, true, 9223372036854775807, three) == 0 - 7 && three[0] == 555 && three[1] == 555 && three[2] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 16, true, 9223372036854775807, none) == 0 - 7);
+        test.assert(hid_kbd.candidate_endpoint(b, 16, true, 9223372036854775807, m) == 0 - 2 && m[0] == 129 && m[1] == 8 && m[2] == 1 && m[3] == 9);
+        test.assert(hid_kbd.candidate_endpoint(b, 16, true, 0 - 9223372036854775807 - 1, three) == 0 - 7 && three[0] == 555 && three[1] == 555 && three[2] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 16, true, 0 - 9223372036854775807 - 1, none) == 0 - 7);
+        test.assert(hid_kbd.candidate_endpoint(b, 16, true, 0 - 9223372036854775807 - 1, m) == 0 - 2 && m[0] == 129 && m[1] == 8 && m[2] == 1 && m[3] == 9);
+        test.assert(hid_kbd.candidate_endpoint(b, 0, true, 0, three) == 0 - 7 && three[0] == 555 && three[1] == 555 && three[2] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 0, true, 0, none) == 0 - 7);
+        test.assert(hid_kbd.candidate_endpoint(b, 0, true, 0, m) == 0 && m[0] == 129 && m[1] == 8 && m[2] == 1 && m[3] == 0);
+        test.assert(hid_kbd.candidate_endpoint(b, 0, true, 1, three) == 0 - 7 && three[0] == 555 && three[1] == 555 && three[2] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 0, true, 1, none) == 0 - 7);
+        test.assert(hid_kbd.candidate_endpoint(b, 0, true, 1, m) == 0 - 2 && m[0] == 129 && m[1] == 8 && m[2] == 1 && m[3] == 0);
+        test.assert(hid_kbd.candidate_endpoint(b, 16, true, 16, three) == 0 - 7 && three[0] == 555 && three[1] == 555 && three[2] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 16, true, 16, none) == 0 - 7);
+        test.assert(hid_kbd.candidate_endpoint(b, 16, true, 16, m) == 0 && m[0] == 129 && m[1] == 8 && m[2] == 1 && m[3] == 16);
+        test.assert(hid_kbd.candidate_endpoint(b, 15, true, 9, three) == 0 - 7 && three[0] == 555 && three[1] == 555 && three[2] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 15, true, 9, none) == 0 - 7);
+        test.assert(hid_kbd.candidate_endpoint(b, 15, true, 9, m) == 0 && m[0] == 129 && m[1] == 8 && m[2] == 1 && m[3] == 9);
+        test.assert(hid_kbd.candidate_endpoint(b, 15, true, 15, three) == 0 - 7 && three[0] == 555 && three[1] == 555 && three[2] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 15, true, 15, none) == 0 - 7);
+        test.assert(hid_kbd.candidate_endpoint(b, 15, true, 15, m) == 0 && m[0] == 129 && m[1] == 8 && m[2] == 1 && m[3] == 15);
+        test.assert(hid_kbd.candidate_endpoint(b, 9, true, 9, three) == 0 - 7 && three[0] == 555 && three[1] == 555 && three[2] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 9, true, 9, none) == 0 - 7);
+        test.assert(hid_kbd.candidate_endpoint(b, 9, true, 9, m) == 0 && m[0] == 129 && m[1] == 8 && m[2] == 1 && m[3] == 9);
+        test.assert(hid_kbd.candidate_endpoint(b, 8, true, 9, three) == 0 - 7 && three[0] == 555 && three[1] == 555 && three[2] == 555);
+        test.assert(hid_kbd.candidate_endpoint(b, 8, true, 9, none) == 0 - 7);
+        test.assert(hid_kbd.candidate_endpoint(b, 8, true, 9, m) == 0 - 2 && m[0] == 129 && m[1] == 8 && m[2] == 1 && m[3] == 9);
+        test.assert(hid_kbd.candidate_endpoint(e, 0, true, 0, m) == 0 && m[0] == 129 && m[1] == 8 && m[2] == 1 && m[3] == 0);
+        test.assert(hid_kbd.candidate_endpoint(e, 1, true, 0, m) == 0 - 1 && m[0] == 129 && m[1] == 8 && m[2] == 1 && m[3] == 0);
+        test.assert(hid_kbd.candidate_endpoint(e, 0, true, 1, m) == 0 - 2 && m[0] == 129 && m[1] == 8 && m[2] == 1 && m[3] == 0);
+    }
+    return 0;
+}
+
+fn test_many_descriptors_passed_over() -> [] int {
+    region r {
+        let b = alloc_slice[r](200, byte_of(0));
+        let m = alloc_slice[r](4, 555);
+        var i = 0;
+        while i < 90 {
+            b[2 * i] = byte_of(2);
+            b[2 * i + 1] = byte_of(33 + i);
+            i = i + 1;
+        }
+        hex(b, 180, "07058703080003");
+        test.assert(hid_kbd.candidate_endpoint(b, 187, false, 0, m) == 1 && m[0] == 135 && m[1] == 8 && m[2] == 3 && m[3] == 180);
+        test.assert(hid_kbd.candidate_endpoint(b, 186, true, 0, m) == 0 && m[0] == 135 && m[1] == 8 && m[2] == 3 && m[3] == 180);
+        test.assert(hid_kbd.candidate_endpoint(b, 186, false, 0, m) == 0 - 5 && m[0] == 135 && m[1] == 8 && m[2] == 3 && m[3] == 180);
+        test.assert(hid_kbd.candidate_endpoint(b, 180, false, 0, m) == 0 && m[0] == 135 && m[1] == 8 && m[2] == 3 && m[3] == 180);
+        test.assert(hid_kbd.candidate_endpoint(b, 179, false, 0, m) == 0 - 5 && m[0] == 135 && m[1] == 8 && m[2] == 3 && m[3] == 180);
+        test.assert(hid_kbd.candidate_endpoint(b, 179, true, 0, m) == 0 && m[0] == 135 && m[1] == 8 && m[2] == 3 && m[3] == 178);
+    }
+    return 0;
+}

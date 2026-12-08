@@ -94,7 +94,7 @@ for line in "$@"; do
     esac
     # (`^D` is the key that ends what is typed to a program that reads its input)
     if [ "$line" = "^D" ]; then printf '\004' >&3; else printf '%s\r' "$line" >&3; fi
-    case "$line" in "usb read"*) [ -n "${USBKEYS:-}" ] && { sleep 0.5; python3 tests/usb/peer.py keys build/qmp.sock $USBKEYS; } ;; esac
+    case "$line" in "usb read"*|"usb keyboard on") [ -n "${USBKEYS:-}" ] && { sleep 0.5; python3 tests/usb/peer.py keys build/qmp.sock $USBKEYS; } ;; esac
     sleep 1
     typed=$((typed + 1))
     if [ "$typed" = "${SSHAT:-2}" ] && [ -n "${SSHKEY:-}" ]; then

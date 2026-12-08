@@ -1,0 +1,115 @@
+edition 12;
+
+import std.test;
+import hid_kbd;
+
+// the number a hex digit spells: '0' to '9', 'a' to 'f'
+fn nib(c: int) -> [] int {
+    if c >= 'a' {
+        return c - 'a' + 10;
+    }
+    return c - '0';
+}
+
+// writes the bytes a hex text spells ("0902" is 9 then 2) at out[at], out[at + 1], ...
+fn hex[&o, &w](out: &!o [byte], at: int, text: &w [byte]) -> [] int {
+    var i = 0;
+    while 2 * i + 1 < len(text) {
+        out[at + i] = byte_of(nib(int_of(text[2 * i])) * 16 + nib(int_of(text[2 * i + 1])));
+        i = i + 1;
+    }
+    return at + i;
+}
+
+fn test_examples_from_the_request() -> [] int {
+    region r {
+        let b = alloc_slice[r](34, byte_of(0));
+        let m = alloc_slice[r](3, 555);
+        let one = alloc_slice[r](1, 555);
+        let none = alloc_slice[r](0, 555);
+        hex(b, 0, "09022200010100a032090400000103010100092111010001223f0007");
+        hex(b, 28, "05810308000a");
+        test.assert(hid_kbd.walk(b, 34, false, 0, m) == 9 && m[0] == 9 && m[1] == 2 && m[2] == 555);
+        test.assert(hid_kbd.walk(b, 34, false, 9, m) == 18 && m[0] == 9 && m[1] == 4 && m[2] == 555);
+        test.assert(hid_kbd.walk(b, 34, false, 18, m) == 27 && m[0] == 9 && m[1] == 33 && m[2] == 555);
+        test.assert(hid_kbd.walk(b, 34, false, 27, m) == 34 && m[0] == 7 && m[1] == 5 && m[2] == 555);
+        test.assert(hid_kbd.walk(b, 34, false, 34, m) == 0 - 3 && m[0] == 7 && m[1] == 5 && m[2] == 555);
+        test.assert(hid_kbd.walk(b, 20, true, 18, m) == 0 - 3 && m[0] == 7 && m[1] == 5 && m[2] == 555);
+        test.assert(hid_kbd.walk(b, 20, false, 18, m) == 0 - 5 && m[0] == 7 && m[1] == 5 && m[2] == 555);
+        test.assert(hid_kbd.walk(b, 19, false, 18, m) == 0 - 5 && m[0] == 7 && m[1] == 5 && m[2] == 555);
+        test.assert(hid_kbd.walk(b, 35, true, 0, m) == 0 - 1 && m[0] == 7 && m[1] == 5 && m[2] == 555);
+        test.assert(hid_kbd.walk(b, 34, true, 35, m) == 0 - 2 && m[0] == 7 && m[1] == 5 && m[2] == 555);
+        test.assert(hid_kbd.walk(b, 34, false, 0, one) == 0 - 7 && one[0] == 555);
+        test.assert(hid_kbd.iface_kind(b, 9, m) == 2 && m[0] == 0 && m[1] == 5 && m[2] == 555);
+        test.assert(hid_kbd.iface_kind(b, 26, m) == 0 - 1 && m[0] == 0 && m[1] == 5 && m[2] == 555);
+        test.assert(hid_kbd.iface_kind(b, 9, none) == 0 - 2);
+        test.assert(hid_kbd.endpoint_at(b, 27, m) == 1 && m[0] == 129 && m[1] == 8 && m[2] == 10);
+        test.assert(hid_kbd.endpoint_at(b, 28, m) == 0 - 1 && m[0] == 129 && m[1] == 8 && m[2] == 10);
+        test.assert(hid_kbd.endpoint_at(b, 27, one) == 0 - 2 && one[0] == 555);
+        hex(b, 9, "0804");
+        test.assert(hid_kbd.walk(b, 34, true, 9, m) == 0 - 5 && m[0] == 8 && m[1] == 4 && m[2] == 10);
+        hex(b, 9, "09040700010301");
+        test.assert(hid_kbd.iface_kind(b, 9, m) == 2 && m[0] == 7 && m[1] == 4 && m[2] == 10);
+        b[16] = byte_of(2);
+        test.assert(hid_kbd.iface_kind(b, 9, m) == 1 && m[0] == 7 && m[1] == 4 && m[2] == 10);
+        b[14] = byte_of(8);
+        test.assert(hid_kbd.iface_kind(b, 9, m) == 0 && m[0] == 7 && m[1] == 4 && m[2] == 10);
+        hex(b, 27, "060581020818");
+        test.assert(hid_kbd.walk(b, 34, false, 27, m) == 0 - 5 && m[0] == 6 && m[1] == 5 && m[2] == 10);
+        test.assert(hid_kbd.endpoint_at(b, 27, m) == 0 && m[0] == 6 && m[1] == 5 && m[2] == 10);
+        hex(b, 29, "0103");
+        test.assert(hid_kbd.endpoint_at(b, 27, m) == 0 && m[0] == 6 && m[1] == 5 && m[2] == 10);
+    }
+    return 0;
+}
+
+fn test_a_type_four_descriptor_must_be_nine_bytes() -> [] int {
+    region r {
+        let b = alloc_slice[r](9, byte_of(0));
+        let m = alloc_slice[r](2, 0);
+        hex(b, 0, "090400000103010100");
+        test.assert(hid_kbd.walk(b, 9, false, 0, m) == 9 && m[0] == 9 && m[1] == 4);
+        hex(b, 0, "0804000001030101");
+        test.assert(hid_kbd.walk(b, 9, false, 0, m) == 0 - 5 && m[0] == 8 && m[1] == 4);
+    }
+    return 0;
+}
+
+fn test_endpoint_packet_size_is_eleven_bits() -> [] int {
+    region r {
+        let b = alloc_slice[r](7, byte_of(0));
+        let m = alloc_slice[r](3, 0);
+        hex(b, 0, "07058303ff0f00");
+        test.assert(hid_kbd.endpoint_at(b, 0, m) == 1 && m[0] == 131 && m[1] == 2047 && m[2] == 0);
+    }
+    return 0;
+}
+
+fn test_no_input_makes_a_trap() -> [] int {
+    region r {
+        let b = alloc_slice[r](12, byte_of(0));
+        let m = alloc_slice[r](3, 0);
+        var i = 0;
+        while i < 12 {
+            b[i] = byte_of((i * 37 + 9) % 256);
+            i = i + 1;
+        }
+        var at = 0 - 2;
+        while at < 14 {
+            var n = 0 - 1;
+            while n < 14 {
+                let w = hid_kbd.walk(b, n, false, at, m);
+                test.assert(w == 0 - 1 || w == 0 - 2 || w == 0 - 3 || w == 0 - 5 || w == 0 - 7 || w > 0);
+                let w2 = hid_kbd.walk(b, n, true, at, m);
+                test.assert(w2 == 0 - 1 || w2 == 0 - 2 || w2 == 0 - 3 || w2 == 0 - 5 || w2 == 0 - 7 || w2 > 0);
+                n = n + 1;
+            }
+            let k = hid_kbd.iface_kind(b, at, m);
+            test.assert(k == 0 - 1 || k == 0 - 2 || k == 0 || k == 1 || k == 2);
+            let e = hid_kbd.endpoint_at(b, at, m);
+            test.assert(e == 0 - 1 || e == 0 - 2 || e == 0 || e == 1);
+            at = at + 1;
+        }
+    }
+    return 0;
+}
