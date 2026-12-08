@@ -28,21 +28,22 @@ This document is the middle line: **trying a kernel and coming back**. The first
 
 ## 3. The way back is the firmware's, not ours
 
-The Pi 4's firmware has a **one-shot flag, "tryboot"**. The kernel sets it through the mailbox (tag `0x00038064`,
-`SET_REBOOT_FLAGS`, value 1), then resets. On that start, and only that one, the firmware takes the `[tryboot]`
-section of `config.txt`; the next start, however it comes, is a normal one. So:
+The Pi 4's boot chain has a **one-shot flag, "tryboot"**. The kernel sets it through the mailbox (tag `0x00038064`,
+`SET_REBOOT_FLAGS`, value 1), tells the firmware a restart comes (tag `0x00030048`, as Linux does), then resets. On that
+start, and only that one, `tryboot.txt` is read in place of `config.txt`; the flag is cleared before the firmware
+starts, so the next start, however it comes, is a normal one. `tryboot.txt` is `config.txt` with two lines changed:
 
 ```
-kernel=kernel8.img
-
-[tryboot]
 kernel=try8.img
 cmdline=trycmd.txt
 ```
 
+(Not a `[tryboot]` section in `config.txt`: that filter is for `autoboot.txt`. Put in `config.txt` on this board, its
+lines were applied on a normal start, flag or not: measured, 5.2.)
+
 `kernel8.img` is never touched by a try. Whatever the tried kernel does, **any reset brings the old one back**: a trap,
 a hang the watchdog ends, the power cut by hand. The way back does not depend on the new kernel being right. It
-depends on the firmware, which is not ours, and on the watchdog being wound before the new kernel can hang (4).
+depends on the boot chain, which is not ours, and on the watchdog being wound before the new kernel can hang (4).
 
 The Pi 3's firmware has no such flag: `try` refuses there and says why. The Pi 5's is another path (`autoboot.txt`),
 not in this document.
@@ -57,7 +58,7 @@ not in this document.
 4. sets the tryboot flag, and resets as `restart` does.
 
 **The tried kernel, from its first instructions.** It knows it is on trial from the command line the firmware hands
-it, which the `[tryboot]` section names (`trycmd.txt`, one word: `try`; to be confirmed in 5.2 step 1). Then:
+it, which `tryboot.txt` names (`trycmd.txt`, one word: `try`; to be confirmed once a try starts, 5.2). Then:
 
 - **It winds the watchdog at once**: 16 s, the register's longest. Everything after that is under it.
 - It keeps the watchdog fed **only while it is on its way up**, and stops feeding it at a deadline (60 s from the
@@ -99,8 +100,26 @@ Cases, each judged by the record's checker, `fsck.fat` and the card's files by `
 
 ### 5.2 On the real Pi 4
 
-1. **The firmware, first and alone.** With this kernel: does the board's bootloader take the flag, does `[tryboot]`
+1. **The firmware, first and alone.** With this kernel: does the board's bootloader take the flag, does `tryboot.txt`
    apply once, and how does the tried kernel know where it came from. Nothing else is built until this is measured.
+
+   **Measured (2026-12-08), the bench's Pi 4 (revision 1.1, `c03111`), `tryboot` and `tryboot now` at the console
+   (two images that differ only in their banner):**
+
+   | what | result |
+   |---|---|
+   | `[tryboot]` with `kernel=try8.img` in `config.txt`, a normal `restart` | the board started `try8.img`: the section applied with no flag (the filter is `autoboot.txt`'s) |
+   | `tryboot.txt` instead, a normal `restart` | `kernel8.img`; reboot flags 0 |
+   | `tryboot now`: tag `0x38064` set to 1 | taken; read back (tag `0x30064`) as 1 |
+   | the same, and tag `0x30048` (a restart comes) before the reset | answered; the start after it was `kernel8.img` again, flags 0 |
+   | the command line the firmware hands the kernel | the firmware's own words and `config.txt`'s; on a try, `trycmd.txt`'s would follow |
+
+   **So the flag is taken but not acted on, on this board.** Its revision is 1.1: there the reset cuts the power
+   supply too, and the documentation says the bootloader keeps the tryboot state in its EEPROM, which must not be
+   write protected. Either this board's EEPROM bootloader is older than tryboot, or it cannot write its EEPROM. Not
+   known yet: the bootloader's version is in the device tree the firmware hands the kernel
+   (`/chosen/bootloader`), which this kernel does not read. **The next step is the owner's:** from Raspberry Pi
+   OS on another card, `vcgencmd bootloader_version`, and `rpi-eeprom-update` if it is old; then this table again.
 2. The four tries of 5.1 on the board, from the Mac (`try` over SSH): the console and the record after each.
 3. A kernel that hangs **in the firmware** (a file the firmware refuses): what the board does. If the firmware waits
    forever, that is the case section 6 cannot cover, and it says so.
