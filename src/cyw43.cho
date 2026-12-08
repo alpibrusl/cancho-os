@@ -652,6 +652,43 @@ fn radio[&f, &mc, &mw, &mv, &md, &s, &y](cpu: &!f Cpu, con: &!mc Mmio("0x9000000
         let e = alloc_slice[r](5, 0);
         let nm = alloc_slice[r](5, 0);
         var id = 3;
+        // a Pi 5's chip holds no address of its own and would take the settings file's, the same on every board
+        // (docs/pi5-wifi.md 3.3): it is given the board's, the Ethernet's plus one, as the board's own Linux does, and
+        // first, before anything else is set, as Linux's driver does; once the chip is the card, k[19] is that already
+        if k[1] == 5 && k[19] != 0 {
+            var own = k[19];
+            if k[15] != cyw43_link.card() {
+                own = own & ~0xffffff | (own + 1) & 0xffffff;
+            }
+            var b = 0;
+            while b < 6 {
+                v[b] = byte_of(own >> (40 - b * 8) & 0xff);
+                b = b + 1;
+            }
+            let given = told(cpu, wl, hc, "cur_etheraddr", v, 6, id, buf, m);
+            id = id + 1;
+            if given != 0 {
+                base.puts(con, k, "wifi: the board's address was not taken; the chip keeps the settings file's\r\n");
+            } else if asked(cpu, wl, hc, "cur_etheraddr", id, buf, m) == 0 && m[1] >= 6 {
+                base.puts(con, k, "wifi: the chip's address is now the board's, ");
+                b = 0;
+                while b < 6 {
+                    if b > 0 {
+                        base.putc(con, k, ':');
+                    }
+                    base.put_digit(con, k, int_of(buf[m[0] + b]) >> 4);
+                    base.put_digit(con, k, int_of(buf[m[0] + b]) & 15);
+                    b = b + 1;
+                }
+                base.puts(con, k, "\r\n");
+            }
+            id = id + 1;
+            b = 0;
+            while b < 6 {
+                v[b] = byte_of(0);
+                b = b + 1;
+            }
+        }
         var a = told(cpu, wl, hc, "bus:txglom", v, 4, id, buf, m);
         id = id + 1;
         if a != 0 {
@@ -698,25 +735,6 @@ fn radio[&f, &mc, &mw, &mv, &md, &s, &y](cpu: &!f Cpu, con: &!mc Mmio("0x9000000
             id = id + 1;
             if a != 0 {
                 out = 54;
-            }
-        }
-        if out == 0 && k[1] == 5 && k[19] != 0 {
-            // a Pi 5's chip holds no address of its own and would take the settings file's, the same on every board
-            // (docs/pi5-wifi.md 3.3): it is given the board's, the Ethernet's plus one, as the board's own Linux does;
-            // once the chip is the card, k[19] is already that
-            var own = k[19];
-            if k[15] != cyw43_link.card() {
-                own = own & ~0xffffff | (own + 1) & 0xffffff;
-            }
-            i = 0;
-            while i < 6 {
-                v[i] = byte_of(own >> (40 - i * 8) & 0xff);
-                i = i + 1;
-            }
-            a = told(cpu, wl, hc, "cur_etheraddr", v, 6, id, buf, m);
-            id = id + 1;
-            if a != 0 {
-                base.puts(con, k, "wifi: the board's address was not taken; the chip keeps the settings file's\r\n");
             }
         }
         if out == 0 {
