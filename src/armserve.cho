@@ -61,18 +61,21 @@ pub fn serve[&mwl, &mkk, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &
                         k[p + 4] = 8;
                         k[p + 5] = packed;
                     }
+                } else if k[p + 2] & 255 == 3 && k[p + 2] & 512 == 0 {
+                    // a handle's first `step` (docs/episode.md): the one line the console and the record get for all its
+                    // cycles is written in this pass, and nothing is asked of the arm; the request waits for the next
+                    // pass. On the real board the record's line inside the first cycle made the second 160 ms late.
+                    k[p + 2] = k[p + 2] | 512;
+                    first_cycle = 1;
+                    at = armline.put(text, 0, "cycles, one at a time, with no line for each (docs/episode.md) ");
                 } else if k[p + 2] & 255 == 3 {
-                    // one cycle (docs/episode.md): 50 ms after the last one this handle asked began, the loop kicking
-                    // meanwhile; no line for each on the console or in the record, one when they begin
+                    // one cycle: 50 ms after the last one this handle asked began, the loop kicking meanwhile
                     let last = armline.cycle_ms_of(k[p + 4]);
-                    while first_cycle == 0 && k[p + 2] & 256 != 0 && (base.uptime_ms(cpu) & 1073741823) - last >= 0 && (base.uptime_ms(cpu) & 1073741823) - last < arm.cycle_len_ms() {
+                    while k[p + 2] & 256 != 0 && (base.uptime_ms(cpu) & 1073741823) - last >= 0 && (base.uptime_ms(cpu) & 1073741823) - last < arm.cycle_len_ms() {
                         kick.beat(cpu, pulse, k);
                     }
                     let did = alloc_slice[r](15, 0);
                     arm.cycle_core(cpu, con, bus, wl, pulse, xh, k, wanted, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, k[p + 2] & 256 == 0, did);
-                    if k[p + 2] & 256 == 0 {
-                        first_cycle = 1;
-                    }
                     var read = 0;
                     var goals = 0;
                     j = 0;
@@ -86,12 +89,9 @@ pub fn serve[&mwl, &mkk, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &
                     k[p + 3] = goals;
                     if did[0] == 1 {
                         // the torque is on: the cycles after this one write goals only
-                        k[p + 2] = 3 | 256;
+                        k[p + 2] = k[p + 2] | 256;
                     }
-                    k[p + 1] = 2;
-                    quiet = first_cycle == 0;
-                    at = armline.put(text, 0, "cycles, one at a time, with no line for each (docs/episode.md); the first: ");
-                    at = armline.said_cycle(k[p + 4], k[p + 5], k[p + 3], text[at..160]) + at;
+                    quiet = true;
                 } else {
                     let did = alloc_slice[r](5, 0);
                     arm.step_core(cpu, con, bus, wl, pulse, xh, k, wanted, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, false, did);
@@ -111,7 +111,9 @@ pub fn serve[&mwl, &mkk, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &
                 if k[p + 2] & 255 != 3 {
                     end = armline.said(k[p + 4], k[p + 5], k[p + 3], text, at) - 1;
                 }
-                k[p + 1] = 2;
+                if first_cycle == 0 {
+                    k[p + 1] = 2;
+                }
                 if !quiet {
                 base.puts(con, k, "\r\narm, for a model: ");
                 if k[e + 4] == 1 {

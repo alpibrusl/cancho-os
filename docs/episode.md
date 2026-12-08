@@ -41,7 +41,7 @@ five joints, `safety.approve`, write the goals it approved. The answer is one li
 - The 300 ms rule does not apply: it is for a loop that goes on with an old request, and here each request is one
   cycle. If the program stops asking, nothing more is written and the servos hold the last goal, one small step away.
 - The console and the record get **one line when a handle's cycles begin** (`arm-cycles`), not one a cycle: twenty
-  lines a second to a card would be the cycle's time.
+  lines a second to a card would be the cycle's time. It is written before the first cycle, in a pass of its own.
 
 Nothing was added to the kernel's memory: the answer is packed in the handle's own words.
 
@@ -122,3 +122,6 @@ cycles, `end plan-end cycles 120 written 120 refused 0`. One request of 30 degre
 After a new goal the reading did not change for about four cycles (200 ms), then moved some 20 ticks a cycle and
 stopped 9 to 10 ticks short each time. One gap of 160 ms after the first cycle, as before; the stop's output did not
 change. The other four joints did not move a tick.
+
+**The 160 ms was the record's line**, written inside the first cycle. It is now written in a pass before it (section
+3). In QEMU every gap is 50 ms, as it was; on the board this has not been run again.

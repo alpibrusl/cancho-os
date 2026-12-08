@@ -147,7 +147,8 @@ pub fn send[&hd, &b](h: &!hd [int], p: int, data: &b [byte]) -> [] int {
         return len(data);
     }
     // `step`: one cycle, for a program that asks at every cycle (docs/episode.md). Bit 8 of the request's kind is whether
-    // this handle's cycles have turned the torque on, kept from one `step` to the next and lost at a `pose` or a `move`.
+    // this handle's cycles have turned the torque on, bit 9 whether their one line was written (`armserve`): both kept
+    // from one `step` to the next and lost at a `pose` or a `move`.
     let stepping = n >= 6 && is(data[0..5], "step ");
     if n < 6 || !(stepping || is(data[0..5], "move ")) {
         return 0 - 22;
@@ -169,7 +170,7 @@ pub fn send[&hd, &b](h: &!hd [int], p: int, data: &b [byte]) -> [] int {
     }
     h[p + 3] = packed;
     if stepping {
-        h[p + 2] = 3 | h[p + 2] & 256;
+        h[p + 2] = 3 | h[p + 2] & 768;
     } else {
         h[p + 2] = 2;
     }
