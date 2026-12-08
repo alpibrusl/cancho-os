@@ -38,6 +38,7 @@ import run;
 import tool_rows;
 import boot;
 import who;
+import trial;
 import std.buffer;
 import std.json;
 
@@ -190,6 +191,10 @@ fn getc[&mwl, &mx, &f, &mc, &mi, &mu, &mr, &mv, &md, &s, &n, &a, &b, &w, &t, &g,
         }
         if k[4261] != 0 && k[5] >= k[4261] {
             return -6;
+        }
+        if trial.due(cpu, k) {
+            // a kernel on trial: kept once it is up, reset at its deadline (docs/successor.md)
+            return 0 - 11;
         }
         if temp.due(k, base.uptime_ms(cpu)) {
             // the board's temperature, asked every 5 s while the shell waits, before the network and a program's turn, so that
@@ -523,7 +528,7 @@ fn run[&mwl, &mxh, &f, &mc, &mu, &mt, &mx, &mz, &s, &r, &nv, &nd, &nn, &na, &nb,
         return 0;
     }
     if same(line, n, "help") {
-        base.puts(con, k, "commands: help, about, echo <text>, uptime, ticks, mem, board, random [n], now, fetch <host> <port> [path], fetch https://<host>[:<port>][/<path>] --roots <file> (TLS in the program: docs/tls.md), disk, ls [path], cat <path>, sum <path> (list, peek and hash, in text), copy <from> <to>, remove <name>, mkdir <path>, ls <path>, versions, purge <number>, record, put <name> <bytes> <sha256> (over SSH), restart, heap, tell <words>, check <files> and authority <files> (cancho check and cancho authority, docs/compile.md), build <args> (cancho build of an image, docs/build.md; @NAME: a file's words), agent [--format text] <address> <port> <model> <question> (a model on the network asked, which may read this disk: docs/agent.md), <NAME.ELF> [words] (a program file of the card, kept apart by the processor: docs/loaded-programs.md), undo <line> (a change the record has, put back: docs/undo.md), runs [first], runs <n> --lines, undo run <n> (what each run did, and a run put back: docs/runs.md), asks, yes <n>, no <n> (what waits for a person's yes: docs/asks.md), install <path> <sha256> (a file made the kernel the board starts from: docs/build.md), approve [NAME.ELF [digits]] and approve --no NAME.ELF (what a program file wants, and the yes to it: docs/manifest.md), issuer (the key that will sign the board's runs' logins elsewhere: docs/ssh-certificates.md), known [<host>[:<port>] [SHA256:...]] and known --no <host>[:<port>] (the hosts the board's client trusts: docs/ssh-client.md), ssh <host>[:<port>] <user> --key-in [--] <command> (a command run on a host KNOWN.TXT trusts, the key the input's first line), fail trap|spin|memory|deep|wait|busy <n>|draft, start <line>, programs, end <n>, said <n>, watch on|off and timer stop (at the console), net [up|down|eth|dhcp], net ssh [on|off], net time <address> [port] [back], time, lookup <name>, ping <address or name>, http <address or name> <port>, servo via <address> <port>|off, servo scan, servo pos, arm zero, arm pose, arm check <5 angles>, arm step <5 angles>, arm hold, arm rest (docs/demo-arm.md), temp, temp bound <c> (the board's temperature and supply, and the bound over which nothing moves: docs/temperature.md), crash [null|write], load <bytes>\r\n");
+        base.puts(con, k, "commands: help, about, echo <text>, uptime, ticks, mem, board, random [n], now, fetch <host> <port> [path], fetch https://<host>[:<port>][/<path>] --roots <file> (TLS in the program: docs/tls.md), disk, ls [path], cat <path>, sum <path> (list, peek and hash, in text), copy <from> <to>, remove <name>, mkdir <path>, ls <path>, versions, purge <number>, record, put <name> <bytes> <sha256> (over SSH), restart, heap, tell <words>, check <files> and authority <files> (cancho check and cancho authority, docs/compile.md), build <args> (cancho build of an image, docs/build.md; @NAME: a file's words), agent [--format text] <address> <port> <model> <question> (a model on the network asked, which may read this disk: docs/agent.md), <NAME.ELF> [words] (a program file of the card, kept apart by the processor: docs/loaded-programs.md), undo <line> (a change the record has, put back: docs/undo.md), runs [first], runs <n> --lines, undo run <n> (what each run did, and a run put back: docs/runs.md), asks, yes <n>, no <n> (what waits for a person's yes: docs/asks.md), install <path> <sha256> (a file made the kernel the board starts from: docs/build.md), try <path> <sha256> (a kernel started once, and kept only if it comes up: docs/successor.md), approve [NAME.ELF [digits]] and approve --no NAME.ELF (what a program file wants, and the yes to it: docs/manifest.md), issuer (the key that will sign the board's runs' logins elsewhere: docs/ssh-certificates.md), known [<host>[:<port>] [SHA256:...]] and known --no <host>[:<port>] (the hosts the board's client trusts: docs/ssh-client.md), ssh <host>[:<port>] <user> --key-in [--] <command> (a command run on a host KNOWN.TXT trusts, the key the input's first line), fail trap|spin|memory|deep|wait|busy <n>|draft, start <line>, programs, end <n>, said <n>, watch on|off and timer stop (at the console), net [up|down|eth|dhcp], net ssh [on|off], net time <address> [port] [back], time, lookup <name>, ping <address or name>, http <address or name> <port>, servo via <address> <port>|off, servo scan, servo pos, arm zero, arm pose, arm check <5 angles>, arm step <5 angles>, arm hold, arm rest (docs/demo-arm.md), temp, temp bound <c> (the board's temperature and supply, and the bound over which nothing moves: docs/temperature.md), crash [null|write], load <bytes>\r\n");
         // the tools are not listed by hand: their names, and which of them change a file, are the compiler's word
         base.puts(con, k, "tools, of cancho-tools (each says how it is used if it is run with nothing):");
         var t = 0;
@@ -1157,6 +1162,9 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
         k[4180] = authorized.fill(sx[352..480]);
         k[4164] = k[4180];
         k[4177] = (1 << k[4180]) - 1;
+        // a try the record asks for is made before anything else (the kept kernel), or a kernel on trial starts its
+        // clock (docs/successor.md)
+        trial.start(cpu, con, vio, dma, stage, pm, probe, k);
         // BOOT.TXT (docs/boot.md): the lines the board types to itself at its start, if the card has the file. A
         // key pressed at the console in the first second stops it: the way out of a file that was a mistake.
         let bootq = alloc_slice[r](boot.most() * (boot.longest() + 1), byte_of(0));
@@ -1269,7 +1277,12 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                 k[26] = 0;
             } else if c == -6 {
                 k[4261] = 0;
-                restart(pm, k);
+                if k[1] == 1 {
+                    // QEMU's virt machine has no watchdog: only a `try` asks for this there, and the boot stub resets it
+                    trial.reset(pm, stage, probe, k);
+                } else {
+                    restart(pm, k);
+                }
                 base.puts(con, k, "\r\nthe board did not restart\r\n> ");
             } else if c == -8 {
                 // what a model asked of the arm is done first, here, where the servo bus is (docs/demo-arm.md, 11)
@@ -1280,6 +1293,8 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                 }
             } else if c == -10 {
                 temp.watch(con, fw, dma, k, base.uptime_ms(cpu));
+            } else if c == -11 {
+                trial.tick(cpu, con, vio, dma, stage, pm, probe, k);
             } else if c == -7 {
                 // (bytes of a program's input were put by: nothing more to do)
             } else if c == -5 {
@@ -1578,6 +1593,11 @@ fn kernel_with[&f, &mc, &mp, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &
             // (docs/restart.md): a program that trapped, or the kernel, has stopped nothing for good. One that faults
             // sooner is left stopped, so that a kernel that cannot start does not start for ever.
             report_fault(cpu, con, code, fault, k);
+            if trial.on_trial(stage, k) {
+                // a kernel on trial that faults is not kept: the kept kernel comes back (docs/successor.md)
+                base.puts(con, k, "\r\nthe kernel on trial faulted: the board restarts on the kept kernel\r\n");
+                trial.reset(pm, stage, probe, k);
+            }
             if (k[1] == 3 || k[1] == 4) && base.uptime_ms(cpu) > 10000 {
                 base.puts(con, k, "\r\nthe board restarts.\r\n");
                 restart(pm, k);

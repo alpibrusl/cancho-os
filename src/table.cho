@@ -181,7 +181,7 @@ pub fn asks_at() -> [] int {
 }
 
 pub fn table_room() -> [] int {
-    return entries() * entry_size() + 8 + 16 + keys.grant_room() + asks_room() + disk.cut_room() + timer.room() + temp.room() + disk.cache_room() + network.listen_room() + sshd.store_room() + splice_room() + kbd_drive.room();
+    return entries() * entry_size() + 8 + 16 + keys.grant_room() + asks_room() + disk.cut_room() + timer.room() + temp.room() + disk.cache_room() + network.listen_room() + sshd.store_room() + splice_room() + kbd_drive.room() + trial_room();
 }
 
 // The words of the file a line's `@NAME` named (docs/build.md, 3b): one program's at a time. At `splice_at`: the number of
@@ -192,6 +192,15 @@ pub fn splice_room() -> [] int {
 
 pub fn splice_most() -> [] int {
     return 16384;
+}
+
+// A kernel on trial's words (trial.cho, docs/successor.md): below the keyboard's.
+pub fn trial_room() -> [] int {
+    return 68;
+}
+
+pub fn trial_at[&s](k: &!s [int]) -> [] int {
+    return splice_at(k) - kbd_drive.room() - trial_room();
 }
 
 pub fn splice_at[&s](k: &!s [int]) -> [] int {
