@@ -1622,7 +1622,7 @@ jobs:
                   return v + (B if first == back else 0)
               # go 3 (the way back for 9): fast, slow; go -5: fast, ..., slow; go 20: fast, ended by a key
               assert speeds[:2] == [way(F, True), way(S, True)], (wheel, speeds)
-              assert speeds[-2:] == [way(S, False), way(F, False)], (wheel, speeds)
+              assert speeds[-2:] == [way(S, False), way(F, True)], (wheel, speeds)
               assert all(s == way(F, False) for s in speeds[2:-2]), (wheel, speeds)
           print("wheels go wrote: ok")
           PY
