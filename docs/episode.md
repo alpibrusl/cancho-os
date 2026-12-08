@@ -1,6 +1,7 @@
 # An episode: a plan run on the arm a cycle at a time, and kept as a file
 
-> **Built 2026-12-08 and run in QEMU against the simulated servos (`./episode.sh`, 26 checks). Not run on a real arm.**
+> **Built 2026-12-08 and run in QEMU against the simulated servos (`./episode.sh`, 26 checks); one episode of 80 cycles on
+> the real left arm, the owner at its power (section 7).**
 > Slice T4 of docs/training.md (5.3 to 5.5), which this follows except where section 6 says it does not.
 
 ## 1. What it is for
@@ -94,4 +95,23 @@ A plan of 100 requests (125 cycles), one of them into the tower, run twice under
 - The episode leaves the torque on at its end; `arm rest` is the console's.
 - A plan is a list. A policy's weights (stage 1) are not read yet.
 - Not run under an SSH key in a test: the lending is the same code `./armkey.sh` tries for `agent --arm`.
-- The cycle's 50 ms was measured in QEMU only. On the real board the bus's own time is in it.
+
+## 7. One episode on the real arm (2026-12-08, a Pi 4, the left arm, the owner at its power)
+
+The kernel sent to the board's memory; `EPISODE.ELF`, its row, the plan and the box put on the card over SSH (`put`,
+each read back with its hash) and the file approved at the console, where the number shown was the one
+`tests/approval.py` gives. The arm folded at rest. The plan, inside a box of a few degrees round that pose: the rest
+pose for 20 cycles, the wrist's roll 5 degrees out for 30, back for 30. `arm check` had approved each before.
+
+| | |
+|---|---|
+| how it ended | `end plan-end cycles 80 written 80 refused 0`; the plan's hash in the file is the plan's |
+| between cycles | 50 ms for 78 of 79; **161 ms once, after the first cycle**, which is the one that writes the record's line to the card |
+| the wrist's roll, in ticks | read 2153; goal 2207 from cycle 21: 2182 five cycles later, **2200 and no further**; goal 2150 from cycle 51: 2174, then **2155 and no further** |
+| the other four joints | goals 2 to 9 ticks from where they were read; three did not move a tick, the second moved 3 |
+| the stop's output | on 2 s after `arm power on`, **no change through the episode and its file**; off after `arm rest`, which gives the supply up |
+
+What that says and does not: at this acceleration and 30 % torque limit a joint stops 5 to 7 ticks (about half a
+degree) short of a goal a few degrees away, and does not move at all for a goal under 10 ticks away. That is what
+stage 0 is to fit, and one episode of one joint is not a fit. Nothing judged this from outside: no camera, no tap; the
+positions are the servos' own. The stop's output drove no switch.
