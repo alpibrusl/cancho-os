@@ -9,6 +9,8 @@ import sshd;
 import known;
 import ssh_known as hosts;
 import ssh_client as client;
+import table;
+import keys;
 
 // knownhost.cho -- `known`, the command that writes KNOWN.TXT (docs/ssh-client.md, 4.2 and 6.1): the hosts the board's
 // client trusts. Two steps, as `approve`: `known <host>[:<port>]` asks the machine for its key and prints the
@@ -57,7 +59,7 @@ fn word[&r](line: &r [byte], from: int, n: int) -> [] int {
 
 // `line[a..b]` read as `host[:port]`: the host's end in hp[0] and the port in hp[1] (22 when not said). False when
 // either may not be looked up or written (`known.host_ok`, `known.port_ok`).
-fn target[&r, &p](line: &r [byte], a: int, b: int, hp: &!p [int]) -> [] bool {
+pub fn target[&r, &p](line: &r [byte], a: int, b: int, hp: &!p [int]) -> [] bool {
     var colon = b;
     var i = a;
     while i < b {
@@ -447,4 +449,114 @@ pub fn command[&mwl, &f, &mc, &mu, &mv, &md, &s, &n, &a, &b, &w, &t, &g, &h, &mg
         }
     }
     return done;
+}
+
+fn refuse[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &!s [int], rule: &static [byte], why: &static [byte]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] int {
+    base.puts(con, k, "{\"ok\":false,\"command\":\"ssh\",\"error\":{\"code\":\"INVALID_ARGS\",\"rule\":\"");
+    base.puts(con, k, rule);
+    base.puts(con, k, "\",\"message\":\"");
+    base.puts(con, k, why);
+    base.puts(con, k, "\"}}\r\n");
+    return 0 - 1;
+}
+
+// An `ssh` line (program 10, docs/ssh-client.md 6.2) made ready before it runs: the keys KNOWN.TXT lists for its host
+// become the words of the splice area (`table.splice_at`, as `@NAME`'s are), `--known <64 hex>` each, and ` @` is put
+// after the host's word, where `ksys.argument` gives them. The caller makes the area the entry's once it is filled.
+// Answers the line's new length, or -1 with the refusal said: a key that is not the console's or an owner's (an agent's
+// `ssh:` grants are slice d), a line that names `--known` or an `@` word itself, another program's `@NAME` in use, or no
+// room in the line.
+pub fn prepare[&mc, &mv, &md, &s, &l](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], line: &!l [byte], n: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+    if k[26] != 0 && k[4179] != keys.owner() {
+        return refuse(con, k, "ssh.not-granted", "ssh is the console's and an owner's: an agent's ssh: grants are not built yet");
+    }
+    var i = 0;
+    var host_from = 0 - 1;
+    var host_to = 0 - 1;
+    var w = 0;
+    while i < n {
+        while i < n && int_of(line[i]) == ' ' {
+            i = i + 1;
+        }
+        let from = i;
+        while i < n && int_of(line[i]) != ' ' {
+            i = i + 1;
+        }
+        if i > from {
+            let named = i - from == 7 && int_of(line[from]) == '-' && int_of(line[from + 1]) == '-' && int_of(line[from + 2]) == 'k' && int_of(line[from + 3]) == 'n' && int_of(line[from + 4]) == 'o' && int_of(line[from + 5]) == 'w' && int_of(line[from + 6]) == 'n';
+            if named {
+                return refuse(con, k, "ssh.known", "the keys trusted for a host come from KNOWN.TXT alone: a line may not name --known");
+            }
+            if int_of(line[from]) == '@' {
+                return refuse(con, k, "ssh.at-word", "an ssh line takes no @NAME: its words are the kernel's to add");
+            }
+            if w == 1 {
+                host_from = from;
+                host_to = i;
+            }
+            w = w + 1;
+        }
+    }
+    let s = table.splice_at(k);
+    if k[s] != 0 && table.numbered_live(k, k[s]) {
+        return refuse(con, k, "ssh.busy", "another program's @NAME is in use: one at a time");
+    }
+    if host_from < 0 {
+        // nothing to look up: the program says what is missing
+        return n;
+    }
+    if n + 2 > len(line) {
+        return refuse(con, k, "ssh.line-room", "the line is too long to add the host's keys to");
+    }
+    var count = 0;
+    region r {
+        let file = alloc_slice[r](most(), byte_of(0));
+        let list = alloc_slice[r](32 * keys_most(), byte_of(0));
+        let hashed = alloc_slice[r](1, 0);
+        let hp = alloc_slice[r](2, 0);
+        var fn_ = files.get(vio, dma, k, "KNOWN.TXT", file);
+        if fn_ < 0 {
+            fn_ = 0;
+        }
+        if target(line, host_from, host_to, hp) {
+            count = known.keys_for(file[0..fn_], line[host_from..hp[0]], hp[1], list, hashed);
+        }
+        if count > keys_most() {
+            count = keys_most();
+        }
+        let hexes = "0123456789abcdef";
+        var at = 0;
+        var j = 0;
+        while j < count {
+            let word = "--known ";
+            var c = 0;
+            while c < len(word) {
+                k[s + 2 + at] = int_of(word[c]);
+                at = at + 1;
+                c = c + 1;
+            }
+            c = 0;
+            while c < 32 {
+                let b = int_of(list[j * 32 + c]);
+                k[s + 2 + at] = int_of(hexes[b >> 4]);
+                k[s + 2 + at + 1] = int_of(hexes[b & 15]);
+                at = at + 2;
+                c = c + 1;
+            }
+            k[s + 2 + at] = ' ';
+            at = at + 1;
+            j = j + 1;
+        }
+        k[s + 1] = at;
+        k[s] = 0;
+    }
+    // ` @` after the host's word
+    var m = n;
+    while m > host_to {
+        line[m + 1] = line[m - 1];
+        m = m - 1;
+    }
+    line[host_to] = byte_of(' ');
+    line[host_to + 1] = byte_of('@');
+    return n + 2;
 }

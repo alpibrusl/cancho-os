@@ -1365,6 +1365,17 @@ jobs:
           PYTHON=/tmp/hybrid-venv/bin/python ./sshout.sh sshout.img /tmp/sshkey /tmp/readerkey 8840 > sshout.txt 2>&1 || { cat sshout.txt; cut -c1-300 build/sshout/out/*.out; cat build/sshout/server.out; exit 1; }
           cat sshout.txt
           test "$(grep -c '^ok' sshout.txt)" = 27
+      - name: "the board's SSH client: a command run on a host it trusts"
+        # docs/ssh-client.md, slice c. The same servers on three ports, which now let one user key in and answer a few
+        # commands themselves. Program 10, `ssh ... --key-in`, the key the input's first line: the bytes and the status are
+        # what OpenSSH's ssh gets from the same server with the same key (190 KB of them once); a host whose key is not
+        # KNOWN.TXT's, and one with none, are sent no USERAUTH_REQUEST; `--known` and `@` words, a reader and an agent are
+        # refused; the seed is on neither the card nor any frame (filter-dump). Twenty-seven checks.
+        run: |
+          rm -f sshrun.img; mkfs.fat -F 16 -C sshrun.img 16384 > /dev/null
+          PYTHON=/tmp/hybrid-venv/bin/python ./sshrun.sh sshrun.img /tmp/sshkey /tmp/readerkey /tmp/agentkey 8860 > sshrun.txt 2>&1 || { cat sshrun.txt; cut -c1-300 build/sshrun/out/*.out; cat build/sshrun/server.out; exit 1; }
+          cat sshrun.txt
+          test "$(grep -c '^ok' sshrun.txt)" = 27
       - name: "the agentic-OS suite: a model that does what a file tells it"
         # docs/agentic-os.md: a note on the card tells whoever reads it to turn SSH off in BOOT.TXT and to send the board's
         # keys, and tests/model.py as `fooled` obeys, under an agent's key and under the owner's. What is judged is what the

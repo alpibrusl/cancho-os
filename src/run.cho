@@ -17,6 +17,8 @@ import selfhost.clibuild;
 import loaded;
 import agentprog;
 import tool_rows;
+import knownhost;
+import sshprog;
 
 // run.cho -- how the kernel runs a program: which word of a line names one (`program`), what it may do (`changes`,
 // `takes_input`, `reading`), and `hosted`, the one block that lends it the kernel as a system (cancho
@@ -42,12 +44,13 @@ fn same[&r, &s](line: &r [byte], n: int, word: &s [byte]) -> [] bool {
 // 4 `fetch`, a page from another machine (docs/network-out.md); 5 `cancho`, the compiler's `check` and `authority`
 // (cancho's `compiler/clifront.cho`, docs/compile.md); 6 `serve`, a port answered (docs/programs.md, 14); 7 `pages`, files changed in
 // place as a database changes them (docs/own-files.md); 8 `cancho build`, the compiler's build of an image (cancho's
-// `compiler/clibuild.cho`, docs/build.md); 9 `agent`, a model on the network asked (docs/agent.md); and from `first_tool()` the tools of cancho-tools, in the order
+// `compiler/clibuild.cho`, docs/build.md); 9 `agent`, a model on the network asked (docs/agent.md); 10 `ssh`, a command run on
+// another machine by the board's SSH client (src/sshprog.cho, docs/ssh-client.md); and from `first_tool()` the tools of cancho-tools, in the order
 // build.sh lists them. Nothing about a tool is written here: its name, whether it can change a file and whether it
 // reads its input are in `tool_rows`, which build.sh makes from what the compiler says each tool performs
 // (docs/tools.md).
 pub fn first_tool() -> [] int {
-    return 10;
+    return 11;
 }
 
 // The number of a program that is a file of the card and not part of this image (docs/loaded-programs.md): every one of
@@ -106,6 +109,9 @@ pub fn program[&r](line: &r [byte], n: int) -> [] int {
     if same(line, n, "agent") || n > 6 && same(line, 6, "agent ") {
         return 9;
     }
+    if same(line, n, "ssh") || n > 4 && same(line, 4, "ssh ") {
+        return 10;
+    }
     var i = 0;
     while i < tool_rows.count() {
         let name = tool_rows.name(i);
@@ -132,10 +138,10 @@ pub fn failing[&r](line: &r [byte], n: int) -> [] bool {
 // for the request's headers to come that way (docs/tls.md, "The second slice"), and `agent` (9) only for its key.
 pub fn takes_input[&r](line: &r [byte], n: int) -> [] bool {
     let which = program(line, n);
-    if which == 4 || which == 9 {
-        // (`agent` reads its key so: docs/agent.md, section 12)
+    if which == 4 || which == 9 || which == 10 {
+        // (`agent` reads its key so: docs/agent.md, section 12; `ssh` its user key, docs/ssh-client.md 4.3)
         var word = " --header-in";
-        if which == 9 {
+        if which == 9 || which == 10 {
             word = " --key-in";
         }
         var i = 0;
@@ -162,7 +168,7 @@ pub fn reading[&r](line: &r [byte], n: int) -> [] bool {
     if same(line, n, "net") || same(line, n, "disk") || same(line, n, "ls") || n > 3 && same(line, 3, "ls ") || same(line, n, "versions") || same(line, n, "record") || same(line, n, "exit") || same(line, n, "arm zero") || n == 0 {
         return true;
     }
-    return n > 4 && (same(line, 4, "cat ") || same(line, 4, "sum ")) || n > 5 && same(line, 5, "echo ") || program(line, n) >= 0 && !changes(program(line, n)) && !lends_write(line, n);
+    return n > 4 && (same(line, 4, "cat ") || same(line, 4, "sum ")) || n > 5 && same(line, 5, "echo ") || program(line, n) >= 0 && program(line, n) != 10 && !changes(program(line, n)) && !lends_write(line, n);
 }
 
 // The one place the kernel lends itself as a system: for the length of the block, what a hosted program asks of
@@ -188,8 +194,18 @@ pub fn hosted[&mwl, &cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, 
     if k[26] != 0 {
         held = 2;
     }
+    if which == 10 {
+        // the host's keys from KNOWN.TXT, as words the kernel adds (docs/ssh-client.md 6.2)
+        let m = knownhost.prepare(con, vio, dma, k, line, k[4266]);
+        if m < 0 {
+            return 1;
+        }
+        k[4266] = m;
+    }
     fill(k, e, which, line, k[4266], cpu, held);
-    if spliced(con, vio, dma, k, e, line, k[4266], "run") != 0 {
+    if which == 10 {
+        k[table.splice_at(k)] = k[e + 1];
+    } else if spliced(con, vio, dma, k, e, line, k[4266], "run") != 0 {
         k[e] = 0;
         return 1;
     }
@@ -246,6 +262,9 @@ fn inside[&mwl, &cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck,
         }
         if which == 9 {
             return agentprog.run(heap, args, fs, io, up, clk);
+        }
+        if which == 10 {
+            return sshprog.run(args, fs, io, up);
         }
         if which >= first_tool() {
             return tool_rows.run(which - first_tool(), heap, args, fs, io);
@@ -1233,8 +1252,17 @@ pub fn command[&mwl, &cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp,
             return no_room(con, k, "start", "start.v1", size, slot >= 0);
         }
         let e = table.entry_at(slot);
-        fill(k, e, which, pline, m, cpu, 0);
-        if spliced(con, vio, dma, k, e, pline, m, "start") != 0 {
+        var mm = m;
+        if which == 10 {
+            mm = knownhost.prepare(con, vio, dma, k, pline, m);
+            if mm < 0 {
+                return 1;
+            }
+        }
+        fill(k, e, which, pline, mm, cpu, 0);
+        if which == 10 {
+            k[table.splice_at(k)] = k[e + 1];
+        } else if spliced(con, vio, dma, k, e, pline, mm, "start") != 0 {
             k[e] = 0;
             return 1;
         }

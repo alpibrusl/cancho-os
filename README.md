@@ -70,6 +70,10 @@ touch, and a version that wants more is refused by every key that might lend it,
   each move is the console's `arm step`, judged by the safety core. Against simulated servos, a real model refused at
   the tower tried other joints and was refused each time ([`docs/demo-arm.md`](docs/demo-arm.md), sections 11 and 12);
 - **programs that stay** beside the shell, and programs that serve connections;
+- **the board logs in elsewhere**: `known` asks a machine for its key and writes it to `KNOWN.TXT` once a person
+  names the fingerprint; `ssh <host> <user> --key-in -- <command>` then runs one command there with a key given as
+  input, after the hybrid exchange, and the bytes and status are what OpenSSH's `ssh` gets
+  ([`docs/ssh-client.md`](docs/ssh-client.md));
 - **TLS from a program**, with cancho's own client; a real model has been asked through it; the hybrid group is
   offered, or turned off or required with `--pq`, and the group agreed is said;
 - **seven tools** of [cancho-tools](https://github.com/alpibrusl/cancho-tools) and cancho's own `check`,

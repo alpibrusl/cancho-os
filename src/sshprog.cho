@@ -1,0 +1,535 @@
+edition 14;
+module sshprog;
+import std.ed25519;
+import ssh_client as ssh;
+import known;
+
+// sshprog.cho -- program 10, `ssh`: the board logs in to another machine and runs one command there (docs/ssh-client.md,
+// section 4 and 6.2), over cancho-ssh's client, as cancho-ssh's `examples/ssh` does on Linux. A built-in program: lent
+// the network by `Out` (the kernel answers `tcp_connect`, `conn_read`, `conn_write`), its arguments and its input.
+//
+//     ssh <host>[:<port>] <user> --key-in [--pq off|offer|require] [--] <command ...>
+//
+// The user key is the first line of the input, 64 hexadecimal digits (the seed), and never a word of the line or a file;
+// what follows that line is the command's input, sent and then ended. The keys trusted for the host are not the
+// program's to choose: the kernel reads KNOWN.TXT when the line starts and gives them as words after the host's,
+// `--known <64 hex>` each (`sshline.prepare`); a line that names `--known` itself is refused before it runs. A server
+// whose key is not one of them is refused before the user key signs anything. The command's output is the program's
+// output, its errors the program's errors, its status the program's; 255 for anything else, as OpenSSH's `ssh`.
+
+fn is[&a, &b](x: &a [byte], y: &b [byte]) -> [] bool {
+    if len(x) != len(y) {
+        return false;
+    }
+    var i = 0;
+    while i < len(x) {
+        if int_of(x[i]) != int_of(y[i]) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn hex_digit(c: int) -> [] int {
+    if c >= '0' && c <= '9' {
+        return c - '0';
+    }
+    if c >= 'a' && c <= 'f' {
+        return c - 'a' + 10;
+    }
+    if c >= 'A' && c <= 'F' {
+        return c - 'A' + 10;
+    }
+    return 0 - 1;
+}
+
+// 64 hexadecimal digits into 32 bytes: false when they are not that.
+fn unhex[&t, &o](text: &t [byte], out: &!o [byte]) -> [] bool {
+    if len(text) != 64 || len(out) < 32 {
+        return false;
+    }
+    var i = 0;
+    while i < 32 {
+        let hi = hex_digit(int_of(text[i * 2]));
+        let lo = hex_digit(int_of(text[i * 2 + 1]));
+        if hi < 0 || lo < 0 {
+            return false;
+        }
+        out[i] = byte_of(hi * 16 + lo);
+        i = i + 1;
+    }
+    return true;
+}
+
+fn wipe[&b](b: &!b [byte]) -> [] int {
+    var i = 0;
+    while i < len(b) {
+        b[i] = byte_of(0);
+        i = i + 1;
+    }
+    return 0;
+}
+
+fn decimal[&i](io: &!i Io, n: int) -> [err_write] int {
+    region r {
+        let d = alloc_slice[r](24, byte_of(0));
+        var digits = 1;
+        var t = n;
+        while t >= 10 {
+            t = t / 10;
+            digits = digits + 1;
+        }
+        var k = digits;
+        t = n;
+        while k > 0 {
+            k = k - 1;
+            d[k] = byte_of('0' + t % 10);
+            t = t / 10;
+        }
+        write_err(io, d[0..digits]);
+    }
+    return 0;
+}
+
+// The key line: 64 hexadecimal digits, then a line end or the end of the input. The seed in `seed`; false when the
+// line is not that (what was read is wiped).
+fn key_line[&i, &s](io: &!i Io, seed: &!s [byte]) -> [io_read] bool {
+    var ok = true;
+    var n = 0;
+    var done = false;
+    region r {
+        let text = alloc_slice[r](64, byte_of(0));
+        while !done {
+            let c = getchar(io);
+            if c < 0 || c == 10 {
+                done = true;
+            } else if c != 13 {
+                if n < 64 {
+                    text[n] = byte_of(c);
+                }
+                n = n + 1;
+            }
+        }
+        ok = n == 64 && unhex(text, seed);
+        wipe(text);
+    }
+    if !ok {
+        wipe(seed);
+    }
+    return ok;
+}
+
+// What the server sent, to the program's output or errors; its banner to the errors with each byte that is not
+// printable text shown as `?`: it is another machine's text, and a terminal must not take its control bytes as orders.
+fn show[&i, &t](io: &!i Io, stream: int, text: &t [byte]) -> [io_write, err_write] int {
+    if stream == ssh.stream_output() {
+        write_bytes(io, text);
+        return 0;
+    }
+    if stream == ssh.stream_errors() {
+        write_err(io, text);
+        return 0;
+    }
+    region r {
+        let clean = alloc_slice[r](256, byte_of(0));
+        var at = 0;
+        while at < len(text) {
+            var n = len(text) - at;
+            if n > 256 {
+                n = 256;
+            }
+            var k = 0;
+            while k < n {
+                let c = int_of(text[at + k]);
+                if c >= 32 && c < 127 || c == 10 {
+                    clean[k] = byte_of(c);
+                } else {
+                    clean[k] = byte_of('?');
+                }
+                k = k + 1;
+            }
+            write_err(io, clean[0..n]);
+            at = at + n;
+        }
+    }
+    return 0;
+}
+
+// Is `key` one of the `count` keys of `list`?
+fn listed[&l, &k](list: &l [byte], count: int, key: &k [byte]) -> [] bool {
+    var found = false;
+    var i = 0;
+    while i < count && !found {
+        found = is(list[i * 32..i * 32 + 32], key);
+        i = i + 1;
+    }
+    return found;
+}
+
+// One connection, from the first byte to the last: why it ended (a refusal, `ssh.refusal_tag`), 0 the ordinary way,
+// 1 when the connection ended first. The loop reads the connection only when nothing else moved, and keeps what `feed`
+// did not take (cancho-ssh's two rules). `conn_read` answers `Failed(110)` after ten seconds of silence: before the
+// login that is counted, three times at most; once logged in it is "nothing yet", and a quiet command is waited on.
+fn session[&i, &c, &n, &b, &l, &q, &w, &t](io: &!i Io, conn: &!c Conn, ints: &!n [int], bytes: &!b [byte], list: &l [byte], count: int, inq: &!q [byte], held: &!w [byte], host: &t [byte]) -> [io_read, io_write, err_write, conn_read, conn_write] int {
+    var going = true;
+    var socket_ended = false;
+    var eof = false;
+    var input_ended = false;
+    var quiet = 0;
+    // what was read from the connection and not yet taken: inq[from..to]; the input not yet sent: held[hf..ht]
+    var from = 0;
+    var to = 0;
+    var hf = 0;
+    var ht = 0;
+    while going {
+        var moved = false;
+        if !eof && ssh.session_open(ints) {
+            if hf < ht {
+                let took = ssh.write(ints, bytes, held[hf..ht]);
+                if took > 0 {
+                    hf = hf + took;
+                    moved = true;
+                }
+            } else if !input_ended {
+                hf = 0;
+                ht = 0;
+                var c = 0;
+                while ht < len(held) && c >= 0 {
+                    c = getchar(io);
+                    if c >= 0 {
+                        held[ht] = byte_of(c);
+                        ht = ht + 1;
+                    }
+                }
+                input_ended = c < 0;
+                moved = true;
+            } else {
+                ssh.send_eof(ints, bytes);
+                eof = true;
+                moved = true;
+            }
+        }
+        var flushing = true;
+        while flushing {
+            let out = ssh.pending(ints, bytes);
+            if len(out) == 0 {
+                flushing = false;
+            } else {
+                match conn_write(conn, out) {
+                    Sent::Wrote(w) => {
+                        ssh.sent(ints, bytes, w);
+                        moved = true;
+                        if w == 0 {
+                            flushing = false;
+                        }
+                    }
+                    Sent::Again => {
+                        flushing = false;
+                    }
+                    Sent::Failed(e) => {
+                        flushing = false;
+                        going = false;
+                        socket_ended = true;
+                    }
+                }
+            }
+        }
+        let want = ssh.wants(ints);
+        if !going {
+        } else if want == ssh.want_nothing() {
+            if len(ssh.pending(ints, bytes)) == 0 {
+                going = false;
+            }
+        } else if want == ssh.want_host_key() {
+            let key = ssh.host_key(ints, bytes);
+            let accept = listed(list, count, key);
+            if !accept {
+                region r {
+                    let print = alloc_slice[r](50, byte_of(0));
+                    known.fingerprint(key, print);
+                    write_err(io, "ssh: ");
+                    write_err(io, host);
+                    write_err(io, " offers ");
+                    write_err(io, print);
+                    if count == 0 {
+                        write_err(io, ", and KNOWN.TXT lists no key for it: `known ");
+                    } else {
+                        write_err(io, ", which is not the key KNOWN.TXT lists for it: `known ");
+                    }
+                    write_err(io, host);
+                    write_err(io, "` asks it, and a person compares\n");
+                }
+            }
+            ssh.host_decide(ints, bytes, accept);
+            moved = true;
+        } else if want == ssh.want_data() {
+            let data = ssh.received(ints, bytes);
+            show(io, ssh.stream(ints), data);
+            ssh.consume(ints, bytes, len(data));
+            moved = true;
+        } else if from < to {
+            let took = ssh.feed(ints, bytes, inq[from..to]);
+            if took > 0 {
+                from = from + took;
+                moved = true;
+            } else if took < 0 {
+                from = to;
+                moved = true;
+            } else if ssh.wants(ints) == ssh.want_input() && len(ssh.pending(ints, bytes)) == 0 {
+                going = false;
+            }
+            if from == to {
+                from = 0;
+                to = 0;
+            }
+        }
+        if going && !moved {
+            match conn_read(conn, inq) {
+                Received::Data(got) => {
+                    from = 0;
+                    to = got;
+                    quiet = 0;
+                }
+                Received::End => {
+                    going = false;
+                    socket_ended = true;
+                }
+                Received::Again => {
+                }
+                Received::Failed(e) => {
+                    quiet = quiet + 1;
+                    if e != 110 || !ssh.authenticated(ints) && quiet >= 3 {
+                        going = false;
+                        socket_ended = true;
+                    }
+                }
+            }
+        }
+    }
+    if ssh.failure(ints) == 0 && socket_ended {
+        return 1;
+    }
+    return ssh.failure(ints);
+}
+
+fn usage[&i](io: &!i Io, why: &static [byte]) -> [err_write] int {
+    write_err(io, "ssh: ");
+    write_err(io, why);
+    write_err(io, "\nusage: ssh <host>[:<port>] <user> --key-in [--pq off|offer|require] [--] <command ...>; the key is the first line of the input, 64 hexadecimal digits\n");
+    return 255;
+}
+
+// 32 bytes from `/dev/urandom` through the program's `Fs` (the kernel's pool, docs/random.md): false when there are not.
+fn draw[&f, &r](fs: &f Fs(""), into: &!r [byte]) -> [fs_read(""), file_read] bool {
+    var n = 0;
+    match open_read(fs, "/dev/urandom") {
+        Opened::Ok(f) => {
+            var file = f;
+            var more = true;
+            borrow mut file as &!fh in {
+                while more && n < len(into) {
+                    match file_read(fh, into[n..len(into)]) {
+                        Read::Got(got) => {
+                            n = n + got;
+                            more = got > 0;
+                        }
+                        Read::End => {
+                            more = false;
+                        }
+                        Read::Failed(e) => {
+                            more = false;
+                        }
+                    }
+                }
+            }
+            file_close(file);
+        }
+        Opened::Failed(e) => {
+        }
+    }
+    return n == len(into);
+}
+
+pub fn run[&g, &f, &i, &o](args: &g Args, fs: &f Fs(""), io: &!i Io, up: &o Out("")) -> [args, fs_read(""), file_read, io_read, io_write, err_write, net_out(""), conn_read, conn_write] int {
+    let argc = arg_count(args);
+    if argc < 3 {
+        return usage(io, "a host, a user and --key-in are needed");
+    }
+    // the host, and its port after the last colon (22 when not said)
+    let target = arg(args, 1);
+    var colon = len(target);
+    var c = 0;
+    while c < len(target) {
+        if int_of(target[c]) == ':' {
+            colon = c;
+        }
+        c = c + 1;
+    }
+    var port = 22;
+    if colon < len(target) {
+        port = 0;
+        c = colon + 1;
+        if c == len(target) {
+            port = 0 - 1;
+        }
+        while c < len(target) && port >= 0 {
+            let d = int_of(target[c]);
+            if d < '0' || d > '9' || port > 6553 {
+                port = 0 - 1;
+            } else {
+                port = port * 10 + d - '0';
+            }
+            c = c + 1;
+        }
+    }
+    if colon == 0 || !known.host_ok(target[0..colon]) || !known.port_ok(port) {
+        return usage(io, "the host is a name or an address, then :port if it is not 22");
+    }
+    var status = 255;
+    region r {
+        // the keys the kernel gave from KNOWN.TXT
+        let list = alloc_slice[r](32 * 16, byte_of(0));
+        var count = 0;
+        var a = 2;
+        var bad = false;
+        while a + 1 < argc && is(arg(args, a), "--known") {
+            if count < 16 && unhex(arg(args, a + 1), list[count * 32..count * 32 + 32]) {
+                count = count + 1;
+            } else {
+                bad = true;
+            }
+            a = a + 2;
+        }
+        // the user, then the options, then the command
+        var user = a;
+        a = a + 1;
+        var key_in = false;
+        var pq = ssh.pq_offer();
+        var options = true;
+        while options && a < argc {
+            if is(arg(args, a), "--key-in") && !key_in {
+                key_in = true;
+                a = a + 1;
+            } else if is(arg(args, a), "--pq") && a + 1 < argc {
+                let p = arg(args, a + 1);
+                if is(p, "off") {
+                    pq = ssh.pq_off();
+                } else if is(p, "offer") {
+                    pq = ssh.pq_offer();
+                } else if is(p, "require") {
+                    pq = ssh.pq_require();
+                } else {
+                    bad = true;
+                }
+                a = a + 2;
+            } else if is(arg(args, a), "--") {
+                a = a + 1;
+                options = false;
+            } else {
+                options = false;
+            }
+        }
+        let command = alloc_slice[r](ssh.command_cap(), byte_of(0));
+        var cn = 0;
+        while a < argc {
+            let w = arg(args, a);
+            if cn > 0 && cn < len(command) {
+                command[cn] = byte_of(' ');
+                cn = cn + 1;
+            }
+            if cn + len(w) > len(command) {
+                bad = true;
+                cn = len(command);
+            } else {
+                copy_into(command[cn..cn + len(w)], w);
+                cn = cn + len(w);
+            }
+            a = a + 1;
+        }
+        let seed = alloc_slice[r](32, byte_of(0));
+        let public = alloc_slice[r](32, byte_of(0));
+        let entropy = alloc_slice[r](32, byte_of(0));
+        if user >= argc || len(arg(args, user)) == 0 || len(arg(args, user)) > 64 {
+            status = usage(io, "a user is needed, 64 bytes at most");
+        } else if bad {
+            status = usage(io, "a word is not what it should be (--pq off, offer or require; a command of 16 KB at most)");
+        } else if !key_in {
+            status = usage(io, "there is nothing to log in with: --key-in, and the key as the input's first line");
+        } else if cn == 0 {
+            status = usage(io, "a command is needed: this program runs one, and there is no shell");
+        } else if !key_line(io, seed) {
+            status = usage(io, "the input's first line is not a key (64 hexadecimal digits): nothing was sent");
+        } else if !draw(fs, entropy) {
+            write_err(io, "ssh: the board has no random bytes yet: nothing was sent\n");
+        } else {
+            ed25519.public_key_from_seed(seed, public);
+            match tcp_connect(up, target[0..colon], port) {
+                Dialed::Ok(cc) => {
+                    var conn = cc;
+                    let ints = alloc_slice[r](ssh.ints_len(), 0);
+                    let bytes = alloc_slice[r](ssh.bytes_len(16384), byte_of(0));
+                    let inq = alloc_slice[r](4096, byte_of(0));
+                    let held = alloc_slice[r](4096, byte_of(0));
+                    borrow mut conn as &!ch in {
+                        var ended = ssh.start(ints, bytes, seed, public, arg(args, user), entropy, pq);
+                        wipe(entropy);
+                        if ended == 0 {
+                            ended = ssh.command(ints, bytes, command[0..cn]);
+                        }
+                        if ended == 0 {
+                            ended = session(io, ch, ints, bytes, list, count, inq, held, target);
+                        }
+                        let exit = ssh.exit_status(ints);
+                        write_err(io, "ssh: ");
+                        if ssh.group(ints) != 0 {
+                            if ssh.group(ints) == 2 {
+                                write_err(io, "exchanged mlkem768x25519-sha256");
+                            } else {
+                                write_err(io, "exchanged curve25519-sha256");
+                            }
+                            if ssh.exchanges(ints, bytes) > 1 {
+                                write_err(io, ", key exchanges: ");
+                                decimal(io, ssh.exchanges(ints, bytes));
+                            }
+                            write_err(io, "; ");
+                        }
+                        // the server's CHANNEL_CLOSE or DISCONNECT after the status is the ordinary end
+                        if ended == 1 || ssh.ended_cleanly(ended) {
+                            if exit >= 0 {
+                                ended = 0;
+                            }
+                        }
+                        if ended == 1 || ssh.ended_cleanly(ended) {
+                            write_err(io, "the server closed the connection\n");
+                        } else if ended != 0 {
+                            write_err(io, "refused: ");
+                            write_err(io, ssh.refusal_tag(ended));
+                            write_err(io, "\n");
+                        } else if exit >= 0 && exit <= 255 {
+                            write_err(io, "exit status ");
+                            decimal(io, exit);
+                            write_err(io, "\n");
+                            status = exit;
+                        } else if exit == 256 {
+                            write_err(io, "the command ended by a signal\n");
+                        } else {
+                            write_err(io, "the command ended without an exit status\n");
+                        }
+                        ssh.forget(ints, bytes);
+                    }
+                    conn_close(conn);
+                }
+                Dialed::Failed(e) => {
+                    write_err(io, "ssh: ");
+                    write_err(io, target);
+                    write_err(io, " cannot be reached: nothing was sent\n");
+                }
+            }
+        }
+        wipe(seed);
+        wipe(public);
+        wipe(entropy);
+    }
+    return status;
+}
