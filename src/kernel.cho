@@ -194,6 +194,10 @@ fn getc[&mwl, &mkk, &mx, &f, &mc, &mi, &mu, &mr, &mv, &md, &s, &n, &a, &b, &w, &
     // (while a line's program typed at the console is away, what is typed is its input, not the shell's: 13c)
     while console.none(cpu, con, xh, k) || k[4178] != 0 {
         run.loose(k);
+        // the wire that says this loop is alive, while the arm's supply is asked for (src/kick.cho). First, before
+        // anything this pass answers with: a program that takes turn after turn has the loop answer -8 every pass, and
+        // on the real board `ls` then held the wire still for more than 2 s (docs/kick.md, 7)
+        kick.beat(cpu, pulse, k);
         if pi_screen.due(k, base.uptime_ms(cpu)) && console.quiet(con, k) {
             // the screen has something to draw and nothing typed waits, on the serial line or a keyboard: the shell's loop draws it (-9).
             // Not while a character waits: then a console program that is away has input, the screen will not draw
@@ -257,8 +261,6 @@ fn getc[&mwl, &mkk, &mx, &f, &mc, &mi, &mu, &mr, &mv, &md, &s, &n, &a, &b, &w, &
         timer.poll(cpu, irq, k);
         // with the network up as well, when the pass took no frame: a frame then waits up to one tick (10 ms) for its poll,
         // and the core is not kept busy polling a quiet network (docs/temperature.md, 5a)
-        // the wire that says this loop is alive, while the arm's supply is asked for (src/kick.cho)
-        kick.beat(cpu, pulse, k);
         if quiet && k[4] != 0 {
             cpu_do(cpu, "wfi");
         }

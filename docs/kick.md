@@ -89,3 +89,21 @@ there, and two seconds serves that as well as 150 ms. So the window was widened 
 
 **Not shown**: an episode's own work (card writes at every cycle's end, SSH sessions pulling files, a key exchange);
 more than one run of each line; anything longer than a minute; a kernel that spins instead of trapping; a switch.
+
+## 7. A program's turns, and `heap` (2026-12-08, later, the same Pi 4 and the stop's design from its flash)
+
+With the supply asked for, `ls` dropped the power **three times of three**. The shell's loop answered -8 (a program's
+turn is due) on every pass before it reached the kick, which stood after the timer's poll; `ls` on this card takes
+turn after turn for more than 2 s. An episode that writes its file at its end (docs/episode.md) would have been
+stopped the same way, with the torque on.
+
+So the kick is now the first thing a pass of the loop does, and `heap` kicks as it goes. With that kernel:
+
+| | |
+|---|---|
+| `ls` twice, `cat BOOT.TXT`, `heap`, `versions`, `sum KERNEL8.IMG`, `servo scan`, `servo pos`, `arm pose`, `help`, `disk`, `mem`, `uptime`, `about`, `ticks` | **fifteen of fifteen held** |
+| 30 s with nothing typed | no change |
+| `arm power off` | power gone 1.90 s later |
+
+One run of each line. What is still true: one call of a program that takes more than 2 s inside the kernel (a long
+write to the card) is not kicked through, and none was seen; and a program that goes on is kicked for, whatever it does.
