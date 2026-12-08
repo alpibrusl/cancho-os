@@ -172,7 +172,7 @@ with the same two requests through `src/armline.cho`. It is a loaded program in 
 reads (`TRAIN/IN`) and the one it makes files in (`create:TRAIN/EP/*`), and nothing else: no network, no other file.
 No new grant, and still nothing that names a servo, a register or a packet.
 
-> **As built (2026-12-08, cancho-os branch `arm-kick`, `docs/episode.md`):** the arm's line had only `move`, a whole
+> **As built (2026-12-08, cancho-os PR 242, `docs/episode.md`):** the arm's line had only `move`, a whole
 > step answered once, so a cycle could not be asked or recorded through it. One request was added, `step`, which is one
 > cycle; the kernel paces it at 50 ms. `episode` is a program file whose approved row names the arm (`net_out "arm:1"`),
 > so the lending is a person's yes to a manifest and no new grant. Different from 5.4 and 5.5 below: the file is written
@@ -242,8 +242,8 @@ ends (docs/ssh-certificates.md). Widening any of them is the one thing that goes
 |---|---|---|---|---|
 | T1 | this document | cancho-os | nothing | merged |
 | T2 | the stop: kick by one wire, `power` on a pin, flash | cancho-hdl, then the bench | a driver and a switch; the supply's current measured; the owner | 5.1's pass, on one arm. **The design and its timing: done on the board (5.1); flash, driver and switch are not** |
-| T3 | the kick from the kernel | cancho-os | a header pin's registers in `main`'s bounds | in QEMU's own trace of the pin's registers: no write before `arm power on`, set and clear by turns while it is on and through an `arm step`, none after `arm power off` or `arm rest`; then the same pin into the board of T2 . **Built and run on the board (5.1); not merged** |
-| T4 | `episode` with a list of requests, and the episode's file | cancho-os | T3 | in QEMU, a plan of 100 requests gives a file whose writes are `buswrites.py`'s, byte for byte . **Built and passing in QEMU (cancho-os branch `arm-kick`, `docs/episode.md`: 1,240 goals, value for value); not on a real arm, not merged** |
+| T3 | the kick from the kernel | cancho-os | a header pin's registers in `main`'s bounds | in QEMU's own trace of the pin's registers: no write before `arm power on`, set and clear by turns while it is on and through an `arm step`, none after `arm power off` or `arm rest`; then the same pin into the board of T2 . **Merged (cancho-os PR 242); run on the real Pi 4 into the board of T2, whose output held through four episodes (5.1, `docs/kick.md`)** |
+| T4 | `episode` with a list of requests, and the episode's file | cancho-os | T3 | in QEMU, a plan of 100 requests gives a file whose writes are `buswrites.py`'s, byte for byte . **Merged (cancho-os PR 242, `docs/episode.md`). In QEMU: 1,240 goals, value for value. On the real left arm: four episodes with the owner at the power, the wrist 24.8 degrees out and back in 120 cycles 50 ms apart** |
 | T5 | stage 0 on the real left arm | the bench | T2, T4; the owner at the first run, nobody at the second | an hour of episodes with nobody at it; the fit and its held-out error written down |
 | T6 | the simulator from the fit | cancho-robot | T5's data | cancho-rl's C0: steps a second, a random and a scripted baseline, seeded |
 | T7 | the policy trained | cancho-rl | T6 | its C1 to C3 |
