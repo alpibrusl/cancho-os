@@ -1,6 +1,6 @@
 # The board logs in to another machine
 
-> **Status: decided 2026-12-07 as proposed (section 7); slice (a) built, b to e not.** Slice 6 of cancho-ssh's `docs/client.md`, whose slices 1 to 5 are merged there
+> **Status: decided 2026-12-07 as proposed (section 7); slices (a) and (b) built, c to e not.** Slice 6 of cancho-ssh's `docs/client.md`, whose slices 1 to 5 are merged there
 > (cancho-ssh `53b2af8`): a client with one Ed25519 key, the hybrid key exchange, `exec` or `shell`, re-keys either side
 > starts, judged against OpenSSH, Dropbear, asyncssh and paramiko, and built for `aarch64-none-elf` and run under
 > qemu. Written after reading, in this repository at `13a2c9b`: `docs/ssh.md`, `docs/network-out.md`, `docs/tls.md`
@@ -151,10 +151,51 @@ record says which board key ran it, and the remote machine's own log says which 
 | | what | shown by |
 |---|---|---|
 | a | `ssh_known` and the fingerprint available to the kernel (build.sh takes `examples/ssh/known.cho` and `examples/sshd/keys.cho` as it takes the server's files: decision 4); `KNOWN.TXT` a kernel's name. **Built**: `src/known.cho` (pure: a host's keys, the fingerprint, the line to add) | `tests/known_test.cho` (against `ssh-keygen -F` and `-lf`, and each byte of the file changed to seven values, and the file cut there: nothing traps); CI's `directories` step: the shell and `write` refuse `KNOWN.TXT`, a `refused-write` line, no file |
-| b | `known <host>[:<port>]` and its second step, `--no`, the listing, versions and record lines | `./sshout.sh`'s first part |
+| b | `known <host>[:<port>]` and its second step, `--no`, the listing, versions and record lines. **Built**: `src/knownhost.cho` (section 6.1) | `./sshout.sh`'s first part (27 checks, counted in CI) |
 | c | program 10, `ssh ... --key-in`, for the console and an owner's key; `--known` from the file | `./sshout.sh`; the secret not on the card or in a frame |
 | d | `ssh:` grants for agents; the refusals and record lines | `./sshout.sh`'s second part; `filter-dump` |
 | e | the real Pi 4 | docs/pi4.md, one board, one session |
+
+### 6.1 Slice b, as designed (before the code), then measured
+
+- **Where.** `src/knownhost.cho`, module `knownhost`: `mine(line, n)` and `command(...)`, reached from the shell's two
+  loops in `kernel.cho` beside `approve` and `issuer`, with the network's values `net_command` has. `network.cho` (1,903
+  lines) has no room for it, and it is not a network command: it writes a kernel's name. It is not on the reader's list
+  (`reading`, run.cho), and an agent's session runs only programs, so it is the console's and an owner's, as `issuer`.
+- **The probe** is the kernel's own, as `http` is (`network.net_http`): `resolve`, `inet.tcp_dial`, and a loop of
+  `net_pump` with `k[39]` set, bounded at 10 seconds. cancho-ssh's client (`ssh_client`, already in the image with the
+  server's files) is started with the user name `known`, a user key of zeros that is never used, 32 bytes drawn from the
+  pool (`sshd.draw`, never printed) and `pq_offer`; it is fed what the connection reads and the connection is given what
+  it has pending. When it asks about the host key (`want_host_key`), the key has signed the exchange
+  (`kex_client.on_reply` verifies before it asks): the probe takes the 32 bytes, says no (`host_decide(false)`, which
+  sends DISCONNECT and nothing that logs in), sends what is pending and closes. No user key is ever sent, signed with or
+  offered. A refusal of the protocol, a connection refused, or 10 seconds are each said, and nothing is written.
+- **The two steps.** `known <host>[:<port>]` prints `<host:port> offers ssh-ed25519 SHA256:...`, whether
+  `KNOWN.TXT` already has that key for it, and the line that says yes. `known <host>[:<port>] SHA256:...` asks again,
+  and writes only if the key offered now has that fingerprint, every character of it. A key already listed for that
+  host is not written twice.
+- **`known --no <host>[:<port>]`** takes away every line whose name is that host's as `known` writes it
+  (`[host]:port`, or `host` for port 22), and says how many; a line with a hashed name, or one naming several hosts, is
+  another tool's and left as it is (said). It asks nothing of the network. **`known`** alone shows the file's lines.
+- **The writing** is `approve`'s: the whole file anew in the staging memory (what was there, minus what is taken away,
+  plus the new line), `files.store_as(..., "KNOWN.TXT", ..., "known-hosts", false)`, which keeps what was there in `OLD`,
+  reads the bytes back and adds a record line, then `ledger.note_from(who, "known", <host:port>, <fingerprint>)` or
+  `ledger.note(who, "known-removed", <host:port>)`. So a change is two lines of the record, as an approval is. Not while
+  a file is being received (`k[4258]`), as `approve`.
+- **Judged by** `./sshout.sh`, first part, in QEMU's virt machine as the owner over SSH: asyncssh's server on this
+  machine (`tests/sshout.py`, with a host key made for the run); the first step's fingerprint is `ssh-keygen -lf`'s of
+  that key; a wrong fingerprint writes nothing; the second step writes the line `ssh-keygen -F` finds; again writes
+  nothing more; a server with another key is not taken for it; `--no` takes it away; and after the run `KNOWN.TXT`
+  (by `mcopy`), `OLD`'s versions, `checklog.py` and `fsck.fat -n` agree; the server's log shows no `USERAUTH_REQUEST`.
+- **Measured** (2026-12-07, QEMU's virt machine on this container, the compiler of cancho `d826520a`, cancho-ssh `53b2af8` (the workflow's pin),
+  both backends): `./sshout.sh` passes its 27 checks with the native image and with LLVM's, in about 25 seconds. The
+  fingerprint the first step prints is `ssh-keygen -lf`'s, every character; the line written is the one `ssh-keygen -F`
+  finds; across the run the two servers were connected to nine times and sent neither a USERAUTH_REQUEST nor a public
+  key. Three things the design did not say, found while building it: a reader's key is refused the listing too (`known`
+  alone is not on the reader's list, and the file is a kernel's name); `undo` of a `known` line says that a host is taken
+  back with `known --no` (as an `approve` line's does); and the asking needs nine words of the pool (eight for the
+  client, one for TCP's first number), or it says the generator has not given enough yet. `./undo.sh` and `./keys.sh`
+  still pass, and `./authority.sh` says "as recorded": the command adds no capability to the kernel.
 
 ## 7. What the owner was asked to decide
 

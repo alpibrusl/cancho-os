@@ -86,7 +86,7 @@ def sim(path, program, log):
     """Bytes from the adapter to the simulator and back, as test.sh's pipes do for the second serial port."""
     import subprocess, threading
     s = connect(path)
-    p = subprocess.Popen([program], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
+    p = subprocess.Popen(program.split(), stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
     kept = open(log, "wb", buffering=0) if log else None
 
     def back():
