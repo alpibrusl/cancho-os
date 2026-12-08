@@ -100,6 +100,18 @@ Read from the bench's Pi 5 under Linux on 2026-12-08: its device tree (`/proc/de
 What this does not change: a card taken out of the board is read by any machine. That is `HOSTKEY.BIN`'s state today,
 and [`sealed.md`](sealed.md) is what would change it for both.
 
+### 3.3 The chip's address on a Pi 5
+
+- **A Pi 4's chip has its own address**: the firmware answers one with the board maker's prefix, and the settings
+  file's (`b8:27:eb:...`) is never used ([`wifi.md`](wifi.md), section 12).
+- **A Pi 5's chip has none.** On the first join it answered the settings file's address, which is the same for every
+  board that loads that file. Two boards on one network would then share an address.
+- **So on a Pi 5 the kernel gives the chip the board's address**, before the radio is turned on: `cur_etheraddr`, the
+  setting Linux's driver writes. The address is the Ethernet's (the firmware's, which `rp1_gem` already asks for) plus
+  one, as the board's own Linux gives `wlan0`. Once the chip is the card, `k[19]` already holds it and it is given
+  again as it is.
+- If the Ethernet has given no address, nothing is set and the chip keeps the settings file's.
+
 ## 4. What it will not do
 
 - An access point, WPA3, more than one network, or roaming.

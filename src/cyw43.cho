@@ -700,6 +700,25 @@ fn radio[&f, &mc, &mw, &mv, &md, &s, &y](cpu: &!f Cpu, con: &!mc Mmio("0x9000000
                 out = 54;
             }
         }
+        if out == 0 && k[1] == 5 && k[19] != 0 {
+            // a Pi 5's chip holds no address of its own and would take the settings file's, the same on every board
+            // (docs/pi5-wifi.md 3.3): it is given the board's, the Ethernet's plus one, as the board's own Linux does;
+            // once the chip is the card, k[19] is already that
+            var own = k[19];
+            if k[15] != cyw43_link.card() {
+                own = own & ~0xffffff | (own + 1) & 0xffffff;
+            }
+            i = 0;
+            while i < 6 {
+                v[i] = byte_of(own >> (40 - i * 8) & 0xff);
+                i = i + 1;
+            }
+            a = told(cpu, wl, hc, "cur_etheraddr", v, 6, id, buf, m);
+            id = id + 1;
+            if a != 0 {
+                base.puts(con, k, "wifi: the board's address was not taken; the chip keeps the settings file's\r\n");
+            }
+        }
         if out == 0 {
             base.puts(con, k, "wifi: country ES\r\n");
             i = 0;
@@ -1026,7 +1045,8 @@ fn joined[&f, &mc, &mw, &s, &ln, &y](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x
                 base.puts(con, k, "wifi: the passphrase was refused\r\n");
                 out = 66;
             } else if out == 0 && state == 4 {
-                base.puts(con, k, "wifi: no such network\r\n");
+                // event 0's status says which: 3 no network of that name, 2 it took too long, 1 anything else
+                base.puts(con, k, "wifi: not joined (event 0's status above: 3 no such network, 2 too slow, 1 it failed)\r\n");
                 out = 67;
             } else if out == 0 && state == 1 {
                 base.puts(con, k, "wifi: the network answered and the keys never came (a wrong passphrase looks like this too)\r\n");

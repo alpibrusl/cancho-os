@@ -1765,7 +1765,9 @@ pub fn put_net[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201
     } else if k[10] == 0 {
         base.puts(con, k, "link down");
     } else if k[10] == 2 {
-        if k[15] == cyw43_link.card() {
+        if k[15] == cyw43_link.card() && k[1] == 5 {
+            base.puts(con, k, "link up: the Pi 5's Wi-Fi, card ");
+        } else if k[15] == cyw43_link.card() {
             base.puts(con, k, "link up: the Pi 4's Wi-Fi, card ");
         } else if k[1] == 4 {
             base.puts(con, k, "link up: the Pi 4's Ethernet, card ");
