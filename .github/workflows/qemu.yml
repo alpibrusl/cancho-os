@@ -1587,6 +1587,8 @@ jobs:
           # `wheels go` (3.5): ROBOT.TXT's `wheels -1 1 50 300`, so forward is 9 backward and 10 forward. 3 cm is one
           # pulse ended on the wheels' count (3.6), -5 cm two the other way, 21 cm is refused, and a key ends the series at
           # its first pulse. Every write judged as the others are.
+          printf '# this robot (docs/wheels-tower.md, D5)\ntower 7 1400 1700\ntower 8 3000 3300\nwheels -1 1 50 300\n' > robot.txt
+          mcopy -o -i body.img robot.txt ::ROBOT.TXT
           XHCI=1 USBSERVO=sim BODY=1 MACHINE=virt DISKRW=body.img BUSLOG=body-go.log SETTLE=30 ./test.sh pci usb 'usb bus 5' 'wheels go 3' 'wheels go -5' 'wheels go 21' $'wheels go 20\rx' | tr -d '\r' > body-go.txt; grep -v "key:\|card " body-go.txt | sed -n '/usb bus 5/,$p'
           python3 - body-go.txt <<'PY'
           import re, sys
