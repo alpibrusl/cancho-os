@@ -357,9 +357,26 @@ The link itself is up when the kernel starts (count 3); bringing it up again fro
 (the PHY's MDIO writes in `brcm_pcie_post_setup_bcm2712`, a reset controller for the "rescal" block, another register
 for the device's reset), none of it known to work bare.
 
+### What Linux sets, read on the bench's Pi 5 (2026-12-08)
+
+`lspci` (no root) and the controller's words through `/dev/mem` (reads only):
+
+| what | value under Linux |
+|---|---|
+| the outbound window 0 | PCI `0x0` (`0x400c`, `0x4010` both 0); CPU base and limit `0x4070` = `0xfff00000`, high words `0x4080` = `0x4084` = `0x1f`: CPU `0x1f_0000_0000` to `0x1f_ffff_ffff` |
+| window 1 | PCI `0x4_0000_0000` from CPU `0x1c_0000_0000` (the 64-bit prefetchable range; unused here) |
+| misc control `0x4008` | `0x00263480` |
+| the root port | command `0x0006` (memory, bus master); buses `0x00010100`; memory window `0x00400000` = PCI `0` to `0x4fffff` |
+| RP1 | `1de4:0001`; BAR0 `0x410000` (16 KB), **BAR1 `0x0` (4 MB, the peripherals)**, BAR2 `0x400000` (64 KB, SRAM); command `0x0406` |
+| the config index `0x9000` | `0x00100000`: bus 1, device 0 |
+| `0x9210` | reads all ones: not the Pi 4's reset word on this chip; not touched |
+
+So the design's numbers stand, with the root port's window to `0x4fffff` as Linux has it (it also covers BAR0 and
+BAR2) and RP1's command as Linux writes it.
+
 ### The design
 
-0. **First, read what Linux sets,** on the same board, through `/dev/mem`, reads only: the outbound window's five
+0. **First, read what Linux sets** (done, above), on the same board, through `/dev/mem`, reads only: the outbound window's five
    words, the root port's bus numbers, memory window and command, and through the index RP1's identity, BARs and
    command. A helper script, as for the LED. This gives the values to write, and shows which of them the firmware's
    hand-over lacks once the kernel reads them too.
