@@ -35,6 +35,8 @@
 #   SERVOS=1 ./test.sh 'servo scan'      with six simulated servos on the board's second serial
 #                                        port (build/servos, from sim/servos.cho: see build.sh)
 #   BUSLOG=file SERVOS=1 ./test.sh ...   the same, and every byte the board sent them is kept in the file
+#   PINLOG=file ./test.sh ...            every write the board made to a device's registers, as the emulator saw it
+#                                        (tests/kickwrites.py reads the pins' from it: docs/training.md, 5.1)
 #   NET=1 ./test.sh 'net up' net         with the network peer on that port instead (build/netpeer, from
 #                                        sim/netpeer.cho); what the peer saw is printed after the UART
 set -u
@@ -72,7 +74,7 @@ if [ "$MACHINE" = virt ]; then
     KERNEL=build/kernel-virt.elf
     BUS=
 fi
-qemu-system-aarch64 -M $MACHINE -kernel $KERNEL -serial stdio $BUS ${SD:+-drive file=$SD,format=raw,if=sd} -display none -monitor none \
+qemu-system-aarch64 -M $MACHINE -kernel $KERNEL -serial stdio $BUS ${SD:+-drive file=$SD,format=raw,if=sd} -display none -monitor none ${PINLOG:+-trace memory_region_ops_write -D $PINLOG} \
     < build/uart.in > build/uart.out 2>&1 &
 QEMU=$!
 exec 3> build/uart.in
