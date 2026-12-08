@@ -124,4 +124,6 @@ stopped 9 to 10 ticks short each time. One gap of 160 ms after the first cycle, 
 change. The other four joints did not move a tick.
 
 **The 160 ms was the record's line**, written inside the first cycle. It is now written in a pass before it (section
-3). In QEMU every gap is 50 ms, as it was; on the board this has not been run again.
+3). In QEMU every gap is 50 ms, as it was. On the board, the same plan run again with that change (one episode, 120
+cycles written, none refused, the wrist to 2437 ticks and back to 2155): the first gap 55 ms, every other 50, and the
+stop's output on for the 17 seconds the supply was asked for.
