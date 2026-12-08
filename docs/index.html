@@ -150,6 +150,11 @@ owner <span class="r">refused-write</span> WORK/DONE.TXT</pre></div>
       <li>The robot over USB: two arms read, a wrist moved by what the safety core approved (by a script and by a real model), the wheels driven a set distance, the tower turned, a picture from its camera</li>
       <li>Its own temperature and supply; above a bound, no servo is written</li>
     </ul></div>
+    <div><h3>On the Pi 5</h3><ul>
+      <li>The shell, on a console on the 40-pin header</li>
+      <li>RP1 reached through a PCIe path the kernel opens</li>
+      <li>A boot count on the green LED</li>
+    </ul></div>
     <div><h3>In QEMU only</h3><ul>
       <li>Keys for agents, by directory and until a day</li>
       <li><code>runs</code> and <code>undo run</code></li>
@@ -161,7 +166,7 @@ owner <span class="r">refused-write</span> WORK/DONE.TXT</pre></div>
       <li>Budgets; one key lending to another</li>
       <li>More than one core</li>
       <li>Falling back from a kernel that does not boot</li>
-      <li>The Pi 5: written, never run</li>
+      <li>On the Pi 5: network, card, USB</li>
     </ul></div>
   </div>
 </section>

@@ -51,11 +51,30 @@ pub fn putc[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048
     let two = second(k);
     if two != 0 {
         mmio_write32(con, uart, c);
-        while mmio_read32(con, two + 0x18) & 32 != 0 {
+        // a second console whose FIFO stays full is dropped, not waited for (docs/pi5.md, "The second boot")
+        var spins = 0;
+        while mmio_read32(con, two + 0x18) & 32 != 0 && spins < 1000000 {
+            spins = spins + 1;
+        }
+        if mmio_read32(con, two + 0x18) & 32 != 0 {
+            k[second_at()] = 0;
+            return 0;
         }
         return mmio_write32(con, two, c);
     }
     return mmio_write32(con, uart, c);
+}
+
+// The word of `k` that says whether RP1's system PLL was locked when the kernel came to it: 1 yes, 2 no, 0 not looked
+// at (the second of the eight numbered words after the grants: second_at() is the first).
+pub fn arrival_at() -> [] int {
+    return second_at() + 1;
+}
+
+// The word of `k` that says what the path to RP1 was (bcm2712_pcie.open): 1 open already, 2 opened by the kernel, 3 RP1
+// did not answer, 0 not looked at. The third of the eight numbered words after the grants.
+pub fn path_at() -> [] int {
+    return second_at() + 2;
 }
 
 // The second console's registers, or 0 (a state too short to hold the word has none).
