@@ -291,6 +291,29 @@ never clears and `putc` waits for ever. Either one is a stop between counts 4 an
 - What the firmware left, unless the next boot gets to count 7: a dropped second console and a stall look alike from
   the LED, and the PLL's state is not counted. If count 5 comes and 6 does not, that is the next question.
 
+## The third boot: all seven counts, still no text
+
+### What the LED said (2026-12-08)
+
+The owner counted seven groups: the kernel reaches the shell, and the bus clock's step no longer stops it. The header
+still sent nothing, not even an answer to `about`. Count 6 comes after a line is written to the second console, and
+`putc` now drops a second console whose FIFO stays full, so two cases look the same: UART2 never sends (and was
+dropped), or it sends and the bytes do not reach pin 7.
+
+### The design: a report after count 7
+
+Three more groups, each of **one or two** blinks, a second dark before each, then the LED lit:
+
+| group | one blink | two blinks |
+|---|---|---|
+| A | RP1's system PLL was locked when the kernel came to it | it was not, and the kernel started it |
+| B | the second console is still there after the boot | it was dropped: its FIFO stayed full |
+| C | GPIO 4's `CTRL` reads function 2 | it reads something else |
+
+A is kept in the word after the second console's (`k[4538]`, the second of the eight numbered words): 1 or 2, 0 before
+`bus_clock` has run. B and C are read when the report is blinked. Only on a Pi 5, like the count; it adds about six
+seconds.
+
 ## What a first boot needs
 
 - **A cable for the debug connector**: three pins (JST-SH, 1 mm), 3.3 V, 115,200 baud. Raspberry Pi's
