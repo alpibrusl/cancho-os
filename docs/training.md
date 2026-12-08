@@ -105,7 +105,14 @@ Pi 4 ground ─────────────▶ ground                   
   10 to 150 ms after the one before. It drops when 150 ms pass with no edge, or when an edge comes sooner than 10 ms
   (a loop that spins, or noise), and stays off until the wire has been still for a second. A wire that is not
   there, a level that never changes and one stray edge are all no power. `kick` is the board's pin 76, `power` its
-  pin 80 **[unknown: 80 is read from the pin card, not the schematic]**.
+  pin 80.
+- **Measured on the board, 2026-12-08** (the design in the FPGA's memory; a Pi 5 kicking from GPIO 23 and reading
+  `power` on GPIO 24; cancho-hdl `tests/hardware/stop_bench.py` and `docs/fpga-experiments.md`): 17 checks of 17. In
+  20 stops power dropped 150.009 to 150.014 ms after the last kick. 200 kicks at 50 ms, 100 at 12 ms and 30 at
+  140 ms never dropped it. The times are the Pi's, not a scope's, and nothing but a Pi's input was on pin 80.
+- **Before the design was loaded, pin 80 read high** against the Pi's pull-down: a board just powered, with whatever
+  its flash holds, would close the switch. So the design is in the flash before a switch is wired to it, and the
+  bench shows the driver's pull-down winning against a board with no design **[unknown: how strongly it pulls]**.
 - **`torque_ok` goes to a header pin** (today an LED), and from there to a driver, because a 3.3 V pin cannot hold a
   relay's coil. The switch is open with no signal: an FPGA with no design in it, a broken wire or a dead driver all
   mean no power. That has to be seen on the bench, not assumed.
@@ -209,7 +216,7 @@ ends (docs/ssh-certificates.md). Widening any of them is the one thing that goes
 | | slice | where | needs | done when |
 |---|---|---|---|---|
 | T1 | this document | cancho-os | nothing | merged |
-| T2 | the stop: kick by one wire, `torque_ok` on a pin, flash | cancho-hdl, then the bench | a driver and a switch; the supply's current measured; the owner | 5.1's pass, on one arm |
+| T2 | the stop: kick by one wire, `power` on a pin, flash | cancho-hdl, then the bench | a driver and a switch; the supply's current measured; the owner | 5.1's pass, on one arm. **The design and its timing: done on the board (5.1); flash, driver and switch are not** |
 | T3 | the kick from the kernel | cancho-os | a header pin's registers in `main`'s bounds | the pin toggles in QEMU's trace at each cycle of `arm step` and at no other time |
 | T4 | `episode` with a list of requests, and the episode's file | cancho-os | T3 | in QEMU, a plan of 100 requests gives a file whose writes are `buswrites.py`'s, byte for byte |
 | T5 | stage 0 on the real left arm | the bench | T2, T4; the owner at the first run, nobody at the second | an hour of episodes with nobody at it; the fit and its held-out error written down |
