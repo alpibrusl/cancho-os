@@ -1,0 +1,75 @@
+edition 14;
+
+module bcm2712_led;
+
+import base;
+
+// bcm2712_led.cho -- the Pi 5's green LED ("ACT") as a boot count (docs/pi5.md, "The first boot, and what it did not
+// say"). It is pin 9 of the BCM2712's own always-on GPIO block, not behind RP1, and lit when the pin is low. At each
+// boot step the kernel blinks the step's number, so a board whose consoles cannot be seen still says how far it got:
+// the last count seen is the last step reached. Only on a Pi 5 (k[1] == 5); elsewhere every call does nothing.
+
+// bank 0's DATA and IODIR words of the always-on GPIO block (Linux's gpio-brcmstb.c: GIO_DATA, GIO_IODIR)
+fn data() -> [] int {
+    return 0x107d517c04;
+}
+
+fn iodir() -> [] int {
+    return 0x107d517c08;
+}
+
+fn led() -> [] int {
+    return 1 << 9;
+}
+
+// The LED on or off: the pin made an output (IODIR bit clear), then driven low to light it.
+fn lit[&mp](pins: &!mp Mmio("0x3f200004..0x3f200008,0xfe200004..0xfe200008,0x1000124068..0x100012406c,0x107d517c04..0x107d517c0c,0x1f00018054..0x1f00018064,0x1f000d0024..0x1f000d0030,0x1f000f0014..0x1f000f001c"), on: bool) -> [mmio("0x3f200004..0x3f200008,0xfe200004..0xfe200008,0x1000124068..0x100012406c,0x107d517c04..0x107d517c0c,0x1f00018054..0x1f00018064,0x1f000d0024..0x1f000d0030,0x1f000f0014..0x1f000f001c")] int {
+    mmio_write32(pins, iodir(), mmio_read32(pins, iodir()) & ~led());
+    if on {
+        return mmio_write32(pins, data(), mmio_read32(pins, data()) & ~led());
+    }
+    return mmio_write32(pins, data(), mmio_read32(pins, data()) | led());
+}
+
+fn wait_ms[&f](cpu: &!f Cpu, ms: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0")] int {
+    let end = base.uptime_ms(cpu) + ms;
+    while base.uptime_ms(cpu) < end {
+    }
+    return 0;
+}
+
+// A second dark, then `n` blinks of `ms` on and `ms` off; the LED is left off.
+fn blinks[&f, &mp, &s](cpu: &!f Cpu, pins: &!mp Mmio("0x3f200004..0x3f200008,0xfe200004..0xfe200008,0x1000124068..0x100012406c,0x107d517c04..0x107d517c0c,0x1f00018054..0x1f00018064,0x1f000d0024..0x1f000d0030,0x1f000f0014..0x1f000f001c"), k: &s [int], n: int, ms: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x3f200004..0x3f200008,0xfe200004..0xfe200008,0x1000124068..0x100012406c,0x107d517c04..0x107d517c0c,0x1f00018054..0x1f00018064,0x1f000d0024..0x1f000d0030,0x1f000f0014..0x1f000f001c")] int {
+    if k[1] != 5 {
+        return 0;
+    }
+    lit(pins, false);
+    wait_ms(cpu, 1000);
+    var i = 0;
+    while i < n {
+        lit(pins, true);
+        wait_ms(cpu, ms);
+        lit(pins, false);
+        wait_ms(cpu, ms);
+        i = i + 1;
+    }
+    return 0;
+}
+
+// Step `n` of the boot reached: `n` short blinks (docs/pi5.md has the table).
+pub fn count[&f, &mp, &s](cpu: &!f Cpu, pins: &!mp Mmio("0x3f200004..0x3f200008,0xfe200004..0xfe200008,0x1000124068..0x100012406c,0x107d517c04..0x107d517c0c,0x1f00018054..0x1f00018064,0x1f000d0024..0x1f000d0030,0x1f000f0014..0x1f000f001c"), k: &s [int], n: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x3f200004..0x3f200008,0xfe200004..0xfe200008,0x1000124068..0x100012406c,0x107d517c04..0x107d517c0c,0x1f00018054..0x1f00018064,0x1f000d0024..0x1f000d0030,0x1f000f0014..0x1f000f001c")] int {
+    return blinks(cpu, pins, k, n, 200);
+}
+
+// The PCIe link to RP1 is down: three long blinks in place of count 3.
+pub fn link_down[&f, &mp, &s](cpu: &!f Cpu, pins: &!mp Mmio("0x3f200004..0x3f200008,0xfe200004..0xfe200008,0x1000124068..0x100012406c,0x107d517c04..0x107d517c0c,0x1f00018054..0x1f00018064,0x1f000d0024..0x1f000d0030,0x1f000f0014..0x1f000f001c"), k: &s [int]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x3f200004..0x3f200008,0xfe200004..0xfe200008,0x1000124068..0x100012406c,0x107d517c04..0x107d517c0c,0x1f00018054..0x1f00018064,0x1f000d0024..0x1f000d0030,0x1f000f0014..0x1f000f001c")] int {
+    return blinks(cpu, pins, k, 3, 1000);
+}
+
+// The count is over: the LED lit again, as the firmware left it.
+pub fn done[&mp, &s](pins: &!mp Mmio("0x3f200004..0x3f200008,0xfe200004..0xfe200008,0x1000124068..0x100012406c,0x107d517c04..0x107d517c0c,0x1f00018054..0x1f00018064,0x1f000d0024..0x1f000d0030,0x1f000f0014..0x1f000f001c"), k: &s [int]) -> [mmio("0x3f200004..0x3f200008,0xfe200004..0xfe200008,0x1000124068..0x100012406c,0x107d517c04..0x107d517c0c,0x1f00018054..0x1f00018064,0x1f000d0024..0x1f000d0030,0x1f000f0014..0x1f000f001c")] int {
+    if k[1] != 5 {
+        return 0;
+    }
+    return lit(pins, true);
+}

@@ -150,7 +150,8 @@ At 50 MHz, 115,200 baud is a divisor of 27 and 8/64 (`IBRD` 27, `FBRD` 8): 115,2
 
 ## The first boot, and what it did not say
 
-> **Design, not built.** Proposed 2026-12-08; the decisions at the end are the owner's.
+> **Built** (`src/bcm2712_led.cho`), **not yet seen on the board.** The owner took the three decisions at the end on
+> 2026-12-08, all three as proposed; "As built" says where the code differs from the design.
 
 ### What happened (2026-12-08)
 
@@ -207,6 +208,21 @@ from its first instructions, with the MMU off, before any console.
    never comes, say so and go on with one console. Linux's driver has no name for that bit and does not wait for it,
    so this rests on one observation; if it is wrong, count 4 never shows, which is itself an answer.
 
+### As built
+
+- **Where the counts are:** 1 in `kernel_with`, right after the check of the state's layout and before the fault report
+  (so a kernel that faults later and is entered again shows a 1 again, then stops); 2 in `uart_init`, after the debug
+  console; 3, the long blinks, 4 and 5 in `rp1_uart.start`; 6 just before the shell starts, then the LED lit.
+- **Both words are written:** `IODIR` bit 9 cleared (the pin an output) before `DATA`, so nothing rests on the firmware
+  having left it so.
+- **Count 5 follows a line** on both consoles: `a second console, on the header (GPIO 4 and 5)`.
+- **The time it costs** is about fourteen seconds, not six: a second dark and two-fifths of a second per blink, 21
+  blinks in all.
+- **`uart_init` and `rp1_uart.start` take the processor** now, for the timer; the capabilities do not change otherwise.
+- **The clock check** waits for `CTRL` bit 28, at most 100,000 reads, as the design says.
+- **Checked:** both backends build, `authority.sh` passes with `pins` one range longer, and QEMU's Pi 3, Pi 4 and virt
+  boot as before. None of them is a Pi 5.
+
 ### What it will not show
 
 - The firmware's own steps: it shows those with its own codes on the same LED, before the kernel.
@@ -218,7 +234,7 @@ Linux lighting the LED reads as `DATA` bit 9 clear and putting it out as set, so
 `DATA` directly moved it the same way. The firmware leaves it lit at the hand-over, which is the light seen on the
 silent boot.
 
-### To decide
+### Decided (2026-12-08, as proposed)
 
 1. **Every boot, or only when asked** (a line in BOOT.TXT, say). Proposed: every boot on a Pi 5 for now. It costs about
    six seconds, and the board this is for has no other way to say anything.

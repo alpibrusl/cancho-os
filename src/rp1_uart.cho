@@ -3,6 +3,7 @@ edition 14;
 module rp1_uart;
 
 import base;
+import bcm2712_led;
 
 // rp1_uart.cho -- a second console on a Pi 5: UART2 of the RP1 chip, on the header's GPIO 4 and 5 (pins 7 and 29,
 // ground on 9), set up by the kernel itself (docs/pi5.md, "A second console"). Nothing Linux or the firmware did is
@@ -37,16 +38,16 @@ pub fn registers() -> [] int {
 
 // One pin to function 2 (UART2), driven and read through the peripheral: FUNCSEL (bits 0-4) 2, OUTOVER (12-13) and
 // OEOVER (14-15) 0; its pad's input enabled (bit 6) and its output not disabled (bit 7). The pulls are left as they are.
-fn pin[&mp](pins: &!mp Mmio("0x3f200004..0x3f200008,0xfe200004..0xfe200008,0x1000124068..0x100012406c,0x1f00018054..0x1f00018064,0x1f000d0024..0x1f000d0030,0x1f000f0014..0x1f000f001c"), n: int) -> [mmio("0x3f200004..0x3f200008,0xfe200004..0xfe200008,0x1000124068..0x100012406c,0x1f00018054..0x1f00018064,0x1f000d0024..0x1f000d0030,0x1f000f0014..0x1f000f001c")] int {
+fn pin[&mp](pins: &!mp Mmio("0x3f200004..0x3f200008,0xfe200004..0xfe200008,0x1000124068..0x100012406c,0x107d517c04..0x107d517c0c,0x1f00018054..0x1f00018064,0x1f000d0024..0x1f000d0030,0x1f000f0014..0x1f000f001c"), n: int) -> [mmio("0x3f200004..0x3f200008,0xfe200004..0xfe200008,0x1000124068..0x100012406c,0x107d517c04..0x107d517c0c,0x1f00018054..0x1f00018064,0x1f000d0024..0x1f000d0030,0x1f000f0014..0x1f000f001c")] int {
     let ctrl = io_bank0() + 4 + 8 * n;
     mmio_write32(pins, ctrl, mmio_read32(pins, ctrl) & ~(0x1f | 0xf << 12) | 2);
     let pad = pads_bank0() + 4 + 4 * n;
     return mmio_write32(pins, pad, mmio_read32(pins, pad) & ~(1 << 7) | 1 << 6);
 }
 
-// On a Pi 5: the second console set up, and its registers put in k[base.second_at()]. 0 (and a line on the first
+// On a Pi 5: the second console set up (counted on the green LED as it goes: bcm2712_led.cho), and its registers put in k[base.second_at()]. 0 (and a line on the first
 // console saying why) when RP1 cannot be reached or its UART clock does not start; then the board has one console.
-pub fn start[&mc, &mp, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), pins: &!mp Mmio("0x3f200004..0x3f200008,0xfe200004..0xfe200008,0x1000124068..0x100012406c,0x1f00018054..0x1f00018064,0x1f000d0024..0x1f000d0030,0x1f000f0014..0x1f000f001c"), k: &!s [int]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x3f200004..0x3f200008,0xfe200004..0xfe200008,0x1000124068..0x100012406c,0x1f00018054..0x1f00018064,0x1f000d0024..0x1f000d0030,0x1f000f0014..0x1f000f001c")] int {
+pub fn start[&f, &mc, &mp, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), pins: &!mp Mmio("0x3f200004..0x3f200008,0xfe200004..0xfe200008,0x1000124068..0x100012406c,0x107d517c04..0x107d517c0c,0x1f00018054..0x1f00018064,0x1f000d0024..0x1f000d0030,0x1f000f0014..0x1f000f001c"), k: &!s [int]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x3f200004..0x3f200008,0xfe200004..0xfe200008,0x1000124068..0x100012406c,0x107d517c04..0x107d517c0c,0x1f00018054..0x1f00018064,0x1f000d0024..0x1f000d0030,0x1f000f0014..0x1f000f001c")] int {
     k[base.second_at()] = 0;
     // Reading RP1 with the link down is not safe: the status word first, which is the processor's own
     let status = mmio_read32(pins, link_status());
@@ -54,22 +55,26 @@ pub fn start[&mc, &mp, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f
         base.puts(con, k, "no console on the header: RP1 cannot be reached (PCIe status 0x");
         base.put_hex(con, k, status);
         base.puts(con, k, "; config.txt needs pciex4_reset=0)\r\n");
+        bcm2712_led.link_down(cpu, pins, k);
         return 0;
     }
-    // the UART clock from the crystal (source 2, 50 MHz), divided by 1: stopped, its source and divider set, started
+    bcm2712_led.count(cpu, pins, k, 3);
+    // the UART clock from the crystal (source 2, 50 MHz), divided by 1: stopped, its source and divider set, started.
+    // Running, CTRL reads bit 28 set (seen under Linux: 0x10000840; SEL says only which source is chosen)
     let ctrl = clocks() + 0x54;
     let off = mmio_read32(pins, ctrl) & ~(1 << 11 | 0x1f << 5) | 2 << 5;
     mmio_write32(pins, ctrl, off);
     mmio_write32(pins, clocks() + 0x58, 1);
     mmio_write32(pins, ctrl, off | 1 << 11);
     var spins = 0;
-    while mmio_read32(pins, clocks() + 0x60) == 0 && spins < 100000 {
+    while mmio_read32(pins, ctrl) & 1 << 28 == 0 && spins < 100000 {
         spins = spins + 1;
     }
-    if mmio_read32(pins, clocks() + 0x60) == 0 {
+    if mmio_read32(pins, ctrl) & 1 << 28 == 0 {
         base.puts(con, k, "no console on the header: RP1's UART clock did not start\r\n");
         return 0;
     }
+    bcm2712_led.count(cpu, pins, k, 4);
     pin(pins, 4);
     pin(pins, 5);
     // the PL011 as on the other boards: 115200 baud from 50 MHz is 27 and 8/64 (115,207 baud), 8N1, FIFOs on
@@ -81,5 +86,7 @@ pub fn start[&mc, &mp, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f
     mmio_write32(con, u + 0x2c, 3 << 5 | 1 << 4);
     mmio_write32(con, u + 0x30, 1 | 1 << 8 | 1 << 9);
     k[base.second_at()] = u;
+    base.puts(con, k, "a second console, on the header (GPIO 4 and 5)\r\n");
+    bcm2712_led.count(cpu, pins, k, 5);
     return u;
 }
