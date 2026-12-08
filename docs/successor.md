@@ -1,7 +1,7 @@
 # A kernel tried once, kept only if it comes up, and the old one back by itself if not
 
-> **Status: design, nothing built.** Task #117 (epic #105). Sections 1 to 6 are the design; the owner decides
-> section 7.
+> **Status: 5.1 built** (`try`, `src/trial.cho`, the boot stub's try; `try.sh` in CI on both backends). 5.2 steps 2
+> and 3, on the board, are next. Task #117 (epic #105). Section 8 says where the build differs from sections 4 and 5.
 
 ## 1. What is asked
 
@@ -123,3 +123,28 @@ Cases, each judged by the record's checker, `fsck.fat` and the card's files by `
 2. **What "up" checks**: section 4's list. More checks keep fewer kernels.
 3. **`install` stays** for a card mended elsewhere. Proposed: yes, and `try` is what an agent can ask for.
 4. **Steps**: 5.1 in CI first, then 5.2 steps 2 and 3 on the board.
+
+## 8. As built (5.1)
+
+- **`try PATH SHA256`** is `install`'s command (`src/install.cho`), and its authority (`asks.cho`: an agent's key asks, an
+  owner's key and the console do not). It writes `TRY8.IMG` with the line `try`, whose `contents` is the hash, and
+  restarts in half a second, as `restart` does. A wrong hash, or no such file, writes nothing and does not restart.
+- **The kept kernel, at the start of its shell** (`trial.start`, before BOOT.TXT, the network and USB): the record's
+  last line is read. `try` last: the line `trying TRY8.IMG <hash>` (the hash in its `from` field), `TRY8.IMG` read into
+  the stage and hashed there, the watchdog wound (a Pi: 16 s) and the kernel started by the boot stub's `chain`, as
+  `go` starts one, with the mark `cantry`. `trying` last: the line `back TRY8.IMG <hash>`, and the console says so.
+  `TRY8.IMG` stays where it is (the record says what became of it); the next `try` puts it in `OLD`.
+- **How the tried kernel knows**: the boot stub writes the stage's last word at every start, `triedone` when `chain`
+  was given the mark `cantry`, 0 otherwise. So a word left in memory by a try never says it of a start by the
+  firmware or by QEMU.
+- **The tried kernel**: `trial.start` sets its deadline (60 s from there) and keeps the hash of the `trying` line. While
+  the shell waits it has a turn each second (`trial.due`, `trial.tick`): up is the network up and SSH listening on
+  port 22; then `TRY8.IMG` is written as `KERNEL8.IMG` by `put`'s writer under that hash (the line `kept`), the stage's
+  word cleared and the watchdog stopped. Past its deadline, a reset. Between the two, on a Pi, the watchdog fed.
+  A fault while on trial is a reset at once (`kernel_with`), not the halt a fault is otherwise in the first ten seconds.
+  The card's file system read and the record's chain whole are checked by the writer that keeps it.
+- **A reset on QEMU's virt machine**, which has no watchdog: the mark `canreset` and a fault, and the boot stub calls
+  PSCI's `SYSTEM_RESET` (`hvc`), which QEMU answers by starting `-kernel` again. Only a try asks for it there.
+- **`try.sh`** (CI, both backends): the cases of 5.1, each on a new volume, judged by the console, by `tests/checklog.py`
+  (`try` and `kept` are writes it checks), by the bytes `mtools` reads back and by `fsck.fat`. A kernel kept is not
+  started from the card in QEMU: QEMU starts `-kernel` at every start; that is the board's to show (5.2).

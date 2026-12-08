@@ -1332,6 +1332,18 @@ jobs:
           for f in LOG.TXT KERNEL8.IMG; do mcopy -i install.img ::$f iout/$f; done
           python3 tests/checklog.py iout/LOG.TXT iout > ilog.txt || { cat ilog.txt; exit 1; }
           tail -3 ilog.txt
+      - name: "try: a kernel started once, kept only if it comes up, and the kept one back by itself if not"
+        # docs/successor.md, 5.1 (#117). On QEMU's virt machine, which starts `-kernel` (the kept kernel) at every start, its
+        # own resets too. A wrong hash writes nothing; a good kernel (this one, its version all nines) is tried and kept, and
+        # KERNEL8.IMG is it byte for byte; one that traps at once and one that hangs are tried once, and the next start is
+        # the kept kernel, which says so (the board's watchdog played: QEMU stopped and started again); one that comes up
+        # without the network is reset at its deadline; an agent's `try` is an ask. Eight checks, each volume by
+        # tests/checklog.py and fsck.fat.
+        run: |
+          [ -f /tmp/tryagent ] || ssh-keygen -q -t ed25519 -N "" -C "an agent" -f /tmp/tryagent
+          ./try.sh /tmp/tryagent > try.txt 2>&1 || { cat try.txt; for f in build/try/*.out; do echo "== $f"; tr -d '\r' < $f | tail -40; done; exit 1; }
+          cat try.txt
+          test "$(grep -c '^ok' try.txt)" = 8
       - name: an agent's loop as a program, against a model that is a script
         # docs/agent.md, slice 1: `agent <address> <port> <model> <question>` is cancho-agent's conversation, request and
         # loop decisions as a program of the kernel. tests/model.py on this runner is the model: it asks for HELLO.TXT with

@@ -10,6 +10,10 @@ import files;
 // one another machine built and booted. The writer is `put`'s own (`files.store_as`): the bytes are hashed where they
 // wait, read back from the disk and hashed again before the name means them, what was there goes to OLD, and the
 // record has a line `install`. Nothing restarts: `restart` is typed.
+//
+// `try PATH SHA256` (docs/successor.md) is the same check, the same writer and the same authority, to TRY8.IMG, with the
+// line `try`; then the board restarts, and the kept kernel starts the one tried (trial.cho). KERNEL8.IMG is not touched:
+// the tried kernel makes itself KERNEL8.IMG only once it is up.
 
 fn hex(v: int) -> [] int {
     if v < 10 {
@@ -20,16 +24,26 @@ fn hex(v: int) -> [] int {
 
 // 1 if the line was `install ...` and has been dealt with.
 pub fn command[&mc, &mv, &md, &mg, &s, &r](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), stage: &!mg Mmio("0x820000..0x1020000,0x40820000..0x41020000"), k: &!s [int], line: &r [byte], n: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
-    var a = 8;
+    // `install ` or `try `: where the path starts
+    var p = 8;
+    let tried = n >= 4 && int_of(line[0]) == 't';
+    if tried {
+        p = 4;
+    }
+    var a = p;
     while a < n && int_of(line[a]) != ' ' {
         a = a + 1;
     }
-    var good = n > 8 && a > 8 && a + 65 == n;
+    var good = n > p && a > p && a + 65 == n;
     var i = a + 1;
     while good && i < n {
         let c = int_of(line[i]);
         good = c >= '0' && c <= '9' || c >= 'a' && c <= 'f';
         i = i + 1;
+    }
+    if !good && tried {
+        base.puts(con, k, "usage: try <path> <sha256>   (64 digits, small letters: the kernel is started once, and kept only if it comes up; docs/successor.md)\r\n");
+        return 1;
     }
     if !good {
         base.puts(con, k, "usage: install <path> <sha256>   (64 digits, small letters: the hash of the image another machine built and booted; docs/build.md)\r\n");
@@ -38,7 +52,7 @@ pub fn command[&mc, &mv, &md, &mg, &s, &r](con: &!mc Mmio("0x9000000..0x9000048,
     region r {
         let d = alloc_slice[r](32, byte_of(0));
         let to = k[14] + 0x820000 + 16;
-        let size = files.walk(con, vio, dma, k, line[8..a], 0, 0, d);
+        let size = files.walk(con, vio, dma, k, line[p..a], 0, 0, d);
         var same = size >= 0;
         i = 0;
         while same && i < 32 {
@@ -62,7 +76,7 @@ pub fn command[&mc, &mv, &md, &mg, &s, &r](con: &!mc Mmio("0x9000000..0x9000048,
             base.puts(con, k, "a kernel of 1 to 8388592 bytes: that is the memory it waits in\r\n");
         } else if k[4258] > 0 {
             base.puts(con, k, "a file is being received: try again when it has come\r\n");
-        } else if files.staged(con, vio, dma, stage, k, line[8..a], to, 0x800000 - 16) != size {
+        } else if files.staged(con, vio, dma, stage, k, line[p..a], to, 0x800000 - 16) != size {
             base.puts(con, k, "the file could not be read: nothing was written\r\n");
         } else {
             var who = 0;
@@ -70,7 +84,15 @@ pub fn command[&mc, &mv, &md, &mg, &s, &r](con: &!mc Mmio("0x9000000..0x9000048,
                 who = 1;
             }
             // (the bytes are hashed again where they wait, against what was typed, and again as the disk gives them back)
-            if files.store_as(con, vio, dma, stage, k, "KERNEL8.IMG", 0, 11, to, size, line[a + 1..n], who, "install", true) == 0 {
+            if tried {
+                if files.store_as(con, vio, dma, stage, k, "TRY8.IMG", 0, 8, to, size, line[a + 1..n], who, "try", true) == 0 {
+                    base.puts(con, k, "TRY8.IMG is ");
+                    base.puts(con, k, line[p..a]);
+                    base.puts(con, k, ". The board restarts and tries it: kept if it comes up, the kernel it has now back if not\r\n");
+                    // (in half a second, as `restart`: what was said leaves first)
+                    k[4261] = k[5] + 50;
+                }
+            } else if files.store_as(con, vio, dma, stage, k, "KERNEL8.IMG", 0, 11, to, size, line[a + 1..n], who, "install", true) == 0 {
                 base.puts(con, k, "installed: KERNEL8.IMG is ");
                 base.puts(con, k, line[8..a]);
                 base.puts(con, k, ". It is the kernel at the next `restart`; `versions` has the one before, and `undo` of this line at the console puts it back\r\n");
