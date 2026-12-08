@@ -100,6 +100,7 @@ jobs:
           ssh-keygen -q -t ed25519 -N "" -C "a reader" -f /tmp/readerkey
           ssh-keygen -q -t ed25519 -N "" -C "a stranger" -f /tmp/stranger
           ssh-keygen -q -t ed25519 -N "" -C "an agent" -f /tmp/agentkey
+          ssh-keygen -q -t ed25519 -N "" -C "a second owner" -f /tmp/secondkey
       - name: the network stack, on this machine
         if: matrix.shard == 6
         # src/inet.cho holds no hardware, so its tests run here: published checksum vectors, packets a
