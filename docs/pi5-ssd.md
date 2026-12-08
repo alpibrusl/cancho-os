@@ -1,7 +1,7 @@
 # The Pi 5's SSD
 
-> **Status: a design, 2026-12-09, nothing decided and nothing built.** Asked for by the owner: "could cancho-os read
-> the Pi 5's SSD?" Yes, in four pieces, three of which reuse what exists. The decisions are section 5.
+> **Status: decided 2026-12-09 (the four decisions of section 5, as recommended), not built.** Asked for by the owner: "could cancho-os read
+> the Pi 5's SSD?" Yes, in four pieces, three of which reuse what exists. Now: read only, up to the FAT partition.
 
 ## 1. What there is
 
@@ -42,11 +42,43 @@ and `/dev/mem` was not opened ([`pi5-wifi.md`](pi5-wifi.md), section 2, says why
 - **The link at start.** Whether the link to the SSD is up when cancho-os starts from the card. With the card
   first, the firmware may never touch this controller. The first build reads the controller's status word (`+0x4068`)
   and says, before writing anything.
-- **The BCM2712 bring-up steps.** The order Linux's `drivers/pci/controller/pcie-brcmstb.c` (`rpi-6.12.y`) uses for
-  `brcm,bcm2712-pcie`: the two resets, PERST, and the PHY's reference clock. They are read from that file before any
-  code is written, as [`pi5-wifi.md`](pi5-wifi.md) read its pin table.
-  - Only the words that driver uses are touched.
-  - The "bridge" reset block sits beside the pin controller whose eighth word hung the board.
+
+**Linux's order for `brcm,bcm2712-pcie`**, read from `drivers/pci/controller/pcie-brcmstb.c`, `reset-brcmstb.c` and
+`reset-brcmstb-rescal.c` (`rpi-6.12.y`, 2026-12-09). Offsets are from the controller, `0x1000110000`.
+
+1. **"rescal"** (`0x107c119500`): bit 0 of `+0x0` set, then `+0x8` bit 0 waited for, then bit 0 of `+0x0` cleared.
+   - The reset is *shared*: RP1's controller names the same one.
+   - Linux runs it once for all of them.
+2. **The bridge held in reset, 100 to 200 us, then let go.** On the BCM2712 this is the "bridge" reset controller
+   (`brcmstb-reset`, line `0x2b`):
+   - its bank is 1 and its bit 11;
+   - set `0x107d504330`, clear `0x107d504334`, status `0x107d504338`;
+   - not the controller's own `+0x9210`, as on a Pi 4.
+3. **The SerDes powered**: bit `SERDES_IDDQ` of `HARD_DEBUG` cleared, at `+0x4304` here (the Pi 4's is elsewhere),
+   then 100 to 200 us.
+4. **Windows and the rest of `brcm_pcie_setup`**, as on a Pi 4 except:
+   - bursts of 512 bytes (code 2);
+   - ten inbound windows rather than three.
+5. **`post_setup` for the BCM2712**:
+   - the PHY told its reference clock is the 54 MHz crystal: seven MDIO writes after `SET_ADDR 0x1600`, through
+     `+0x1100` to `+0x1108`, then 100 to 200 us;
+   - `+0x184c`'s clock period 0x12;
+   - the UBUS bridge set to answer ones on a failed read (`+0x40a4`, `+0x4170`);
+   - two timeouts (`+0x40a8`, `+0x405c`);
+   - QoS fixes (`+0x416c`, `+0x40a0`).
+6. **The link**:
+   - the generation limited if asked;
+   - `CLKREQ#` ignored (`HARD_DEBUG`);
+   - PERST# let go: bit 2 of `+0x4064` *set*, since on this chip 1 means "not in reset";
+   - 100 ms, then `+0x4068` bits 4 and 5 (the PHY link, the data link) looked for.
+7. **The quirk `AVOID_BRIDGE_SHUTDOWN`**: Linux never puts this controller's bridge back into reset once it has run.
+
+**Two consequences for this kernel**:
+- **"rescal" is not run again.** RP1's link (the header console, the Ethernet) already runs on its calibration when
+  the kernel starts, and running it again could cut them. If the SSD's link does not come up, this is the first
+  thing looked at, with the console on the Pi 4's side.
+- **The words touched are exactly the ones above**: the reset block's three words for line `0x2b`, and rescal's
+  status word (`+0x8`, read only, to say whether it is calibrated). Nothing else of either block is read.
 
 ## 3. The design
 
@@ -58,11 +90,15 @@ Four pieces, each one tried on the board before the next one is built.
   controller, so no new file.
 - **If the link is up at start**, it is opened as RP1's is: window, root port, the device's BAR0 at PCI
   `0x8000_0000`, memory and bus master on.
-- **If it is down**, it is brought up in Linux's order (section 2, still not known): both resets, the PHY, PERST
-  released, 100 ms, the link looked for.
+- **If it is down**, it is brought up in Linux's order (section 2), but without running "rescal":
+  - the bridge reset;
+  - the SerDes;
+  - the windows;
+  - the PHY's 54 MHz clock;
+  - PERST released, 100 ms, then the link looked for.
 - **Bounds**: a new `ssd` handle holds:
   - the controller's words;
-  - the two reset blocks' words Linux uses;
+  - the bridge reset's three words and rescal's status word;
   - the device's BAR0 window (16 KB at CPU `0x1b_8000_0000`).
   - The memory map gains those pages on a Pi 5.
 
@@ -116,7 +152,11 @@ Everything is polled, as the card and the network are: no interrupts and no MSI.
   - That needs a small path to `virt`'s own PCIe (its ECAM window). The kernel reaches `virt`'s devices through
     virtio-mmio today, not PCIe.
 
-## 5. To decide
+## 5. Decided
+
+The owner took all four as recommended on 2026-12-09: read only; the link, `nvme.cho` and the FAT partition now,
+ext4 later; the console only; the queues in a second uncached area after `dma`.
+
 
 1. **Read only, or also write?**
    - **Read only (recommended).** The SSD is the Linux the bench needs.
@@ -137,7 +177,8 @@ Everything is polled, as the card and the network are: no interrupts and no MSI.
 
 ## 6. How it is tried
 
-1. **Linux's steps** for `brcm,bcm2712-pcie` read from `pcie-brcmstb.c`, and written into section 2.
+1. **Linux's steps** for `brcm,bcm2712-pcie` read from `pcie-brcmstb.c`, and written into section 2 (done,
+   2026-12-09).
 2. **QEMU `virt` with `-device nvme`**, through `virt`'s ECAM: `nvme.cho` identifies the drive and reads a FAT image,
    on both backends.
 3. **On the Pi 5, from the card**:
