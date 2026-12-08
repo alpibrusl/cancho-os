@@ -59,7 +59,7 @@ pub fn get_trb[&mx, &a](xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x100040
 //   base + 0x5e000 a camera's stream (uvc_stream.cho, docs/usb-isoch.md M1): its ring's page, then 31 pages of buffers
 //   base + 0x7e000 the region's last two pages: what usb.cho keeps between two commands
 // The alignments the specification asks for hold: each is at least 64 bytes aligned.
-pub fn start[&mx, &mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), k: &!s [int], ring: int, b: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
+pub fn start[&mx, &mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), k: &!s [int], ring: int, b: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
     let op = read32(xh, reg(b, 0)) & 255;
     let rt = read32(xh, reg(b, 0x18)) & 0xffffffe0;
     let cmd = ring + 0x1000;
@@ -128,7 +128,7 @@ pub fn start[&mx, &mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f
 // Reports the controller at the console: its slots and ports (HCSPARAMS1), a reset of it (USBCMD's HCRST, then USBSTS's
 // CNR cleared, both waited for a bounded count). Then the rings are started. Answers 0 when the controller runs, or 1
 // after a line that says why not.
-pub fn report[&mc, &mx, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), k: &!s [int], b: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
+pub fn report[&mc, &mx, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), k: &!s [int], b: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
     if k[1] != 1 && k[1] != 4 {
         base.puts(con, k, "no xHCI on this board\r\n");
         return 1;

@@ -3,7 +3,7 @@
 > **Status: written, never run.** QEMU has no Pi 5, so unlike everything else in this repository this
 > was not booted anywhere. Every address below was read from a running Pi 5; that the kernel works at
 > them is a claim nobody has tested. What a first boot needs is at the end. **A second console, on the
-> 40-pin header behind RP1, is a design only** (section "A second console").
+> 40-pin header behind RP1, is built and never booted either** (section "A second console").
 
 ## Where the facts are from
 
@@ -62,8 +62,8 @@ If nothing at all is printed, the first three are where to look, in that order; 
 
 ## A second console: UART2 on the header, behind RP1
 
-> **Design, nothing built.** The owner took the three decisions at the end of this section on
-> 2026-12-08, all three as proposed.
+> **Built, never booted** (`src/rp1_uart.cho`). The owner took the three decisions at the end of this
+> section on 2026-12-08, all three as proposed; "As built" says where the code differs from the design.
 
 ### Why
 
@@ -111,6 +111,25 @@ At 50 MHz, 115,200 baud is a divisor of 27 and 8/64 (`IBRD` 27, `FBRD` 8): 115,2
    That range is spelled out in every function that prints: 263 places in 37 files today, changed
    together. The set-up gets its own `Mmio`, used once at boot: the PCIe status word, the three clock
    words, the two pins' control words and their two pads. `authority.sh` will show both.
+
+### As built
+
+- **The set-up's words are in `pins`,** not a new capability. `pins` already held the Pi 3's and Pi 4's
+  pin-function word for the console and was lent only to `uart_init`; it now also holds the PCIe status
+  word, the three clock words and the two pins' control and pad words. So no new capability crosses the
+  kernel's signatures, and `docs/authority.txt` changed in two lines: `pins` and the console.
+- **Where the second console's registers are kept:** `k[4537]` (`base.second_at()`), the first of eight
+  numbered words added after the grants. The table of programs starts eight words later
+  (`table.table_at()`); the kernel refuses to start if the two disagree.
+- **What reads the console:** `base.rx_at` gives the console a byte waits at, first or second. The shell,
+  a program's input, a move's stop key, BOOT.TXT's stop key, the screen's quiet and the Wi-Fi passphrase
+  read through it. `load` does not: a kernel sent over the serial line comes on the first console only.
+- **Messages.** With the link down the first console says `no console on the header: RP1 cannot be
+  reached (PCIe status 0x…; config.txt needs pciex4_reset=0)`; when the clock does not start, `no console
+  on the header: RP1's UART clock did not start`. On this bench neither line can be seen, since the
+  first console does not transmit: no output on the header means one of them.
+- **Checked:** both backends build, `authority.sh` passes, and the QEMU boards boot and run the CI's tests
+  as before. None of them is a Pi 5, so the new code itself has not run.
 
 ### What it will not show
 

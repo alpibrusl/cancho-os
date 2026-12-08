@@ -89,7 +89,7 @@ fn sent[&mw, &md, &s](fw: &!mw Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8
 
 // `screen` (on == 0): what the firmware says the screen is now. `screen on`: a buffer of the display's own size, 32
 // bits a pixel, asked for, and where the firmware put it. Every word of the answer is printed as it came.
-pub fn report[&mc, &mw, &md, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), fw: &!mw Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], on: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4")] int {
+pub fn report[&mc, &mw, &md, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), fw: &!mw Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], on: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4")] int {
     var i = tag(dma, k, 2, 0x40003, 8, 0, 0);
     i = tag(dma, k, i, 0x40004, 8, 0, 0);
     i = tag(dma, k, i, 0x40005, 4, 0, 0);
@@ -192,8 +192,8 @@ pub fn due[&s](k: &s [int], now: int) -> [] bool {
 }
 
 // A character is waiting at the serial port (the PL011's flags: bit 4, the receive FIFO empty).
-fn waiting[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), k: &s [int]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048")] bool {
-    return mmio_read32(con, k[0] + 0x18) & 16 == 0;
+fn waiting[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), k: &s [int]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048")] bool {
+    return base.rx_at(con, k) != 0;
 }
 
 // `screen on` typed: the buffer is asked for when the shell next comes round (`tick`), which holds the pixels.
@@ -255,7 +255,7 @@ fn cell[&mp, &s, &f, &w](px: &!mp Mmio("0x3c000000..0x3eff0000"), k: &!s [int], 
 
 // The buffer asked of the firmware at the display's own size, judged, cleared, and the grid begun. 0, or a line that
 // says why not.
-fn on[&mc, &mw, &md, &mp, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), fw: &!mw Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), px: &!mp Mmio("0x3c000000..0x3eff0000"), k: &!s [int]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4"), mmio("0x3c000000..0x3eff0000")] int {
+fn on[&mc, &mw, &md, &mp, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), fw: &!mw Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), px: &!mp Mmio("0x3c000000..0x3eff0000"), k: &!s [int]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4"), mmio("0x3c000000..0x3eff0000")] int {
     let p = len(k) - 8260;
     k[p] = 0;
     var i = tag(dma, k, 2, 0x40003, 8, 0, 0);
@@ -346,7 +346,7 @@ fn on[&mc, &mw, &md, &mp, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0
 // The shell's loop comes here before every key: the queue is begun the first time; a buffer that was asked for is
 // got; and what the console has said since the last time is drawn. With no screen on, nothing is drawn and the queue
 // keeps the latest 8,192 bytes, which are the first thing a screen turned on later shows.
-pub fn tick[&mc, &mw, &md, &mp, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), fw: &!mw Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), px: &!mp Mmio("0x3c000000..0x3eff0000"), k: &!s [int]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4"), mmio("0x3c000000..0x3eff0000")] int {
+pub fn tick[&mc, &mw, &md, &mp, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), fw: &!mw Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), px: &!mp Mmio("0x3c000000..0x3eff0000"), k: &!s [int]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4"), mmio("0x3c000000..0x3eff0000")] int {
     let e = len(k);
     let p = e - 8260;
     if k[e - 1] != mark() {
