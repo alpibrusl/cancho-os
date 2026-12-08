@@ -96,9 +96,16 @@ Pi 4 ground ─────────────▶ ground                   
 ```
 
 - **The kick is one wire**, not the FPGA's USB serial port **[choice]**: a header pin of the Pi 4 that the kernel
-  toggles, and the Pi's ground. Both sides are 3.3 V. The deadman counts edges in place of `KICK.SEQ` writes; the
-  timeout is fixed when the design is built. The kernel then needs no driver for the board's USB bridge, and the
-  stop does not depend on the USB stack it is there to outlive.
+  toggles, and the Pi's ground. Both sides are 3.3 V. The kernel then needs no driver for the board's USB bridge, and
+  the stop does not depend on the USB stack it is there to outlive. On the Pi 4 it is GPIO 23 (header pin 16, with
+  ground beside it on pin 14) **[choice]**: its function word (GPFSEL2) and the set and clear words are held by no
+  capability today.
+- **As designed in cancho-hdl** (`DESIGN=stop`, `rtl/stop.v`, branch `deadman-wire`, 2026-12-08; simulated, placed
+  and routed, loaded on no board): no register and no serial port. Power comes on after eight edges in a row, each
+  10 to 150 ms after the one before. It drops when 150 ms pass with no edge, or when an edge comes sooner than 10 ms
+  (a loop that spins, or noise), and stays off until the wire has been still for a second. A wire that is not
+  there, a level that never changes and one stray edge are all no power. `kick` is the board's pin 76, `power` its
+  pin 80 **[unknown: 80 is read from the pin card, not the schematic]**.
 - **`torque_ok` goes to a header pin** (today an LED), and from there to a driver, because a 3.3 V pin cannot hold a
   relay's coil. The switch is open with no signal: an FPGA with no design in it, a broken wire or a dead driver all
   mean no power. That has to be seen on the bench, not assumed.
@@ -106,7 +113,7 @@ Pi 4 ground ─────────────▶ ground                   
   power-off and the arm could never be powered again without a second machine.
 - **Who kicks.** The episode's own cycle, not the timer's tick: a kernel that still ticks while its loop is stuck must
   lose the arm. So the supply is on only during a run. A run begins with the arm resting and torque off, ends with a
-  move to rest (`arm rest`, not built) and torque off, and then stops kicking.
+  move to a pose it may fall from and `arm rest` (torque off, src/arm.cho), and then stops kicking.
 - **What a trip does.** The arm goes limp and falls where it is. From a pose over the table that is a drop of a few
   centimetres; the box of stage 0 is chosen so that every pose in it is one the arm may fall from.
 - **Measured so far**: kicked at 100 Hz from the Pi 5 through the board's serial port for 20 s a run, a 10 ms timeout
@@ -114,6 +121,8 @@ Pi 4 ground ─────────────▶ ground                   
   output was an LED **[measured: cancho-hdl `docs/fpga-experiments.md`, on the branch of its PR 30, not merged]**.
   Nothing is measured with a wire for the kick. With a 50 ms cycle the timeout is 150 ms **[choice]**: two kicks may
   be late.
+- **The driver's input has its own pull-down** (10 k to ground): an FPGA with no design loaded does not drive its
+  pins, and it is this resistor that holds the switch open then.
 - **[unknown]**: the type of the two MOSFETs on the bench; whether there is a relay; the arm's supply current at
   stall, which sizes the switch; which header pins of the Tang Nano are free beside 76.
 
