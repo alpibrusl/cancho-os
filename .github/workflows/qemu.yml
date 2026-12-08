@@ -1543,7 +1543,9 @@ jobs:
           grep -q "^tower.no-limits: " body-none.txt
           grep -qF 'wheels.no-robot: no `wheels <s9> <s10> <radius mm> <track mm>` line in ROBOT.TXT; nothing written' body-none.txt
           python3 tests/buswrites.py body-none.log | tee body-none.judged | tail -2
-          grep -q "^[1-9][0-9]* packets, 0 that write, 0 bytes that are no packet$" body-none.judged
+          # every refusal wrote nothing; `tower range` (last) wrote only its torque off on 7 and 8
+          grep -q "^[1-9][0-9]* packets, 2 that write, 0 bytes that are no packet$" body-none.judged
+          test "$(grep '^write ' body-none.judged | sort | tr '\n' ';')" = "write 7 40 0;write 8 40 0;"
           XHCI=1 USBSERVO=sim BODY=1 MACHINE=virt DISKRW=body.img BUSLOG=body.log SETTLE=30 ./test.sh pci usb 'usb bus 5' 'wheels spin 30 -30 500' wheels $'wheels spin 30 30 1000\rx' 'tower look 1800 3100' 'tower look 1600 3100' tower 'tower rest' | tr -d '\r' > body.txt; grep -v "key:\|card " body.txt | sed -n '/usb bus 5/,$p'
           python3 - body.txt <<'PY'
           import re, sys
