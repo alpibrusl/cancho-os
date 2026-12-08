@@ -1,0 +1,513 @@
+edition 14;
+
+module body_rules;
+
+// body_rules.cho -- what may be written to the robot's servos, and the wheels' and the tower's rules
+// (docs/wheels-tower.md). Pure: no device, no state; every caller that writes asks here first. The numbers are the
+// owner's decisions D1 and D2 of that page (2026-12-07).
+
+// ---- what may be written (section 5) -------------------------------------------------------------------------
+
+// Torque (40), acceleration (41), a goal position (42) and the torque limit (48) of an arm's servos 1 to 5 and of the
+// tower's 7 and 8; torque, acceleration, a goal speed (46) and the torque limit of the wheels 9 and 10. Nothing else,
+// ever: not a mode, an id, a limit or a calibration (they are kept in the servo's EEPROM).
+pub fn may_write(id: int, address: int) -> [] bool {
+    let common = address == 40 || address == 41 || address == 48;
+    if id >= 1 && id <= 5 || id == 7 || id == 8 {
+        return common || address == 42;
+    }
+    if id == 9 || id == 10 {
+        return common || address == 46;
+    }
+    return false;
+}
+
+// ---- the bounds (D2) -----------------------------------------------------------------------------------------
+
+// a wheel's speed, in degrees a second of the wheel: an eighth of a turn a second
+pub fn speed_bound() -> [] int {
+    return 45;
+}
+
+// a pulse, in milliseconds
+pub fn pulse_min() -> [] int {
+    return 100;
+}
+
+pub fn pulse_max() -> [] int {
+    return 1000;
+}
+
+// degrees Celsius, register 63
+pub fn too_hot() -> [] int {
+    return 55;
+}
+
+// a cycle of a pulse or of a tower's move, in milliseconds
+pub fn cycle_ms() -> [] int {
+    return 50;
+}
+
+// how long the wheels are given to say they stopped, in milliseconds
+pub fn stop_ms() -> [] int {
+    return 500;
+}
+
+// the most the tower's goal moves in one cycle, and how far behind its goal a servo may fall before the move ends
+pub fn step_ticks() -> [] int {
+    return 15;
+}
+
+pub fn stall_ticks() -> [] int {
+    return 40;
+}
+
+// what is left inside each end a person found by hand (4.2)
+pub fn margin_ticks() -> [] int {
+    return 40;
+}
+
+// ---- the wheels (section 3) ----------------------------------------------------------------------------------
+
+// The refusals of 3.2, each as a number: 0 none.
+pub fn rule_ok() -> [] int { return 0; }
+pub fn rule_speed() -> [] int { return 1; }
+pub fn rule_time() -> [] int { return 2; }
+pub fn rule_not_wheel() -> [] int { return 3; }
+pub fn rule_hot() -> [] int { return 4; }
+pub fn rule_no_answer() -> [] int { return 5; }
+
+pub fn rule_name(rule: int) -> [] &static [byte] {
+    if rule == rule_speed() { return "wheels.speed: more than 45 degrees a second"; }
+    if rule == rule_time() { return "wheels.time: a pulse is 100 to 1000 ms"; }
+    if rule == rule_not_wheel() { return "wheels.not-a-wheel: servo 9 or 10 does not say it turns at a speed (mode 1)"; }
+    if rule == rule_hot() { return "wheels.hot: a wheel is at 55 degrees C or more"; }
+    if rule == rule_no_answer() { return "wheels.no-answer: servo 9 or 10 did not answer"; }
+    return "ok";
+}
+
+// What is asked, and what the two wheels said of themselves (mode, temperature; a negative mode is no answer).
+pub fn spin_rule(left: int, right: int, ms: int, mode9: int, mode10: int, hot9: int, hot10: int) -> [] int {
+    if mode9 < 0 || mode10 < 0 || hot9 < 0 || hot10 < 0 {
+        return rule_no_answer();
+    }
+    if mode9 != 1 || mode10 != 1 {
+        return rule_not_wheel();
+    }
+    if left > speed_bound() || left < 0 - speed_bound() || right > speed_bound() || right < 0 - speed_bound() {
+        return rule_speed();
+    }
+    if ms < pulse_min() || ms > pulse_max() {
+        return rule_time();
+    }
+    if hot9 >= too_hot() || hot10 >= too_hot() {
+        return rule_hot();
+    }
+    return rule_ok();
+}
+
+// Degrees a second of the wheel to the servo's steps a second (4,096 a turn), rounded half away from zero.
+pub fn steps_of(dps: int) -> [] int {
+    if dps < 0 {
+        return 0 - steps_of(0 - dps);
+    }
+    return (dps * 4096 + 180) / 360;
+}
+
+// A goal speed as register 46 takes it: the magnitude, with the sign in bit 15 (lex-robot's encode_sign_magnitude).
+pub fn sign_magnitude(v: int) -> [] int {
+    if v < 0 {
+        return (0 - v) % 32768 + 32768;
+    }
+    return v % 32768;
+}
+
+// And back, as register 58 gives it.
+pub fn of_sign_magnitude(raw: int) -> [] int {
+    if raw >= 32768 {
+        return 0 - (raw - 32768);
+    }
+    return raw;
+}
+
+// ---- the tower (section 4) -----------------------------------------------------------------------------------
+
+// The next goal of a move from `at` towards `target`: at most step_ticks() nearer.
+pub fn next_goal(at: int, target: int) -> [] int {
+    if target > at + step_ticks() {
+        return at + step_ticks();
+    }
+    if target < at - step_ticks() {
+        return at - step_ticks();
+    }
+    return target;
+}
+
+pub fn stalled(goal: int, present: int) -> [] bool {
+    return goal - present > stall_ticks() || present - goal > stall_ticks();
+}
+
+// The limits of servo `id` of the tower from ROBOT.TXT's text, into `out` (low, high): a line `tower <id> <low> <high>`
+// with 0 <= low < high <= 4095. False if there is none, or the line is not that.
+pub fn tower_limits[&t, &o](text: &t [byte], n: int, id: int, out: &!o [int]) -> [] bool {
+    var at = 0;
+    var found = false;
+    while at < n && at < len(text) {
+        var end = at;
+        while end < n && end < len(text) && int_of(text[end]) != 10 {
+            end = end + 1;
+        }
+        var line_end = end;
+        if line_end > at && int_of(text[line_end - 1]) == 13 {
+            line_end = line_end - 1;
+        }
+        region r {
+            let nums = alloc_slice[r](3, 0);
+            if words(text, at, line_end, nums) && nums[0] == id && nums[1] >= 0 && nums[1] < nums[2] && nums[2] <= 4095 && len(out) >= 2 {
+                out[0] = nums[1];
+                out[1] = nums[2];
+                found = true;
+            }
+        }
+        at = end + 1;
+    }
+    return found;
+}
+
+// `tower <a> <b> <c>` from text[from..to], the three numbers into `nums`; false if it is not exactly that.
+fn words[&t, &o](text: &t [byte], from: int, to: int, nums: &!o [int]) -> [] bool {
+    if to - from < 6 || int_of(text[from]) != 116 || int_of(text[from + 1]) != 111 || int_of(text[from + 2]) != 119
+        || int_of(text[from + 3]) != 101 || int_of(text[from + 4]) != 114 || int_of(text[from + 5]) != 32 {
+        return false;
+    }
+    var at = from + 6;
+    var i = 0;
+    while i < 3 {
+        while at < to && int_of(text[at]) == 32 {
+            at = at + 1;
+        }
+        var digits = 0;
+        var v = 0;
+        while at < to && int_of(text[at]) >= 48 && int_of(text[at]) <= 57 && digits < 5 {
+            v = v * 10 + int_of(text[at]) - 48;
+            at = at + 1;
+            digits = digits + 1;
+        }
+        if digits == 0 || at < to && int_of(text[at]) != 32 {
+            return false;
+        }
+        nums[i] = v;
+        i = i + 1;
+    }
+    while at < to && int_of(text[at]) == 32 {
+        at = at + 1;
+    }
+    return at == to;
+}
+
+// A goal for servo `id` of the tower is refused unless it is inside the limits ROBOT.TXT gives it.
+pub fn tower_goal_ok[&t](text: &t [byte], n: int, id: int, goal: int) -> [] bool {
+    var ok = false;
+    region r {
+        let lim = alloc_slice[r](2, 0);
+        ok = tower_limits(text, n, id, lim) && goal >= lim[0] && goal <= lim[1];
+    }
+    return ok;
+}
+
+// ---- the tower's travel, found by hand (4.2) -----------------------------------------------------------------
+
+// A turn cut into 64 parts of 64 ticks. `lo[b]` and `hi[b]` are the lowest and highest position seen in part b
+// (-1 when none was). The travel is the turn less its largest stretch of parts never seen: a head that went across
+// 0 (4095 to 0) is seen as one arc, not as "from 1 to 4065". Into `out`: where the arc begins, where it ends, and 1
+// if it crosses 0. Answers 0, or -1 if nothing was seen, -2 if every part was (a whole turn: no end found).
+pub fn parts() -> [] int {
+    return 64;
+}
+
+pub fn part_of(position: int) -> [] int {
+    return position / 64 % 64;
+}
+
+pub fn arc[&b, &h, &o](lo: &b [int], hi: &h [int], out: &!o [int]) -> [] int {
+    var seen = 0;
+    var p = 0;
+    while p < parts() {
+        if lo[p] >= 0 { seen = seen + 1; }
+        p = p + 1;
+    }
+    if seen == 0 { return 0 - 1; }
+    if seen == parts() { return 0 - 2; }
+    // the longest run of unseen parts, going round: it starts after a seen part
+    var best_start = 0;
+    var best_len = 0;
+    p = 0;
+    while p < parts() {
+        if lo[p] >= 0 && lo[(p + 1) % parts()] < 0 {
+            var n = 0;
+            while lo[(p + 1 + n) % parts()] < 0 {
+                n = n + 1;
+            }
+            if n > best_len {
+                best_len = n;
+                best_start = (p + 1) % parts();
+            }
+        }
+        p = p + 1;
+    }
+    let first = (best_start + best_len) % parts();
+    let last = (best_start + parts() - 1) % parts();
+    out[0] = lo[first];
+    out[1] = hi[last];
+    out[2] = 0;
+    if first > last {
+        out[2] = 1;
+    }
+    return 0;
+}
+
+// ---- the board's temperature (docs/temperature.md) -----------------------------------------------------------
+
+// Degrees Celsius: moves are refused at this or over, the firmware's own slowing starting at about 80 (D2).
+pub fn board_bound() -> [] int {
+    return 75;
+}
+
+// A bound `temp bound` may set: only lower, never over board_bound().
+pub fn bound_ok(c: int) -> [] bool {
+    return c >= 1 && c <= board_bound();
+}
+
+// `mdeg` thousandths of a degree (negative: not known) at or over `bound` degrees. Not known is not hot: a board whose
+// firmware does not say (QEMU's virt machine) is not stopped by it.
+pub fn board_hot(mdeg: int, bound: int) -> [] bool {
+    return mdeg >= 0 && mdeg >= bound * 1000;
+}
+
+// Back under the bound by 5 degrees, so that a temperature at the bound is not said again and again.
+pub fn board_cool(mdeg: int, bound: int) -> [] bool {
+    return mdeg >= 0 && mdeg < (bound - 5) * 1000;
+}
+
+// ---- wheels go (3.5) -----------------------------------------------------------------------------------------
+
+// How far one `wheels go` may ask, in whole centimetres either way (D8).
+pub fn go_most_cm() -> [] int {
+    return 20;
+}
+
+// The line `wheels <s9> <s10> <r> <t>` of ROBOT.TXT into `out`: each wheel's forward sign (1 or -1), the radius and
+// the track in millimetres. False if there is none, or the last one that says `wheels` is not exactly that, or a
+// number is out of its bounds.
+pub fn wheel_line[&t, &o](text: &t [byte], n: int, out: &!o [int]) -> [] bool {
+    var at = 0;
+    var found = false;
+    while at < n && at < len(text) {
+        var end = at;
+        while end < n && end < len(text) && int_of(text[end]) != 10 {
+            end = end + 1;
+        }
+        var line_end = end;
+        if line_end > at && int_of(text[line_end - 1]) == 13 {
+            line_end = line_end - 1;
+        }
+        if line_end - at >= 7 && same_word(text, at, "wheels ") {
+            region r {
+                let nums = alloc_slice[r](4, 0);
+                found = signed4(text, at + 7, line_end, nums) && (nums[0] == 1 || nums[0] == 0 - 1)
+                    && (nums[1] == 1 || nums[1] == 0 - 1) && nums[2] >= 10 && nums[2] <= 200 && nums[3] >= 50
+                    && nums[3] <= 1000 && len(out) >= 4;
+                if found {
+                    var i = 0;
+                    while i < 4 {
+                        out[i] = nums[i];
+                        i = i + 1;
+                    }
+                }
+            }
+        }
+        at = end + 1;
+    }
+    return found;
+}
+
+fn same_word[&t](text: &t [byte], at: int, w: &static [byte]) -> [] bool {
+    var i = 0;
+    while i < len(w) {
+        if at + i >= len(text) || text[at + i] != w[i] {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// Four whole numbers, each perhaps with a leading `-`, separated by spaces, and nothing else, from text[from..to].
+fn signed4[&t, &o](text: &t [byte], from: int, to: int, nums: &!o [int]) -> [] bool {
+    var at = from;
+    var i = 0;
+    while i < 4 {
+        while at < to && int_of(text[at]) == 32 {
+            at = at + 1;
+        }
+        var minus = false;
+        if at < to && int_of(text[at]) == 45 {
+            minus = true;
+            at = at + 1;
+        }
+        var digits = 0;
+        var v = 0;
+        while at < to && int_of(text[at]) >= 48 && int_of(text[at]) <= 57 && digits < 5 {
+            v = v * 10 + int_of(text[at]) - 48;
+            at = at + 1;
+            digits = digits + 1;
+        }
+        if digits == 0 || at < to && int_of(text[at]) != 32 {
+            return false;
+        }
+        if minus {
+            v = 0 - v;
+        }
+        nums[i] = v;
+        i = i + 1;
+    }
+    while at < to && int_of(text[at]) == 32 {
+        at = at + 1;
+    }
+    return at == to;
+}
+
+// The pulses for `cm` (signed) with a wheel of radius `r` mm, into `out`: the speed in degrees a second (positive:
+// the caller gives it each wheel's forward sign, and the sign of `cm`), how many pulses, and the milliseconds of each.
+// 0, or -1 when `cm` is 0 or past go_most_cm(), or -2 when the radius is not 10 to 200 mm.
+pub fn go_plan[&o](cm: int, r: int, out: &!o [int]) -> [] int {
+    var c = cm;
+    if c < 0 {
+        c = 0 - c;
+    }
+    if c < 1 || c > go_most_cm() {
+        return 0 - 1;
+    }
+    if r < 10 || r > 200 {
+        return 0 - 2;
+    }
+    // the wheel's angle in thousandths of a degree: cm * 10 / r radians, times 180 / pi
+    let mdeg = (c * 18000000000000 / (r * 3141593) + 5) / 10;
+    // the time at the speed bound, in ms
+    let total = (mdeg + speed_bound() / 2) / speed_bound();
+    if total < pulse_min() {
+        // too short for one pulse at the bound: a pulse of the shortest time, slower
+        var s = (mdeg * 1000 / pulse_min() + 500) / 1000;
+        if s < 1 {
+            s = 1;
+        }
+        out[0] = s;
+        out[1] = 1;
+        out[2] = pulse_min();
+        return 0;
+    }
+    let pulses = (total + pulse_max() - 1) / pulse_max();
+    out[0] = speed_bound();
+    out[1] = pulses;
+    out[2] = (total + pulses / 2) / pulses;
+    return 0;
+}
+
+// ---- wheels go on the wheels' counts (3.6) -------------------------------------------------------------------
+
+// How far a wheel goes on after it is stopped from the speed bound, in steps (W4: about 109).
+pub fn coast_steps() -> [] int {
+    return 100;
+}
+
+// What is left that is not worth another pulse, beyond the coast; and how far the wrong way ends a series.
+pub fn go_slack() -> [] int {
+    return 20;
+}
+
+// The steps of one wheel for `cm` (either sign) at a radius of `r` mm: cm × 10 / r radians, 4,096 steps a turn.
+pub fn go_steps(cm: int, r: int) -> [] int {
+    var c = cm;
+    if c < 0 {
+        c = 0 - c;
+    }
+    if r < 1 {
+        return 0;
+    }
+    return (c * 409600000000 / (r * 6283185) + 5) / 10;
+}
+
+// From position a to position b, the short way: across 4095 and 0 it is a step, not a turn.
+pub fn step_between(a: int, b: int) -> [] int {
+    var d = (b - a) % 4096;
+    if d < 0 {
+        d = d + 4096;
+    }
+    if d >= 2048 {
+        d = d - 4096;
+    }
+    return d;
+}
+
+// The count of a `wheels go`, in seven words: [0] the count a pulse stops at, [1] [2] wheel 9's and 10's sign forward
+// (0: none, as for `wheels spin`), [3] [4] what each has turned that way, [5] [6] where each was last read (-1 not
+// yet). A new reading of the two positions is added.
+pub fn count_add[&o](count: &!o [int], at9: int, at10: int) -> [] int {
+    if count[5] >= 0 {
+        count[3] = count[3] + count[1] * step_between(count[5], at9);
+    }
+    if count[6] >= 0 {
+        count[4] = count[4] + count[2] * step_between(count[6], at10);
+    }
+    count[5] = at9;
+    count[6] = at10;
+    return 0;
+}
+
+// The robot's count: the wheel that has turned less.
+pub fn count_done[&o](count: &o [int]) -> [] int {
+    if count[3] < count[4] {
+        return count[3];
+    }
+    return count[4];
+}
+
+// A wheel that has gone go_slack() steps the wrong way.
+pub fn count_wrong[&o](count: &o [int]) -> [] bool {
+    return count[3] < 0 - go_slack() || count[4] < 0 - go_slack();
+}
+
+// Another pulse is worth starting while what is left is more than the coast and the slack.
+pub fn count_more[&o](count: &o [int], goal: int) -> [] bool {
+    return goal - count_done(count) > coast_steps() + go_slack();
+}
+
+// The last pulse's speed, in degrees a second, and how far a wheel goes on after it (3.6; unverified on the board).
+pub fn slow_speed() -> [] int {
+    return 15;
+}
+
+pub fn slow_coast() -> [] int {
+    return 15;
+}
+
+// The next pulse of a `wheels go` that has counted `done` of `goal` steps: the speed bound, the slow speed, or 0 when
+// what is left is not worth a pulse.
+pub fn go_speed(goal: int, done: int) -> [] int {
+    let left = goal - done;
+    if left > coast_steps() + go_slack() {
+        return speed_bound();
+    }
+    if left > go_slack() {
+        return slow_speed();
+    }
+    return 0;
+}
+
+// Where a pulse at `speed` stops counting: the goal less the coast at that speed.
+pub fn go_stop(goal: int, speed: int) -> [] int {
+    if speed == slow_speed() {
+        return goal - slow_coast();
+    }
+    return goal - coast_steps();
+}

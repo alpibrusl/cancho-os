@@ -88,6 +88,10 @@ jobs:
           /tmp/cancho-out/cancho test tests/cyw43_rom_test.cho src/cyw43_rom.cho --std
           for t in step5 step6 step7 step8 step9 step12 held5 held6 held7 held8 held9 held12 scan; do /tmp/cancho-out/cancho test tests/cyw43_frame_${t}_test.cho src/cyw43_frame.cho --std; done
           for t in step10 step11 held10 held11; do /tmp/cancho-out/cancho test tests/cyw43_join_${t}_test.cho src/cyw43_join.cho --std; done
+          # a USB keyboard's pure half (docs/keyboard.md): the builder's tests and the held-out ones, made by tests/keyboard/oracle.py
+          for t in tests/usb_desc_*_test.cho tests/hid_kbd_*_test.cho tests/keymap_*_test.cho tests/typed_*_test.cho; do /tmp/cancho-out/cancho test $t src/usb_desc.cho src/hid_kbd.cho src/keymap.cho src/typed.cho --std; done
+          # the driver's decisions (docs/keyboard.md 9.2): pure, each step's test and the test its builder never saw
+          for t in tests/kbd_drive_*_test.cho; do /tmp/cancho-out/cancho test $t src/kbd_drive.cho --std; done
           /tmp/cancho-out/cancho test tests/manifest_test.cho src/manifest.cho src/keys.cho src/clock.cho --std
           # who may log in: lines of a keys file, with keys ssh-keygen made
           /tmp/cancho-out/cancho test tests/keys_test.cho src/keys.cho src/clock.cho --std
@@ -103,6 +107,7 @@ jobs:
           /tmp/cancho-out/cancho test tests/addr_test.cho src/inet.cho --std
           # a motion seen by the gripper's camera (docs/seen.md): a YUY2 picture as cells, and the verdict on made-up looks
           /tmp/cancho-out/cancho test tests/seen_test.cho src/seen.cho --std
+          /tmp/cancho-out/cancho test tests/body_rules_test.cho src/body_rules.cho --std
       - name: what the kernel can touch
         run: SSH=/tmp/cancho-ssh TOOLS=/tmp/cancho-tools CANCHO=/tmp/cancho-out/cancho ./authority.sh
       - name: boot and drive the shell
@@ -809,6 +814,23 @@ jobs:
           XHCI=1 USBDEV='-device usb-kbd' MACHINE=virt ./test.sh pci usb 'usb bus 5' 'servo scan' > usb-nobus.txt; cat usb-nobus.txt
           grep -q "^not a serial adapter: nothing is sent to it" usb-nobus.txt
           grep -q "^this board has no second serial port" usb-nobus.txt
+          # a USB keyboard types at the console (usb_kbd.cho, console.cho, docs/keyboard.md 9.7). Off until it is turned
+          # on; then keys pressed through QEMU's monitor are the shell's line: `about` and Enter is answered, and a
+          # capital comes with shift. The keyboard's own account: 24 reports for the twelve presses, none lost
+          XHCI=1 USBDEV='-device usb-kbd' USBKEYS='a b o u t ret shift-h e l p ret' MACHINE=virt ./test.sh pci usb 'usb keyboard' 'usb keyboard on' 'usb keyboard' 'usb keyboard off' > usb-kbd.txt; cat usb-kbd.txt
+          grep -q "^keyboard: off, layout us, reports 0," usb-kbd.txt
+          grep -q "^keyboard: read, slot 1, endpoint 129, layout us, reports 0," usb-kbd.txt
+          grep -q "^> about$" usb-kbd.txt
+          test "$(grep -c "^cancho-os .*: a kernel written in cancho (QEMU virt)" usb-kbd.txt)" = 1
+          grep -q "^> Help$" usb-kbd.txt
+          grep -q "^keyboard: read, slot 1, endpoint 129, layout us, reports 24, bytes lost 0, short 0, rollover 0, flags 0, why 0" usb-kbd.txt
+          # a key held a second and a half repeats: after half a second, every 50 ms, so twenty-one of it
+          XHCI=1 USBDEV='-device usb-kbd' USBKEYS='x=1500' MACHINE=virt ./test.sh pci usb 'usb keyboard on' 'usb keyboard' > usb-rep.txt; cat usb-rep.txt
+          grep -Eq "^> x{15,25}usb keyboard$" usb-rep.txt
+          # the Pi 3 has no such controller, and its console's wait asks the keyboard nothing
+          ./test.sh 'usb keyboard' about > usb-kbd-pi3.txt; cat usb-kbd-pi3.txt
+          grep -q "^keyboard: off" usb-kbd-pi3.txt
+          grep -q "a kernel written in cancho (Raspberry Pi 3)" usb-kbd-pi3.txt
           # a Pi 3 has no such controller
           ./test.sh usb > usb-pi3.txt; cat usb-pi3.txt
           grep -q "^no xHCI on this board" usb-pi3.txt
@@ -876,9 +898,9 @@ jobs:
         # 256 MB the board's `authority` is the same bytes as this machine's. Typed over SSH: the line is longer than the console's.
         run: |
           rm -rf big && mkdir big
-          cp src/base.cho src/clock.cho src/disk.cho src/fat.cho src/files.cho src/inet.cho src/keys.cho src/ksys.cho src/knet.cho src/ledger.cho src/network.cho src/pi_screen.cho src/hello.cho src/term.cho src/paint.cho src/own.cho src/record.cho src/sdcard.cho src/sshd.cho src/table.cho src/timer.cho src/cyw43_link.cho src/sdhost.cho src/sdio.cho src/cyw43_frame.cho src/armline.cho src/safety.cho src/kinematics.cho src/so101.cho /tmp/cancho-ssh/src/*.cho big/
+          cp src/base.cho src/clock.cho src/disk.cho src/fat.cho src/files.cho src/inet.cho src/keys.cho src/ksys.cho src/knet.cho src/ledger.cho src/network.cho src/pi_screen.cho src/hello.cho src/term.cho src/paint.cho src/own.cho src/record.cho src/sdcard.cho src/sshd.cho src/table.cho src/timer.cho src/firmware.cho src/temp.cho src/body_rules.cho src/cyw43_link.cho src/sdhost.cho src/sdio.cho src/cyw43_frame.cho src/armline.cho src/safety.cho src/kinematics.cho src/so101.cho /tmp/cancho-ssh/src/*.cho src/kbd_drive.cho big/
           printf 'edition 14;\n\nimport ksys;\n\nfn main(world: World) -> [] int {\n    release(world);\n    return 0;\n}\n' > big/main.cho
-          F="main.cho base.cho clock.cho disk.cho fat.cho files.cho inet.cho keys.cho ksys.cho knet.cho ledger.cho network.cho pi_screen.cho hello.cho term.cho paint.cho own.cho record.cho sdcard.cho sshd.cho table.cho timer.cho cyw43_link.cho sdhost.cho sdio.cho cyw43_frame.cho armline.cho safety.cho kinematics.cho so101.cho auth.cho channel.cho cipher.cho kex.cho server.cho sha256.cho slot.cho wire.cho"
+          F="main.cho base.cho clock.cho disk.cho fat.cho files.cho inet.cho keys.cho ksys.cho knet.cho ledger.cho network.cho pi_screen.cho hello.cho term.cho paint.cho own.cho record.cho sdcard.cho sshd.cho table.cho timer.cho firmware.cho temp.cho body_rules.cho cyw43_link.cho sdhost.cho sdio.cho cyw43_frame.cho armline.cho safety.cho kinematics.cho so101.cho auth.cho channel.cho cipher.cho kex.cho server.cho sha256.cho slot.cho wire.cho kbd_drive.cho"
           (cd big && /tmp/cancho-out/cancho authority --std $F) > big-want.txt 2>&1
           mkfs.fat -F 32 -s 1 -C big.img 65536 > /dev/null
           mcopy -i big.img big/* ::
@@ -1499,6 +1521,132 @@ jobs:
           test "$(grep -c ' arm-move -30,14,33,-41,44 there ' aout/LOG.TXT)" = 1
           test "$(grep -c ' arm-pose ' aout/LOG.TXT)" = 2
           python3 tests/checklog.py aout/LOG.TXT aout > alog.txt || { cat alog.txt; exit 1; }
+      - name: "the wheels and the tower: console only, refused before anything is written, a pulse that ends (docs/wheels-tower.md)"
+        # The simulated robot's bus (test.sh BODY=1): wheels at 9 and 10 in mode 1, the tower at 7 and 8. Each refusal of
+        # 3.2 writes nothing; a pulse writes its speeds, then 0, then torque off; a byte at the console ends a pulse in
+        # its first cycle; `tower look` is refused with no ROBOT.TXT and outside its limits, and creeps 15 ticks a cycle
+        # inside them. Every byte on the bus is judged by tests/buswrites.py against the list of section 5. Over SSH the
+        # same words are refused.
+        shell: bash
+        run: |
+          rm -f body.img; mkfs.fat -F 16 -C body.img 16384 > /dev/null
+          printf '# this robot (docs/wheels-tower.md, D5)\ntower 7 1400 1700\ntower 8 3000 3300\n' > robot.txt
+          mcopy -i body.img robot.txt ::ROBOT.TXT
+          XHCI=1 USBSERVO=sim BODY=1 MACHINE=virt BUSLOG=body-none.log SETTLE=45 ./test.sh pci usb 'usb bus 5' wheels tower 'wheels spin 60 0 500' 'wheels spin 20 -20 50' 'tower look 1500 3100' 'wheels go 3' "tower range" | tr -d '\r' > body-none.txt; grep -v "key:\|card " body-none.txt | sed -n '/usb bus 5/,$p'
+          grep -q "^wheel 9: mode 1, position 2948, speed 0, 31 C, 12.0 V, load 0.0 %, current 0 (about 0 mA)$" body-none.txt
+          grep -q "^wheel 10: mode 1, position 3048, speed 0, 31 C, 12.0 V, load 0.0 %, current 0 (about 0 mA)$" body-none.txt
+          grep -q "^tower 7: position 1464, mode 0, torque 0, 12.0 V, load 0.0 %, current 0 (about 0 mA)$" body-none.txt
+          grep -q "^servo 7 went from 1464 to 1464: it did not move enough for a range$" body-none.txt
+          grep -q "^servo 8 went from 3182 to 3182: it did not move enough for a range$" body-none.txt
+          grep -q "^wheels.speed: more than 45 degrees a second; nothing written$" body-none.txt
+          grep -q "^wheels.time: a pulse is 100 to 1000 ms; nothing written$" body-none.txt
+          grep -q "^tower.no-limits: " body-none.txt
+          grep -qF 'wheels.no-robot: no `wheels <s9> <s10> <radius mm> <track mm>` line in ROBOT.TXT; nothing written' body-none.txt
+          python3 tests/buswrites.py body-none.log | tee body-none.judged | tail -2
+          # every refusal wrote nothing; `tower range` (last) wrote only its torque off on 7 and 8
+          grep -q "^[1-9][0-9]* packets, 2 that write, 0 bytes that are no packet$" body-none.judged
+          test "$(grep '^write ' body-none.judged | sort | tr '\n' ';')" = "write 7 40 0;write 8 40 0;"
+          XHCI=1 USBSERVO=sim BODY=1 MACHINE=virt DISKRW=body.img BUSLOG=body.log SETTLE=30 ./test.sh pci usb 'usb bus 5' 'wheels spin 30 -30 500' wheels $'wheels spin 30 30 1000\rx' 'tower look 1800 3100' 'tower look 1600 3100' tower 'tower rest' | tr -d '\r' > body.txt; grep -v "key:\|card " body.txt | sed -n '/usb bus 5/,$p'
+          python3 - body.txt <<'PY'
+          import re, sys
+          t = open(sys.argv[1]).read()
+          ran = re.search(r"^wheels spin: ran (\d+) ms; 9 from (\d+) to (\d+), 10 from (\d+) to (\d+)$", t, re.M)
+          assert ran, "no pulse"
+          ms, a9, b9, a10, b10 = map(int, ran.groups())
+          assert 500 <= ms <= 800, ms
+          assert b9 != a9 and b10 != a10, ran.group(0)
+          assert t.count("wheels: speed 0, torque off") == 2, "a pulse that did not stop"
+          assert re.search(r"^wheel 9: mode 1, position \d+, speed 0, 31 C, ", t, re.M), "still turning"
+          key = re.search(r"^wheels spin: stopped by a key after (\d+) ms[;,]", t, re.M)
+          assert key and int(key.group(1)) < 100, "a key did not end the pulse in its first cycle"
+          assert "tower.limits: a goal is outside the limits ROBOT.TXT gives; nothing written" in t
+          assert "tower look: there; 7 at 1600, 8 at 3100" in t
+          assert "torque off on servos 7 and 8" in t
+          print("the body's commands: ok")
+          PY
+          python3 tests/buswrites.py body.log > body.judged; tail -2 body.judged
+          grep -q "^0 writes outside the list$" body.judged
+          grep -q ", 0 bytes that are no packet$" body.judged
+          python3 - body.judged <<'PY'
+          import sys
+          w = [l.split()[1:] for l in open(sys.argv[1]) if l.startswith("write ")]
+          w = [tuple(map(int, x)) for x in w]
+          # each wheel: acceleration 20, torque limit 300, speed 0, torque on, its speed, then 0 and torque off; twice
+          for wheel, speed in ((9, 341), (10, 341 + 32768)):
+              seq = [(a, v) for i, a, v in w if i == wheel]
+              assert seq[:7] == [(41, 20), (48, 300), (46, 0), (40, 1), (46, speed), (46, 0), (40, 0)], (wheel, seq[:7])
+              assert len(seq) == 14, (wheel, seq)
+          # the tower: each goal no more than 15 ticks from the one before, from where it was to 1600 and 3100
+          for servo, start, end in ((7, 1464, 1600), (8, 3182, 3100)):
+              goals = [v for i, a, v in w if i == servo and a == 42]
+              assert goals[0] == start and goals[-1] == end, (servo, goals)
+              assert all(abs(b - a) <= 15 for a, b in zip(goals, goals[1:])), (servo, goals)
+          assert not [x for x in w if x[0] in (7, 8) and x[1] == 40 and x[2] not in (0, 1)]
+          print("what was written: ok")
+          PY
+          # `wheels go` (3.5): ROBOT.TXT's `wheels -1 1 50 300`, so forward is 9 backward and 10 forward. 3 cm is one
+          # pulse ended on the wheels' count (3.6), -5 cm two the other way, 21 cm is refused, and a key ends the series at
+          # its first pulse. Every write judged as the others are.
+          printf '# this robot (docs/wheels-tower.md, D5)\ntower 7 1400 1700\ntower 8 3000 3300\nwheels -1 1 50 300\n' > robot.txt
+          mcopy -o -i body.img robot.txt ::ROBOT.TXT
+          XHCI=1 USBSERVO=sim BODY=1 MACHINE=virt DISKRW=body.img BUSLOG=body-go.log SETTLE=30 ./test.sh pci usb 'usb bus 5' 'wheels go 3' '#wait 15' 'wheels go -5' '#wait 15' 'wheels go 21' $'wheels go 20\rx' | tr -d '\r' > body-go.txt; grep -v "key:\|card " body-go.txt | sed -n '/usb bus 5/,$p'
+          python3 - body-go.txt <<'PY'
+          import re, sys
+          t = open(sys.argv[1]).read()
+          # 3.6: 3 cm at 50 mm is 391 steps of each wheel: a fast pulse ended at 291 (the goal less the coast), then a slow
+          # one at 376; -5 cm is 652: fast pulses (one ended by the clock), then a slow one. The simulated wheels do not
+          # coast, and move at each read, so a slow runner may need one more fast pulse.
+          for cm, goal, pulses in ((3, 391, "2 pulses"), (-5, 652, "[34] pulses")):
+              m = re.search(r"^wheels go: %d cm asked; by the wheels' counts 9 turned (\d+) and 10 (\d+) steps of %d, about -?\d+\.\d cm \(the floor is not measured\), in %s$" % (cm, goal, pulses), t, re.M)
+              assert m, (cm, "no count")
+              for a in map(int, m.groups()):
+                  assert goal - 30 <= a <= goal + 40, (cm, a)
+          assert "reached its count after" in t, "no pulse ended on its count"
+          print("wheels go counted: ok")
+          PY
+          grep -q "^wheels.distance: 1 to 20 cm either way; nothing written$" body-go.txt
+          grep -q "^wheels go: stopped at pulse 1 of 9: a key; no further pulse$" body-go.txt
+          python3 tests/buswrites.py body-go.log > body-go.judged; tail -2 body-go.judged
+          grep -q "^0 writes outside the list$" body-go.judged
+          python3 - body-go.judged <<'PY'
+          import sys
+          w = [tuple(map(int, l.split()[1:])) for l in open(sys.argv[1]) if l.startswith("write ")]
+          F, S, B = 512, 171, 32768
+          for wheel, back in ((9, True), (10, False)):
+              seq = [(a, v) for i, a, v in w if i == wheel]
+              assert len(seq) % 7 == 0 and 6 <= len(seq) // 7 <= 8, (wheel, seq)
+              speeds = [seq[j + 4][1] for j in range(0, len(seq), 7)]
+              for j, s in enumerate(speeds):
+                  assert seq[j * 7:j * 7 + 7] == [(41, 20), (48, 300), (46, 0), (40, 1), (46, s), (46, 0), (40, 0)], (wheel, j, seq)
+              def way(v, first):
+                  return v + (B if first == back else 0)
+              # go 3 (the way back for 9): fast, slow; go -5: fast, ..., slow; go 20: fast, ended by a key
+              assert speeds[:2] == [way(F, True), way(S, True)], (wheel, speeds)
+              assert speeds[-2:] == [way(S, False), way(F, True)], (wheel, speeds)
+              assert all(s == way(F, False) for s in speeds[2:-2]), (wheel, speeds)
+          print("wheels go wrote: ok")
+          PY
+          MACHINE=virt SSHKEY=/tmp/sshkey SSHCMD='wheels spin 10 10 500' ./test.sh 'net up' 'net ssh on' | tr -d '\r' > body-ssh.txt
+          grep -q "^ssh: the wheels and the tower are moved at the console only$" body-ssh.txt
+      - name: "the board's temperature and supply, and the bound over which nothing moves (docs/temperature.md)"
+        # QEMU's raspi3b answers the mailbox's tags (25 C, a limit of 99 C, voltages of 0): `temp` prints them; a bound
+        # over 75 or under 1 is refused; under QEMU's 25 C an `arm step` and `arm hold` are refused with hot.board before
+        # the bus is touched, the shell says once that the board is over its bound, and once that it is under again. On
+        # virt there is no firmware. Over SSH, `temp` answers and `temp bound` is the console's.
+        shell: bash
+        run: |
+          ./test.sh temp 'temp bound 80' 'temp bound 0' 'arm step 0 0 0 0 0' 'temp bound 20' 'arm step 0 0 0 0 0' 'arm hold' 'echo a' 'echo b' 'echo c' 'echo d' 'echo e' 'temp bound 40' 'echo f' 'echo g' 'echo h' 'echo i' 'echo j' 'echo k' | tr -d '\r' > temp.txt; grep -v "key:\|card " temp.txt
+          grep -q "^board: 25.0 C (the firmware's limit 99.0 C); moves refused at 75 C$" temp.txt
+          grep -q "^voltages: core 0.0000, memory 0.0000 / 0.0000 / 0.0000 V$" temp.txt
+          grep -q "^supply, now: none; since boot: none$" temp.txt
+          test "$(grep -c '^temp bound <1 to 75>: the bound is only ever lowered, until the next boot$' temp.txt)" = 2
+          grep -q "^joint 1: no answer$" temp.txt
+          test "$(grep -c '^refused: hot.board$' temp.txt)" = 2
+          grep -q "^(the board is at 25.0 C, over its bound of 20 C: the arm, the wheels and the tower are not moved)$" temp.txt
+          grep -q "^(the board is at 25.0 C again, under its bound)$" temp.txt
+          MACHINE=virt SSHAT=3 SSHKEY=/tmp/sshkey SSHIN='temp\ntemp bound 20\nexit\n' ./test.sh temp 'net up' 'net ssh on' | tr -d '\r' > temp-virt.txt; grep -v "key:\|card " temp-virt.txt
+          test "$(grep -c 'no firmware to ask: this board does not say its temperature$' temp-virt.txt)" = 2
+          grep -q "the bound is lowered at the console only$" temp-virt.txt
       - name: "a model with a key moves the arm: use:arm (docs/arm-key.md)"
         # Over SSH, `agent --arm` is lent the arm only when the run's key has `use:arm` on its line of KEYS.TXT, an
         # owner's or an agent's; without the word it is refused five times and nothing is written. The record names the

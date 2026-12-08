@@ -1,0 +1,74 @@
+edition 12;
+
+import std.test;
+import keymap;
+
+fn test_examples_from_the_request() -> [] int {
+    test.assert(keymap.row_char(4, 0, 0, 1) == 97);
+    test.assert(keymap.row_char(4, 2, 0, 1) == 65);
+    test.assert(keymap.row_char(4, 32, 0, 1) == 65);
+    test.assert(keymap.row_char(4, 34, 0, 1) == 65);
+    test.assert(keymap.row_char(4, 64, 0, 1) == 0);
+    test.assert(keymap.row_char(4, 66, 0, 1) == 0);
+    test.assert(keymap.row_char(4, 0, 2, 1) == 65);
+    test.assert(keymap.row_char(4, 2, 2, 1) == 97);
+    test.assert(keymap.row_char(4, 32, 3, 1) == 97);
+    test.assert(keymap.row_char(4, 64, 2, 1) == 0);
+    test.assert(keymap.row_char(4, 1, 0, 1) == 97);
+    test.assert(keymap.row_char(4, 4, 0, 1) == 97);
+    test.assert(keymap.row_char(4, 136, 0, 1) == 97);
+    test.assert(keymap.row_char(4, 157, 5, 1) == 97);
+    test.assert(keymap.row_char(30, 0, 0, 1) == 49);
+    test.assert(keymap.row_char(30, 2, 0, 1) == 33);
+    test.assert(keymap.row_char(30, 0, 2, 1) == 49);
+    test.assert(keymap.row_char(30, 2, 2, 1) == 33);
+    test.assert(keymap.row_char(52, 32, 6, 1) == 34);
+    test.assert(keymap.row_char(44, 2, 2, 1) == 32);
+    test.assert(keymap.row_char(4, 256, 0, 1) == 97);
+    test.assert(keymap.row_char(4, 0 - 1, 0, 1) == 97);
+    test.assert(keymap.row_char(4, 2, 8, 1) == 65);
+    test.assert(keymap.row_char(4, 0, 10, 1) == 97);
+    test.assert(keymap.row_char(4, 0, 0 - 2, 1) == 97);
+    test.assert(keymap.row_char(40, 0, 0, 1) == 0);
+    test.assert(keymap.row_char(0, 0, 0, 1) == 0);
+    test.assert(keymap.row_char(101, 2, 0, 1) == 0);
+    test.assert(keymap.row_char(0 - 4, 0, 0, 1) == 0);
+    test.assert(keymap.row_char(4, 0, 0, 0) == 0);
+    test.assert(keymap.row_char(4, 2, 2, 3) == 0);
+    test.assert(keymap.ctrl(97) == 1);
+    test.assert(keymap.ctrl(65) == 1);
+    test.assert(keymap.ctrl(99) == 3);
+    test.assert(keymap.ctrl(122) == 26);
+    test.assert(keymap.ctrl(91) == 27);
+    test.assert(keymap.ctrl(64) == 0);
+    test.assert(keymap.ctrl(95) == 31);
+    test.assert(keymap.ctrl(32) == 0);
+    test.assert(keymap.ctrl(96) == 0 - 1);
+    test.assert(keymap.ctrl(49) == 0 - 1);
+    test.assert(keymap.ctrl(123) == 0 - 1);
+    test.assert(keymap.ctrl(127) == 0 - 1);
+    test.assert(keymap.ctrl(0) == 0 - 1);
+    test.assert(keymap.ctrl(63) == 0 - 1);
+    test.assert(keymap.ctrl(128) == 0 - 1);
+    test.assert(keymap.ctrl(0 - 1) == 0 - 1);
+    test.assert(keymap.ctrl(31) == 0 - 1);
+    test.assert(keymap.ctrl(33) == 0 - 1);
+    return 0;
+}
+
+fn test_more_cases_of_my_own() -> [] int {
+    // Caps with a Ctrl bit set: Ctrl does not change the column, so the letter is still swapped
+    test.assert(keymap.row_char(4, 1, 2, 1) == 65);
+    // a digit key is not changed by Caps, and Shift on the bracket key gives its shifted place
+    test.assert(keymap.row_char(56, 2, 0, 1) == 63);
+    test.assert(keymap.row_char(56, 0, 0, 1) == 47);
+    test.assert(keymap.row_char(56, 0, 2, 1) == 47);
+    // Ctrl of the capitals and the small letters, and the edges of its range
+    test.assert(keymap.ctrl(90) == 26);
+    test.assert(keymap.ctrl(94) == 30);
+    test.assert(keymap.ctrl(92) == 28);
+    test.assert(keymap.ctrl(93) == 29);
+    // a control character is not a character: the answer is no byte
+    test.assert(keymap.ctrl(10) == 0 - 1);
+    return 0;
+}

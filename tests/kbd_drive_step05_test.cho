@@ -1,0 +1,125 @@
+edition 12;
+
+import std.test;
+import kbd_drive;
+
+// True when the two arrays hold the same numbers: every word is read after a call, not only the answer.
+fn same[&a, &b](a: &a [int], b: &b [int]) -> [] bool {
+    if len(a) != len(b) {
+        return false;
+    }
+    var i = 0;
+    while i < len(a) {
+        if a[i] != b[i] {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// The block begun at 3 and made "reading" by the test's own writes: state 5, a keyboard's six numbers,
+// word 9 as it is on reaching state 5.
+fn reading[&d](d: &!d [int]) -> [] int {
+    kbd_drive.begin(d, 3);
+    d[3] = 5;
+    d[4] = 2;
+    d[5] = 1;
+    d[6] = 0;
+    d[7] = 129;
+    d[8] = 8;
+    d[9] = 10;
+    d[12] = 0 - 1;
+    return 0;
+}
+
+fn test_reports_and_nothing() -> [] int {
+    region r {
+        let d = alloc_slice[r](22, 7);
+        let e = alloc_slice[r](22, 7);
+        reading(d);
+        reading(e);
+        test.assert(kbd_drive.received(d, 3, 8) == 1);
+        test.assert(kbd_drive.received(d, 3, 1) == 1);
+        e[14] = 2;
+        test.assert(same(d, e));
+        test.assert(kbd_drive.received(d, 3, 0) == 0);
+        test.assert(kbd_drive.received(d, 3, 0 - 10) == 0);
+        test.assert(same(d, e));
+        // the count of reports stops at 1,000,000,000
+        d[14] = 999999999;
+        test.assert(kbd_drive.received(d, 3, 8) == 1);
+        test.assert(kbd_drive.received(d, 3, 8) == 1);
+        e[14] = 1000000000;
+        test.assert(same(d, e));
+        test.assert(kbd_drive.received(d, 7, 8) == 0 - 1);
+        test.assert(same(d, e));
+    }
+    return 0;
+}
+
+fn test_errors_in_a_row() -> [] int {
+    region r {
+        let d = alloc_slice[r](22, 7);
+        let e = alloc_slice[r](22, 7);
+        reading(d);
+        reading(e);
+        test.assert(kbd_drive.received(d, 3, 0 - 14) == 0);
+        test.assert(kbd_drive.received(d, 3, 0 - 16) == 0);
+        e[11] = 2;
+        test.assert(same(d, e));
+        // nothing came does not put the count back; a report does
+        test.assert(kbd_drive.received(d, 3, 0) == 0);
+        test.assert(same(d, e));
+        test.assert(kbd_drive.received(d, 3, 8) == 1);
+        e[11] = 0;
+        e[14] = 1;
+        test.assert(same(d, e));
+        test.assert(kbd_drive.received(d, 3, 0 - 3) == 0);
+        test.assert(kbd_drive.received(d, 3, 0 - 11) == 0);
+        test.assert(kbd_drive.received(d, 3, 0 - 14) == 2);
+        // ended: the state 6 and why; the keyboard's numbers and the count 3 stay
+        e[3] = 6;
+        e[11] = 3;
+        e[13] = 0 - 14;
+        test.assert(same(d, e));
+        test.assert(kbd_drive.received(d, 3, 8) == 0 - 2);
+        test.assert(kbd_drive.received(d, 3, 0 - 1) == 0 - 2);
+        test.assert(same(d, e));
+    }
+    return 0;
+}
+
+fn test_lost() -> [] int {
+    region r {
+        let d = alloc_slice[r](22, 7);
+        let e = alloc_slice[r](22, 7);
+        reading(d);
+        d[10] = 13;
+        d[11] = 2;
+        d[14] = 40;
+        test.assert(kbd_drive.received(d, 3, 0 - 2) == 2);
+        kbd_drive.begin(e, 3);
+        e[3] = 1;
+        e[12] = 0 - 1;
+        e[13] = 0 - 2;
+        e[14] = 40;
+        test.assert(same(d, e));
+        test.assert(kbd_drive.received(d, 3, 0 - 1) == 0 - 2);
+        test.assert(same(d, e));
+        reading(d);
+        test.assert(kbd_drive.received(d, 3, 0 - 1) == 2);
+        e[13] = 0 - 1;
+        e[14] = 0;
+        test.assert(same(d, e));
+        // not reading: -2 for every state but 5
+        d[3] = 4;
+        e[3] = 4;
+        test.assert(kbd_drive.received(d, 3, 8) == 0 - 2);
+        d[3] = 0;
+        e[3] = 0;
+        test.assert(kbd_drive.received(d, 3, 0 - 14) == 0 - 2);
+        test.assert(same(d, e));
+    }
+    return 0;
+}

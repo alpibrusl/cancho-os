@@ -1,0 +1,115 @@
+edition 12;
+
+import std.test;
+import hid_kbd;
+
+// the number a hex digit spells: '0' to '9', 'a' to 'f'
+fn nib(c: int) -> [] int {
+    if c >= 'a' {
+        return c - 'a' + 10;
+    }
+    return c - '0';
+}
+
+// writes the bytes a hex text spells ("0902" is 9 then 2) at out[at], out[at + 1], ...
+fn hex[&o, &w](out: &!o [byte], at: int, text: &w [byte]) -> [] int {
+    var i = 0;
+    while 2 * i + 1 < len(text) {
+        out[at + i] = byte_of(nib(int_of(text[2 * i])) * 16 + nib(int_of(text[2 * i + 1])));
+        i = i + 1;
+    }
+    return at + i;
+}
+
+fn test_examples_from_the_request() -> [] int {
+    region r {
+        let s = alloc_slice[r](11, 7);
+        let rep = alloc_slice[r](10, byte_of(0));
+        test.assert(hid_kbd.is_key(4));
+        test.assert(hid_kbd.is_key(255));
+        test.assert(hid_kbd.is_key(223));
+        test.assert(hid_kbd.is_key(232));
+        test.assert(!hid_kbd.is_key(3));
+        test.assert(!hid_kbd.is_key(0));
+        test.assert(!hid_kbd.is_key(1));
+        test.assert(!hid_kbd.is_key(224));
+        test.assert(!hid_kbd.is_key(231));
+        test.assert(!hid_kbd.is_key(256));
+        test.assert(!hid_kbd.is_key(0 - 1));
+        s[2] = 0;
+        s[3] = 4;
+        s[4] = 5;
+        s[5] = 4;
+        s[6] = 300;
+        s[7] = 0 - 2;
+        test.assert(hid_kbd.among(s, 2, 4));
+        test.assert(hid_kbd.among(s, 2, 300));
+        test.assert(hid_kbd.among(s, 2, 0 - 2));
+        test.assert(hid_kbd.among(s, 2, 0));
+        test.assert(!hid_kbd.among(s, 2, 7));
+        test.assert(hid_kbd.among(s, 1, 7));
+        test.assert(!hid_kbd.among(s, 3, 0));
+        test.assert(hid_kbd.among(s, 5, 7));
+        test.assert(!hid_kbd.among(s, 6, 7));
+        test.assert(!hid_kbd.among(s, 0 - 1, 7));
+        hex(rep, 0, "02000405000000000101");
+        test.assert(hid_kbd.report_kind(rep, 8) == 0);
+        test.assert(hid_kbd.report_kind(rep, 10) == 0);
+        test.assert(hid_kbd.report_kind(rep, 7) == 1);
+        test.assert(hid_kbd.report_kind(rep, 0) == 1);
+        test.assert(hid_kbd.report_kind(rep, 0 - 1) == 0 - 1);
+        test.assert(hid_kbd.report_kind(rep, 11) == 0 - 1);
+        rep[7] = byte_of(1);
+        test.assert(hid_kbd.report_kind(rep, 8) == 2);
+        test.assert(hid_kbd.report_kind(rep, 7) == 1);
+        hex(rep, 0, "01010400000000ff");
+        test.assert(hid_kbd.report_kind(rep, 8) == 0);
+        rep[2] = byte_of(1);
+        test.assert(hid_kbd.report_kind(rep, 9) == 2);
+        test.assert(hid_kbd.forget(s, 3) == 0 - 1 && s[0] == 7 && s[1] == 7 && s[2] == 0 && s[3] == 4 && s[4] == 5 && s[5] == 4 && s[6] == 300 && s[7] == 0 - 2 && s[8] == 7 && s[9] == 7 && s[10] == 7);
+        test.assert(hid_kbd.forget(s, 0 - 1) == 0 - 1 && s[0] == 7 && s[1] == 7);
+        test.assert(hid_kbd.forget(s, 1) == 0 && s[0] == 7 && s[1] == 0 && s[2] == 0 && s[3] == 0 && s[4] == 0 && s[5] == 0 && s[6] == 0 && s[7] == 0 && s[8] == 0 && s[9] == 0 && s[10] == 7);
+        test.assert(hid_kbd.short_at() == 7);
+        test.assert(hid_kbd.rollover_at() == 8);
+    }
+    return 0;
+}
+
+fn test_more_cases_of_my_own() -> [] int {
+    region r {
+        let s = alloc_slice[r](9, 5);
+        let none = alloc_slice[r](0, byte_of(0));
+        let rep = alloc_slice[r](8, byte_of(1));
+        let calm = alloc_slice[r](10, byte_of(0));
+        // is_key: a large value is not a key
+        test.assert(!hid_kbd.is_key(1000));
+        test.assert(!hid_kbd.is_key(225));
+        // among: the last window is exactly the end of the slice
+        s[8] = 42;
+        test.assert(hid_kbd.among(s, 3, 42));
+        test.assert(!hid_kbd.among(s, 4, 42));
+        test.assert(!hid_kbd.among(s, 0, 42));
+        // report_kind: an empty report is short, and a report of 8 bytes all 1 is a rollover
+        test.assert(hid_kbd.report_kind(none, 0) == 1);
+        test.assert(hid_kbd.report_kind(rep, 9) == 0 - 1);
+        test.assert(hid_kbd.report_kind(rep, 8) == 2);
+        // report_kind: bytes 0 and 1 and bytes from 8 on are not looked at
+        calm[0] = byte_of(1);
+        calm[1] = byte_of(1);
+        calm[8] = byte_of(1);
+        test.assert(hid_kbd.report_kind(calm, 10) == 0);
+        // forget: at the very end the nine words are exactly the last nine
+        test.assert(hid_kbd.forget(s, 0) == 0);
+        test.assert(s[0] == 0 && s[8] == 0);
+        let s2 = alloc_slice[r](9, 5);
+        test.assert(hid_kbd.forget(s2, 1) == 0 - 1 && s2[0] == 5 && s2[8] == 5);
+        // no input makes a trap: among over any position and value
+        var at = 0 - 2;
+        while at < 13 {
+            let hit = hid_kbd.among(s2, at, 7);
+            test.assert(!hit || at >= 0 && at <= len(s2) - 6);
+            at = at + 1;
+        }
+    }
+    return 0;
+}

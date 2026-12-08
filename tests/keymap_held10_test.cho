@@ -1,0 +1,193 @@
+edition 12;
+
+import std.test;
+import keymap;
+
+// Held-out examples of keyboard step 10, made by tests/keyboard/oracle.py. The builder never sees this file.
+
+// the number a hex digit spells: '0' to '9', 'a' to 'f'
+fn nib(c: int) -> [] int {
+    if c >= 'a' {
+        return c - 'a' + 10;
+    }
+    return c - '0';
+}
+
+// writes the bytes a hex text spells ("0902" is 9 then 2) at out[at], out[at + 1], ...
+fn hex[&o, &w](out: &!o [byte], at: int, text: &w [byte]) -> [] int {
+    var i = 0;
+    while 2 * i + 1 < len(text) {
+        out[at + i] = byte_of(nib(int_of(text[2 * i])) * 16 + nib(int_of(text[2 * i + 1])));
+        i = i + 1;
+    }
+    return at + i;
+}
+
+// are the first bytes of `out` the ones the hex text spells
+fn same[&o, &w](out: &o [byte], text: &w [byte]) -> [] bool {
+    var ok = true;
+    var i = 0;
+    while 2 * i + 1 < len(text) {
+        ok = ok && int_of(out[i]) == nib(int_of(text[2 * i])) * 16 + nib(int_of(text[2 * i + 1]));
+        i = i + 1;
+    }
+    return ok;
+}
+
+fn test_fixed_keys() -> [] int {
+    test.assert(keymap.fixed(40) == 13);
+    test.assert(keymap.fixed(41) == 27);
+    test.assert(keymap.fixed(42) == 127);
+    test.assert(keymap.fixed(43) == 9);
+    test.assert(keymap.fixed(88) == 13);
+    test.assert(keymap.fixed(39) == 0);
+    test.assert(keymap.fixed(44) == 0);
+    test.assert(keymap.fixed(87) == 0);
+    test.assert(keymap.fixed(89) == 0);
+    test.assert(keymap.fixed(13) == 0);
+    test.assert(keymap.fixed(27) == 0);
+    test.assert(keymap.fixed(127) == 0);
+    test.assert(keymap.fixed(9) == 0);
+    test.assert(keymap.fixed(0) == 0);
+    test.assert(keymap.fixed(1) == 0);
+    test.assert(keymap.fixed(0 - 40) == 0);
+    test.assert(keymap.fixed(0 - 1) == 0);
+    test.assert(keymap.fixed(296) == 0);
+    test.assert(keymap.fixed(297) == 0);
+    test.assert(keymap.fixed(344) == 0);
+    test.assert(keymap.fixed(76) == 0);
+    test.assert(keymap.fixed(99) == 0);
+    test.assert(keymap.fixed(298) == 0);
+    test.assert(keymap.fixed(9223372036854775807) == 0);
+    test.assert(keymap.fixed(0 - 9223372036854775807 - 1) == 0);
+    var k = 0;
+    var sum = 0;
+    var u = 0 - 300;
+    while u < 700 {
+        if keymap.fixed(u) != 0 {
+            k = k + 1;
+            sum = sum + u * keymap.fixed(u);
+        }
+        u = u + 1;
+    }
+    test.assert(k == 5 && sum == 8492);
+    return 0;
+}
+
+fn test_sequence_keys() -> [] int {
+    region r {
+        let out = alloc_slice[r](6, byte_of(165));
+        let four = alloc_slice[r](4, byte_of(165));
+        test.assert(keymap.sequence(70, out) == 0 && same(out, "a5a5a5a5a5a5"));
+        hex(out, 0, "a5a5a5a5");
+        test.assert(keymap.sequence(71, out) == 0 && same(out, "a5a5a5a5a5a5"));
+        hex(out, 0, "a5a5a5a5");
+        test.assert(keymap.sequence(72, out) == 0 && same(out, "a5a5a5a5a5a5"));
+        hex(out, 0, "a5a5a5a5");
+        test.assert(keymap.sequence(73, out) == 4 && same(out, "1b5b327ea5a5"));
+        hex(out, 0, "a5a5a5a5");
+        test.assert(keymap.sequence(74, out) == 4 && same(out, "1b5b317ea5a5"));
+        hex(out, 0, "a5a5a5a5");
+        test.assert(keymap.sequence(75, out) == 4 && same(out, "1b5b357ea5a5"));
+        hex(out, 0, "a5a5a5a5");
+        test.assert(keymap.sequence(76, out) == 4 && same(out, "1b5b337ea5a5"));
+        hex(out, 0, "a5a5a5a5");
+        test.assert(keymap.sequence(77, out) == 4 && same(out, "1b5b347ea5a5"));
+        hex(out, 0, "a5a5a5a5");
+        test.assert(keymap.sequence(78, out) == 4 && same(out, "1b5b367ea5a5"));
+        hex(out, 0, "a5a5a5a5");
+        test.assert(keymap.sequence(79, out) == 3 && same(out, "1b5b43a5a5a5"));
+        hex(out, 0, "a5a5a5a5");
+        test.assert(keymap.sequence(80, out) == 3 && same(out, "1b5b44a5a5a5"));
+        hex(out, 0, "a5a5a5a5");
+        test.assert(keymap.sequence(81, out) == 3 && same(out, "1b5b42a5a5a5"));
+        hex(out, 0, "a5a5a5a5");
+        test.assert(keymap.sequence(82, out) == 3 && same(out, "1b5b41a5a5a5"));
+        hex(out, 0, "a5a5a5a5");
+        test.assert(keymap.sequence(83, out) == 0 && same(out, "a5a5a5a5a5a5"));
+        hex(out, 0, "a5a5a5a5");
+        test.assert(keymap.sequence(84, out) == 0 && same(out, "a5a5a5a5a5a5"));
+        hex(out, 0, "a5a5a5a5");
+        test.assert(keymap.sequence(85, out) == 0 && same(out, "a5a5a5a5a5a5"));
+        hex(out, 0, "a5a5a5a5");
+        test.assert(keymap.sequence(82, four) == 3 && same(four, "1b5b41a5"));
+        test.assert(keymap.sequence(78, four) == 4 && same(four, "1b5b367e"));
+        test.assert(keymap.sequence(80, four) == 3 && same(four, "1b5b447e"));
+        test.assert(keymap.sequence(73, four) == 4 && same(four, "1b5b327e"));
+        test.assert(keymap.sequence(0, out) == 0 && same(out, "a5a5a5a5a5a5"));
+        test.assert(keymap.sequence(0 - 1, out) == 0 && same(out, "a5a5a5a5a5a5"));
+        test.assert(keymap.sequence(65, out) == 0 && same(out, "a5a5a5a5a5a5"));
+        test.assert(keymap.sequence(27, out) == 0 && same(out, "a5a5a5a5a5a5"));
+        test.assert(keymap.sequence(91, out) == 0 && same(out, "a5a5a5a5a5a5"));
+        test.assert(keymap.sequence(338, out) == 0 && same(out, "a5a5a5a5a5a5"));
+        test.assert(keymap.sequence(330, out) == 0 && same(out, "a5a5a5a5a5a5"));
+        test.assert(keymap.sequence(0 - 82, out) == 0 && same(out, "a5a5a5a5a5a5"));
+        test.assert(keymap.sequence(9223372036854775807, out) == 0 && same(out, "a5a5a5a5a5a5"));
+        test.assert(keymap.sequence(0 - 9223372036854775807 - 1, out) == 0 && same(out, "a5a5a5a5a5a5"));
+        test.assert(keymap.sequence(40, out) == 0 && same(out, "a5a5a5a5a5a5"));
+        test.assert(keymap.sequence(89, out) == 0 && same(out, "a5a5a5a5a5a5"));
+        test.assert(keymap.sequence(97, out) == 0 && same(out, "a5a5a5a5a5a5"));
+        // a key of 3 bytes after a key of 4 leaves the fourth byte as it was
+        test.assert(keymap.sequence(78, out) == 4 && same(out, "1b5b367ea5a5"));
+        test.assert(keymap.sequence(81, out) == 3 && same(out, "1b5b427ea5a5"));
+    }
+    return 0;
+}
+
+fn test_sequence_needs_four_bytes() -> [] int {
+    region r {
+        let three = alloc_slice[r](3, byte_of(165));
+        let two = alloc_slice[r](2, byte_of(165));
+        let none = alloc_slice[r](0, byte_of(165));
+        test.assert(keymap.sequence(82, three) == 0 - 1 && same(three, "a5a5a5"));
+        test.assert(keymap.sequence(82, two) == 0 - 1 && same(two, "a5a5"));
+        test.assert(keymap.sequence(82, none) == 0 - 1);
+        test.assert(keymap.sequence(81, three) == 0 - 1 && same(three, "a5a5a5"));
+        test.assert(keymap.sequence(81, two) == 0 - 1 && same(two, "a5a5"));
+        test.assert(keymap.sequence(81, none) == 0 - 1);
+        test.assert(keymap.sequence(79, three) == 0 - 1 && same(three, "a5a5a5"));
+        test.assert(keymap.sequence(79, two) == 0 - 1 && same(two, "a5a5"));
+        test.assert(keymap.sequence(79, none) == 0 - 1);
+        test.assert(keymap.sequence(80, three) == 0 - 1 && same(three, "a5a5a5"));
+        test.assert(keymap.sequence(80, two) == 0 - 1 && same(two, "a5a5"));
+        test.assert(keymap.sequence(80, none) == 0 - 1);
+        test.assert(keymap.sequence(74, three) == 0 - 1 && same(three, "a5a5a5"));
+        test.assert(keymap.sequence(74, two) == 0 - 1 && same(two, "a5a5"));
+        test.assert(keymap.sequence(74, none) == 0 - 1);
+        test.assert(keymap.sequence(78, three) == 0 - 1 && same(three, "a5a5a5"));
+        test.assert(keymap.sequence(78, two) == 0 - 1 && same(two, "a5a5"));
+        test.assert(keymap.sequence(78, none) == 0 - 1);
+        test.assert(keymap.sequence(4, three) == 0 - 1 && same(three, "a5a5a5"));
+        test.assert(keymap.sequence(4, two) == 0 - 1 && same(two, "a5a5"));
+        test.assert(keymap.sequence(4, none) == 0 - 1);
+        test.assert(keymap.sequence(0, three) == 0 - 1 && same(three, "a5a5a5"));
+        test.assert(keymap.sequence(0, two) == 0 - 1 && same(two, "a5a5"));
+        test.assert(keymap.sequence(0, none) == 0 - 1);
+        test.assert(keymap.sequence(0 - 1, three) == 0 - 1 && same(three, "a5a5a5"));
+        test.assert(keymap.sequence(0 - 1, two) == 0 - 1 && same(two, "a5a5"));
+        test.assert(keymap.sequence(0 - 1, none) == 0 - 1);
+        test.assert(keymap.sequence(9223372036854775807, three) == 0 - 1 && same(three, "a5a5a5"));
+        test.assert(keymap.sequence(9223372036854775807, two) == 0 - 1 && same(two, "a5a5"));
+        test.assert(keymap.sequence(9223372036854775807, none) == 0 - 1);
+    }
+    return 0;
+}
+
+fn test_every_other_usage_is_no_sequence() -> [] int {
+    region r {
+        let out = alloc_slice[r](4, byte_of(165));
+        var k = 0;
+        var sum = 0;
+        var u = 0 - 300;
+        while u < 700 {
+            let n = keymap.sequence(u, out);
+            if n != 0 {
+                k = k + 1;
+                sum = sum + u * n + int_of(out[2]);
+            }
+            u = u + 1;
+        }
+        test.assert(k == 10 && sum == 3353);
+    }
+    return 0;
+}

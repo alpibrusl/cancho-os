@@ -1,0 +1,81 @@
+edition 12;
+
+import std.test;
+import usb_desc;
+
+// the number a hex digit spells: '0' to '9', 'a' to 'f'
+fn nib(c: int) -> [] int {
+    if c >= 'a' {
+        return c - 'a' + 10;
+    }
+    return c - '0';
+}
+
+// writes the bytes a hex text spells ("0902" is 9 then 2) at out[at], out[at + 1], ...
+fn hex[&o, &w](out: &!o [byte], at: int, text: &w [byte]) -> [] int {
+    var i = 0;
+    while 2 * i + 1 < len(text) {
+        out[at + i] = byte_of(nib(int_of(text[2 * i])) * 16 + nib(int_of(text[2 * i + 1])));
+        i = i + 1;
+    }
+    return at + i;
+}
+
+fn test_examples_from_the_request() -> [] int {
+    region r {
+        let b = alloc_slice[r](34, byte_of(0));
+        let m = alloc_slice[r](3, 555);
+        let one = alloc_slice[r](1, 555);
+        let two = alloc_slice[r](2, 555);
+        hex(b, 0, "09022200010100a032090400000103010100092111010001223f0007");
+        hex(b, 28, "05810308000a");
+        test.assert(usb_desc.desc_at(b, 34, 0, m) == 9 && m[0] == 9 && m[1] == 2 && m[2] == 555);
+        test.assert(usb_desc.desc_at(b, 34, 9, m) == 18 && m[0] == 9 && m[1] == 4 && m[2] == 555);
+        test.assert(usb_desc.desc_at(b, 34, 18, m) == 27 && m[0] == 9 && m[1] == 33 && m[2] == 555);
+        test.assert(usb_desc.desc_at(b, 34, 27, m) == 34 && m[0] == 7 && m[1] == 5 && m[2] == 555);
+        test.assert(usb_desc.desc_at(b, 34, 34, m) == 0 - 3 && m[0] == 7 && m[1] == 5 && m[2] == 555);
+        test.assert(usb_desc.desc_at(b, 34, 33, m) == 0 - 4 && m[0] == 7 && m[1] == 5 && m[2] == 555);
+        test.assert(usb_desc.desc_at(b, 34, 35, m) == 0 - 2 && m[0] == 7 && m[1] == 5 && m[2] == 555);
+        test.assert(usb_desc.desc_at(b, 34, 0 - 1, m) == 0 - 2 && m[0] == 7 && m[1] == 5 && m[2] == 555);
+        test.assert(usb_desc.desc_at(b, 35, 0, m) == 0 - 1 && m[0] == 7 && m[1] == 5 && m[2] == 555);
+        test.assert(usb_desc.desc_at(b, 0 - 1, 0, m) == 0 - 1 && m[0] == 7 && m[1] == 5 && m[2] == 555);
+        test.assert(usb_desc.desc_at(b, 30, 27, m) == 0 - 6 && m[0] == 7 && m[1] == 5 && m[2] == 555);
+        test.assert(usb_desc.desc_at(b, 0, 0, m) == 0 - 3 && m[0] == 7 && m[1] == 5 && m[2] == 555);
+        test.assert(usb_desc.desc_at(b, 34, 0, one) == 0 - 7 && one[0] == 555);
+        b[9] = byte_of(1);
+        test.assert(usb_desc.desc_at(b, 34, 9, m) == 0 - 5 && m[0] == 7 && m[1] == 5 && m[2] == 555);
+        b[9] = byte_of(9);
+        test.assert(usb_desc.config_head(b, 34, m) == 34 && m[0] == 1 && m[1] == 1 && m[2] == 0);
+        test.assert(usb_desc.config_head(b, 20, m) == 20 && m[0] == 1 && m[1] == 1 && m[2] == 1);
+        test.assert(usb_desc.config_head(b, 8, m) == 0 - 2 && m[0] == 1 && m[1] == 1 && m[2] == 1);
+        test.assert(usb_desc.config_head(b, 35, m) == 0 - 1 && m[0] == 1 && m[1] == 1 && m[2] == 1);
+        test.assert(usb_desc.config_head(b, 34, two) == 0 - 6 && two[0] == 555 && two[1] == 555);
+        b[0] = byte_of(8);
+        test.assert(usb_desc.config_head(b, 34, m) == 0 - 3 && m[0] == 1 && m[1] == 1 && m[2] == 1);
+        b[0] = byte_of(10);
+        b[1] = byte_of(3);
+        test.assert(usb_desc.config_head(b, 34, m) == 0 - 4 && m[0] == 1 && m[1] == 1 && m[2] == 1);
+        b[1] = byte_of(2);
+        b[2] = byte_of(8);
+        test.assert(usb_desc.config_head(b, 34, m) == 0 - 5 && m[0] == 1 && m[1] == 1 && m[2] == 1);
+        b[2] = byte_of(9);
+        b[5] = byte_of(7);
+        test.assert(usb_desc.config_head(b, 34, m) == 9 && m[0] == 7 && m[1] == 1 && m[2] == 0);
+        // the configuration says 40 bytes but only 34 are given: cut, and the walk uses 34
+        b[2] = byte_of(40);
+        test.assert(usb_desc.config_head(b, 34, m) == 34 && m[0] == 7 && m[1] == 1 && m[2] == 1);
+        b[2] = byte_of(34);
+        // a total length with a high byte above the bytes given is cut too
+        b[3] = byte_of(1);
+        test.assert(usb_desc.config_head(b, 34, m) == 34 && m[2] == 1);
+        b[3] = byte_of(0);
+        // b[0] above 9 is not judged here
+        b[0] = byte_of(255);
+        test.assert(usb_desc.config_head(b, 34, m) == 34 && m[2] == 0);
+        b[0] = byte_of(9);
+        // a descriptor of type 255 is read by its length, and its type is written as it is
+        b[1] = byte_of(255);
+        test.assert(usb_desc.desc_at(b, 34, 0, m) == 9 && m[0] == 9 && m[1] == 255);
+    }
+    return 0;
+}

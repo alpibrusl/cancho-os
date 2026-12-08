@@ -1,0 +1,94 @@
+edition 12;
+
+import std.test;
+import hid_kbd;
+
+// the number a hex digit spells: '0' to '9', 'a' to 'f'
+fn nib(c: int) -> [] int {
+    if c >= 'a' {
+        return c - 'a' + 10;
+    }
+    return c - '0';
+}
+
+// writes the bytes a hex text spells ("0902" is 9 then 2) at out[at], out[at + 1], ...
+fn hex[&o, &w](out: &!o [byte], at: int, text: &w [byte]) -> [] int {
+    var i = 0;
+    while 2 * i + 1 < len(text) {
+        out[at + i] = byte_of(nib(int_of(text[2 * i])) * 16 + nib(int_of(text[2 * i + 1])));
+        i = i + 1;
+    }
+    return at + i;
+}
+
+fn test_examples_from_the_request() -> [] int {
+    region r {
+        let b = alloc_slice[r](64, byte_of(0));
+        let m = alloc_slice[r](5, 555);
+        let four = alloc_slice[r](4, 555);
+        hex(b, 0, "09022200010108a032090400000103010100092111010001223f0007");
+        hex(b, 28, "058103080007");
+        test.assert(hid_kbd.boot_keyboard(b, 34, m) == 1 && m[0] == 1 && m[1] == 0 && m[2] == 129 && m[3] == 8 && m[4] == 7);
+        test.assert(hid_kbd.boot_keyboard(b, 20, m) == 0 - 5 && m[0] == 1 && m[1] == 0 && m[2] == 129 && m[3] == 8 && m[4] == 7);
+        test.assert(hid_kbd.boot_keyboard(b, 12, m) == 0 - 3 && m[0] == 1 && m[1] == 0 && m[2] == 129 && m[3] == 8 && m[4] == 7);
+        test.assert(hid_kbd.boot_keyboard(b, 8, m) == 0 - 1 && m[0] == 1 && m[1] == 0 && m[2] == 129 && m[3] == 8 && m[4] == 7);
+        test.assert(hid_kbd.boot_keyboard(b, 65, m) == 0 - 1 && m[0] == 1 && m[1] == 0 && m[2] == 129 && m[3] == 8 && m[4] == 7);
+        test.assert(hid_kbd.boot_keyboard(b, 34, four) == 0 - 6 && four[0] == 555 && four[1] == 555 && four[2] == 555 && four[3] == 555);
+        b[16] = byte_of(2);
+        test.assert(hid_kbd.boot_keyboard(b, 34, m) == 0 - 4 && m[0] == 1 && m[1] == 0 && m[2] == 129 && m[3] == 8 && m[4] == 7);
+        b[14] = byte_of(9);
+        test.assert(hid_kbd.boot_keyboard(b, 34, m) == 0 - 3 && m[0] == 1 && m[1] == 0 && m[2] == 129 && m[3] == 8 && m[4] == 7);
+        hex(b, 14, "030101");
+        b[27] = byte_of(6);
+        test.assert(hid_kbd.boot_keyboard(b, 34, m) == 0 - 2 && m[0] == 1 && m[1] == 0 && m[2] == 129 && m[3] == 8 && m[4] == 7);
+        hex(b, 27, "0705810300");
+        test.assert(hid_kbd.boot_keyboard(b, 34, m) == 0 - 5 && m[0] == 1 && m[1] == 0 && m[2] == 129 && m[3] == 8 && m[4] == 7);
+        // a keyboard without its endpoint, then a second one, interface 5, that has it
+        hex(b, 0, "09023b00020300a032090400000103010100092111010001223f0007");
+        hex(b, 28, "050103080001");
+        hex(b, 34, "090405000103010100092111010001223f0007058203100004");
+        test.assert(hid_kbd.boot_keyboard(b, 59, m) == 1 && m[0] == 3 && m[1] == 5 && m[2] == 130 && m[3] == 16 && m[4] == 4);
+        test.assert(hid_kbd.boot_keyboard(b, 64, m) == 1 && m[0] == 3 && m[1] == 5 && m[2] == 130 && m[3] == 16 && m[4] == 4);
+        test.assert(hid_kbd.boot_keyboard(b, 58, m) == 0 - 5 && m[0] == 3 && m[1] == 5 && m[2] == 130 && m[3] == 16 && m[4] == 4);
+        test.assert(hid_kbd.boot_keyboard(b, 40, m) == 0 - 5 && m[0] == 3 && m[1] == 5 && m[2] == 130 && m[3] == 16 && m[4] == 4);
+        b[1] = byte_of(4);
+        test.assert(hid_kbd.boot_keyboard(b, 59, m) == 0 - 1 && m[0] == 3 && m[1] == 5 && m[2] == 130 && m[3] == 16 && m[4] == 4);
+    }
+    return 0;
+}
+
+fn test_a_header_that_runs_past_the_count_is_judged_by_cut() -> [] int {
+    region a {
+        let b = alloc_slice[a](9, byte_of(0));
+        let m = alloc_slice[a](5, 555);
+        hex(b, 0, "09020900010108a032");
+        // a configuration with no interfaces: the walk ends at once, and nothing is written
+        test.assert(hid_kbd.boot_keyboard(b, 9, m) == 0 - 3 && m[0] == 555 && m[4] == 555);
+        // the first byte says the header is longer than the count, and the bytes are not cut
+        b[0] = byte_of(12);
+        test.assert(hid_kbd.boot_keyboard(b, 9, m) == 0 - 2 && m[0] == 555 && m[4] == 555);
+        // the same header, but the configuration says more bytes than are given: cut, so not a HID device
+        b[2] = byte_of(40);
+        test.assert(hid_kbd.boot_keyboard(b, 9, m) == 0 - 3 && m[0] == 555 && m[4] == 555);
+    }
+    return 0;
+}
+
+fn test_no_input_makes_a_trap() -> [] int {
+    region a {
+        let b = alloc_slice[a](14, byte_of(0));
+        let m = alloc_slice[a](5, 0);
+        var i = 0;
+        while i < 14 {
+            b[i] = byte_of((i * 37 + 9) % 256);
+            i = i + 1;
+        }
+        var n = 0 - 1;
+        while n < 16 {
+            let got = hid_kbd.boot_keyboard(b, n, m);
+            test.assert(got == 1 || got < 0 && got > 0 - 7);
+            n = n + 1;
+        }
+    }
+    return 0;
+}

@@ -1,0 +1,363 @@
+edition 12;
+
+import std.test;
+import typed;
+
+// Held-out examples of keyboard step 17, made by tests/keyboard/oracle.py. The builder never sees this file.
+
+// the number a hex digit spells: '0' to '9', 'a' to 'f'
+fn nib(c: int) -> [] int {
+    if c >= 'a' {
+        return c - 'a' + 10;
+    }
+    return c - '0';
+}
+
+// writes the bytes a hex text spells ("0902" is 9 then 2) at out[at], out[at + 1], ...
+fn hex[&o, &w](out: &!o [byte], at: int, text: &w [byte]) -> [] int {
+    var i = 0;
+    while 2 * i + 1 < len(text) {
+        out[at + i] = byte_of(nib(int_of(text[2 * i])) * 16 + nib(int_of(text[2 * i + 1])));
+        i = i + 1;
+    }
+    return at + i;
+}
+
+// one number made of every word of an array: it changes when any word changes
+fn mix[&a](a: &a [int]) -> [] int {
+    var h = 7;
+    var i = 0;
+    while i < len(a) {
+        var x = a[i];
+        var neg = 0;
+        if x < 0 {
+            x = 0 - (x + 1);
+            neg = 1000003;
+        }
+        h = (h * 131 + x % 1000003 + 1 + neg) % 1000000007;
+        i = i + 1;
+    }
+    return h;
+}
+
+fn test_typing_a_word() -> [] int {
+    region r {
+        let blk = alloc_slice[r](110, 777);
+        let rep = alloc_slice[r](8, byte_of(0));
+        // the block at blk[4]; the words around it are 777
+        typed.begun(blk, 4, 1, 0, 500, 50);
+        hex(rep, 0, "0000040000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 0) == 0 && mix(blk) == 975898885 && blk[13] == 0 && blk[14] == 4 && blk[15] == 500 && blk[16] == 1);
+        hex(rep, 0, "0000000000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 100) == 0 && mix(blk) == 605429425 && blk[13] == 0 && blk[14] == 0 && blk[15] == 0 && blk[16] == 1);
+        hex(rep, 0, "0200050000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 200) == 0 && mix(blk) == 635045580 && blk[13] == 0 && blk[14] == 5 && blk[15] == 700 && blk[16] == 2);
+        hex(rep, 0, "0200050600000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 300) == 0 && mix(blk) == 840342149 && blk[13] == 0 && blk[14] == 6 && blk[15] == 800 && blk[16] == 3);
+        hex(rep, 0, "0000060000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 400) == 0 && mix(blk) == 481699513 && blk[13] == 0 && blk[14] == 6 && blk[15] == 800 && blk[16] == 3);
+        hex(rep, 0, "0000062c00000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 500) == 0 && mix(blk) == 590185432 && blk[13] == 0 && blk[14] == 44 && blk[15] == 1000 && blk[16] == 4);
+        hex(rep, 0, "0000002c00000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 600) == 0 && mix(blk) == 286209681 && blk[13] == 0 && blk[14] == 44 && blk[15] == 1000 && blk[16] == 4);
+        hex(rep, 0, "0000280000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 700) == 0 && mix(blk) == 662596717 && blk[13] == 0 && blk[14] == 40 && blk[15] == 1200 && blk[16] == 5);
+        hex(rep, 0, "2000280400000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 800) == 0 && mix(blk) == 625322153 && blk[13] == 0 && blk[14] == 4 && blk[15] == 1300 && blk[16] == 6);
+        hex(rep, 0, "0000000000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 900) == 0 && mix(blk) == 872691835 && blk[13] == 0 && blk[14] == 0 && blk[15] == 0 && blk[16] == 6);
+        hex(rep, 0, "0100060000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 1000) == 0 && mix(blk) == 846636815 && blk[13] == 0 && blk[14] == 6 && blk[15] == 1500 && blk[16] == 7);
+        hex(rep, 0, "0000000000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 1100) == 0 && mix(blk) == 644841518 && blk[13] == 0 && blk[14] == 0 && blk[15] == 0 && blk[16] == 7);
+        test.assert(typed.waiting(blk, 16) == 7 && mix(blk) == 644841518);
+    }
+    return 0;
+}
+
+fn test_every_press_is_typed_under_the_new_reports_modifiers() -> [] int {
+    region r {
+        let blk = alloc_slice[r](110, 777);
+        let rep = alloc_slice[r](8, byte_of(0));
+        // whatever the order of its events
+        typed.begun(blk, 4, 1, 0, 500, 50);
+        hex(rep, 0, "0200000000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 0) == 0 && mix(blk) == 745929855 && blk[13] == 0 && blk[14] == 0 && blk[15] == 0 && blk[16] == 0);
+        hex(rep, 0, "0000040000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 10) == 0 && mix(blk) == 275112557 && blk[13] == 0 && blk[14] == 4 && blk[15] == 510 && blk[16] == 1);
+        hex(rep, 0, "0200040500000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 20) == 0 && mix(blk) == 942059844 && blk[13] == 0 && blk[14] == 5 && blk[15] == 520 && blk[16] == 2);
+        hex(rep, 0, "0100060700000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 30) == 0 && mix(blk) == 719126882 && blk[13] == 0 && blk[14] == 7 && blk[15] == 530 && blk[16] == 4);
+        hex(rep, 0, "4000081e00000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 40) == 0 && mix(blk) == 336001020 && blk[13] == 0 && blk[14] == 0 && blk[15] == 0 && blk[16] == 4);
+        hex(rep, 0, "0000000000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 50) == 0 && mix(blk) == 311457876 && blk[13] == 0 && blk[14] == 0 && blk[15] == 0 && blk[16] == 4);
+    }
+    return 0;
+}
+
+fn test_lock_keys_change_the_locks_before_the_key_is_typed() -> [] int {
+    region r {
+        let blk = alloc_slice[r](110, 777);
+        let rep = alloc_slice[r](8, byte_of(0));
+        // the answer is 1 when a press changed them
+        typed.begun(blk, 4, 1, 0, 500, 50);
+        hex(rep, 0, "0000390000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 0) == 1 && mix(blk) == 424535761 && blk[13] == 2 && blk[14] == 0 && blk[15] == 0 && blk[16] == 0);
+        hex(rep, 0, "0000390400000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 10) == 0 && mix(blk) == 700454262 && blk[13] == 2 && blk[14] == 4 && blk[15] == 510 && blk[16] == 1);
+        hex(rep, 0, "0000000000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 20) == 0 && mix(blk) == 948617732 && blk[13] == 2 && blk[14] == 0 && blk[15] == 0 && blk[16] == 1);
+        hex(rep, 0, "0000043900000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 30) == 1 && mix(blk) == 742713897 && blk[13] == 0 && blk[14] == 4 && blk[15] == 530 && blk[16] == 2);
+        hex(rep, 0, "0000000000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 40) == 0 && mix(blk) == 830069337 && blk[13] == 0 && blk[14] == 0 && blk[15] == 0 && blk[16] == 2);
+        hex(rep, 0, "0000390400000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 50) == 1 && mix(blk) == 146347182 && blk[13] == 2 && blk[14] == 4 && blk[15] == 550 && blk[16] == 3);
+        hex(rep, 0, "0000000000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 60) == 0 && mix(blk) == 398206276 && blk[13] == 2 && blk[14] == 0 && blk[15] == 0 && blk[16] == 3);
+        hex(rep, 0, "0000395347000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 70) == 1 && mix(blk) == 994797702 && blk[13] == 5 && blk[14] == 0 && blk[15] == 0 && blk[16] == 3);
+        hex(rep, 0, "0000395347000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 80) == 0 && mix(blk) == 994797702 && blk[13] == 5 && blk[14] == 0 && blk[15] == 0 && blk[16] == 3);
+        hex(rep, 0, "0000530000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 90) == 0 && mix(blk) == 333892085 && blk[13] == 5 && blk[14] == 0 && blk[15] == 0 && blk[16] == 3);
+        hex(rep, 0, "0000000000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 100) == 0 && mix(blk) == 192770276 && blk[13] == 5 && blk[14] == 0 && blk[15] == 0 && blk[16] == 3);
+        hex(rep, 0, "0000595300000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 110) == 1 && mix(blk) == 607908545 && blk[13] == 4 && blk[14] == 89 && blk[15] == 610 && blk[16] == 4);
+        hex(rep, 0, "0000000000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 120) == 0 && mix(blk) == 569545576 && blk[13] == 4 && blk[14] == 0 && blk[15] == 0 && blk[16] == 4);
+        hex(rep, 0, "0000535900000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 130) == 1 && mix(blk) == 65520501 && blk[13] == 5 && blk[14] == 89 && blk[15] == 630 && blk[16] == 5);
+        hex(rep, 0, "0000000000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 140) == 0 && mix(blk) == 396417057 && blk[13] == 5 && blk[14] == 0 && blk[15] == 0 && blk[16] == 5);
+        // a locks word that is no locks is read as 0
+        blk[13] = 8;
+        hex(rep, 0, "0000040000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 150) == 0 && mix(blk) == 504927503 && blk[13] == 8 && blk[14] == 4 && blk[15] == 650 && blk[16] == 6);
+        hex(rep, 0, "0000390000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 160) == 1 && mix(blk) == 912266894 && blk[13] == 2 && blk[14] == 0 && blk[15] == 0 && blk[16] == 6);
+        hex(rep, 0, "0000000000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 170) == 0 && mix(blk) == 54049658 && blk[13] == 2 && blk[14] == 0 && blk[15] == 0 && blk[16] == 6);
+        blk[13] = 0 - 1;
+        hex(rep, 0, "0000040000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 150) == 0 && mix(blk) == 111248123 && blk[13] == 0 - 1 && blk[14] == 4 && blk[15] == 650 && blk[16] == 7);
+        hex(rep, 0, "0000390000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 160) == 1 && mix(blk) == 496914868 && blk[13] == 2 && blk[14] == 0 && blk[15] == 0 && blk[16] == 7);
+        hex(rep, 0, "0000000000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 170) == 0 && mix(blk) == 638697639 && blk[13] == 2 && blk[14] == 0 && blk[15] == 0 && blk[16] == 7);
+        blk[13] = 9223372036854775807;
+        hex(rep, 0, "0000040000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 150) == 0 && mix(blk) == 350735853 && blk[13] == 9223372036854775807 && blk[14] == 4 && blk[15] == 650 && blk[16] == 8);
+        hex(rep, 0, "0000390000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 160) == 1 && mix(blk) == 772384395 && blk[13] == 2 && blk[14] == 0 && blk[15] == 0 && blk[16] == 8);
+        hex(rep, 0, "0000000000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 170) == 0 && mix(blk) == 914167166 && blk[13] == 2 && blk[14] == 0 && blk[15] == 0 && blk[16] == 8);
+    }
+    return 0;
+}
+
+fn test_repeat_follows_the_last_key_that_typed() -> [] int {
+    region r {
+        let blk = alloc_slice[r](110, 777);
+        let rep = alloc_slice[r](8, byte_of(0));
+        typed.begun(blk, 4, 1, 0, 500, 50);
+        hex(rep, 0, "0000040000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 0) == 0 && mix(blk) == 975898885 && blk[13] == 0 && blk[14] == 4 && blk[15] == 500 && blk[16] == 1);
+        hex(rep, 0, "0000040500000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 100) == 0 && mix(blk) == 752833145 && blk[13] == 0 && blk[14] == 5 && blk[15] == 600 && blk[16] == 2);
+        hex(rep, 0, "0000043a05000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 200) == 0 && mix(blk) == 114860470 && blk[13] == 0 && blk[14] == 5 && blk[15] == 600 && blk[16] == 2);
+        hex(rep, 0, "0200043a05000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 300) == 0 && mix(blk) == 1741210 && blk[13] == 0 && blk[14] == 5 && blk[15] == 600 && blk[16] == 2);
+        hex(rep, 0, "0200003a05000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 400) == 0 && mix(blk) == 620546248 && blk[13] == 0 && blk[14] == 5 && blk[15] == 600 && blk[16] == 2);
+        hex(rep, 0, "0200003a00000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 500) == 0 && mix(blk) == 721409918 && blk[13] == 0 && blk[14] == 0 && blk[15] == 0 && blk[16] == 2);
+        hex(rep, 0, "0000520000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 600) == 0 && mix(blk) == 865648610 && blk[13] == 0 && blk[14] == 0 && blk[15] == 0 && blk[16] == 2);
+        typed.settings(blk, 4, 1, 1, 300, 30);
+        hex(rep, 0, "0000520000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 700) == 0 && mix(blk) == 619277751 && blk[13] == 0 && blk[14] == 0 && blk[15] == 0 && blk[16] == 2);
+        hex(rep, 0, "0000524f00000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 800) == 0 && mix(blk) == 325216383 && blk[13] == 0 && blk[14] == 79 && blk[15] == 1100 && blk[16] == 5);
+        test.assert(typed.ticked(blk, 4, 1099) == 0 && mix(blk) == 325216383);
+        test.assert(typed.ticked(blk, 4, 1100) == 3 && mix(blk) == 443404950);
+        test.assert(typed.ticked(blk, 4, 1129) == 0 && mix(blk) == 443404950);
+        test.assert(typed.ticked(blk, 4, 1130) == 3 && mix(blk) == 939699539);
+        hex(rep, 0, "0000520000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 1140) == 0 && mix(blk) == 190153993 && blk[13] == 0 && blk[14] == 0 && blk[15] == 0 && blk[16] == 11);
+        test.assert(typed.ticked(blk, 4, 5000) == 0 && mix(blk) == 190153993);
+        hex(rep, 0, "0000005200000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 5010) == 0 && mix(blk) == 990323807 && blk[13] == 0 && blk[14] == 0 && blk[15] == 0 && blk[16] == 11);
+        hex(rep, 0, "0000000000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 5020) == 0 && mix(blk) == 444812718 && blk[13] == 0 && blk[14] == 0 && blk[15] == 0 && blk[16] == 11);
+    }
+    return 0;
+}
+
+fn test_reports_ignored_and_refused() -> [] int {
+    region r {
+        let blk = alloc_slice[r](110, 777);
+        let rep = alloc_slice[r](8, byte_of(0));
+        typed.begun(blk, 4, 1, 0, 500, 50);
+        hex(rep, 0, "0000040000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 0) == 0 && mix(blk) == 975898885 && blk[13] == 0 && blk[14] == 4 && blk[15] == 500 && blk[16] == 1);
+        hex(rep, 0, "0200050101010101");
+        test.assert(typed.fed(blk, 4, rep, 8, 10) == 0 && mix(blk) == 827114201 && blk[13] == 0 && blk[14] == 4 && blk[15] == 500 && blk[16] == 1);
+        hex(rep, 0, "0200050000000001");
+        test.assert(typed.fed(blk, 4, rep, 8, 20) == 0 && mix(blk) == 678329517 && blk[13] == 0 && blk[14] == 4 && blk[15] == 500 && blk[16] == 1);
+        hex(rep, 0, "0200050000000000");
+        test.assert(typed.fed(blk, 4, rep, 7, 30) == 0 && mix(blk) == 187536046 && blk[13] == 0 && blk[14] == 4 && blk[15] == 500 && blk[16] == 1);
+        hex(rep, 0, "0200050000000000");
+        test.assert(typed.fed(blk, 4, rep, 0, 40) == 0 && mix(blk) == 696742582 && blk[13] == 0 && blk[14] == 4 && blk[15] == 500 && blk[16] == 1);
+        hex(rep, 0, "0200050000000000");
+        test.assert(typed.fed(blk, 4, rep, 9, 50) == 0 - 3 && mix(blk) == 696742582 && blk[13] == 0 && blk[14] == 4 && blk[15] == 500 && blk[16] == 1);
+        hex(rep, 0, "0200050000000000");
+        test.assert(typed.fed(blk, 4, rep, 0 - 1, 60) == 0 - 3 && mix(blk) == 696742582 && blk[13] == 0 && blk[14] == 4 && blk[15] == 500 && blk[16] == 1);
+        hex(rep, 0, "0200050000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 0 - 1) == 0 - 2 && mix(blk) == 696742582 && blk[13] == 0 && blk[14] == 4 && blk[15] == 500 && blk[16] == 1);
+        hex(rep, 0, "0200050000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 4611686018427387905) == 0 - 2 && mix(blk) == 696742582 && blk[13] == 0 && blk[14] == 4 && blk[15] == 500 && blk[16] == 1);
+        hex(rep, 0, "0200050000000000");
+        test.assert(typed.fed(blk, 4, rep, 9, 0 - 1) == 0 - 2 && mix(blk) == 696742582 && blk[13] == 0 && blk[14] == 4 && blk[15] == 500 && blk[16] == 1);
+        test.assert(typed.fed(blk, 0 - 1, rep, 8, 70) == 0 - 1 && mix(blk) == 696742582);
+        test.assert(typed.fed(blk, 0 - 1, rep, 9, 0 - 1) == 0 - 1 && mix(blk) == 696742582);
+        test.assert(typed.fed(blk, 9, rep, 8, 70) == 0 - 1 && mix(blk) == 696742582);
+        test.assert(typed.fed(blk, 9, rep, 9, 0 - 1) == 0 - 1 && mix(blk) == 696742582);
+        test.assert(typed.fed(blk, 110, rep, 8, 70) == 0 - 1 && mix(blk) == 696742582);
+        test.assert(typed.fed(blk, 110, rep, 9, 0 - 1) == 0 - 1 && mix(blk) == 696742582);
+        test.assert(typed.fed(blk, 9223372036854775807, rep, 8, 70) == 0 - 1 && mix(blk) == 696742582);
+        test.assert(typed.fed(blk, 9223372036854775807, rep, 9, 0 - 1) == 0 - 1 && mix(blk) == 696742582);
+        test.assert(typed.fed(blk, 0 - 9223372036854775807 - 1, rep, 8, 70) == 0 - 1 && mix(blk) == 696742582);
+        test.assert(typed.fed(blk, 0 - 9223372036854775807 - 1, rep, 9, 0 - 1) == 0 - 1 && mix(blk) == 696742582);
+        hex(rep, 0, "0200050000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 4611686018427387904) == 0 && mix(blk) == 419695271 && blk[13] == 0 && blk[14] == 5 && blk[15] == 4611686018427388404 && blk[16] == 2);
+        hex(rep, 0, "0000040000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 0) == 0 && mix(blk) == 568126867 && blk[13] == 0 && blk[14] == 4 && blk[15] == 500 && blk[16] == 3);
+    }
+    return 0;
+}
+
+fn test_a_block_begun_did_not_write() -> [] int {
+    region r {
+        let blk = alloc_slice[r](110, 777);
+        let rep = alloc_slice[r](8, byte_of(0));
+        // pressed refuses and repeat stays; the bytes are typed
+        typed.begun(blk, 4, 1, 0, 500, 50);
+        hex(rep, 0, "0000040000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 0) == 0 && mix(blk) == 975898885 && blk[13] == 0 && blk[14] == 4 && blk[15] == 500 && blk[16] == 1);
+        blk[84] = 0;
+        hex(rep, 0, "0000040500000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 10) == 0 && mix(blk) == 184458675 && blk[13] == 0 && blk[14] == 4 && blk[15] == 500 && blk[16] == 2);
+        hex(rep, 0, "0000040000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 20) == 0 && mix(blk) == 556975819 && blk[13] == 0 && blk[14] == 4 && blk[15] == 500 && blk[16] == 2);
+        blk[84] = 500;
+        blk[84] = 60001;
+        hex(rep, 0, "0000040500000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 10) == 0 && mix(blk) == 951381407 && blk[13] == 0 && blk[14] == 4 && blk[15] == 500 && blk[16] == 3);
+        hex(rep, 0, "0000040000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 20) == 0 && mix(blk) == 323898544 && blk[13] == 0 && blk[14] == 4 && blk[15] == 500 && blk[16] == 3);
+        blk[84] = 500;
+        blk[85] = 0;
+        hex(rep, 0, "0000040500000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 10) == 0 && mix(blk) == 247642998 && blk[13] == 0 && blk[14] == 4 && blk[15] == 500 && blk[16] == 4);
+        hex(rep, 0, "0000040000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 20) == 0 && mix(blk) == 620160142 && blk[13] == 0 && blk[14] == 4 && blk[15] == 500 && blk[16] == 4);
+        blk[85] = 50;
+        blk[85] = 0 - 9223372036854775807 - 1;
+        hex(rep, 0, "0000040500000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 10) == 0 && mix(blk) == 751265193 && blk[13] == 0 && blk[14] == 4 && blk[15] == 500 && blk[16] == 5);
+        hex(rep, 0, "0000040000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 20) == 0 && mix(blk) == 123782330 && blk[13] == 0 && blk[14] == 4 && blk[15] == 500 && blk[16] == 5);
+        blk[85] = 50;
+        // a layout no table knows types only the keys every layout types; the mode word 2 is mode 0
+        blk[82] = 77;
+        blk[83] = 2;
+        hex(rep, 0, "0000042852590000");
+        test.assert(typed.fed(blk, 4, rep, 8, 30) == 0 && mix(blk) == 703540938 && blk[13] == 0 && blk[14] == 40 && blk[15] == 530 && blk[16] == 6);
+        hex(rep, 0, "0000000000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 40) == 0 && mix(blk) == 916051037 && blk[13] == 0 && blk[14] == 0 && blk[15] == 0 && blk[16] == 6);
+        // words of the old report that are no bytes are read as 0
+        blk[82] = 1;
+        blk[4] = 300;
+        blk[5] = 0 - 4;
+        blk[6] = 4;
+        blk[7] = 256;
+        blk[8] = 0;
+        blk[9] = 9223372036854775807;
+        blk[10] = 0 - 9223372036854775807 - 1;
+        hex(rep, 0, "0000040000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 50) == 0 && mix(blk) == 725070007 && blk[13] == 0 && blk[14] == 0 && blk[15] == 0 && blk[16] == 6);
+        // a full queue loses the bytes; the key still repeats
+        blk[16] = 64;
+        hex(rep, 0, "0000040500000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 60) == 0 && mix(blk) == 74199204 && blk[13] == 0 && blk[14] == 5 && blk[15] == 560 && blk[16] == 64);
+    }
+    return 0;
+}
+
+fn test_mode_1_and_the_keypad() -> [] int {
+    region r {
+        let blk = alloc_slice[r](110, 777);
+        let rep = alloc_slice[r](8, byte_of(0));
+        typed.begun(blk, 4, 1, 1, 1, 1);
+        hex(rep, 0, "0000525150000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 0) == 0 && mix(blk) == 896740190 && blk[13] == 0 && blk[14] == 80 && blk[15] == 1 && blk[16] == 9);
+        hex(rep, 0, "0000000000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 1) == 0 && mix(blk) == 983126721 && blk[13] == 0 && blk[14] == 0 && blk[15] == 0 && blk[16] == 9);
+        hex(rep, 0, "00004a4b4c4d4e49");
+        test.assert(typed.fed(blk, 4, rep, 8, 2) == 0 && mix(blk) == 109694091 && blk[13] == 0 && blk[14] == 73 && blk[15] == 3 && blk[16] == 33);
+        hex(rep, 0, "0000000000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 3) == 0 && mix(blk) == 63337702 && blk[13] == 0 && blk[14] == 0 && blk[15] == 0 && blk[16] == 33);
+        hex(rep, 0, "0000595d62630000");
+        test.assert(typed.fed(blk, 4, rep, 8, 4) == 0 && mix(blk) == 217411244 && blk[13] == 0 && blk[14] == 99 && blk[15] == 5 && blk[16] == 45);
+        hex(rep, 0, "0000530000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 5) == 1 && mix(blk) == 254131343 && blk[13] == 1 && blk[14] == 0 && blk[15] == 0 && blk[16] == 45);
+        hex(rep, 0, "0000595d62635300");
+        test.assert(typed.fed(blk, 4, rep, 8, 6) == 0 && mix(blk) == 100322748 && blk[13] == 1 && blk[14] == 99 && blk[15] == 7 && blk[16] == 49);
+        hex(rep, 0, "1100545556575800");
+        test.assert(typed.fed(blk, 4, rep, 8, 7) == 0 && mix(blk) == 94020286 && blk[13] == 1 && blk[14] == 88 && blk[15] == 8 && blk[16] == 54);
+        hex(rep, 0, "0000000000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 8) == 0 && mix(blk) == 512112910 && blk[13] == 1 && blk[14] == 0 && blk[15] == 0 && blk[16] == 54);
+        test.assert(typed.waiting(blk, 16) == 54 && mix(blk) == 512112910);
+        test.assert(typed.ticked(blk, 4, 100) == 0 && mix(blk) == 512112910);
+    }
+    return 0;
+}
+
+fn test_twenty_events_in_one_report() -> [] int {
+    region r {
+        let blk = alloc_slice[r](110, 777);
+        let rep = alloc_slice[r](8, byte_of(0));
+        typed.begun(blk, 4, 1, 1, 500, 50);
+        hex(rep, 0, "0f00040506070809");
+        test.assert(typed.fed(blk, 4, rep, 8, 0) == 0 && mix(blk) == 558505719 && blk[13] == 0 && blk[14] == 9 && blk[15] == 500 && blk[16] == 6);
+        hex(rep, 0, "f0000a0b0c0d0e0f");
+        test.assert(typed.fed(blk, 4, rep, 8, 10) == 0 && mix(blk) == 893482574 && blk[13] == 0 && blk[14] == 0 && blk[15] == 0 && blk[16] == 6);
+        hex(rep, 0, "0000000000000000");
+        test.assert(typed.fed(blk, 4, rep, 8, 20) == 0 && mix(blk) == 446739655 && blk[13] == 0 && blk[14] == 0 && blk[15] == 0 && blk[16] == 6);
+        test.assert(typed.waiting(blk, 16) == 6 && mix(blk) == 446739655);
+    }
+    return 0;
+}
+
+fn test_gone_and_fed_again() -> [] int {
+    region r {
+        let blk = alloc_slice[r](102, 5);
+        let rep = alloc_slice[r](8, byte_of(0));
+        let s = alloc_slice[r](101, 0);
+        // after gone every key down is pressed again, and what was typed stays
+        typed.begun(blk, 0, 1, 0, 500, 50);
+        hex(rep, 0, "0000040500000000");
+        test.assert(typed.fed(blk, 0, rep, 8, 0) == 0 && mix(blk) == 103482829 && blk[9] == 0 && blk[10] == 5 && blk[11] == 500 && blk[12] == 2);
+        typed.gone(blk, 0);
+        hex(rep, 0, "0000040500000000");
+        test.assert(typed.fed(blk, 0, rep, 8, 10) == 0 && mix(blk) == 943479780 && blk[9] == 0 && blk[10] == 5 && blk[11] == 510 && blk[12] == 4);
+        test.assert(typed.fed(blk, 1, rep, 8, 20) == 0 - 1 && mix(blk) == 943479780);
+        test.assert(typed.fed(s, 0, rep, 8, 20) == 0 - 1 && mix(s) == 263757119);
+    }
+    return 0;
+}

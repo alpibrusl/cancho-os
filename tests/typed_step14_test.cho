@@ -1,0 +1,127 @@
+edition 12;
+
+import std.test;
+import typed;
+
+// the number a hex digit spells: '0' to '9', 'a' to 'f'
+fn nib(c: int) -> [] int {
+    if c >= 'a' {
+        return c - 'a' + 10;
+    }
+    return c - '0';
+}
+
+// writes the bytes a hex text spells ("0902" is 9 then 2) at out[at], out[at + 1], ...
+fn hex[&o, &w](out: &!o [byte], at: int, text: &w [byte]) -> [] int {
+    var i = 0;
+    while 2 * i + 1 < len(text) {
+        out[at + i] = byte_of(nib(int_of(text[2 * i])) * 16 + nib(int_of(text[2 * i + 1])));
+        i = i + 1;
+    }
+    return at + i;
+}
+
+fn test_examples_from_the_request() -> [] int {
+    region r {
+        let q = alloc_slice[r](66, 0);
+        let b = alloc_slice[r](4, byte_of(0));
+        hex(b, 0, "1b5b41ff");
+        test.assert(typed.put(q, 0, b, 3) == 3 && q[0] == 3 && q[1] == 0 && q[2] == 27 && q[3] == 91 && q[4] == 65);
+        test.assert(typed.waiting(q, 0) == 3);
+        test.assert(typed.take(q, 0) == 27 && q[0] == 2 && q[1] == 0 && q[2] == 91 && q[3] == 65);
+        test.assert(typed.take(q, 0) == 91);
+        test.assert(typed.take(q, 0) == 65 && q[0] == 0 && q[1] == 0);
+        test.assert(typed.take(q, 0) == 0 - 2);
+        var i7 = 0;
+        while i7 < 31 {
+            typed.put(q, 0, b, 2);
+            i7 = i7 + 1;
+        }
+        test.assert(typed.waiting(q, 0) == 62);
+        test.assert(typed.put(q, 0, b, 3) == 0 && q[0] == 62 && q[1] == 3);
+        test.assert(typed.put(q, 0, b, 2) == 2 && q[0] == 64 && q[1] == 3 && q[64] == 27 && q[65] == 91);
+        test.assert(typed.put(q, 0, b, 1) == 0 && q[0] == 64 && q[1] == 4);
+        test.assert(typed.take(q, 0) == 27 && q[0] == 63 && q[1] == 4 && q[2] == 91);
+        test.assert(typed.put(q, 0, b, 4) == 0 && q[0] == 63 && q[1] == 8);
+        test.assert(typed.put(q, 0, b, 0) == 0 - 2);
+        test.assert(typed.put(q, 0, b, 5) == 0 - 2);
+        test.assert(typed.put(q, 1, b, 1) == 0 - 1);
+        test.assert(typed.put(q, 0 - 1, b, 1) == 0 - 1);
+        test.assert(typed.take(q, 1) == 0 - 1);
+        test.assert(typed.waiting(q, 1) == 0 - 1);
+        test.assert(typed.empty(q, 1) == 0 - 1);
+        test.assert(typed.empty(q, 0) == 0 && q[0] == 0 && q[1] == 8 && q[2] == 91);
+        test.assert(typed.waiting(q, 0) == 0);
+        test.assert(typed.take(q, 0) == 0 - 2);
+        q[0] = 65;
+        test.assert(typed.put(q, 0, b, 1) == 0 - 3);
+        test.assert(typed.take(q, 0) == 0 - 3);
+        test.assert(typed.waiting(q, 0) == 0 - 3);
+        test.assert(typed.empty(q, 0) == 0 && q[0] == 0 && q[1] == 8);
+        test.assert(typed.lost_at() == 1);
+    }
+    return 0;
+}
+
+fn test_lost_count_stops_at_a_billion() -> [] int {
+    region r {
+        let q = alloc_slice[r](66, 0);
+        let b = alloc_slice[r](4, byte_of(7));
+        q[0] = 64;
+        q[1] = 999999999;
+        test.assert_eq(typed.put(q, 0, b, 1), 0);
+        test.assert_eq(q[1], 1000000000);
+        test.assert_eq(typed.put(q, 0, b, 4), 0);
+        test.assert_eq(q[1], 1000000000);
+        q[1] = 1000000000 + 5;
+        test.assert_eq(typed.put(q, 0, b, 2), 0);
+        test.assert_eq(q[1], 1000000005);
+        q[1] = 0 - 10;
+        test.assert_eq(typed.put(q, 0, b, 3), 0);
+        test.assert_eq(q[1], 0 - 7);
+        test.assert_eq(q[0], 64);
+    }
+    return 0;
+}
+
+fn test_a_word_outside_a_byte_is_answered_as_zero() -> [] int {
+    region r {
+        let q = alloc_slice[r](66, 0);
+        q[0] = 2;
+        q[2] = 300;
+        q[3] = 7;
+        test.assert_eq(typed.take(q, 0), 0);
+        test.assert_eq(q[0], 1);
+        test.assert_eq(q[2], 7);
+    }
+    return 0;
+}
+
+fn test_no_input_makes_a_trap() -> [] int {
+    region r {
+        let q = alloc_slice[r](66, 0);
+        let b = alloc_slice[r](4, byte_of(0));
+        var i = 0;
+        while i < 66 {
+            q[i] = (i * 37 + 9) % 300 - 20;
+            i = i + 1;
+        }
+        var at = 0 - 2;
+        while at < 70 {
+            var n = 0 - 2;
+            while n < 7 {
+                let p = typed.put(q, at, b, n);
+                test.assert(p == 0 - 1 || p == 0 - 2 || p == 0 - 3 || p == 0 || p == n);
+                n = n + 1;
+            }
+            let t = typed.take(q, at);
+            test.assert(t == 0 - 1 || t == 0 - 2 || t == 0 - 3 || t >= 0 && t <= 255);
+            let w = typed.waiting(q, at);
+            test.assert(w == 0 - 1 || w == 0 - 3 || w >= 0 && w <= 64);
+            let e = typed.empty(q, at);
+            test.assert(e == 0 - 1 || e == 0);
+            at = at + 1;
+        }
+    }
+    return 0;
+}

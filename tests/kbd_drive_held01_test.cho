@@ -1,0 +1,226 @@
+edition 12;
+
+import std.test;
+import kbd_drive;
+
+// Held-out test of step 01 of kbd_drive. Written by judge/oracle.py from the design
+// (docs/keyboard.md, 9.2): every number here is that script's answer, not a request's.
+
+// one number made of every word of an array: it changes when any word changes
+fn mix[&a](a: &a [int]) -> [] int {
+    var h = 7;
+    var i = 0;
+    while i < len(a) {
+        var x = a[i];
+        var neg = 0;
+        if x < 0 {
+            x = 0 - (x + 1);
+            neg = 1000003;
+        }
+        h = (h * 131 + x % 1000003 + 1 + neg) % 1000000007;
+        i = i + 1;
+    }
+    return h;
+}
+
+// the numbers a text spells ("5,-1,20") written at a[at], a[at + 1], ...
+fn load[&a, &w](a: &!a [int], at: int, text: &w [byte]) -> [] int {
+    var k = at;
+    var v = 0;
+    var neg = false;
+    var i = 0;
+    while i <= len(text) {
+        var c = ',';
+        if i < len(text) {
+            c = int_of(text[i]);
+        }
+        if c == ',' {
+            if neg {
+                v = 0 - v;
+            }
+            a[k] = v;
+            k = k + 1;
+            v = 0;
+            neg = false;
+        } else if c == '-' {
+            neg = true;
+        } else {
+            v = v * 10 + (c - '0');
+        }
+        i = i + 1;
+    }
+    return k;
+}
+
+fn test_the_two_numbers() -> [] int {
+    test.assert(kbd_drive.room() == 118);
+    test.assert(kbd_drive.most() == 4);
+    return 0;
+}
+
+fn test_begin_writes_its_sixteen_words_whatever_they_held() -> [] int {
+    region r {
+        let d = alloc_slice[r](22, 0);
+        load(d, 0, "9001,9002,9003,9004,9005,9006,9007,9008,9009,9010,9011,9012,9013,9014,9015,9016,9017,9018,9019,9020,9021,9022");
+        load(d, 0, "9001,9002,9003,9004,9005,9006,9007,9008,9009,9010,9011,9012,9013,9014,9015,9016,9017,9018,9019,9020,9021,9022");
+        test.assert(kbd_drive.begin(d, 3) == 0 && mix(d) == 639964225 && d[3] == 0 && d[4] == 0 && d[5] == 0 && d[6] == 0 && d[7] == 0 && d[8] == 0 && d[9] == 0 && d[10] == 0 && d[11] == 0 && d[12] == 0 && d[13] == 0 && d[14] == 0 && d[15] == 1 && d[16] == 0 && d[17] == 500 && d[18] == 50);
+        load(d, 0, "9001,9002,9003,9004,9005,9006,9007,9008,9009,9010,9011,9012,9013,9014,9015,9016,9017,9018,9019,9020,9021,9022");
+        test.assert(kbd_drive.begin(d, 0) == 0 && mix(d) == 429024502 && d[0] == 0 && d[1] == 0 && d[2] == 0 && d[3] == 0 && d[4] == 0 && d[5] == 0 && d[6] == 0 && d[7] == 0 && d[8] == 0 && d[9] == 0 && d[10] == 0 && d[11] == 0 && d[12] == 1 && d[13] == 0 && d[14] == 500 && d[15] == 50);
+        load(d, 0, "9001,9002,9003,9004,9005,9006,9007,9008,9009,9010,9011,9012,9013,9014,9015,9016,9017,9018,9019,9020,9021,9022");
+        test.assert(kbd_drive.begin(d, 6) == 0 && mix(d) == 700357576 && d[6] == 0 && d[7] == 0 && d[8] == 0 && d[9] == 0 && d[10] == 0 && d[11] == 0 && d[12] == 0 && d[13] == 0 && d[14] == 0 && d[15] == 0 && d[16] == 0 && d[17] == 0 && d[18] == 1 && d[19] == 0 && d[20] == 500 && d[21] == 50);
+        load(d, 0, "9001,9002,9003,9004,9005,9006,9007,9008,9009,9010,9011,9012,9013,9014,9015,9016,9017,9018,9019,9020,9021,9022");
+        test.assert(kbd_drive.begin(d, 3) == 0 && mix(d) == 639964225 && d[3] == 0 && d[4] == 0 && d[5] == 0 && d[6] == 0 && d[7] == 0 && d[8] == 0 && d[9] == 0 && d[10] == 0 && d[11] == 0 && d[12] == 0 && d[13] == 0 && d[14] == 0 && d[15] == 1 && d[16] == 0 && d[17] == 500 && d[18] == 50);
+        load(d, 0, "9001,9002,9003,9004,9005,9006,9007,9008,9009,9010,9011,9012,9013,9014,9015,9016,9017,9018,9019,9020,9021,9022");
+        load(d, 5, "41,-7,300,77,1000,9,23,11,2,-1,-14,40,2,1,250,30");
+        d[5] = 9223372036854775807;
+        d[16] = 0 - 9223372036854775807 - 1;
+        test.assert(kbd_drive.begin(d, 5) == 0 && mix(d) == 455171617 && d[5] == 0 && d[6] == 0 && d[7] == 0 && d[8] == 0 && d[9] == 0 && d[10] == 0 && d[11] == 0 && d[12] == 0 && d[13] == 0 && d[14] == 0 && d[15] == 0 && d[16] == 0 && d[17] == 1 && d[18] == 0 && d[19] == 500 && d[20] == 50);
+        load(d, 0, "9001,9002,9003,9004,9005,9006,9007,9008,9009,9010,9011,9012,9013,9014,9015,9016,9017,9018,9019,9020,9021,9022");
+        test.assert(kbd_drive.begin(d, 1) == 0 && mix(d) == 800211159 && d[1] == 0 && d[2] == 0 && d[3] == 0 && d[4] == 0 && d[5] == 0 && d[6] == 0 && d[7] == 0 && d[8] == 0 && d[9] == 0 && d[10] == 0 && d[11] == 0 && d[12] == 0 && d[13] == 1 && d[14] == 0 && d[15] == 500 && d[16] == 50);
+        test.assert(kbd_drive.begin(d, 1) == 0 && mix(d) == 800211159);
+    }
+    return 0;
+}
+
+fn test_begin_refuses_a_block_not_inside() -> [] int {
+    region r {
+        let d = alloc_slice[r](22, 0);
+        let s16 = alloc_slice[r](16, 5);
+        let s15 = alloc_slice[r](15, 5);
+        let s0 = alloc_slice[r](0, 5);
+        load(d, 0, "9001,9002,9003,9004,9005,9006,9007,9008,9009,9010,9011,9012,9013,9014,9015,9016,9017,9018,9019,9020,9021,9022");
+        test.assert(kbd_drive.begin(d, 7) == 0 - 1 && mix(d) == 272824747);
+        test.assert(kbd_drive.begin(d, 8) == 0 - 1 && mix(d) == 272824747);
+        test.assert(kbd_drive.begin(d, 22) == 0 - 1 && mix(d) == 272824747);
+        test.assert(kbd_drive.begin(d, 21) == 0 - 1 && mix(d) == 272824747);
+        test.assert(kbd_drive.begin(d, 0 - 1) == 0 - 1 && mix(d) == 272824747);
+        test.assert(kbd_drive.begin(d, 0 - 16) == 0 - 1 && mix(d) == 272824747);
+        test.assert(kbd_drive.begin(d, 0 - 22) == 0 - 1 && mix(d) == 272824747);
+        test.assert(kbd_drive.begin(d, 9223372036854775807) == 0 - 1 && mix(d) == 272824747);
+        test.assert(kbd_drive.begin(d, 0 - 9223372036854775807 - 1) == 0 - 1 && mix(d) == 272824747);
+        test.assert(kbd_drive.begin(d, 9223372036854775792) == 0 - 1 && mix(d) == 272824747);
+        test.assert(kbd_drive.begin(d, 0 - 9223372036854775792) == 0 - 1 && mix(d) == 272824747);
+        test.assert(kbd_drive.begin(s16, 1) == 0 - 1 && mix(s16) == 662601097);
+        test.assert(kbd_drive.begin(s16, 0 - 1) == 0 - 1 && mix(s16) == 662601097);
+        test.assert(kbd_drive.begin(s16, 9223372036854775807) == 0 - 1 && mix(s16) == 662601097);
+        test.assert(kbd_drive.begin(s15, 0) == 0 - 1 && mix(s15) == 890554213);
+        test.assert(kbd_drive.begin(s0, 0) == 0 - 1);
+        test.assert(kbd_drive.begin(s15, 0 - 1) == 0 - 1 && mix(s15) == 890554213);
+        test.assert(kbd_drive.begin(s0, 0 - 1) == 0 - 1);
+        test.assert(kbd_drive.begin(s15, 1) == 0 - 1 && mix(s15) == 890554213);
+        test.assert(kbd_drive.begin(s0, 1) == 0 - 1);
+        test.assert(kbd_drive.begin(s16, 0) == 0 && mix(s16) == 833787004 && s16[0] == 0 && s16[1] == 0 && s16[2] == 0 && s16[3] == 0 && s16[4] == 0 && s16[5] == 0 && s16[6] == 0 && s16[7] == 0 && s16[8] == 0 && s16[9] == 0 && s16[10] == 0 && s16[11] == 0 && s16[12] == 1 && s16[13] == 0 && s16[14] == 500 && s16[15] == 50);
+    }
+    return 0;
+}
+
+fn test_word_reads_any_number_and_writes_nothing() -> [] int {
+    region r {
+        let d = alloc_slice[r](22, 0);
+        load(d, 0, "9001,9002,9003,9004,9005,9006,9007,9008,9009,9010,9011,9012,9013,9014,9015,9016,9017,9018,9019,9020,9021,9022");
+        load(d, 3, "41,-7,300,77,1000,9,23,11,2,-1,-14,40,2,1,250,30");
+        d[4] = 9223372036854775807;
+        d[5] = 0 - 9223372036854775807 - 1;
+        test.assert(kbd_drive.word(d, 3, 0 - 2) == 0 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 3, 0 - 1) == 0 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 3, 0) == 41 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 3, 1) == 9223372036854775807 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 3, 2) == 0 - 9223372036854775807 - 1 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 3, 3) == 77 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 3, 4) == 1000 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 3, 5) == 9 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 3, 6) == 23 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 3, 7) == 11 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 3, 8) == 2 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 3, 9) == 0 - 1 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 3, 10) == 0 - 14 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 3, 11) == 40 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 3, 12) == 2 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 3, 13) == 1 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 3, 14) == 250 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 3, 15) == 30 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 3, 16) == 0 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 3, 17) == 0 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 0, 0) == 9001 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 0, 1) == 9002 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 0, 15) == 2 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 0, 16) == 0 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 0, 0 - 1) == 0 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 6, 0) == 77 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 6, 1) == 1000 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 6, 15) == 9022 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 6, 16) == 0 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 6, 0 - 1) == 0 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 3, 9223372036854775807) == 0 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 3, 0 - 9223372036854775807 - 1) == 0 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 3, 16) == 0 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 3, 255) == 0 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 3, 256) == 0 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 3, 0 - 16) == 0 && mix(d) == 178480996);
+        // a block not inside the slice: 0, whatever i is
+        test.assert(kbd_drive.word(d, 7, 0) == 0 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 7, 3) == 0 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 7, 15) == 0 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 7, 0 - 1) == 0 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 7, 16) == 0 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 22, 0) == 0 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 22, 3) == 0 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 22, 15) == 0 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 22, 0 - 1) == 0 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 22, 16) == 0 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 0 - 1, 0) == 0 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 0 - 1, 3) == 0 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 0 - 1, 15) == 0 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 0 - 1, 0 - 1) == 0 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 0 - 1, 16) == 0 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 0 - 3, 0) == 0 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 0 - 3, 3) == 0 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 0 - 3, 15) == 0 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 0 - 3, 0 - 1) == 0 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 0 - 3, 16) == 0 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 9223372036854775807, 0) == 0 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 9223372036854775807, 3) == 0 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 9223372036854775807, 15) == 0 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 9223372036854775807, 0 - 1) == 0 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 9223372036854775807, 16) == 0 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 0 - 9223372036854775807 - 1, 0) == 0 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 0 - 9223372036854775807 - 1, 3) == 0 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 0 - 9223372036854775807 - 1, 15) == 0 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 0 - 9223372036854775807 - 1, 0 - 1) == 0 && mix(d) == 178480996);
+        test.assert(kbd_drive.word(d, 0 - 9223372036854775807 - 1, 16) == 0 && mix(d) == 178480996);
+    }
+    return 0;
+}
+
+fn test_word_on_the_smallest_slices() -> [] int {
+    region r {
+        let s16 = alloc_slice[r](16, 5);
+        let s15 = alloc_slice[r](15, 5);
+        let s0 = alloc_slice[r](0, 5);
+        load(s16, 0, "100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115");
+        test.assert(kbd_drive.word(s16, 0, 0) == 100);
+        test.assert(kbd_drive.word(s16, 1, 0) == 0);
+        test.assert(kbd_drive.word(s15, 0, 0) == 0);
+        test.assert(kbd_drive.word(s0, 0, 0) == 0);
+        test.assert(kbd_drive.word(s16, 0, 15) == 115);
+        test.assert(kbd_drive.word(s16, 1, 15) == 0);
+        test.assert(kbd_drive.word(s15, 0, 15) == 0);
+        test.assert(kbd_drive.word(s0, 0, 15) == 0);
+        test.assert(kbd_drive.word(s16, 0, 16) == 0);
+        test.assert(kbd_drive.word(s16, 1, 16) == 0);
+        test.assert(kbd_drive.word(s15, 0, 16) == 0);
+        test.assert(kbd_drive.word(s0, 0, 16) == 0);
+        test.assert(kbd_drive.word(s16, 0, 0 - 1) == 0);
+        test.assert(kbd_drive.word(s16, 1, 0 - 1) == 0);
+        test.assert(kbd_drive.word(s15, 0, 0 - 1) == 0);
+        test.assert(kbd_drive.word(s0, 0, 0 - 1) == 0);
+        test.assert(kbd_drive.begin(s16, 0) == 0);
+        test.assert(kbd_drive.word(s16, 0, 0) == 0);
+        test.assert(kbd_drive.word(s16, 0, 11) == 0);
+        test.assert(kbd_drive.word(s16, 0, 12) == 1);
+        test.assert(kbd_drive.word(s16, 0, 13) == 0);
+        test.assert(kbd_drive.word(s16, 0, 14) == 500);
+        test.assert(kbd_drive.word(s16, 0, 15) == 50);
+    }
+    return 0;
+}

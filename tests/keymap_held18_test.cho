@@ -1,0 +1,676 @@
+edition 12;
+
+import std.test;
+import keymap;
+import typed;
+
+// Held-out examples of keyboard step 18, made by tests/keyboard/oracle.py. The builder never sees this file.
+
+// the number a hex digit spells: '0' to '9', 'a' to 'f'
+fn nib(c: int) -> [] int {
+    if c >= 'a' {
+        return c - 'a' + 10;
+    }
+    return c - '0';
+}
+
+// writes the bytes a hex text spells ("0902" is 9 then 2) at out[at], out[at + 1], ...
+fn hex[&o, &w](out: &!o [byte], at: int, text: &w [byte]) -> [] int {
+    var i = 0;
+    while 2 * i + 1 < len(text) {
+        out[at + i] = byte_of(nib(int_of(text[2 * i])) * 16 + nib(int_of(text[2 * i + 1])));
+        i = i + 1;
+    }
+    return at + i;
+}
+
+// are the first bytes of `out` the ones the hex text spells
+fn same[&o, &w](out: &o [byte], text: &w [byte]) -> [] bool {
+    var ok = true;
+    var i = 0;
+    while 2 * i + 1 < len(text) {
+        ok = ok && int_of(out[i]) == nib(int_of(text[2 * i])) * 16 + nib(int_of(text[2 * i + 1]));
+        i = i + 1;
+    }
+    return ok;
+}
+
+// one number made of every word of an array: it changes when any word changes
+fn mix[&a](a: &a [int]) -> [] int {
+    var h = 7;
+    var i = 0;
+    while i < len(a) {
+        var x = a[i];
+        var neg = 0;
+        if x < 0 {
+            x = 0 - (x + 1);
+            neg = 1000003;
+        }
+        h = (h * 131 + x % 1000003 + 1 + neg) % 1000000007;
+        i = i + 1;
+    }
+    return h;
+}
+
+fn test_every_usage_of_the_spanish_layout() -> [] int {
+    test.assert(keymap.place(2, 0 - 1, 0) == 0 && keymap.place(2, 0 - 1, 1) == 0 && keymap.place(2, 0 - 1, 2) == 0);
+    test.assert(keymap.place(2, 0, 0) == 0 && keymap.place(2, 0, 1) == 0 && keymap.place(2, 0, 2) == 0);
+    test.assert(keymap.place(2, 1, 0) == 0 && keymap.place(2, 1, 1) == 0 && keymap.place(2, 1, 2) == 0);
+    test.assert(keymap.place(2, 2, 0) == 0 && keymap.place(2, 2, 1) == 0 && keymap.place(2, 2, 2) == 0);
+    test.assert(keymap.place(2, 3, 0) == 0 && keymap.place(2, 3, 1) == 0 && keymap.place(2, 3, 2) == 0);
+    test.assert(keymap.place(2, 4, 0) == 97 && keymap.place(2, 4, 1) == 65 && keymap.place(2, 4, 2) == 0);
+    test.assert(keymap.place(2, 5, 0) == 98 && keymap.place(2, 5, 1) == 66 && keymap.place(2, 5, 2) == 0);
+    test.assert(keymap.place(2, 6, 0) == 99 && keymap.place(2, 6, 1) == 67 && keymap.place(2, 6, 2) == 0);
+    test.assert(keymap.place(2, 7, 0) == 100 && keymap.place(2, 7, 1) == 68 && keymap.place(2, 7, 2) == 0);
+    test.assert(keymap.place(2, 8, 0) == 101 && keymap.place(2, 8, 1) == 69 && keymap.place(2, 8, 2) == 0);
+    test.assert(keymap.place(2, 9, 0) == 102 && keymap.place(2, 9, 1) == 70 && keymap.place(2, 9, 2) == 0);
+    test.assert(keymap.place(2, 10, 0) == 103 && keymap.place(2, 10, 1) == 71 && keymap.place(2, 10, 2) == 0);
+    test.assert(keymap.place(2, 11, 0) == 104 && keymap.place(2, 11, 1) == 72 && keymap.place(2, 11, 2) == 0);
+    test.assert(keymap.place(2, 12, 0) == 105 && keymap.place(2, 12, 1) == 73 && keymap.place(2, 12, 2) == 0);
+    test.assert(keymap.place(2, 13, 0) == 106 && keymap.place(2, 13, 1) == 74 && keymap.place(2, 13, 2) == 0);
+    test.assert(keymap.place(2, 14, 0) == 107 && keymap.place(2, 14, 1) == 75 && keymap.place(2, 14, 2) == 0);
+    test.assert(keymap.place(2, 15, 0) == 108 && keymap.place(2, 15, 1) == 76 && keymap.place(2, 15, 2) == 0);
+    test.assert(keymap.place(2, 16, 0) == 109 && keymap.place(2, 16, 1) == 77 && keymap.place(2, 16, 2) == 0);
+    test.assert(keymap.place(2, 17, 0) == 110 && keymap.place(2, 17, 1) == 78 && keymap.place(2, 17, 2) == 0);
+    test.assert(keymap.place(2, 18, 0) == 111 && keymap.place(2, 18, 1) == 79 && keymap.place(2, 18, 2) == 0);
+    test.assert(keymap.place(2, 19, 0) == 112 && keymap.place(2, 19, 1) == 80 && keymap.place(2, 19, 2) == 0);
+    test.assert(keymap.place(2, 20, 0) == 113 && keymap.place(2, 20, 1) == 81 && keymap.place(2, 20, 2) == 0);
+    test.assert(keymap.place(2, 21, 0) == 114 && keymap.place(2, 21, 1) == 82 && keymap.place(2, 21, 2) == 0);
+    test.assert(keymap.place(2, 22, 0) == 115 && keymap.place(2, 22, 1) == 83 && keymap.place(2, 22, 2) == 0);
+    test.assert(keymap.place(2, 23, 0) == 116 && keymap.place(2, 23, 1) == 84 && keymap.place(2, 23, 2) == 0);
+    test.assert(keymap.place(2, 24, 0) == 117 && keymap.place(2, 24, 1) == 85 && keymap.place(2, 24, 2) == 0);
+    test.assert(keymap.place(2, 25, 0) == 118 && keymap.place(2, 25, 1) == 86 && keymap.place(2, 25, 2) == 0);
+    test.assert(keymap.place(2, 26, 0) == 119 && keymap.place(2, 26, 1) == 87 && keymap.place(2, 26, 2) == 0);
+    test.assert(keymap.place(2, 27, 0) == 120 && keymap.place(2, 27, 1) == 88 && keymap.place(2, 27, 2) == 0);
+    test.assert(keymap.place(2, 28, 0) == 121 && keymap.place(2, 28, 1) == 89 && keymap.place(2, 28, 2) == 0);
+    test.assert(keymap.place(2, 29, 0) == 122 && keymap.place(2, 29, 1) == 90 && keymap.place(2, 29, 2) == 0);
+    test.assert(keymap.place(2, 30, 0) == 49 && keymap.place(2, 30, 1) == 33 && keymap.place(2, 30, 2) == 124);
+    test.assert(keymap.place(2, 31, 0) == 50 && keymap.place(2, 31, 1) == 34 && keymap.place(2, 31, 2) == 64);
+    test.assert(keymap.place(2, 32, 0) == 51 && keymap.place(2, 32, 1) == 0 && keymap.place(2, 32, 2) == 35);
+    test.assert(keymap.place(2, 33, 0) == 52 && keymap.place(2, 33, 1) == 36 && keymap.place(2, 33, 2) == 126);
+    test.assert(keymap.place(2, 34, 0) == 53 && keymap.place(2, 34, 1) == 37 && keymap.place(2, 34, 2) == 0);
+    test.assert(keymap.place(2, 35, 0) == 54 && keymap.place(2, 35, 1) == 38 && keymap.place(2, 35, 2) == 0);
+    test.assert(keymap.place(2, 36, 0) == 55 && keymap.place(2, 36, 1) == 47 && keymap.place(2, 36, 2) == 0);
+    test.assert(keymap.place(2, 37, 0) == 56 && keymap.place(2, 37, 1) == 40 && keymap.place(2, 37, 2) == 0);
+    test.assert(keymap.place(2, 38, 0) == 57 && keymap.place(2, 38, 1) == 41 && keymap.place(2, 38, 2) == 0);
+    test.assert(keymap.place(2, 39, 0) == 48 && keymap.place(2, 39, 1) == 61 && keymap.place(2, 39, 2) == 0);
+    test.assert(keymap.place(2, 40, 0) == 0 && keymap.place(2, 40, 1) == 0 && keymap.place(2, 40, 2) == 0);
+    test.assert(keymap.place(2, 41, 0) == 0 && keymap.place(2, 41, 1) == 0 && keymap.place(2, 41, 2) == 0);
+    test.assert(keymap.place(2, 42, 0) == 0 && keymap.place(2, 42, 1) == 0 && keymap.place(2, 42, 2) == 0);
+    test.assert(keymap.place(2, 43, 0) == 0 && keymap.place(2, 43, 1) == 0 && keymap.place(2, 43, 2) == 0);
+    test.assert(keymap.place(2, 44, 0) == 32 && keymap.place(2, 44, 1) == 32 && keymap.place(2, 44, 2) == 0);
+    test.assert(keymap.place(2, 45, 0) == 39 && keymap.place(2, 45, 1) == 63 && keymap.place(2, 45, 2) == 0);
+    test.assert(keymap.place(2, 46, 0) == 0 && keymap.place(2, 46, 1) == 0 && keymap.place(2, 46, 2) == 0);
+    test.assert(keymap.place(2, 47, 0) == 128 && keymap.place(2, 47, 1) == 129 && keymap.place(2, 47, 2) == 91);
+    test.assert(keymap.place(2, 48, 0) == 43 && keymap.place(2, 48, 1) == 42 && keymap.place(2, 48, 2) == 93);
+    test.assert(keymap.place(2, 49, 0) == 0 && keymap.place(2, 49, 1) == 0 && keymap.place(2, 49, 2) == 125);
+    test.assert(keymap.place(2, 50, 0) == 0 && keymap.place(2, 50, 1) == 0 && keymap.place(2, 50, 2) == 125);
+    test.assert(keymap.place(2, 51, 0) == 0 && keymap.place(2, 51, 1) == 0 && keymap.place(2, 51, 2) == 0);
+    test.assert(keymap.place(2, 52, 0) == 130 && keymap.place(2, 52, 1) == 131 && keymap.place(2, 52, 2) == 123);
+    test.assert(keymap.place(2, 53, 0) == 0 && keymap.place(2, 53, 1) == 0 && keymap.place(2, 53, 2) == 92);
+    test.assert(keymap.place(2, 54, 0) == 44 && keymap.place(2, 54, 1) == 59 && keymap.place(2, 54, 2) == 0);
+    test.assert(keymap.place(2, 55, 0) == 46 && keymap.place(2, 55, 1) == 58 && keymap.place(2, 55, 2) == 0);
+    test.assert(keymap.place(2, 56, 0) == 45 && keymap.place(2, 56, 1) == 95 && keymap.place(2, 56, 2) == 0);
+    test.assert(keymap.place(2, 57, 0) == 0 && keymap.place(2, 57, 1) == 0 && keymap.place(2, 57, 2) == 0);
+    test.assert(keymap.place(2, 58, 0) == 0 && keymap.place(2, 58, 1) == 0 && keymap.place(2, 58, 2) == 0);
+    test.assert(keymap.place(2, 59, 0) == 0 && keymap.place(2, 59, 1) == 0 && keymap.place(2, 59, 2) == 0);
+    test.assert(keymap.place(2, 60, 0) == 0 && keymap.place(2, 60, 1) == 0 && keymap.place(2, 60, 2) == 0);
+    test.assert(keymap.place(2, 61, 0) == 0 && keymap.place(2, 61, 1) == 0 && keymap.place(2, 61, 2) == 0);
+    test.assert(keymap.place(2, 62, 0) == 0 && keymap.place(2, 62, 1) == 0 && keymap.place(2, 62, 2) == 0);
+    test.assert(keymap.place(2, 63, 0) == 0 && keymap.place(2, 63, 1) == 0 && keymap.place(2, 63, 2) == 0);
+    test.assert(keymap.place(2, 64, 0) == 0 && keymap.place(2, 64, 1) == 0 && keymap.place(2, 64, 2) == 0);
+    test.assert(keymap.place(2, 65, 0) == 0 && keymap.place(2, 65, 1) == 0 && keymap.place(2, 65, 2) == 0);
+    test.assert(keymap.place(2, 66, 0) == 0 && keymap.place(2, 66, 1) == 0 && keymap.place(2, 66, 2) == 0);
+    test.assert(keymap.place(2, 67, 0) == 0 && keymap.place(2, 67, 1) == 0 && keymap.place(2, 67, 2) == 0);
+    test.assert(keymap.place(2, 68, 0) == 0 && keymap.place(2, 68, 1) == 0 && keymap.place(2, 68, 2) == 0);
+    test.assert(keymap.place(2, 69, 0) == 0 && keymap.place(2, 69, 1) == 0 && keymap.place(2, 69, 2) == 0);
+    test.assert(keymap.place(2, 70, 0) == 0 && keymap.place(2, 70, 1) == 0 && keymap.place(2, 70, 2) == 0);
+    test.assert(keymap.place(2, 71, 0) == 0 && keymap.place(2, 71, 1) == 0 && keymap.place(2, 71, 2) == 0);
+    test.assert(keymap.place(2, 72, 0) == 0 && keymap.place(2, 72, 1) == 0 && keymap.place(2, 72, 2) == 0);
+    test.assert(keymap.place(2, 73, 0) == 0 && keymap.place(2, 73, 1) == 0 && keymap.place(2, 73, 2) == 0);
+    test.assert(keymap.place(2, 74, 0) == 0 && keymap.place(2, 74, 1) == 0 && keymap.place(2, 74, 2) == 0);
+    test.assert(keymap.place(2, 75, 0) == 0 && keymap.place(2, 75, 1) == 0 && keymap.place(2, 75, 2) == 0);
+    test.assert(keymap.place(2, 76, 0) == 0 && keymap.place(2, 76, 1) == 0 && keymap.place(2, 76, 2) == 0);
+    test.assert(keymap.place(2, 77, 0) == 0 && keymap.place(2, 77, 1) == 0 && keymap.place(2, 77, 2) == 0);
+    test.assert(keymap.place(2, 78, 0) == 0 && keymap.place(2, 78, 1) == 0 && keymap.place(2, 78, 2) == 0);
+    test.assert(keymap.place(2, 79, 0) == 0 && keymap.place(2, 79, 1) == 0 && keymap.place(2, 79, 2) == 0);
+    test.assert(keymap.place(2, 80, 0) == 0 && keymap.place(2, 80, 1) == 0 && keymap.place(2, 80, 2) == 0);
+    test.assert(keymap.place(2, 81, 0) == 0 && keymap.place(2, 81, 1) == 0 && keymap.place(2, 81, 2) == 0);
+    test.assert(keymap.place(2, 82, 0) == 0 && keymap.place(2, 82, 1) == 0 && keymap.place(2, 82, 2) == 0);
+    test.assert(keymap.place(2, 83, 0) == 0 && keymap.place(2, 83, 1) == 0 && keymap.place(2, 83, 2) == 0);
+    test.assert(keymap.place(2, 84, 0) == 0 && keymap.place(2, 84, 1) == 0 && keymap.place(2, 84, 2) == 0);
+    test.assert(keymap.place(2, 85, 0) == 0 && keymap.place(2, 85, 1) == 0 && keymap.place(2, 85, 2) == 0);
+    test.assert(keymap.place(2, 86, 0) == 0 && keymap.place(2, 86, 1) == 0 && keymap.place(2, 86, 2) == 0);
+    test.assert(keymap.place(2, 87, 0) == 0 && keymap.place(2, 87, 1) == 0 && keymap.place(2, 87, 2) == 0);
+    test.assert(keymap.place(2, 88, 0) == 0 && keymap.place(2, 88, 1) == 0 && keymap.place(2, 88, 2) == 0);
+    test.assert(keymap.place(2, 89, 0) == 0 && keymap.place(2, 89, 1) == 0 && keymap.place(2, 89, 2) == 0);
+    test.assert(keymap.place(2, 90, 0) == 0 && keymap.place(2, 90, 1) == 0 && keymap.place(2, 90, 2) == 0);
+    test.assert(keymap.place(2, 91, 0) == 0 && keymap.place(2, 91, 1) == 0 && keymap.place(2, 91, 2) == 0);
+    test.assert(keymap.place(2, 92, 0) == 0 && keymap.place(2, 92, 1) == 0 && keymap.place(2, 92, 2) == 0);
+    test.assert(keymap.place(2, 93, 0) == 0 && keymap.place(2, 93, 1) == 0 && keymap.place(2, 93, 2) == 0);
+    test.assert(keymap.place(2, 94, 0) == 0 && keymap.place(2, 94, 1) == 0 && keymap.place(2, 94, 2) == 0);
+    test.assert(keymap.place(2, 95, 0) == 0 && keymap.place(2, 95, 1) == 0 && keymap.place(2, 95, 2) == 0);
+    test.assert(keymap.place(2, 96, 0) == 0 && keymap.place(2, 96, 1) == 0 && keymap.place(2, 96, 2) == 0);
+    test.assert(keymap.place(2, 97, 0) == 0 && keymap.place(2, 97, 1) == 0 && keymap.place(2, 97, 2) == 0);
+    test.assert(keymap.place(2, 98, 0) == 0 && keymap.place(2, 98, 1) == 0 && keymap.place(2, 98, 2) == 0);
+    test.assert(keymap.place(2, 99, 0) == 0 && keymap.place(2, 99, 1) == 0 && keymap.place(2, 99, 2) == 0);
+    test.assert(keymap.place(2, 100, 0) == 60 && keymap.place(2, 100, 1) == 62 && keymap.place(2, 100, 2) == 0);
+    test.assert(keymap.place(2, 101, 0) == 0 && keymap.place(2, 101, 1) == 0 && keymap.place(2, 101, 2) == 0);
+    test.assert(keymap.place(2, 102, 0) == 0 && keymap.place(2, 102, 1) == 0 && keymap.place(2, 102, 2) == 0);
+    test.assert(keymap.place(2, 103, 0) == 0 && keymap.place(2, 103, 1) == 0 && keymap.place(2, 103, 2) == 0);
+    return 0;
+}
+
+fn test_columns_and_usages_that_do_not_exist() -> [] int {
+    test.assert(keymap.place(2, 4, 0 - 1) == 0);
+    test.assert(keymap.place(2, 30, 0 - 1) == 0);
+    test.assert(keymap.place(2, 44, 0 - 1) == 0);
+    test.assert(keymap.place(2, 47, 0 - 1) == 0);
+    test.assert(keymap.place(2, 49, 0 - 1) == 0);
+    test.assert(keymap.place(2, 100, 0 - 1) == 0);
+    test.assert(keymap.place(2, 4, 3) == 0);
+    test.assert(keymap.place(2, 30, 3) == 0);
+    test.assert(keymap.place(2, 44, 3) == 0);
+    test.assert(keymap.place(2, 47, 3) == 0);
+    test.assert(keymap.place(2, 49, 3) == 0);
+    test.assert(keymap.place(2, 100, 3) == 0);
+    test.assert(keymap.place(2, 4, 4) == 0);
+    test.assert(keymap.place(2, 30, 4) == 0);
+    test.assert(keymap.place(2, 44, 4) == 0);
+    test.assert(keymap.place(2, 47, 4) == 0);
+    test.assert(keymap.place(2, 49, 4) == 0);
+    test.assert(keymap.place(2, 100, 4) == 0);
+    test.assert(keymap.place(2, 4, 255) == 0);
+    test.assert(keymap.place(2, 30, 255) == 0);
+    test.assert(keymap.place(2, 44, 255) == 0);
+    test.assert(keymap.place(2, 47, 255) == 0);
+    test.assert(keymap.place(2, 49, 255) == 0);
+    test.assert(keymap.place(2, 100, 255) == 0);
+    test.assert(keymap.place(2, 4, 9223372036854775807) == 0);
+    test.assert(keymap.place(2, 30, 9223372036854775807) == 0);
+    test.assert(keymap.place(2, 44, 9223372036854775807) == 0);
+    test.assert(keymap.place(2, 47, 9223372036854775807) == 0);
+    test.assert(keymap.place(2, 49, 9223372036854775807) == 0);
+    test.assert(keymap.place(2, 100, 9223372036854775807) == 0);
+    test.assert(keymap.place(2, 4, 0 - 9223372036854775807 - 1) == 0);
+    test.assert(keymap.place(2, 30, 0 - 9223372036854775807 - 1) == 0);
+    test.assert(keymap.place(2, 44, 0 - 9223372036854775807 - 1) == 0);
+    test.assert(keymap.place(2, 47, 0 - 9223372036854775807 - 1) == 0);
+    test.assert(keymap.place(2, 49, 0 - 9223372036854775807 - 1) == 0);
+    test.assert(keymap.place(2, 100, 0 - 9223372036854775807 - 1) == 0);
+    test.assert(keymap.place(2, 0, 0) == 0);
+    test.assert(keymap.place(2, 0, 1) == 0);
+    test.assert(keymap.place(2, 0, 2) == 0);
+    test.assert(keymap.place(2, 3, 0) == 0);
+    test.assert(keymap.place(2, 3, 1) == 0);
+    test.assert(keymap.place(2, 3, 2) == 0);
+    test.assert(keymap.place(2, 101, 0) == 0);
+    test.assert(keymap.place(2, 101, 1) == 0);
+    test.assert(keymap.place(2, 101, 2) == 0);
+    test.assert(keymap.place(2, 102, 0) == 0);
+    test.assert(keymap.place(2, 102, 1) == 0);
+    test.assert(keymap.place(2, 102, 2) == 0);
+    test.assert(keymap.place(2, 228, 0) == 0);
+    test.assert(keymap.place(2, 228, 1) == 0);
+    test.assert(keymap.place(2, 228, 2) == 0);
+    test.assert(keymap.place(2, 286, 0) == 0);
+    test.assert(keymap.place(2, 286, 1) == 0);
+    test.assert(keymap.place(2, 286, 2) == 0);
+    test.assert(keymap.place(2, 303, 0) == 0);
+    test.assert(keymap.place(2, 303, 1) == 0);
+    test.assert(keymap.place(2, 303, 2) == 0);
+    test.assert(keymap.place(2, 0 - 4, 0) == 0);
+    test.assert(keymap.place(2, 0 - 4, 1) == 0);
+    test.assert(keymap.place(2, 0 - 4, 2) == 0);
+    test.assert(keymap.place(2, 0 - 47, 0) == 0);
+    test.assert(keymap.place(2, 0 - 47, 1) == 0);
+    test.assert(keymap.place(2, 0 - 47, 2) == 0);
+    test.assert(keymap.place(2, 9223372036854775807, 0) == 0);
+    test.assert(keymap.place(2, 9223372036854775807, 1) == 0);
+    test.assert(keymap.place(2, 9223372036854775807, 2) == 0);
+    test.assert(keymap.place(2, 0 - 9223372036854775807 - 1, 0) == 0);
+    test.assert(keymap.place(2, 0 - 9223372036854775807 - 1, 1) == 0);
+    test.assert(keymap.place(2, 0 - 9223372036854775807 - 1, 2) == 0);
+    return 0;
+}
+
+fn test_the_whole_spanish_layout_and_around_it() -> [] int {
+    var sum = 0;
+    var usum = 0 - 20;
+    while usum < 280 {
+        var csum = 0 - 1;
+        while csum <= 3 {
+            sum = (sum * 31 + keymap.place(2, usum, csum) + 1) % 1000000007;
+            csum = csum + 1;
+        }
+        usum = usum + 1;
+    }
+    test.assert(sum == 903178571);
+    return 0;
+}
+
+fn test_the_us_layout_is_as_it_was() -> [] int {
+    var sum = 0;
+    var usum = 0 - 20;
+    while usum < 280 {
+        var csum = 0 - 1;
+        while csum <= 3 {
+            sum = (sum * 31 + keymap.place(1, usum, csum) + 1) % 1000000007;
+            csum = csum + 1;
+        }
+        usum = usum + 1;
+    }
+    test.assert(sum == 272551930);
+    test.assert(keymap.place(1, 30, 0) == 49 && keymap.place(1, 30, 1) == 33 && keymap.place(1, 30, 2) == 0);
+    test.assert(keymap.place(1, 31, 0) == 50 && keymap.place(1, 31, 1) == 64 && keymap.place(1, 31, 2) == 0);
+    test.assert(keymap.place(1, 32, 0) == 51 && keymap.place(1, 32, 1) == 35 && keymap.place(1, 32, 2) == 0);
+    test.assert(keymap.place(1, 33, 0) == 52 && keymap.place(1, 33, 1) == 36 && keymap.place(1, 33, 2) == 0);
+    test.assert(keymap.place(1, 35, 0) == 54 && keymap.place(1, 35, 1) == 94 && keymap.place(1, 35, 2) == 0);
+    test.assert(keymap.place(1, 36, 0) == 55 && keymap.place(1, 36, 1) == 38 && keymap.place(1, 36, 2) == 0);
+    test.assert(keymap.place(1, 37, 0) == 56 && keymap.place(1, 37, 1) == 42 && keymap.place(1, 37, 2) == 0);
+    test.assert(keymap.place(1, 38, 0) == 57 && keymap.place(1, 38, 1) == 40 && keymap.place(1, 38, 2) == 0);
+    test.assert(keymap.place(1, 39, 0) == 48 && keymap.place(1, 39, 1) == 41 && keymap.place(1, 39, 2) == 0);
+    test.assert(keymap.place(1, 45, 0) == 45 && keymap.place(1, 45, 1) == 95 && keymap.place(1, 45, 2) == 0);
+    test.assert(keymap.place(1, 46, 0) == 61 && keymap.place(1, 46, 1) == 43 && keymap.place(1, 46, 2) == 0);
+    test.assert(keymap.place(1, 47, 0) == 91 && keymap.place(1, 47, 1) == 123 && keymap.place(1, 47, 2) == 0);
+    test.assert(keymap.place(1, 48, 0) == 93 && keymap.place(1, 48, 1) == 125 && keymap.place(1, 48, 2) == 0);
+    test.assert(keymap.place(1, 49, 0) == 92 && keymap.place(1, 49, 1) == 124 && keymap.place(1, 49, 2) == 0);
+    test.assert(keymap.place(1, 50, 0) == 92 && keymap.place(1, 50, 1) == 124 && keymap.place(1, 50, 2) == 0);
+    test.assert(keymap.place(1, 51, 0) == 59 && keymap.place(1, 51, 1) == 58 && keymap.place(1, 51, 2) == 0);
+    test.assert(keymap.place(1, 52, 0) == 39 && keymap.place(1, 52, 1) == 34 && keymap.place(1, 52, 2) == 0);
+    test.assert(keymap.place(1, 53, 0) == 96 && keymap.place(1, 53, 1) == 126 && keymap.place(1, 53, 2) == 0);
+    test.assert(keymap.place(1, 54, 0) == 44 && keymap.place(1, 54, 1) == 60 && keymap.place(1, 54, 2) == 0);
+    test.assert(keymap.place(1, 55, 0) == 46 && keymap.place(1, 55, 1) == 62 && keymap.place(1, 55, 2) == 0);
+    test.assert(keymap.place(1, 56, 0) == 47 && keymap.place(1, 56, 1) == 63 && keymap.place(1, 56, 2) == 0);
+    test.assert(keymap.place(1, 100, 0) == 92 && keymap.place(1, 100, 1) == 124 && keymap.place(1, 100, 2) == 0);
+    return 0;
+}
+
+fn test_other_layouts_still_hold_nothing() -> [] int {
+    var s1 = 0;
+    var us1 = 0 - 20;
+    while us1 < 280 {
+        var cs1 = 0 - 1;
+        while cs1 <= 3 {
+            s1 = (s1 * 31 + keymap.place(0, us1, cs1) + 1) % 1000000007;
+            cs1 = cs1 + 1;
+        }
+        us1 = us1 + 1;
+    }
+    test.assert(s1 == 315679195);
+    var s4 = 0;
+    var us4 = 0 - 20;
+    while us4 < 280 {
+        var cs4 = 0 - 1;
+        while cs4 <= 3 {
+            s4 = (s4 * 31 + keymap.place(3, us4, cs4) + 1) % 1000000007;
+            cs4 = cs4 + 1;
+        }
+        us4 = us4 + 1;
+    }
+    test.assert(s4 == 315679195);
+    var s0 = 0;
+    var us0 = 0 - 20;
+    while us0 < 280 {
+        var cs0 = 0 - 1;
+        while cs0 <= 3 {
+            s0 = (s0 * 31 + keymap.place(0 - 1, us0, cs0) + 1) % 1000000007;
+            cs0 = cs0 + 1;
+        }
+        us0 = us0 + 1;
+    }
+    test.assert(s0 == 315679195);
+    test.assert(keymap.place(4, 4, 0) == 0);
+    test.assert(keymap.place(4, 30, 1) == 0);
+    test.assert(keymap.place(4, 31, 2) == 0);
+    test.assert(keymap.place(4, 47, 0) == 0);
+    test.assert(keymap.place(4, 100, 0) == 0);
+    test.assert(keymap.place(257, 4, 0) == 0);
+    test.assert(keymap.place(257, 30, 1) == 0);
+    test.assert(keymap.place(257, 31, 2) == 0);
+    test.assert(keymap.place(257, 47, 0) == 0);
+    test.assert(keymap.place(257, 100, 0) == 0);
+    test.assert(keymap.place(258, 4, 0) == 0);
+    test.assert(keymap.place(258, 30, 1) == 0);
+    test.assert(keymap.place(258, 31, 2) == 0);
+    test.assert(keymap.place(258, 47, 0) == 0);
+    test.assert(keymap.place(258, 100, 0) == 0);
+    test.assert(keymap.place(0 - 2, 4, 0) == 0);
+    test.assert(keymap.place(0 - 2, 30, 1) == 0);
+    test.assert(keymap.place(0 - 2, 31, 2) == 0);
+    test.assert(keymap.place(0 - 2, 47, 0) == 0);
+    test.assert(keymap.place(0 - 2, 100, 0) == 0);
+    test.assert(keymap.place(9223372036854775807, 4, 0) == 0);
+    test.assert(keymap.place(9223372036854775807, 30, 1) == 0);
+    test.assert(keymap.place(9223372036854775807, 31, 2) == 0);
+    test.assert(keymap.place(9223372036854775807, 47, 0) == 0);
+    test.assert(keymap.place(9223372036854775807, 100, 0) == 0);
+    test.assert(keymap.place(0 - 9223372036854775807 - 1, 4, 0) == 0);
+    test.assert(keymap.place(0 - 9223372036854775807 - 1, 30, 1) == 0);
+    test.assert(keymap.place(0 - 9223372036854775807 - 1, 31, 2) == 0);
+    test.assert(keymap.place(0 - 9223372036854775807 - 1, 47, 0) == 0);
+    test.assert(keymap.place(0 - 9223372036854775807 - 1, 100, 0) == 0);
+    return 0;
+}
+
+fn test_row_char_in_the_spanish_layout() -> [] int {
+    // a dead key, 128 to 131, types nothing
+    test.assert(keymap.row_char(4, 0, 0, 2) == 97);
+    test.assert(keymap.row_char(4, 2, 0, 2) == 65);
+    test.assert(keymap.row_char(4, 64, 0, 2) == 0);
+    test.assert(keymap.row_char(4, 66, 0, 2) == 0);
+    test.assert(keymap.row_char(4, 96, 2, 2) == 0);
+    test.assert(keymap.row_char(4, 0, 2, 2) == 65);
+    test.assert(keymap.row_char(4, 32, 2, 2) == 97);
+    test.assert(keymap.row_char(4, 64, 2, 2) == 0);
+    test.assert(keymap.row_char(30, 0, 0, 2) == 49);
+    test.assert(keymap.row_char(30, 2, 0, 2) == 33);
+    test.assert(keymap.row_char(30, 64, 0, 2) == 124);
+    test.assert(keymap.row_char(30, 66, 0, 2) == 124);
+    test.assert(keymap.row_char(30, 96, 2, 2) == 124);
+    test.assert(keymap.row_char(30, 0, 2, 2) == 49);
+    test.assert(keymap.row_char(30, 32, 2, 2) == 33);
+    test.assert(keymap.row_char(30, 64, 2, 2) == 124);
+    test.assert(keymap.row_char(31, 0, 0, 2) == 50);
+    test.assert(keymap.row_char(31, 2, 0, 2) == 34);
+    test.assert(keymap.row_char(31, 64, 0, 2) == 64);
+    test.assert(keymap.row_char(31, 66, 0, 2) == 64);
+    test.assert(keymap.row_char(31, 96, 2, 2) == 64);
+    test.assert(keymap.row_char(31, 0, 2, 2) == 50);
+    test.assert(keymap.row_char(31, 32, 2, 2) == 34);
+    test.assert(keymap.row_char(31, 64, 2, 2) == 64);
+    test.assert(keymap.row_char(32, 0, 0, 2) == 51);
+    test.assert(keymap.row_char(32, 2, 0, 2) == 0);
+    test.assert(keymap.row_char(32, 64, 0, 2) == 35);
+    test.assert(keymap.row_char(32, 66, 0, 2) == 35);
+    test.assert(keymap.row_char(32, 96, 2, 2) == 35);
+    test.assert(keymap.row_char(32, 0, 2, 2) == 51);
+    test.assert(keymap.row_char(32, 32, 2, 2) == 0);
+    test.assert(keymap.row_char(32, 64, 2, 2) == 35);
+    test.assert(keymap.row_char(33, 0, 0, 2) == 52);
+    test.assert(keymap.row_char(33, 2, 0, 2) == 36);
+    test.assert(keymap.row_char(33, 64, 0, 2) == 126);
+    test.assert(keymap.row_char(33, 66, 0, 2) == 126);
+    test.assert(keymap.row_char(33, 96, 2, 2) == 126);
+    test.assert(keymap.row_char(33, 0, 2, 2) == 52);
+    test.assert(keymap.row_char(33, 32, 2, 2) == 36);
+    test.assert(keymap.row_char(33, 64, 2, 2) == 126);
+    test.assert(keymap.row_char(34, 0, 0, 2) == 53);
+    test.assert(keymap.row_char(34, 2, 0, 2) == 37);
+    test.assert(keymap.row_char(34, 64, 0, 2) == 0);
+    test.assert(keymap.row_char(34, 66, 0, 2) == 0);
+    test.assert(keymap.row_char(34, 96, 2, 2) == 0);
+    test.assert(keymap.row_char(34, 0, 2, 2) == 53);
+    test.assert(keymap.row_char(34, 32, 2, 2) == 37);
+    test.assert(keymap.row_char(34, 64, 2, 2) == 0);
+    test.assert(keymap.row_char(35, 0, 0, 2) == 54);
+    test.assert(keymap.row_char(35, 2, 0, 2) == 38);
+    test.assert(keymap.row_char(35, 64, 0, 2) == 0);
+    test.assert(keymap.row_char(35, 66, 0, 2) == 0);
+    test.assert(keymap.row_char(35, 96, 2, 2) == 0);
+    test.assert(keymap.row_char(35, 0, 2, 2) == 54);
+    test.assert(keymap.row_char(35, 32, 2, 2) == 38);
+    test.assert(keymap.row_char(35, 64, 2, 2) == 0);
+    test.assert(keymap.row_char(39, 0, 0, 2) == 48);
+    test.assert(keymap.row_char(39, 2, 0, 2) == 61);
+    test.assert(keymap.row_char(39, 64, 0, 2) == 0);
+    test.assert(keymap.row_char(39, 66, 0, 2) == 0);
+    test.assert(keymap.row_char(39, 96, 2, 2) == 0);
+    test.assert(keymap.row_char(39, 0, 2, 2) == 48);
+    test.assert(keymap.row_char(39, 32, 2, 2) == 61);
+    test.assert(keymap.row_char(39, 64, 2, 2) == 0);
+    test.assert(keymap.row_char(45, 0, 0, 2) == 39);
+    test.assert(keymap.row_char(45, 2, 0, 2) == 63);
+    test.assert(keymap.row_char(45, 64, 0, 2) == 0);
+    test.assert(keymap.row_char(45, 66, 0, 2) == 0);
+    test.assert(keymap.row_char(45, 96, 2, 2) == 0);
+    test.assert(keymap.row_char(45, 0, 2, 2) == 39);
+    test.assert(keymap.row_char(45, 32, 2, 2) == 63);
+    test.assert(keymap.row_char(45, 64, 2, 2) == 0);
+    test.assert(keymap.row_char(46, 0, 0, 2) == 0);
+    test.assert(keymap.row_char(46, 2, 0, 2) == 0);
+    test.assert(keymap.row_char(46, 64, 0, 2) == 0);
+    test.assert(keymap.row_char(46, 66, 0, 2) == 0);
+    test.assert(keymap.row_char(46, 96, 2, 2) == 0);
+    test.assert(keymap.row_char(46, 0, 2, 2) == 0);
+    test.assert(keymap.row_char(46, 32, 2, 2) == 0);
+    test.assert(keymap.row_char(46, 64, 2, 2) == 0);
+    test.assert(keymap.row_char(47, 0, 0, 2) == 0);
+    test.assert(keymap.row_char(47, 2, 0, 2) == 0);
+    test.assert(keymap.row_char(47, 64, 0, 2) == 91);
+    test.assert(keymap.row_char(47, 66, 0, 2) == 91);
+    test.assert(keymap.row_char(47, 96, 2, 2) == 91);
+    test.assert(keymap.row_char(47, 0, 2, 2) == 0);
+    test.assert(keymap.row_char(47, 32, 2, 2) == 0);
+    test.assert(keymap.row_char(47, 64, 2, 2) == 91);
+    test.assert(keymap.row_char(48, 0, 0, 2) == 43);
+    test.assert(keymap.row_char(48, 2, 0, 2) == 42);
+    test.assert(keymap.row_char(48, 64, 0, 2) == 93);
+    test.assert(keymap.row_char(48, 66, 0, 2) == 93);
+    test.assert(keymap.row_char(48, 96, 2, 2) == 93);
+    test.assert(keymap.row_char(48, 0, 2, 2) == 43);
+    test.assert(keymap.row_char(48, 32, 2, 2) == 42);
+    test.assert(keymap.row_char(48, 64, 2, 2) == 93);
+    test.assert(keymap.row_char(49, 0, 0, 2) == 0);
+    test.assert(keymap.row_char(49, 2, 0, 2) == 0);
+    test.assert(keymap.row_char(49, 64, 0, 2) == 125);
+    test.assert(keymap.row_char(49, 66, 0, 2) == 125);
+    test.assert(keymap.row_char(49, 96, 2, 2) == 125);
+    test.assert(keymap.row_char(49, 0, 2, 2) == 0);
+    test.assert(keymap.row_char(49, 32, 2, 2) == 0);
+    test.assert(keymap.row_char(49, 64, 2, 2) == 125);
+    test.assert(keymap.row_char(50, 0, 0, 2) == 0);
+    test.assert(keymap.row_char(50, 2, 0, 2) == 0);
+    test.assert(keymap.row_char(50, 64, 0, 2) == 125);
+    test.assert(keymap.row_char(50, 66, 0, 2) == 125);
+    test.assert(keymap.row_char(50, 96, 2, 2) == 125);
+    test.assert(keymap.row_char(50, 0, 2, 2) == 0);
+    test.assert(keymap.row_char(50, 32, 2, 2) == 0);
+    test.assert(keymap.row_char(50, 64, 2, 2) == 125);
+    test.assert(keymap.row_char(51, 0, 0, 2) == 0);
+    test.assert(keymap.row_char(51, 2, 0, 2) == 0);
+    test.assert(keymap.row_char(51, 64, 0, 2) == 0);
+    test.assert(keymap.row_char(51, 66, 0, 2) == 0);
+    test.assert(keymap.row_char(51, 96, 2, 2) == 0);
+    test.assert(keymap.row_char(51, 0, 2, 2) == 0);
+    test.assert(keymap.row_char(51, 32, 2, 2) == 0);
+    test.assert(keymap.row_char(51, 64, 2, 2) == 0);
+    test.assert(keymap.row_char(52, 0, 0, 2) == 0);
+    test.assert(keymap.row_char(52, 2, 0, 2) == 0);
+    test.assert(keymap.row_char(52, 64, 0, 2) == 123);
+    test.assert(keymap.row_char(52, 66, 0, 2) == 123);
+    test.assert(keymap.row_char(52, 96, 2, 2) == 123);
+    test.assert(keymap.row_char(52, 0, 2, 2) == 0);
+    test.assert(keymap.row_char(52, 32, 2, 2) == 0);
+    test.assert(keymap.row_char(52, 64, 2, 2) == 123);
+    test.assert(keymap.row_char(53, 0, 0, 2) == 0);
+    test.assert(keymap.row_char(53, 2, 0, 2) == 0);
+    test.assert(keymap.row_char(53, 64, 0, 2) == 92);
+    test.assert(keymap.row_char(53, 66, 0, 2) == 92);
+    test.assert(keymap.row_char(53, 96, 2, 2) == 92);
+    test.assert(keymap.row_char(53, 0, 2, 2) == 0);
+    test.assert(keymap.row_char(53, 32, 2, 2) == 0);
+    test.assert(keymap.row_char(53, 64, 2, 2) == 92);
+    test.assert(keymap.row_char(54, 0, 0, 2) == 44);
+    test.assert(keymap.row_char(54, 2, 0, 2) == 59);
+    test.assert(keymap.row_char(54, 64, 0, 2) == 0);
+    test.assert(keymap.row_char(54, 66, 0, 2) == 0);
+    test.assert(keymap.row_char(54, 96, 2, 2) == 0);
+    test.assert(keymap.row_char(54, 0, 2, 2) == 44);
+    test.assert(keymap.row_char(54, 32, 2, 2) == 59);
+    test.assert(keymap.row_char(54, 64, 2, 2) == 0);
+    test.assert(keymap.row_char(56, 0, 0, 2) == 45);
+    test.assert(keymap.row_char(56, 2, 0, 2) == 95);
+    test.assert(keymap.row_char(56, 64, 0, 2) == 0);
+    test.assert(keymap.row_char(56, 66, 0, 2) == 0);
+    test.assert(keymap.row_char(56, 96, 2, 2) == 0);
+    test.assert(keymap.row_char(56, 0, 2, 2) == 45);
+    test.assert(keymap.row_char(56, 32, 2, 2) == 95);
+    test.assert(keymap.row_char(56, 64, 2, 2) == 0);
+    test.assert(keymap.row_char(100, 0, 0, 2) == 60);
+    test.assert(keymap.row_char(100, 2, 0, 2) == 62);
+    test.assert(keymap.row_char(100, 64, 0, 2) == 0);
+    test.assert(keymap.row_char(100, 66, 0, 2) == 0);
+    test.assert(keymap.row_char(100, 96, 2, 2) == 0);
+    test.assert(keymap.row_char(100, 0, 2, 2) == 60);
+    test.assert(keymap.row_char(100, 32, 2, 2) == 62);
+    test.assert(keymap.row_char(100, 64, 2, 2) == 0);
+    test.assert(keymap.row_char(44, 0, 0, 2) == 32);
+    test.assert(keymap.row_char(44, 2, 0, 2) == 32);
+    test.assert(keymap.row_char(44, 64, 0, 2) == 0);
+    test.assert(keymap.row_char(44, 66, 0, 2) == 0);
+    test.assert(keymap.row_char(44, 96, 2, 2) == 0);
+    test.assert(keymap.row_char(44, 0, 2, 2) == 32);
+    test.assert(keymap.row_char(44, 32, 2, 2) == 32);
+    test.assert(keymap.row_char(44, 64, 2, 2) == 0);
+    test.assert(keymap.row_char(40, 0, 0, 2) == 0);
+    test.assert(keymap.row_char(40, 2, 0, 2) == 0);
+    test.assert(keymap.row_char(40, 64, 0, 2) == 0);
+    test.assert(keymap.row_char(40, 66, 0, 2) == 0);
+    test.assert(keymap.row_char(40, 96, 2, 2) == 0);
+    test.assert(keymap.row_char(40, 0, 2, 2) == 0);
+    test.assert(keymap.row_char(40, 32, 2, 2) == 0);
+    test.assert(keymap.row_char(40, 64, 2, 2) == 0);
+    return 0;
+}
+
+fn test_row_char_every_usage_modifier_byte_and_lock() -> [] int {
+    var es = 0;
+    var ues = 0 - 5;
+    while ues < 110 {
+        var mes = 0 - 2;
+        while mes < 260 {
+            var les = 0 - 1;
+            while les < 10 {
+                es = (es * 31 + keymap.row_char(ues, mes, les, 2)) % 1000000007;
+                les = les + 1;
+            }
+            mes = mes + 1;
+        }
+        ues = ues + 1;
+    }
+    test.assert(es == 425040023);
+    var us = 0;
+    var uus = 0 - 5;
+    while uus < 110 {
+        var mus = 0 - 2;
+        while mus < 260 {
+            var lus = 0 - 1;
+            while lus < 10 {
+                us = (us * 31 + keymap.row_char(uus, mus, lus, 1)) % 1000000007;
+                lus = lus + 1;
+            }
+            mus = mus + 1;
+        }
+        uus = uus + 1;
+    }
+    test.assert(us == 221103596);
+    return 0;
+}
+
+fn test_key_bytes_in_the_spanish_layout() -> [] int {
+    region r {
+        let out = alloc_slice[r](5, byte_of(165));
+        test.assert(keymap.key_bytes(4, 0, 0, 2, 0, out) == 1 && same(out, "61a5a5a5a5"));
+        test.assert(keymap.key_bytes(31, 64, 0, 2, 0, out) == 1 && same(out, "40a5a5a5a5"));
+        test.assert(keymap.key_bytes(31, 2, 0, 2, 0, out) == 1 && same(out, "22a5a5a5a5"));
+        test.assert(keymap.key_bytes(31, 65, 0, 2, 0, out) == 1 && same(out, "00a5a5a5a5"));
+        test.assert(keymap.key_bytes(47, 0, 0, 2, 0, out) == 0 && same(out, "00a5a5a5a5"));
+        test.assert(keymap.key_bytes(47, 2, 0, 2, 0, out) == 0 && same(out, "00a5a5a5a5"));
+        test.assert(keymap.key_bytes(47, 64, 0, 2, 0, out) == 1 && same(out, "5ba5a5a5a5"));
+        test.assert(keymap.key_bytes(47, 80, 0, 2, 0, out) == 1 && same(out, "1ba5a5a5a5"));
+        test.assert(keymap.key_bytes(48, 65, 0, 2, 0, out) == 1 && same(out, "1da5a5a5a5"));
+        test.assert(keymap.key_bytes(53, 65, 0, 2, 0, out) == 1 && same(out, "1ca5a5a5a5"));
+        test.assert(keymap.key_bytes(52, 0, 0, 2, 0, out) == 0 && same(out, "1ca5a5a5a5"));
+        test.assert(keymap.key_bytes(52, 64, 0, 2, 0, out) == 1 && same(out, "7ba5a5a5a5"));
+        test.assert(keymap.key_bytes(52, 65, 0, 2, 0, out) == 0 && same(out, "7ba5a5a5a5"));
+        test.assert(keymap.key_bytes(51, 0, 0, 2, 0, out) == 0 && same(out, "7ba5a5a5a5"));
+        test.assert(keymap.key_bytes(51, 0, 2, 2, 0, out) == 0 && same(out, "7ba5a5a5a5"));
+        test.assert(keymap.key_bytes(51, 2, 2, 2, 0, out) == 0 && same(out, "7ba5a5a5a5"));
+        test.assert(keymap.key_bytes(100, 0, 0, 2, 0, out) == 1 && same(out, "3ca5a5a5a5"));
+        test.assert(keymap.key_bytes(100, 2, 0, 2, 0, out) == 1 && same(out, "3ea5a5a5a5"));
+        test.assert(keymap.key_bytes(100, 1, 0, 2, 0, out) == 0 && same(out, "3ea5a5a5a5"));
+        test.assert(keymap.key_bytes(56, 18, 0, 2, 0, out) == 1 && same(out, "1fa5a5a5a5"));
+        test.assert(keymap.key_bytes(45, 2, 0, 2, 0, out) == 1 && same(out, "3fa5a5a5a5"));
+        test.assert(keymap.key_bytes(45, 17, 0, 2, 0, out) == 0 && same(out, "3fa5a5a5a5"));
+        test.assert(keymap.key_bytes(33, 64, 2, 2, 0, out) == 1 && same(out, "7ea5a5a5a5"));
+        test.assert(keymap.key_bytes(4, 64, 0, 2, 0, out) == 0 && same(out, "7ea5a5a5a5"));
+        test.assert(keymap.key_bytes(4, 2, 2, 2, 0, out) == 1 && same(out, "61a5a5a5a5"));
+        test.assert(keymap.key_bytes(40, 64, 0, 2, 0, out) == 1 && same(out, "0da5a5a5a5"));
+        test.assert(keymap.key_bytes(82, 0, 0, 2, 1, out) == 3 && same(out, "1b5b41a5a5"));
+        test.assert(keymap.key_bytes(89, 0, 1, 2, 0, out) == 1 && same(out, "315b41a5a5"));
+        test.assert(keymap.key_bytes(89, 0, 0, 2, 1, out) == 4 && same(out, "1b5b347ea5"));
+        test.assert(keymap.key_bytes(44, 1, 0, 2, 0, out) == 1 && same(out, "005b347ea5"));
+        test.assert(keymap.key_bytes(44, 64, 0, 2, 0, out) == 0 && same(out, "005b347ea5"));
+        test.assert(keymap.key_bytes(30, 64, 0, 2, 0, out) == 1 && same(out, "7c5b347ea5"));
+    }
+    return 0;
+}
+
+fn test_key_bytes_every_key_in_both_layouts() -> [] int {
+    region r {
+        let o4 = alloc_slice[r](4, byte_of(165));
+        var sum = 0;
+        var u = 0;
+        while u < 104 {
+            var mods = 0;
+            while mods < 256 {
+                var locks = 0;
+                while locks < 8 {
+                    var mode = 0 - 1;
+                    while mode < 3 {
+                        let n = keymap.key_bytes(u, mods, locks, 2, mode, o4);
+                        sum = (sum * 31 + n + 1) % 1000000007;
+                        sum = (sum * 31 + int_of(o4[0]) + 256 * int_of(o4[1]) + 65536 * int_of(o4[2]) + 16777216 * int_of(o4[3])) % 1000000007;
+                        mode = mode + 1;
+                    }
+                    locks = locks + 1;
+                }
+                mods = mods + 1;
+            }
+            u = u + 1;
+        }
+        test.assert(sum == 424683822);
+        var us = 0;
+        var uu = 0;
+        while uu < 104 {
+            var mm = 0;
+            while mm < 256 {
+                let k = keymap.key_bytes(uu, mm, 2, 1, 1, o4);
+                us = (us * 31 + k + int_of(o4[0])) % 1000000007;
+                mm = mm + 1;
+            }
+            uu = uu + 1;
+        }
+        test.assert(us == 555155553);
+    }
+    return 0;
+}
+
+fn test_a_spanish_keyboard_typing() -> [] int {
+    region r {
+        let blk = alloc_slice[r](102, 0);
+        let rep = alloc_slice[r](8, byte_of(0));
+        // a block begun with layout 2: AltGr and 2 is @
+        typed.begun(blk, 0, 2, 0, 500, 50);
+        hex(rep, 0, "40001f0000000000");
+        test.assert(typed.fed(blk, 0, rep, 8, 0) == 0 && mix(blk) == 697905732 && blk[10] == 31 && blk[11] == 500 && blk[12] == 1);
+        hex(rep, 0, "0000000000000000");
+        test.assert(typed.fed(blk, 0, rep, 8, 10) == 0 && mix(blk) == 413093653 && blk[10] == 0 && blk[11] == 0 && blk[12] == 1);
+        hex(rep, 0, "0000330000000000");
+        test.assert(typed.fed(blk, 0, rep, 8, 20) == 0 && mix(blk) == 896091431 && blk[10] == 0 && blk[11] == 0 && blk[12] == 1);
+        hex(rep, 0, "00002f0000000000");
+        test.assert(typed.fed(blk, 0, rep, 8, 30) == 0 && mix(blk) == 781905757 && blk[10] == 0 && blk[11] == 0 && blk[12] == 1);
+        hex(rep, 0, "0200640000000000");
+        test.assert(typed.fed(blk, 0, rep, 8, 40) == 0 && mix(blk) == 414747445 && blk[10] == 100 && blk[11] == 540 && blk[12] == 2);
+        hex(rep, 0, "0000000000000000");
+        test.assert(typed.fed(blk, 0, rep, 8, 50) == 0 && mix(blk) == 362195986 && blk[10] == 0 && blk[11] == 0 && blk[12] == 2);
+        hex(rep, 0, "0000040000000000");
+        test.assert(typed.fed(blk, 0, rep, 8, 60) == 0 && mix(blk) == 256154269 && blk[10] == 4 && blk[11] == 560 && blk[12] == 3);
+        test.assert(typed.ticked(blk, 0, 559) == 0 && mix(blk) == 256154269);
+        test.assert(typed.ticked(blk, 0, 560) == 1 && mix(blk) == 484105211);
+        test.assert(typed.ticked(blk, 0, 610) == 1 && mix(blk) == 953970823);
+        test.assert(blk[12] == 5 && blk[13] == 0 && blk[14] == 64 && blk[15] == 62 && blk[16] == 97 && blk[17] == 97 && blk[18] == 97);
+    }
+    return 0;
+}

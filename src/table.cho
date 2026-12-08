@@ -4,9 +4,11 @@ module table;
 
 import disk;
 import inet;
+import kbd_drive;
 import keys;
 import network;
 import sshd;
+import temp;
 import timer;
 
 // table.cho -- where a program's state is (docs/programs.md, sections 12 to 15): the handles a hosted program has open
@@ -179,7 +181,7 @@ pub fn asks_at() -> [] int {
 }
 
 pub fn table_room() -> [] int {
-    return entries() * entry_size() + 8 + 16 + keys.grant_room() + asks_room() + disk.cut_room() + timer.room() + disk.cache_room() + network.listen_room() + sshd.store_room() + splice_room();
+    return entries() * entry_size() + 8 + 16 + keys.grant_room() + asks_room() + disk.cut_room() + timer.room() + temp.room() + disk.cache_room() + network.listen_room() + sshd.store_room() + splice_room() + kbd_drive.room();
 }
 
 // The words of the file a line's `@NAME` named (docs/build.md, 3b): one program's at a time. At `splice_at`: the number of
@@ -193,7 +195,7 @@ pub fn splice_most() -> [] int {
 }
 
 pub fn splice_at[&s](k: &!s [int]) -> [] int {
-    return len(k) - sshd.store_room() - network.listen_room() - disk.cache_room() - disk.cut_room() - timer.room() - splice_room();
+    return len(k) - sshd.store_room() - network.listen_room() - disk.cache_room() - disk.cut_room() - timer.room() - temp.room() - splice_room();
 }
 
 // Is the entry numbered `number` live (alive, or held by a line being run)? (`run.live` asks the same of an entry.)
