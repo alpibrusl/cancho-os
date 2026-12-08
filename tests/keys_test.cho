@@ -359,6 +359,44 @@ fn test_a_net_grant_names_one_machine_and_one_port_and_is_no_file() -> [] int {
     return 0;
 }
 
+// An `ssh:` grant (docs/ssh-client.md 6.3) lets a login to one machine and one port: no `*.`, no connection of another
+// program (`net_allows` does not read it), no file; and a `net:` grant lets no login.
+fn test_an_ssh_grant_is_one_machine_and_no_net_grant() -> [] int {
+    region a {
+        let key = alloc_slice[a](32, byte_of(0));
+        let gr = alloc_slice[a](keys.grant_room(), 0);
+        let f = "agent ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ9IxfNjM2SnUvQB+IWaJ0yLTkq0mozBPdgGMSd8GJ0F ssh:10.42.0.5:22 ssh:Build.Local:2222 net:10.42.0.1:8000 ssh:*.example.org:22 read:DOCS\n";
+        test.assert_eq(key_of(1, key), keys.agent());
+        // `ssh:*.example.org:22` is not a grant, and ends them
+        test.assert_eq(keys.grants_for(f, len(f), key, gr, 0), 3);
+        test.assert(keys.ssh_allows(gr, "10.42.0.5", 22));
+        test.assert(keys.ssh_allows(gr, "build.local", 2222));
+        test.assert(!keys.ssh_allows(gr, "10.42.0.5", 2222));
+        test.assert(!keys.ssh_allows(gr, "10.42.0.50", 22));
+        test.assert(!keys.ssh_allows(gr, "api.example.org", 22));
+        test.assert(!keys.ssh_allows(gr, "", 22));
+        // a login is not a connection, and a connection not a login
+        test.assert(!keys.net_allows(gr, "10.42.0.5", 22));
+        test.assert(keys.net_allows(gr, "10.42.0.1", 8000));
+        test.assert(!keys.ssh_allows(gr, "10.42.0.1", 8000));
+        test.assert(!keys.covers(gr, 1, "10.42.0.5:22"));
+        test.assert(!keys.reaches(gr, "10.42.0.5:22"));
+        test.assert(!keys.covers(gr, 1, "DOCS/a.txt"));
+    }
+    region b {
+        let gr = alloc_slice[b](keys.grant_room(), 0);
+        gr[0] = 0;
+        // one word at a time, as `grant` takes them
+        test.assert(keys.grant("ssh:10.42.0.5:22", 0, 16, gr));
+        test.assert(!keys.grant("ssh:*.example.org:22", 0, 20, gr));
+        test.assert(!keys.grant("ssh:nowhere", 0, 11, gr));
+        test.assert(!keys.grant("ssh:a:0", 0, 7, gr));
+        test.assert_eq(gr[0], 1);
+        test.assert(keys.ssh_allows(gr, "10.42.0.5", 22));
+    }
+    return 0;
+}
+
 // Words that look like a `net:` grant and are not one.
 fn not_net(i: int) -> [] &static [byte] {
     if i == 0 {

@@ -1,6 +1,6 @@
 # The board logs in to another machine
 
-> **Status: decided 2026-12-07 as proposed (section 7); slices (a) to (c) built, d and e not.** Slice 6 of cancho-ssh's `docs/client.md`, whose slices 1 to 5 are merged there
+> **Status: decided 2026-12-07 as proposed (section 7); slices (a) to (d) built, e not.** Slice 6 of cancho-ssh's `docs/client.md`, whose slices 1 to 5 are merged there
 > (cancho-ssh `53b2af8`): a client with one Ed25519 key, the hybrid key exchange, `exec` or `shell`, re-keys either side
 > starts, judged against OpenSSH, Dropbear, asyncssh and paramiko, and built for `aarch64-none-elf` and run under
 > qemu. Written after reading, in this repository at `13a2c9b`: `docs/ssh.md`, `docs/network-out.md`, `docs/tls.md`
@@ -86,7 +86,8 @@ known: [10.0.0.5]:2222 ssh-ed25519 AAAAC3Nz...
   the fingerprint in OpenSSH's form, which the person compares with what the machine itself says
   (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`) by some other way than this network. **The second step names the
   fingerprint**: if the machine offers another key by then, nothing is written. There is no trust on first use: a host
-  that is not in `KNOWN.TXT` is refused (`ssh-host-key-refused`), and the refusal says to run `known`.
+  that is not in `KNOWN.TXT` is refused (`ssh-host-key-refused`), and the refusal says to run `known`. (As built,
+  section 6.3: the kernel refuses it before the program runs, `ssh.host-unknown`, and nothing is connected to.)
 - **`known --no <host>[:<port>]`** takes a host away; `known` alone lists them.
 - **Who.** The console, or an owner's key over SSH, as `approve` (decision 1, section 7). Each change is a version in
   `OLD` and a line in the record (`known <host:port> <fingerprint>`, `known-removed`), so what the board trusted and
@@ -127,7 +128,9 @@ n ticks key:<16 hex> agent ssh 10.0.0.5:2222 <host key's 16 hex> <exit status> -
 ```
 
 The action is `ssh` (a login and its command), `ssh-refused` (no grant, or a host not known: the target says which),
-or `ssh-failed` (a refusal by the protocol: the tag goes where the version goes). The command itself is the line's,
+or `ssh-failed` (a refusal by the protocol: the tag goes where the version goes). (As built, section 6.3: `ssh <host
+word> - - <status>` and `ssh-refused <host word> <rule>`; neither the host key nor `ssh-failed` is written, since the
+kernel does not see inside the session.) The command itself is the line's,
 and is in the record already as the run's first line (docs/runs.md). The user key's fingerprint is not written: the
 record says which board key ran it, and the remote machine's own log says which user key logged in there.
 
@@ -153,8 +156,8 @@ record says which board key ran it, and the remote machine's own log says which 
 |---|---|---|
 | a | `ssh_known` and the fingerprint available to the kernel (build.sh takes `examples/ssh/known.cho` and `examples/sshd/keys.cho` as it takes the server's files: decision 4); `KNOWN.TXT` a kernel's name. **Built**: `src/known.cho` (pure: a host's keys, the fingerprint, the line to add) | `tests/known_test.cho` (against `ssh-keygen -F` and `-lf`, and each byte of the file changed to seven values, and the file cut there: nothing traps); CI's `directories` step: the shell and `write` refuse `KNOWN.TXT`, a `refused-write` line, no file |
 | b | `known <host>[:<port>]` and its second step, `--no`, the listing, versions and record lines. **Built**: `src/knownhost.cho` (section 6.1) | `./sshout.sh`'s first part (27 checks, counted in CI) |
-| c | program 10, `ssh ... --key-in`, for the console and an owner's key; `--known` from the file. **Built**: `src/sshprog.cho`, `knownhost.prepare` (section 6.2) | `./sshrun.sh` (27 checks, counted in CI): the bytes and status OpenSSH's `ssh` gets; the secret not on the card or in a frame |
-| d | `ssh:` grants for agents; the refusals and record lines | `./sshrun.sh`, more of it; `filter-dump` |
+| c | program 10, `ssh ... --key-in`, for the console and an owner's key; `--known` from the file. **Built**: `src/sshprog.cho`, `knownhost.prepare` (section 6.2) | `./sshrun.sh` (27 checks then, 32 with slice d's, counted in CI): the bytes and status OpenSSH's `ssh` gets; the secret not on the card or in a frame |
+| d | `ssh:` grants for agents; the refusals and record lines. **Built** (section 6.3) | `./sshrun.sh`, more of it (32 checks); `filter-dump` |
 | e | the real Pi 4 | docs/pi4.md, one board, one session |
 
 ### 6.1 Slice b, as designed (before the code), then measured
@@ -236,8 +239,47 @@ record says which board key ran it, and the remote machine's own log says which 
     calls that `ssh-host-closed` (`ended_cleanly`), and the program says the status, not a refusal.
   - At the console the key is shown as it is typed, as `fetch --header-in`'s secret is (docs/tls.md): over SSH it is not.
   - A line with no host word gets no `@`, and the program gives its usage.
-  The `ssh` record line of section 4.5 is slice d's: until then a run's record is its `net` lines. `./sshout.sh` still
+  The `ssh` record line of section 4.5 is slice d's (6.3): in slice c a run's record was its `net` lines. `./sshout.sh` still
   passes its 27, and `./authority.sh` says "as recorded".
+
+### 6.3 Slice d, as designed (before the code), then measured
+
+Section 4.4 and 4.5, made exact against what slice c built:
+
+- **The grant.** `ssh:<host>:<port>` in an `agent` line of KEYS.TXT is kind 14 in `src/keys.cho`, kept as `net:` is
+  (`host:port`, 62 bytes at most, the port from 1 to 65535) but with **no `*.`**: a login is to one machine, and
+  `KNOWN.TXT` matches a host as typed (section 8). `keys.ssh_allows(gr, host, port)` answers it; no other function reads
+  kind 14, so it lends no file, and it is no `net:`: `fetch` to the same port is not let by it. A program file's row
+  cannot make one (its labels have no word for a login, section 4.4).
+- **Before the line runs** (`knownhost.prepare`): an agent's key is let only if `ssh_allows` holds for the line's host
+  and port (port 22 when none is typed); otherwise `ssh.not-granted`, nothing connected. A `net:` grant for the same
+  port does not let it. A host `KNOWN.TXT` lists no key for is now refused here too, `ssh.host-unknown`, for every
+  key: slice c connected to it and refused its key, which sent a packet that told nobody anything.
+- **The connection** (`ksys.may_connect`): while program 10 is inside under an agent's key, the connection is let by an
+  `ssh:` grant and by nothing else; for every other program, as before. The program connects only to its line's host,
+  which `prepare` judged, so this is the second judge of the same thing, as `may` is for files.
+- **The record.** A refusal of `prepare` is a line `ssh-refused <host word> <rule>` (the rule where a change has its
+  source), under the key that typed it, outside any run. When a run of program 10 ends, the kernel adds `ssh <host
+  word> - - <status>` (the status where a change has its size: 255 when the program refused, which its errors say
+  why; `-` when it ended in a trap), in its run, after its `net` line. Section 4.5's host key and `ssh-failed` are
+  not written: the kernel does not see inside the session (as for TLS, docs/tls.md), so which key the host offered and
+  the protocol's tag are what the program says on its errors, and the status says it failed.
+- **Judged by** `./sshrun.sh`, more of it: a second agent key, made by the script, with only `ssh:10.0.0.1:<port>`,
+  runs `whoami` and gets OpenSSH's bytes; the same key to port+3 (no grant) and the first agent key (only `net:` for
+  the port) are refused with `ssh.not-granted`; the frames have no packet to port+3, and the servers saw one connection
+  a login; port+2 (no key listed) is refused with `ssh.host-unknown` and never connected to; the record has an
+  `ssh-refused` line for each refusal of the kernel, an `ssh` line with its status for each run, and its chain holds.
+- **Measured** (2026-12-08, QEMU's virt machine on this container, the compiler of cancho `d826520a`, cancho-ssh
+  `53b2af8`): `./sshrun.sh` passes its 32 checks with the native image and with LLVM's, as designed, nothing found
+  that the design did not say. The agent key with only `ssh:` gets OpenSSH's bytes and status for `whoami`, after the
+  hybrid exchange, with no `net:` grant (so `may_connect` let it by `ssh:`); the agent key with only `net:` for the same
+  port, and the `ssh:` key to port+3, are refused with `ssh.not-granted`, and the capture has no packet to port+3; the
+  servers counted seven connections and seven logins on the port, none from a refused line; port+2 was never
+  connected to. The record has ten `ssh` lines (statuses 0, 0, 0, 3, 0, 255, 255, 255, 0 and 0: the five commands,
+  the host whose key is not listed, no `--key-in`, a line that is not a key, the agent, the console), each in its
+  run, and five `ssh-refused` lines with their rules in no run; `checklog.py` holds the chain, and `fsck.fat -n` finds
+  nothing wrong. `tests/keys_test.cho` has the grant's own test (no `*.`, not a `net:`, not a path). `./sshout.sh`
+  passes its 27, `./netout.sh` passes, and `./authority.sh` says "as recorded".
 
 ## 7. What the owner was asked to decide
 

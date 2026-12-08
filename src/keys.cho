@@ -340,7 +340,7 @@ pub fn load[&t, &b, &r, &s](text: &t [byte], n: int, table: &!b [byte], roles: &
 // `write` is `read` too; `net` and `listen` are neither. The first word that is not one of
 // those ends them: the rest of the line is for people to read.
 //
-// Grants are kept as whole numbers, `gr[0]` how many and then 64 for each: 1 read, 2 write, 3 net, 4 listen or 5 own, the length
+// Grants are kept as whole numbers, `gr[0]` how many and then 64 for each: 1 read, 2 write, 3 net, 4 listen, 5 own or 14 ssh, the length
 // of what follows, and its bytes (62 at most): a path without a `/` at either end, `host:port`, or a port.
 
 pub fn grant_room() -> [] int {
@@ -390,7 +390,10 @@ fn grant_word[&t, &g](text: &t [byte], at: int, end: int, gr: &!g [int], e: int)
         kind = 2;
         from = at + 6;
     } else if is(text, at, end, "net:") {
-        return net_word(text, at + 4, end, gr, e);
+        return net_word(text, at + 4, end, gr, e, 3);
+    } else if is(text, at, end, "ssh:") {
+        // a login to one machine (docs/ssh-client.md 6.3): kind 14, read by `ssh_allows` alone
+        return net_word(text, at + 4, end, gr, e, 14);
     } else if is(text, at, end, "listen:") {
         return listen_word(text, at + 7, end, gr, e);
     } else if is(text, at, end, "own:") {
@@ -573,8 +576,8 @@ pub fn listen_allows[&g](gr: &g [int], port: int) -> [] bool {
 }
 
 // `net:` then `text[from..end]` as a grant: a host (letters, digits, `.`, `-`, and `*.` in front for one label), a `:`,
-// and a port from 1 to 65535. 62 bytes at most.
-fn net_word[&t, &g](text: &t [byte], from: int, end: int, gr: &!g [int], e: int) -> [] bool {
+// and a port from 1 to 65535. 62 bytes at most. Kept as `kind`: 3, or 14 for `ssh:`, which has no `*.`.
+fn net_word[&t, &g](text: &t [byte], from: int, end: int, gr: &!g [int], e: int, kind: int) -> [] bool {
     if end - from > 62 || end - from < 3 {
         return false;
     }
@@ -599,7 +602,7 @@ fn net_word[&t, &g](text: &t [byte], from: int, end: int, gr: &!g [int], e: int)
         return false;
     }
     i = from;
-    if colon - from > 2 && int_of(text[from]) == 42 && int_of(text[from + 1]) == 46 {
+    if kind == 3 && colon - from > 2 && int_of(text[from]) == 42 && int_of(text[from + 1]) == 46 {
         i = from + 2;
     }
     while i < colon {
@@ -610,7 +613,7 @@ fn net_word[&t, &g](text: &t [byte], from: int, end: int, gr: &!g [int], e: int)
         i = i + 1;
     }
     let base = 1 + e * 64;
-    gr[base] = 3;
+    gr[base] = kind;
     gr[base + 1] = end - from;
     i = from;
     while i < end {
@@ -1380,6 +1383,16 @@ pub fn reaches[&g, &p](gr: &g [int], path: &p [byte]) -> [] bool {
 // is a `net:` grant of that port and that host, letters compared without their case; `*.example.org` stands for one
 // label in front of `example.org`, as the language's bound does (cancho's `docs/net-bounds.md`).
 pub fn net_allows[&g, &n](gr: &g [int], host: &n [byte], port: int) -> [] bool {
+    return host_allows(gr, 3, host, port);
+}
+
+// Do the grants `gr` let program 10 log in to `host` on `port` (docs/ssh-client.md 6.3)? An `ssh:` grant of that port
+// and that host, letters compared without their case; it never has a `*.`.
+pub fn ssh_allows[&g, &n](gr: &g [int], host: &n [byte], port: int) -> [] bool {
+    return host_allows(gr, 14, host, port);
+}
+
+fn host_allows[&g, &n](gr: &g [int], kind: int, host: &n [byte], port: int) -> [] bool {
     if len(gr) < 1 || len(host) == 0 {
         return false;
     }
@@ -1387,7 +1400,7 @@ pub fn net_allows[&g, &n](gr: &g [int], host: &n [byte], port: int) -> [] bool {
     while e < gr[0] && 1 + (e + 1) * 64 <= len(gr) {
         let base = 1 + e * 64;
         let n = gr[base + 1];
-        if gr[base] == 3 && n >= 3 && n <= 62 {
+        if gr[base] == kind && n >= 3 && n <= 62 {
             var colon = n - 1;
             while colon > 0 && gr[base + 2 + colon] != 58 {
                 colon = colon - 1;
@@ -1400,7 +1413,7 @@ pub fn net_allows[&g, &n](gr: &g [int], host: &n [byte], port: int) -> [] bool {
             }
             if p == port && colon > 0 {
                 var same = false;
-                if colon > 2 && gr[base + 2] == 42 && gr[base + 3] == 46 {
+                if kind == 3 && colon > 2 && gr[base + 2] == 42 && gr[base + 3] == 46 {
                     // `*.` and a tail: one label, with no dot in it, then the tail with its dot
                     let tail = colon - 1;
                     if len(host) > tail {
