@@ -131,6 +131,14 @@ Pi 4 ground ─────────────▶ ground                   
   that is a trip, by design, and on the board it will be measured how often honest work causes one. A program that
   drives the arm and then hangs while the kernel goes on is **not** stopped by this: the servos hold the last goal,
   as today, at the 30 % torque limit. `episode` ends its own run (5.4); a bound on a run that does not end is left.
+- **The window is 2 s, not 150 ms (measured 2026-12-08, a real Pi 4 into the stop's board; cancho-os branch
+  `arm-kick`, `docs/kick.md` section 6).** At 150 ms, seven of fifteen ordinary console lines tripped the stop: this
+  kernel has one loop and no interrupts, and long serial output, the card and a silent servo each hold it longer.
+  A dead kernel does not leave the arm moving (the servos hold a goal one small step away); what the stop is for is
+  an arm held torqued with nobody there, and two seconds serves that. So the kernel kicks every 250 ms, the stop
+  drops power after 2 s without an edge and wants 3 s of quiet after a trip. With that: power 1.95 s after it is
+  asked for, fourteen of the fifteen lines held, power gone 1.93 s after it is given up and **1.87 s after
+  `crash null`**, the board back with the pin an input. Every "150 ms" and "40 ms" above is the first window's.
 - **What a trip does.** The arm goes limp and falls where it is. From a pose over the table that is a drop of a few
   centimetres; the box of stage 0 is chosen so that every pose in it is one the arm may fall from.
 - **Measured so far**: kicked at 100 Hz from the Pi 5 through the board's serial port for 20 s a run, a 10 ms timeout
@@ -227,7 +235,7 @@ ends (docs/ssh-certificates.md). Widening any of them is the one thing that goes
 |---|---|---|---|---|
 | T1 | this document | cancho-os | nothing | merged |
 | T2 | the stop: kick by one wire, `power` on a pin, flash | cancho-hdl, then the bench | a driver and a switch; the supply's current measured; the owner | 5.1's pass, on one arm. **The design and its timing: done on the board (5.1); flash, driver and switch are not** |
-| T3 | the kick from the kernel | cancho-os | a header pin's registers in `main`'s bounds | in QEMU's own trace of the pin's registers: no write before `arm power on`, set and clear by turns while it is on and through an `arm step`, none after `arm power off` or `arm rest`; then the same pin into the board of T2 |
+| T3 | the kick from the kernel | cancho-os | a header pin's registers in `main`'s bounds | in QEMU's own trace of the pin's registers: no write before `arm power on`, set and clear by turns while it is on and through an `arm step`, none after `arm power off` or `arm rest`; then the same pin into the board of T2 . **Built and run on the board (5.1); not merged** |
 | T4 | `episode` with a list of requests, and the episode's file | cancho-os | T3 | in QEMU, a plan of 100 requests gives a file whose writes are `buswrites.py`'s, byte for byte |
 | T5 | stage 0 on the real left arm | the bench | T2, T4; the owner at the first run, nobody at the second | an hour of episodes with nobody at it; the fit and its held-out error written down |
 | T6 | the simulator from the fit | cancho-robot | T5's data | cancho-rl's C0: steps a second, a random and a scripted baseline, seeded |
