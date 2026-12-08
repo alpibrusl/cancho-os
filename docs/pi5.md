@@ -1,10 +1,10 @@
 # The Pi 5
 
-> **Status: written, never run.** QEMU has no Pi 5, so unlike everything else in this repository this
-> was not booted anywhere. Every address below was read from a running Pi 5; that the kernel works at
-> them is a claim nobody has tested. What a first boot needs is at the end. **A second console, on the
-> 40-pin header behind RP1, is built;** the first boot with it, on 2026-12-08, printed nothing on it (section "The
-> first boot, and what it did not say").
+> **Status: runs on the bench's Pi 5** (2026-12-08): the shell answers on the 40-pin header's console (UART2 behind
+> RP1, GPIO 4 and 5), `about` says `(Raspberry Pi 5)`. It took four things the first design did not have: RP1's PCIe
+> path opened by the kernel, the order of that opening, a boot count on the green LED to see where it stopped, and a
+> second console that cannot hang the kernel. The sections below are in the order it was found. QEMU has no Pi 5, so
+> none of this is tested in CI beyond building.
 
 ## Where the facts are from
 
@@ -409,6 +409,11 @@ BAR2) and RP1's command as Linux writes it.
 - **The fifth boot (2026-12-08) reported 2, 2, 2:** RP1 did not answer. The first build asked RP1 for its identity
   before the root port was told that bus 1 is behind it, so the request was never forwarded. Now the window and the
   root port come first, then the identity, then RP1's BARs and command.
+
+- **The sixth boot (2026-12-08) reported 1, 2, 1** and the header printed `a second console, on the header (GPIO 4
+  and 5)` and the shell's prompt; `about` typed on the probe answered `cancho-os 0.0.118: a kernel written in cancho
+  (Raspberry Pi 5)`. B = 2: the firmware hands over with the path closed, every time. The banner came twice in that
+  recording, as if the kernel started twice; why is not known yet.
 
 ### What it will not show
 
