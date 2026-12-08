@@ -623,7 +623,7 @@ fn run[&mwl, &mkk, &mxh, &f, &mc, &mu, &mt, &mx, &mz, &s, &r, &nv, &nd, &nn, &na
         if kick.ask(pulse, k, same(line, n, "arm power on")) == 0 {
             base.puts(con, k, "this board has no pin for it\r\n");
         } else if kick.asked(pulse, k) {
-            base.puts(con, k, "the arm's supply is asked for: pin 16 changes every 40 ms while this loop is alive\r\n");
+            base.puts(con, k, "the arm's supply is asked for: pin 16 changes every 250 ms while this loop is alive\r\n");
         } else {
             base.puts(con, k, "the arm's supply is not asked for: pin 16 is still\r\n");
         }

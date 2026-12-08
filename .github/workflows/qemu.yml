@@ -1557,7 +1557,7 @@ jobs:
         run: |
           PINLOG=kick.log SERVOS=1 SETTLE=60 ./test.sh 'arm step 5 14 33 -41 44' 'arm power on' 'arm step -5 14 33 -41 44' 'servo pos' 'arm power off' 'uptime' 'arm power on' 'arm rest' 'echo and the kernel went on' | tr -d '\r' > kick.txt; cat kick.txt
           test "$(grep -c '^there$' kick.txt)" = 2
-          test "$(grep -c "^the arm's supply is asked for: pin 16 changes every 40 ms while this loop is alive$" kick.txt)" = 2
+          test "$(grep -c "^the arm's supply is asked for: pin 16 changes every 250 ms while this loop is alive$" kick.txt)" = 2
           grep -q "^the arm's supply is not asked for: pin 16 is still$" kick.txt
           grep -q "^and the kernel went on$" kick.txt
           python3 tests/kickwrites.py kick.log > kick.judged; tail -1 kick.judged
@@ -1566,8 +1566,8 @@ jobs:
           test "$(grep -c '^out$' kick.judged)" = 2
           test "$(grep -c '^in$' kick.judged)" = 2
           tail -1 kick.judged | grep -q ' 2 writes of a level while not, by turns yes, 0 writes to other pins$'
-          # at least two seconds of loop were asked for: at 40 ms an edge that is fifty; the emulator's clock decides how many more
-          test "$(tail -1 kick.judged | sed 's/.* in, \([0-9]*\) edges.*/\1/')" -ge 20
+          # the supply is asked for through a step, a `servo pos` and an `uptime`: a second or more at 250 ms an edge; the emulator's clock decides how many
+          test "$(tail -1 kick.judged | sed 's/.* in, \([0-9]*\) edges.*/\1/')" -ge 4
           # and a kernel that was never asked writes the pin's function once, an input, when the arm rests
           PINLOG=nokick.log SERVOS=1 SETTLE=60 ./test.sh 'arm step 5 14 33 -41 44' 'arm rest' > /dev/null
           test "$(python3 tests/kickwrites.py nokick.log | tr '\n' ' ' | cut -d' ' -f1-2)" = "in 1"

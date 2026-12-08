@@ -6,7 +6,7 @@ import base;
 
 // kick.cho -- the wire that says the kernel's loop is alive (docs/training.md, 5.1). A stop outside this machine holds a
 // switch in the arm's supply closed while a header pin goes on changing, and opens it when the pin is still or changes
-// too fast (cancho-hdl, DESIGN=stop: eight edges in a row 10 to 150 ms apart for power, 150 ms without one for none).
+// too fast (cancho-hdl, DESIGN=stop: eight edges in a row 10 ms to 2 s apart for power, 2 s without one for none).
 //
 // The pin is GPIO 23, pin 16 of the header, with ground beside it on pin 14. It is held by one capability, `pulse`: the
 // function word of GPIO 20 to 29 (GPFSEL2), the words that set and clear a pin (GPSET0, GPCLR0) and the one that reads
@@ -14,21 +14,22 @@ import base;
 //
 // Nothing is kept in the kernel's memory. Whether the supply is asked for is the pin's own function: an output while it
 // is, an input when it is not, which is also what a restart leaves. While it is asked for, the pin's level is a function
-// of the clock: the parity of the 40 ms slot the clock is in, written only in a slot's first 30 ms, so two edges are
-// never closer than 10 ms and a loop that passes every 10 ms makes one every 40. A loop held for about 110 ms or more
-// misses the stop's 150, and that is the point of it.
+// of the clock: the parity of the 250 ms slot the clock is in, written only in a slot's first 200 ms, so two edges are
+// never closer than 50 ms and a loop that passes every 10 ms makes one every 250. A loop held for about 1.75 s or more
+// misses the stop's 2 s, and that is the point of it. (The first numbers were 40 ms and 150 ms: on a real Pi 4 `help`,
+// `list`, `hash` and `servo scan` each held the loop longer than that, docs/kick.md.)
 
 fn pin() -> [] int {
     return 23;
 }
 
 fn slot_us() -> [] int {
-    return 40000;
+    return 250000;
 }
 
 // the part of a slot in which an edge may be written: the rest is kept clear, for the next slot's edge
 fn early_us() -> [] int {
-    return 30000;
+    return 200000;
 }
 
 // The pins' registers on this board, 0 when it has none: they are 0x1000 below the console's, as `uart_init` has it.
