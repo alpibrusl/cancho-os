@@ -1,7 +1,8 @@
 // The only assembly in cancho-os. Three jobs:
 //   1. boot: park secondary cores, leave EL2, enable FP/SIMD, set a stack, zero .bss, call main
 //   2. exceptions: note which vector was taken and enter main again, which reports it (see kernel.cho)
-//   3. start a kernel that was loaded over the serial line, in place of this one (docs/load.md)
+//   3. start a kernel that was loaded over the serial line, in place of this one (docs/load.md), or one that is
+//      tried (docs/successor.md), and reset QEMU's virt machine, which has no watchdog, for a try
 // Nothing here is called by cancho: the kernel has no foreign function. What it needs from the link
 // it reads as memory, at two addresses fixed here and named in its capabilities:
 //   image + 0x10   two words, the end of the code and the end of the constants (inside `code`)
@@ -97,6 +98,16 @@ at_el1:
     str     x1, [x0]
     str     xzr, [x0, #8]             // and no error of the bus has been taken
     str     xzr, [x0, #16]
+    // Whether this start is a try (docs/successor.md, 4): the kept kernel started this one through `chain` with x20 the
+    // word below. The last word of the stage says so, on every start: a start by the firmware, or by QEMU, writes 0,
+    // so a word left in memory by a try before a reset never says it of the kept kernel.
+    ldr     x0, =__stage_end
+    sub     x0, x0, #8
+    ldr     x1, =0x656e6f6465697274   // "triedone"
+    cmp     x20, x1
+    b.eq    3f
+    mov     x1, #0
+3:  str     x1, [x0]
     mov     x1, #0x2c0                // which may now be taken (`serror`), and not kept for a program to be blamed for:
     msr     daif, x1                  // debug, interrupts and fast interrupts stay masked, the bus's errors do not
     mov     x0, #0
@@ -227,8 +238,26 @@ fault_entry:
     ldr     x4, =__stage
     ldr     x5, [x4]
     ldr     x6, =0x6f6863616e6163     // "canacho", the mark
+    mov     x20, #0                   // (not a try)
     cmp     x5, x6
     b.eq    chain
+    // A kernel tried (docs/successor.md, 4): the same, and the started one is told it is on trial (`boot`, above)
+    ldr     x6, =0x7972746e6163       // "cantry"
+    ldr     x20, =0x656e6f6465697274  // "triedone"
+    cmp     x5, x6
+    b.eq    chain
+    mov     x20, #0
+    // QEMU's virt machine asked to reset (a try's restart there): PSCI's SYSTEM_RESET, which QEMU answers itself
+    ldr     x6, =0x74657365726e6163   // "canreset"
+    cmp     x5, x6
+    b.ne    4f
+    str     xzr, [x4]
+    ldr     x0, =0x84000009
+    // `hvc #0`, then `orr w9, wzr, w9`, which changes nothing: written as data, since the assembler cancho's own backend
+    // has (cancho docs/native-backend.md) takes no `hvc`; the second word keeps the number below 2^63
+    .quad   0x2a0903e9d4000002
+    b       park
+4:
     ldr     x4, =__fault_note
     ldr     x5, [x4]
     cmn     x5, #1
