@@ -101,6 +101,10 @@ Rules of the road
   new network command goes in `network.net_command`, never in the shell's loop.
 - The kernel's address, mask, gateway and name server are k[4154..4157] (docs/addresses.md); nothing may
   assume 10.0.0.2. DHCP and DNS answers are parsed by `inet` and must have a no-trap test like the others.
+- The hosts the board's client trusts (docs/ssh-client.md, 4.2 and 6.1): `KNOWN.TXT` is written by `known` alone
+  (`src/knownhost.cho`), in two steps, the second naming the fingerprint offered then. Its asking is a key exchange and
+  nothing more (cancho-ssh's client told no at `want_host_key`): never let it reach a login. `./sshout.sh` is the judge
+  (27 checks, counted in CI), with asyncssh's servers, whose logs must show no USERAUTH_REQUEST.
 - `tcp_connect` is a name of cancho's prelude, and `where` a keyword: `inet` says `tcp_dial`.
   A command that waits on the network (`http`) sets k[39] so `session` leaves the shell's connection alone.
 - Randomness (docs/random.md): `rng_word` reads the generator, the pool at k[4136..] is what other code takes

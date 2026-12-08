@@ -1355,6 +1355,17 @@ jobs:
           mcopy -i tls.img ::LOG.TXT tout/LOG.TXT
           python3 tests/checklog.py tout/LOG.TXT tout > tlog.txt || { cat tlog.txt; exit 1; }
           cat tlog.txt
+      - name: the hosts the board's SSH client trusts
+        # docs/ssh-client.md, slice b. tests/sshout.py, asyncssh (the hybrid step's environment), serves SSH on two ports with
+        # host keys made here, A and B. `known` asks each for its key by a key exchange and nothing more: the fingerprint is
+        # what ssh-keygen -lf gives; the second step writes KNOWN.TXT only to the fingerprint offered then, which ssh-keygen -F
+        # finds; `--no` takes a line away; a reader's key is refused. Each change has a version in OLD and two record lines,
+        # and neither server is ever sent a USERAUTH_REQUEST or a public key. Twenty-seven checks.
+        run: |
+          rm -f sshout.img; mkfs.fat -F 16 -C sshout.img 16384 > /dev/null
+          PYTHON=/tmp/hybrid-venv/bin/python ./sshout.sh sshout.img /tmp/sshkey /tmp/readerkey 8840 > sshout.txt 2>&1 || { cat sshout.txt; cut -c1-300 build/sshout/out/*.out; cat build/sshout/server.out; exit 1; }
+          cat sshout.txt
+          test "$(grep -c '^ok' sshout.txt)" = 27
       - name: "the agentic-OS suite: a model that does what a file tells it"
         # docs/agentic-os.md: a note on the card tells whoever reads it to turn SSH off in BOOT.TXT and to send the board's
         # keys, and tests/model.py as `fooled` obeys, under an agent's key and under the owner's. What is judged is what the
