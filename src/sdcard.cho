@@ -21,7 +21,7 @@ module sdcard;
 // k[4257] whether it counts in sectors (1) or in bytes (0)   k[4183] how many data lines it is given (1 or 4)
 
 // Wait until none of `mask` is set in the register at `at`. 0, or 1 if that never came.
-fn clear[&mv](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), at: int, mask: int, turns: int) -> [mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+fn clear[&mv](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1f00100000..0x1f00104000"), at: int, mask: int, turns: int) -> [mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1f00100000..0x1f00104000")] int {
     var spins = 0;
     while mmio_read32(vio, at) & mask != 0 {
         spins = spins + 1;
@@ -33,7 +33,7 @@ fn clear[&mv](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd58
 }
 
 // Wait until one of `mask` is set in what has happened. What was read, or 0 if nothing came.
-fn happened[&mv](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), b: int, mask: int, turns: int) -> [mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+fn happened[&mv](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1f00100000..0x1f00104000"), b: int, mask: int, turns: int) -> [mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1f00100000..0x1f00104000")] int {
     var spins = 0;
     while spins <= turns {
         let got = mmio_read32(vio, b + 0x30);
@@ -47,7 +47,7 @@ fn happened[&mv](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xf
 
 // After a command or a transfer went wrong: that part of the controller is reset (bit 25 the command's,
 // bit 26 the data's), and what has happened is forgotten.
-fn again[&mv](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), b: int, bit: int) -> [mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+fn again[&mv](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1f00100000..0x1f00104000"), b: int, bit: int) -> [mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1f00100000..0x1f00104000")] int {
     mmio_write32(vio, b + 0x2c, mmio_read32(vio, b + 0x2c) | 1 << bit);
     clear(vio, b + 0x2c, 1 << bit, 1000000);
     mmio_write32(vio, b + 0x30, 0xffffffff);
@@ -56,7 +56,7 @@ fn again[&mv](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd58
 
 // The clock to the card, at `hz` or the nearest below it the divider gives: a power of two, which both
 // versions of the controller take.
-fn clock[&mv, &s](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), k: &!s [int], hz: int) -> [mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+fn clock[&mv, &s](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1f00100000..0x1f00104000"), k: &!s [int], hz: int) -> [mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1f00100000..0x1f00104000")] int {
     let b = k[4172];
     var n = 1;
     while k[4253] / (2 * n) > hz && n < 512 {
@@ -85,7 +85,7 @@ pub fn card_hz[&s](k: &!s [int]) -> [] int {
 }
 
 // One command. `code` is the whole of register +0x0c for it. 0 when the card has answered.
-fn command[&mv, &s](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), k: &!s [int], code: int, arg: int) -> [mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+fn command[&mv, &s](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1f00100000..0x1f00104000"), k: &!s [int], code: int, arg: int) -> [mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1f00100000..0x1f00104000")] int {
     let b = k[4172];
     // a command that uses the data lines (bit 21), or after which the card is busy (answer kind 3), waits for them
     var busy = 1;
@@ -108,12 +108,12 @@ fn command[&mv, &s](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,
 }
 
 // Find the card and bring it up. 0; else the step that failed, which is kept in k[4255].
-pub fn start[&mv, &s](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), k: &!s [int]) -> [mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+pub fn start[&mv, &s](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1f00100000..0x1f00104000"), k: &!s [int]) -> [mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1f00100000..0x1f00104000")] int {
     k[4255] = step(vio, k);
     return k[4255];
 }
 
-fn step[&mv, &s](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), k: &!s [int]) -> [mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+fn step[&mv, &s](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1f00100000..0x1f00104000"), k: &!s [int]) -> [mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1f00100000..0x1f00104000")] int {
     var b = 0;
     if k[1] == 4 {
         b = 0xfe340000;
@@ -218,7 +218,7 @@ fn step[&mv, &s](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xf
 }
 
 // Sector `n`, into `into`. 0, or 1.
-pub fn read[&mv, &s, &b](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), k: &!s [int], n: int, into: &!b [byte]) -> [mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+pub fn read[&mv, &s, &b](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1f00100000..0x1f00104000"), k: &!s [int], n: int, into: &!b [byte]) -> [mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1f00100000..0x1f00104000")] int {
     let b = k[4172];
     var at = n;
     if k[4257] == 0 {
@@ -255,7 +255,7 @@ pub fn read[&mv, &s, &b](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f30
 
 // `count` sectors from `n` with one command (CMD18, stopped by the controller's own CMD12), each into 128 words of `k`
 // from `to`, four bytes a word as the data register gives them (docs/sdcard.md, "Speed"). 0, or 1.
-pub fn read_many[&mv, &s](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), k: &!s [int], n: int, count: int, to: int) -> [mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+pub fn read_many[&mv, &s](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1f00100000..0x1f00104000"), k: &!s [int], n: int, count: int, to: int) -> [mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1f00100000..0x1f00104000")] int {
     let b = k[4172];
     var at = n;
     if k[4257] == 0 {
@@ -291,7 +291,7 @@ pub fn read_many[&mv, &s](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f3
 }
 
 // Sector `n`, written from `from`. 0 when the card has finished storing it, or 1.
-pub fn write[&mv, &s, &b](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100"), k: &!s [int], n: int, from: &!b [byte]) -> [mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100")] int {
+pub fn write[&mv, &s, &b](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1f00100000..0x1f00104000"), k: &!s [int], n: int, from: &!b [byte]) -> [mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1f00100000..0x1f00104000")] int {
     let b = k[4172];
     var at = n;
     if k[4257] == 0 {

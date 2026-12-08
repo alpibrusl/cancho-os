@@ -17,7 +17,7 @@ module firmware;
 // (bit 31 no room to write, bit 30 nothing to read), +0x20 write. Channel 8.
 
 // Ask `tag`. 0 when the firmware has answered, its answer's bytes then at `fw_byte`.
-pub fn fw_ask[&mw, &md, &s](fw: &!mw Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], tag: int, arg: int) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4")] int {
+pub fn fw_ask[&mw, &md, &s](fw: &!mw Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4,0x107c013880..0x107c0138a4"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], tag: int, arg: int) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4,0x107c013880..0x107c0138a4")] int {
     var m = 0;
     if k[1] == 3 {
         m = 0x3f00b880;
