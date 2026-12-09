@@ -683,6 +683,7 @@ console. Three restarts of the Pi 4 with that line, after `net eth` and `net dhc
 | a second `net wifi join` line after one that worked | the chip started again over a running firmware: `the firmware did not start, step 12`, and the link was down |
 | with the change below, two more restarts | 2 of 2: step 2 again, then `once more, from the chip's reset` started it; the first time joined, the address given at the second ask, SSH from the Mac over Wi-Fi; the second time the join itself was not taken (event 3 status 2, then event 0 status 1), and the same line typed at once after it joined, with the address at the third ask |
 | a third restart, with five asks at once after the join | joined at the first start; the five asks unanswered; `net dhcp` typed just after, answered at once, and SSH over Wi-Fi |
+| with the shell's ask, two more restarts, nobody at the console | 2 of 2 joined and given an address with nothing typed: the first after the chip started at once, the address at the ask a minute later; the second after `once more, from the chip's reset`, the address two minutes later; SSH from the Mac over Wi-Fi both times |
 
 **The change.** Both are the shell's, around the line, and nothing in the driver changes:
 
