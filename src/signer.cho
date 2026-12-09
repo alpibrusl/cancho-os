@@ -1,0 +1,672 @@
+edition 14;
+
+module signer;
+
+import base;
+import disk;
+import files;
+import keys;
+import ledger;
+import table;
+import std.ed25519;
+import ssh_cert as cert;
+import ssh_sha256 as sha;
+import ssh_wire as wire;
+import sshd;
+
+// signer.cho -- `/dev/ssh`, the kernel's signer for program 10 (docs/ssh-certificates.md, 7.2). A run of `ssh` with no
+// `--key-in` opens it: the kernel draws the run's key from the pool, says in the record that it issued a certificate
+// (`issue`: the line's run is the certificate's serial), and the first read gives the certificate, signed by
+// `ISSUER.BIN`'s seed. After that a write is a request to sign, judged by five rules (4.3), and the next read gives the
+// 64 bytes of the signature, or the rule that refused it. The run's seed never leaves the kernel's memory: it is in the
+// handle's path slot in `h`, which the run's end writes over.
+//
+// A handle of kind 13, six words: 0 the kind, 1 its state (0 the certificate is due, 1 waiting for a request, 2 a
+// signature is due, 3 a refusal is due), 2 how many requests it was given, 3 when the certificate begins (the board's
+// date in seconds, less 60). Its path slot (`table.paths()`): 0 kept 0 (it has no path), 1..32 the seed, 33..96 what the
+// next read gives, 97 how long that is.
+
+pub fn kind() -> [] int {
+    return 13;
+}
+
+// The most requests a run's key is asked to sign (rule 5): a login is one, and a few for a client that tries again.
+pub fn most() -> [] int {
+    return 8;
+}
+
+// Room for a certificate (cancho-ssh's `certificate_cap()`) and for a list of principals.
+fn room() -> [] int {
+    return 1024;
+}
+
+pub fn is_signer[&p](path: &p [byte]) -> [] bool {
+    let want = "/dev/ssh";
+    if len(path) != len(want) {
+        return false;
+    }
+    var i = 0;
+    while i < len(want) {
+        if int_of(path[i]) != int_of(want[i]) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn slot_of(fd: int) -> [] int {
+    return table.paths() + (fd - 3) * 257;
+}
+
+fn wipe[&d](data: &!d [byte]) -> [] int {
+    var i = 0;
+    while i < len(data) {
+        data[i] = byte_of(0);
+        i = i + 1;
+    }
+    return 0;
+}
+
+// The entry of the program inside now, if it is program 10: its place in `k`; -1.
+fn entry[&s](k: &!s [int]) -> [] int {
+    let r = table.running_at();
+    if r >= len(k) || k[r] <= 0 || k[r] > table.entries() {
+        return 0 - 1;
+    }
+    let e = table.entry_at(k[r] - 1);
+    if k[e + 2] != 10 {
+        return 0 - 1;
+    }
+    return e;
+}
+
+// Word `w` of entry `e`'s line, into `out`: its length (0 when there is none). An `@` word is skipped (`prepare` puts one
+// after the host).
+fn word_of[&s, &o](k: &!s [int], e: int, w: int, out: &!o [byte]) -> [] int {
+    let m = k[e + 15];
+    var i = 0;
+    var at = 0;
+    while i < m && i < table.line_room() {
+        while i < m && i < table.line_room() && k[e + 16 + i] == ' ' {
+            i = i + 1;
+        }
+        let from = i;
+        while i < m && i < table.line_room() && k[e + 16 + i] != ' ' {
+            i = i + 1;
+        }
+        if i > from && !(i - from == 1 && k[e + 16 + from] == '@') {
+            if at == w {
+                var n = 0;
+                while n < i - from && n < len(out) {
+                    out[n] = byte_of(k[e + 16 + from + n] & 255);
+                    n = n + 1;
+                }
+                if i - from > len(out) {
+                    return 0;
+                }
+                return n;
+            }
+            at = at + 1;
+        }
+    }
+    return 0;
+}
+
+// The host's word of entry `e`'s line (as typed: `host` or `host:port`) into `out`: its length, 0 none.
+pub fn host_word[&s, &o](k: &!s [int], e: int, out: &!o [byte]) -> [] int {
+    return word_of(k, e, 1, out);
+}
+
+// `host[:port]` (`word[0..n]`) cut: `hp[0]` where the host ends, `hp[1]` the port (22 when none is typed). `prepare`
+// (knownhost.cho) judged the word before the line ran; this only finds its parts again.
+fn host_port[&w, &p](word: &w [byte], n: int, hp: &!p [int]) -> [] bool {
+    var colon = n;
+    var i = 0;
+    while i < n {
+        if int_of(word[i]) == ':' {
+            colon = i;
+        }
+        i = i + 1;
+    }
+    var port = 22;
+    if colon < n {
+        port = 0;
+        i = colon + 1;
+        if i == n {
+            port = 0 - 1;
+        }
+        while i < n && port >= 0 {
+            let c = int_of(word[i]);
+            if c < '0' || c > '9' || port > 6553 {
+                port = 0 - 1;
+            } else {
+                port = port * 10 + c - '0';
+            }
+            i = i + 1;
+        }
+    }
+    hp[0] = colon;
+    hp[1] = port;
+    return colon > 0 && port > 0 && port < 65536;
+}
+
+// The certificate's principals as `ssh_cert.put_name` lists them, into `list`: the list's length, or -1 when there is
+// none. Under an agent's key, the users its `ssh:` grants name for the line's host and port; at the console or under an
+// owner's key, the line's user. `names` gets the same, joined by `,`, for the record, and `names_n[0]` its length.
+fn principals[&s, &l, &m, &c](k: &!s [int], e: int, list: &!l [byte], names: &!m [byte], names_n: &!c [int]) -> [] int {
+    names_n[0] = 0;
+    var end = 0;
+    region r {
+        let hw = alloc_slice[r](64, byte_of(0));
+        let user = alloc_slice[r](64, byte_of(0));
+        let hp = alloc_slice[r](2, 0);
+        let hn = host_word(k, e, hw);
+        if hn == 0 || !host_port(hw, hn, hp) {
+            end = 0 - 1;
+        } else if k[26] != 0 && k[4179] == keys.agent() {
+            let gr = k[4280..4280 + keys.grant_room()];
+            var g = 0;
+            while g < gr[0] && end >= 0 {
+                let u = keys.ssh_user(gr, g, hw[0..hp[0]], hp[1], user);
+                if u > 0 {
+                    end = add_name(list, end, user[0..u], names, names_n);
+                }
+                g = g + 1;
+            }
+        } else if k[26] == 0 || k[4179] == keys.owner() {
+            let u = word_of(k, e, 2, user);
+            if u > 0 && u <= 32 {
+                end = add_name(list, end, user[0..u], names, names_n);
+            }
+        }
+    }
+    if end <= 0 {
+        return 0 - 1;
+    }
+    return end;
+}
+
+fn add_name[&l, &u, &m, &c](list: &!l [byte], at: int, user: &u [byte], names: &!m [byte], names_n: &!c [int]) -> [] int {
+    let end = cert.put_name(list, at, user);
+    if end < 0 || names_n[0] + 1 + len(user) > len(names) {
+        return 0 - 1;
+    }
+    if names_n[0] > 0 {
+        names[names_n[0]] = byte_of(',');
+        names_n[0] = names_n[0] + 1;
+    }
+    var i = 0;
+    while i < len(user) {
+        names[names_n[0] + i] = user[i];
+        i = i + 1;
+    }
+    names_n[0] = names_n[0] + len(user);
+    return end;
+}
+
+// Is `user` one of the names in the list `list[0..n]`?
+fn listed[&l, &u](list: &l [byte], n: int, user: &u [byte]) -> [] bool {
+    var at = 0;
+    while at < n {
+        let m = wire.string_len(list[0..n], at);
+        if m < 0 {
+            return false;
+        }
+        if wire.equal(list[at + 4..at + 4 + m], user) {
+            return true;
+        }
+        at = at + 4 + m;
+    }
+    return false;
+}
+
+// `/dev/ssh` opened by the program inside: a handle, or minus why not. Refused (13, the reason on the console as for any
+// refusal of the kernel's) when the program is not `ssh`, the board does not know the date (`sign.no-date`), there is
+// no `ISSUER.BIN` (`sign.no-issuer`) or no user to name (`sign.no-user`); no generator is 19 and a pool used up 11, as
+// for `/dev/urandom`. Otherwise the record has `issue <host> <principals>` in the run before the handle is given: what
+// is not recorded is not issued.
+pub fn open[&mc, &mv, &md, &cq, &s, &hd](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), cpu: &!cq Cpu, k: &!s [int], h: &!hd [int]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
+    let e = entry(k);
+    if e < 0 {
+        return 0 - 13;
+    }
+    if k[4275] <= 0 {
+        return refused(con, k, "sign.no-date", "the board does not know the date, and a certificate is valid between two dates: `net time` first");
+    }
+    var issuer = 0;
+    region q {
+        let seed = alloc_slice[q](33, byte_of(0));
+        issuer = files.get(vio, dma, k, "ISSUER.BIN", seed);
+        wipe(seed);
+    }
+    if issuer != 32 {
+        return refused(con, k, "sign.no-issuer", "no ISSUER.BIN to sign a certificate with: `issuer` makes it (the console or an owner's key)");
+    }
+    if k[34] == 0 {
+        return 0 - 19;
+    }
+    if k[37] < 8 {
+        return 0 - 11;
+    }
+    var fd = 0;
+    region r {
+        let list = alloc_slice[r](room(), byte_of(0));
+        let names = alloc_slice[r](256, byte_of(0));
+        let names_n = alloc_slice[r](1, 0);
+        let hw = alloc_slice[r](64, byte_of(0));
+        if principals(k, e, list, names, names_n) < 0 {
+            fd = refused(con, k, "sign.no-user", "no user to name in a certificate: the line's user, or under an agent's key its ssh:<user>@<host>:<port> grants");
+        } else {
+            fd = table.fresh(h, kind(), 0, 0);
+            if fd > 0 {
+                let at = (fd - 3) * 6;
+                let p = slot_of(fd);
+                let seed = alloc_slice[r](32, byte_of(0));
+                sshd.draw(k, seed);
+                var i = 0;
+                while i < 32 {
+                    h[p + 1 + i] = int_of(seed[i]);
+                    i = i + 1;
+                }
+                wipe(seed);
+                h[p] = 0;
+                h[p + 97] = 0;
+                h[at + 1] = 0;
+                h[at + 2] = 0;
+                h[at + 3] = k[4275] + base.uptime_ms(cpu) / 1000 - 60;
+                var who = 0;
+                if k[26] != 0 {
+                    who = 1;
+                }
+                let hn = host_word(k, e, hw);
+                ledger.note_from(con, vio, dma, k, who, "issue", hw[0..hn], names[0..names_n[0]]);
+                if k[disk.run_at(k)] <= 0 {
+                    forget(h, fd);
+                    fd = 0 - 5;
+                }
+            }
+        }
+    }
+    return fd;
+}
+
+fn refused[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), k: &!s [int], rule: &static [byte], why: &static [byte]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048")] int {
+    base.puts(con, k, "refused: ");
+    base.puts(con, k, rule);
+    base.puts(con, k, " (");
+    base.puts(con, k, why);
+    base.puts(con, k, ")\r\n");
+    return 0 - 13;
+}
+
+// The handle `fd` closed and its seed written over.
+pub fn forget[&hd](h: &!hd [int], fd: int) -> [] int {
+    let p = slot_of(fd);
+    var i = 0;
+    while i < 98 {
+        h[p + i] = 0;
+        i = i + 1;
+    }
+    h[(fd - 3) * 6] = 0;
+    return 0;
+}
+
+// Every `/dev/ssh` of `h` closed and written over (the run's end, or `close`).
+pub fn forget_all[&hd](h: &!hd [int]) -> [] int {
+    var i = 0;
+    while i < table.handles() {
+        if h[i * 6] == kind() {
+            forget(h, i + 3);
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
+fn seed_of[&hd, &o](h: &!hd [int], fd: int, out: &!o [byte]) -> [] int {
+    let p = slot_of(fd);
+    var i = 0;
+    while i < 32 {
+        out[i] = byte_of(h[p + 1 + i] & 255);
+        i = i + 1;
+    }
+    return 0;
+}
+
+// A read of `/dev/ssh` (`at` its place in `h`, as `table.held` gives it): the certificate the first time, then what the
+// last request was answered (64 bytes of signature, or the rule that refused it); 0 when nothing is due.
+pub fn give[&mv, &md, &s, &hd, &t](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], h: &!hd [int], at: int, into: &!t [byte]) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
+    let fd = at / 6 + 3;
+    let p = slot_of(fd);
+    if h[at + 1] == 2 || h[at + 1] == 3 {
+        let n = h[p + 97];
+        if n > len(into) {
+            return 0 - 22;
+        }
+        var i = 0;
+        while i < n {
+            into[i] = byte_of(h[p + 33 + i] & 255);
+            h[p + 33 + i] = 0;
+            i = i + 1;
+        }
+        h[p + 97] = 0;
+        h[at + 1] = 1;
+        return n;
+    }
+    if h[at + 1] != 0 {
+        return 0;
+    }
+    let e = entry(k);
+    if e < 0 {
+        return 0 - 13;
+    }
+    var made = 0 - 5;
+    region r {
+        let ca = alloc_slice[r](33, byte_of(0));
+        let ca_public = alloc_slice[r](32, byte_of(0));
+        let seed = alloc_slice[r](32, byte_of(0));
+        let key = alloc_slice[r](32, byte_of(0));
+        let nonce = alloc_slice[r](32, byte_of(0));
+        let hs = alloc_slice[r](sha.state_len(), 0);
+        let numbers = alloc_slice[r](7, 0);
+        let id = alloc_slice[r](40, byte_of(0));
+        let list = alloc_slice[r](room(), byte_of(0));
+        let names = alloc_slice[r](256, byte_of(0));
+        let names_n = alloc_slice[r](1, 0);
+        let none = alloc_slice[r](0, byte_of(0));
+        let out = alloc_slice[r](room(), byte_of(0));
+        let pn = principals(k, e, list, names, names_n);
+        if pn > 0 && files.get(vio, dma, k, "ISSUER.BIN", ca) == 32 {
+            ed25519.public_key_from_seed(ca[0..32], ca_public);
+            seed_of(h, fd, seed);
+            ed25519.public_key_from_seed(seed, key);
+            // the nonce: SHA-256 of the seed and a label, so that the seed is not in it and no two runs share one
+            sha.init(hs);
+            sha.update(hs, "cancho-os certificate nonce");
+            sha.update(hs, seed);
+            sha.final(hs, nonce);
+            let serial = k[disk.run_at(k)];
+            numbers[0] = serial >> 32 & 4294967295;
+            numbers[1] = serial & 4294967295;
+            numbers[2] = cert.user();
+            let after = h[at + 3];
+            let before = after + 60 + 3600;
+            numbers[3] = after >> 32 & 4294967295;
+            numbers[4] = after & 4294967295;
+            numbers[5] = before >> 32 & 4294967295;
+            numbers[6] = before & 4294967295;
+            let idn = key_id(id, serial);
+            let n = cert.make(out, nonce, key, numbers, id[0..idn], list[0..pn], none, none, ca[0..32], ca_public);
+            wipe(ca);
+            wipe(seed);
+            if n > 0 && n <= len(into) {
+                var i = 0;
+                while i < n {
+                    into[i] = out[i];
+                    i = i + 1;
+                }
+                h[at + 1] = 1;
+                made = n;
+            } else if n > len(into) {
+                made = 0 - 22;
+            }
+        }
+        wipe(ca);
+    }
+    return made;
+}
+
+// `cancho-os:ssh:<run>` into `out`: its length.
+fn key_id[&o](out: &!o [byte], run: int) -> [] int {
+    let head = "cancho-os:ssh:";
+    var n = 0;
+    while n < len(head) {
+        out[n] = head[n];
+        n = n + 1;
+    }
+    var digits = 1;
+    while run / digits >= 10 {
+        digits = digits * 10;
+    }
+    while digits > 0 && n < len(out) {
+        out[n] = byte_of('0' + run / digits % 10);
+        n = n + 1;
+        digits = digits / 10;
+    }
+    return n;
+}
+
+// A write to `/dev/ssh`: a request to sign, `bytes` the session identifier (32), the server's host key (32), its signature
+// over the identifier (64), then the bytes to be signed. Signed with the run's key only if the five rules of 4.3 hold;
+// the next read gives the signature. Answers how many bytes were taken, or 13 when it was refused (the next read gives
+// the rule), or 28 when the log has no room for it (what is not recorded is not done).
+pub fn request[&s, &hd, &p](k: &!s [int], h: &!hd [int], at: int, bytes: &p [byte]) -> [] int {
+    let fd = at / 6 + 3;
+    let p = slot_of(fd);
+    let e = entry(k);
+    if e < 0 || h[at + 1] == 0 {
+        return 0 - 9;
+    }
+    var rule = "";
+    var answer = len(bytes);
+    region r {
+        let list = alloc_slice[r](room(), byte_of(0));
+        let names = alloc_slice[r](256, byte_of(0));
+        let names_n = alloc_slice[r](1, 0);
+        let seed = alloc_slice[r](32, byte_of(0));
+        let key = alloc_slice[r](32, byte_of(0));
+        let sig = alloc_slice[r](64, byte_of(0));
+        let f = alloc_slice[r](cert.facts(), 0);
+        let user = alloc_slice[r](64, byte_of(0));
+        var un = 0;
+        h[at + 2] = h[at + 2] + 1;
+        if h[at + 2] > most() {
+            rule = "sign.count";
+        } else if len(bytes) < 128 + 36 {
+            rule = "sign.request";
+        } else {
+            let sid = bytes[0..32];
+            let hostkey = bytes[32..64];
+            let m = bytes[128..len(bytes)];
+            seed_of(h, fd, seed);
+            ed25519.public_key_from_seed(seed, key);
+            // (1) a USERAUTH_REQUEST of this session, for this run's certificate
+            var q = 0;
+            var ok = wire.string_len(m, 0) == 32 && wire.equal(m[4..36], sid);
+            q = 36;
+            ok = ok && q < len(m) && int_of(m[q]) == 50;
+            q = q + 1;
+            var bound = false;
+            if ok {
+                un = wire.string_len(m, q);
+                ok = un > 0 && un <= 64;
+                if ok {
+                    var i = 0;
+                    while i < un {
+                        user[i] = m[q + 4 + i];
+                        i = i + 1;
+                    }
+                    q = q + 4 + un;
+                }
+            }
+            if ok {
+                let sn = wire.string_len(m, q);
+                ok = sn >= 0 && wire.equal(m[q + 4..q + 4 + sn], "ssh-connection");
+                q = q + 4 + sn;
+            }
+            if ok {
+                let mn = wire.string_len(m, q);
+                ok = mn >= 0;
+                if ok {
+                    bound = wire.equal(m[q + 4..q + 4 + mn], "publickey-hostbound-v00@openssh.com");
+                    ok = bound || wire.equal(m[q + 4..q + 4 + mn], "publickey");
+                    q = q + 4 + mn;
+                }
+            }
+            ok = ok && q < len(m) && int_of(m[q]) == 1;
+            q = q + 1;
+            if ok {
+                let an = wire.string_len(m, q);
+                ok = an >= 0 && wire.equal(m[q + 4..q + 4 + an], "ssh-ed25519-cert-v01@openssh.com");
+                q = q + 4 + an;
+            }
+            if ok {
+                let bn = wire.string_len(m, q);
+                ok = bn > 0 && cert.read(m[q + 4..q + 4 + bn], f) == 0 && f[cert.f_kind()] == cert.user();
+                if ok {
+                    let kf = q + 4 + f[cert.f_key()];
+                    ok = kf + 32 <= q + 4 + bn && wire.equal(m[kf..kf + 32], key);
+                }
+                q = q + 4 + bn;
+            }
+            var bind_ok = true;
+            if ok && bound {
+                bind_ok = wire.string_len(m, q) == 51 && wire.string_len(m, q + 4) == 11 && wire.equal(m[q + 8..q + 19], "ssh-ed25519") && wire.string_len(m, q + 19) == 32 && wire.equal(m[q + 23..q + 55], hostkey);
+                q = q + 55;
+            }
+            ok = ok && q == len(m);
+            if !ok {
+                rule = "sign.request";
+            } else if !bind_ok {
+                rule = "sign.bind";
+            } else if ed25519.verify(hostkey, sid, bytes[64..128]) != 1 || !known_key(k, e, hostkey) {
+                // (2) the server signed this session with that key, and (3) KNOWN.TXT lists it for the line's host
+                rule = "sign.host";
+            } else {
+                let pn = principals(k, e, list, names, names_n);
+                if pn < 0 || !listed(list, pn, user[0..un]) {
+                    rule = "sign.user";
+                } else {
+                    ed25519.sign_with_public(seed, key, m, sig);
+                }
+            }
+            wipe(seed);
+        }
+        if len(rule) == 0 {
+            if logged(h, 11, user[0..un]) < 0 {
+                answer = 0 - 28;
+                wipe(sig);
+            } else {
+                var i = 0;
+                while i < 64 {
+                    h[p + 33 + i] = int_of(sig[i]);
+                    i = i + 1;
+                }
+                h[p + 97] = 64;
+                h[at + 1] = 2;
+                wipe(sig);
+            }
+        }
+    }
+    if len(rule) > 0 {
+        logged(h, 12, rule);
+        var i = 0;
+        while i < len(rule) {
+            h[p + 33 + i] = int_of(rule[i]);
+            i = i + 1;
+        }
+        h[p + 97] = len(rule);
+        h[at + 1] = 3;
+        answer = 0 - 13;
+    }
+    return answer;
+}
+
+// Is `key` one of the keys `prepare` put in the splice area for entry `e` (KNOWN.TXT's for the line's host and port)?
+fn known_key[&s, &y](k: &!s [int], e: int, key: &y [byte]) -> [] bool {
+    let s = table.splice_at(k);
+    if k[s] != k[e + 1] {
+        return false;
+    }
+    let n = k[s + 1];
+    let word = "--known ";
+    let hexes = "0123456789abcdef";
+    var i = 0;
+    while i + len(word) + 64 <= n {
+        var here = true;
+        var c = 0;
+        while c < len(word) && here {
+            here = k[s + 2 + i + c] == int_of(word[c]);
+            c = c + 1;
+        }
+        if here {
+            var same = true;
+            c = 0;
+            while c < 32 {
+                let b = int_of(key[c]);
+                same = same && k[s + 2 + i + len(word) + c * 2] == int_of(hexes[b >> 4]) && k[s + 2 + i + len(word) + c * 2 + 1] == int_of(hexes[b & 15]);
+                c = c + 1;
+            }
+            if same {
+                return true;
+            }
+            i = i + len(word) + 64;
+        } else {
+            i = i + 1;
+        }
+    }
+    return false;
+}
+
+// A line in the program's log of connections (`table.log_at`): 11 a signature given (and its user), 12 a request refused
+// (and its rule). Its place, or -1 when the log is full.
+fn logged[&hd, &t](h: &!hd [int], what: int, text: &t [byte]) -> [] int {
+    let at = table.log_at();
+    if at + 1 + table.connections_logged() * 68 > len(h) || h[at] < 0 || h[at] >= table.connections_logged() {
+        return 0 - 1;
+    }
+    let e = at + 1 + h[at] * 68;
+    h[at] = h[at] + 1;
+    h[e] = what;
+    h[e + 1] = 0;
+    h[e + 2] = 0;
+    var n = 0;
+    while n < len(text) && n < 64 {
+        h[e + 4 + n] = int_of(text[n]);
+        n = n + 1;
+    }
+    h[e + 3] = n;
+    return e;
+}
+
+// The run's signatures and refusals in the record, from its log (the run's end: docs/ssh-certificates.md 7.2):
+// `ssh-sign <host> <user>` and `ssh-refused <host> sign.<rule>`. `e` is the run's entry. Every `/dev/ssh` is then
+// written over.
+pub fn noted[&mc, &mv, &md, &s, &hd](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], h: &!hd [int], e: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
+    forget_all(h);
+    let at = table.log_at();
+    var who = 0;
+    if k[26] != 0 {
+        who = 1;
+    }
+    var count = 0;
+    region r {
+        let hw = alloc_slice[r](64, byte_of(0));
+        let text = alloc_slice[r](64, byte_of(0));
+        var hn = host_word(k, e, hw);
+        if hn == 0 {
+            hw[0] = byte_of('-');
+            hn = 1;
+        }
+        var i = 0;
+        while i < h[at] && i < table.connections_logged() {
+            let l = at + 1 + i * 68;
+            if h[l] == 11 || h[l] == 12 {
+                var n = 0;
+                while n < h[l + 3] && n < 64 {
+                    text[n] = byte_of(h[l + 4 + n] & 255);
+                    n = n + 1;
+                }
+                if h[l] == 11 {
+                    ledger.note_from(con, vio, dma, k, who, "ssh-sign", hw[0..hn], text[0..n]);
+                } else {
+                    ledger.note_from(con, vio, dma, k, who, "ssh-refused", hw[0..hn], text[0..n]);
+                }
+                count = count + 1;
+            }
+            i = i + 1;
+        }
+    }
+    return count;
+}

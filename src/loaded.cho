@@ -9,6 +9,7 @@ import fat;
 import files;
 import keys;
 import knet;
+import devices;
 import ksys;
 import table;
 import user;
@@ -68,7 +69,7 @@ fn random[&s, &t](k: &!s [int], into: &!t [byte]) -> [] int {
             }
             i = i + 1;
         }
-        ksys.random_read(seed, 0, into);
+        devices.random_read(seed, 0, into);
         i = 0;
         while i < 6 {
             seed[i] = 0;

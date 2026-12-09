@@ -18,6 +18,7 @@ import loaded;
 import agentprog;
 import tool_rows;
 import knownhost;
+import signer;
 import sshprog;
 
 // run.cho -- how the kernel runs a program: which word of a line names one (`program`), what it may do (`changes`,
@@ -614,6 +615,8 @@ fn note_connections[&mc, &mv, &md, &s, &hd](con: &!mc Mmio("0x9000000..0x9000048
                 ledger.note_counts(con, vio, dma, k, who, "net-refused", target[0..n], 0 - 1, 0 - 1);
             } else if h[e] == 1 {
                 ledger.note_counts(con, vio, dma, k, who, "net", target[0..n], h[e + 1], h[e + 2]);
+            } else if h[e] == 11 || h[e] == 12 {
+                // a signature of `/dev/ssh`, or a request it refused: `signer.noted` writes them, after the connection
             } else {
                 ledger.note_counts(con, vio, dma, k, who, "net-failed", target[0..n], 0 - 1, 0 - 1);
             }
@@ -723,6 +726,7 @@ fn enter[&mwl, &cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, 
             if state == 2 {
                 status = k[e + 10];
             }
+            signer.noted(con, vio, dma, k, h, e);
             knownhost.ended(con, vio, dma, k, e, status);
         }
         i = 0;
@@ -995,6 +999,9 @@ fn stop[&mc, &mv, &md, &f, &s, &hd, &t, &ps](con: &!mc Mmio("0x9000000..0x900004
     k[ra + 1] = e;
     k[ra + 2] = k[table.block_of(e) + 1];
     note_connections(con, vio, dma, k, h);
+    if k[e + 2] == 10 {
+        signer.noted(con, vio, dma, k, h, e);
+    }
     i = 0;
     while i < len(h) {
         h[i] = 0;

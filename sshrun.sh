@@ -1,6 +1,6 @@
 #!/bin/sh
 # The board's SSH client (docs/ssh-client.md), in QEMU's virt machine. Second part, slices c and d: program 10, `ssh`,
-# and an agent's `ssh:` grants.
+# and an agent's `ssh:` grants; and slice c2a of docs/ssh-certificates.md (7.2): a login by a run's certificate.
 #   ./sshrun.sh <disk image> <owner key> <reader key> <agent key> [port]
 # The image is written to; it must be a FAT volume, and mtools must be here. The kernel must have been built with
 # AUTHORIZED=<owner key>.pub. Needs Python's asyncssh (PYTHON= names an interpreter that has it), ssh and ssh-keygen.
@@ -14,16 +14,22 @@
 #   was mlkem768x25519-sha256;
 #   port+1 (a key that is not the one KNOWN.TXT lists): refused, said, nothing sent; port+2 (no key listed): refused
 #   by the kernel (ssh.host-unknown), never connected to;
-#   a line that names `--known` itself, an `@` word, no `--key-in`, and an input whose first line is not a key: refused;
+#   a line that names `--known` itself, an `@` word, and an input whose first line is not a key: refused;
 #   at the console too, the seed typed and then Ctrl-D: the same answer as over SSH.
+# The board is told the date (`net time`, tests/sntp.py) and makes its issuer (`issuer`), whose key `port` then trusts as a
+# certificate authority (asyncssh judges the principals and the window). With no `--key-in`, the owner logs in by the
+# run's certificate.
 # KEYS.TXT (put on the card by mtools) has a reader's key, an agent's key granted only `net:` for the port, and a second
-# agent's key, made here, granted only `ssh:10.0.0.1:<port>` (slice d, docs/ssh-client.md 6.3). The reader's key and the
-# first agent's are refused; the second agent's runs `whoami` and gets what OpenSSH gets, and to port+3 (no grant) is
-# refused (ssh.not-granted) with no packet to that port in the frames.
+# agent's key, made here, granted only `ssh:tester@10.0.0.1:<port>` (docs/ssh-client.md 6.3, ssh-certificates.md 7.2). The
+# reader's key and the first agent's are refused; the second agent's runs `whoami` by the run's certificate and gets what
+# OpenSSH gets; with `--key-in` it is refused (ssh.key-in); as `root` the kernel does not sign (sign.user) and the server
+# never hears of root; to port+3 (no grant) it is refused (ssh.not-granted) with no packet to that port in the frames.
 # After the board is stopped: port+1 was never sent a USERAUTH_REQUEST, port+2 never connected to, and the servers saw
-# one connection a login, seven; the seed, in hexadecimal either case or as its 32 bytes, is nowhere on the card nor in
-# any frame (filter-dump); the record has a `net` line a connection, of program `ssh`, an `ssh` line with its status a
-# run, an `ssh-refused` line a refusal of the kernel, and its chain holds; `fsck.fat -n` finds nothing wrong.
+# nine connections and eight logins, two by a certificate whose key ID is `cancho-os:ssh:<run>` and serial the run's
+# number, the run of an `issue` line and an `ssh-sign` line; the seed, in hexadecimal either case or as its 32 bytes,
+# is nowhere on the card nor in any frame (filter-dump), nor is the issuer's seed anywhere but in ISSUER.BIN; the record
+# has a `net` line a connection, of program `ssh`, an `ssh` line with its status a run, an `ssh-refused` line a refusal
+# of the kernel, and its chain holds; `fsck.fat -n` finds nothing wrong.
 # Prints `ok` or `FAILS` a check. Exit 0 if every check held.
 set -u
 cd "$(dirname "$0")"
@@ -46,14 +52,15 @@ os.chmod(w + '/u', 0o600)
 open(w + '/u.pub', 'wb').write(key.public_key().public_bytes(s.Encoding.OpenSSH, s.PublicFormat.OpenSSH) + b' the user\n')
 EOF
 SEED=$(cat "$W/seed")
-P1=$((PORT + 1)); P2=$((PORT + 2)); P3=$((PORT + 3))
-$PY tests/sshout.py "$W/server.log" "$PORT:$W/a:$W/u.pub" "$P1:$W/b:$W/u.pub" "$P2:$W/c:$W/u.pub" > "$W/server.out" 2>&1 & SERVER=$!
+P1=$((PORT + 1)); P2=$((PORT + 2)); P3=$((PORT + 3)); SNTP=$((PORT + 10))
+$PY tests/sshout.py "$W/server.log" "$PORT:$W/a:$W/u.pub:$W/ca.pub" "$P1:$W/b:$W/u.pub" "$P2:$W/c:$W/u.pub" > "$W/server.out" 2>&1 & SERVER=$!
+$PY tests/sntp.py "$SNTP" now > /dev/null 2>&1 & CLOCK=$!
 n=0
 until grep -q listening "$W/server.log" 2>/dev/null; do
     n=$((n + 1))
     if [ $n -gt 50 ]; then
         echo "FAILS the servers do not listen: $(cat "$W/server.out")"
-        kill $SERVER 2>/dev/null
+        kill $SERVER $CLOCK 2>/dev/null
         exit 1
     fi
     sleep 0.2
@@ -61,7 +68,7 @@ done
 AKEY=$(awk '{print $2}' "$W/a.pub")
 printf '[10.0.0.1]:%d ssh-ed25519 %s\n[10.0.0.1]:%d ssh-ed25519 %s\n' $PORT "$AKEY" $P1 "$AKEY" > "$W/known.txt"
 mcopy -o -i "$DISK" "$W/known.txt" ::KNOWN.TXT || exit 1
-printf 'reader looker ssh-ed25519 %s the reader\nagent ssh-ed25519 %s net:10.0.0.1:%d the prober\nagent ssh-ed25519 %s ssh:10.0.0.1:%d the logger\n' \
+printf 'reader looker ssh-ed25519 %s the reader\nagent ssh-ed25519 %s net:10.0.0.1:%d the prober\nagent ssh-ed25519 %s ssh:tester@10.0.0.1:%d the logger\n' \
     "$(awk '{print $2}' "$READER.pub")" "$(awk '{print $2}' "$AGENT.pub")" $PORT "$(awk '{print $2}' "$W/agent2.pub")" $PORT > "$W/keys.txt"
 mcopy -o -i "$DISK" "$W/keys.txt" ::KEYS.TXT || exit 1
 # What OpenSSH's own client gets from the same server, with the same key, before the board asks.
@@ -92,6 +99,10 @@ H="10.0.0.1:$PORT"
 say time
 say 'net up' 2
 say 'net ssh on' 4
+say "net time 10.0.0.1 $SNTP" 3
+say issuer 3
+# the issuer's key, as the console said it, is what port trusts
+sed -n 's/^TrustedUserCAKeys: //p' "$W/out/console.out" | tr -d '\r' > "$W/ca.pub"
 as echo "$SEED
 " ssh "$H" tester --key-in -- echo hello from the server
 as whoami "$SEED
@@ -114,15 +125,17 @@ as known "$SEED
 " ssh "$H" --known 0000000000000000000000000000000000000000000000000000000000000000 tester --key-in -- whoami
 as at "$SEED
 " ssh "$H" tester --key-in -- echo @KEYS.TXT
-as nokey "" ssh "$H" tester -- whoami
+as ownercert "" ssh "$H" tester -- whoami
 as notkey "not a key at all
 " ssh "$H" tester --key-in -- whoami
 KEY=$READER as reader "$SEED
 " ssh "$H" tester --key-in -- whoami
 KEY=$AGENT as agent "$SEED
 " ssh "$H" tester --key-in -- whoami
-KEY=$W/agent2 as agentssh "$SEED
+KEY=$W/agent2 as agentssh "" ssh "$H" tester -- whoami
+KEY=$W/agent2 as agentkeyin "$SEED
 " ssh "$H" tester --key-in -- whoami
+KEY=$W/agent2 as agentroot "" ssh "$H" root -- whoami
 KEY=$W/agent2 as agentfar "$SEED
 " ssh "10.0.0.1:$P3" tester --key-in -- whoami
 say "ssh $H tester --key-in -- whoami" 1
@@ -133,9 +146,10 @@ exec 3>&-
 kill $QEMU 2>/dev/null
 wait $QEMU 2>/dev/null
 rm -f build/uart.in
-kill $SERVER 2>/dev/null
+kill $SERVER $CLOCK 2>/dev/null
 rm -rf "$W/disk"; mkdir -p "$W/disk"
 mcopy -n -i "$DISK" ::LOG.TXT "$W/disk/LOG.TXT" 2>/dev/null
+mcopy -n -i "$DISK" ::ISSUER.BIN "$W/disk/ISSUER.BIN" 2>/dev/null
 $PY -I - "$W" "$PORT" "$DISK" <<'EOF'
 import re, struct, subprocess, sys
 w, port, disk = sys.argv[1], int(sys.argv[2]), sys.argv[3]
@@ -169,8 +183,10 @@ for name, rule, what in (('unknown', b'ssh.host-unknown', 'a host KNOWN.TXT has 
                          ('at', b'ssh.at-word', 'a line with an `@` word')):
     out, err, st = board(name)
     held(what + ': refused by the kernel, ' + rule.decode(), rule in out + err and st != 0, (out, err, st))
-out, err, st = board('nokey')
-held('no `--key-in`: the usage, status 255', b'there is nothing to log in with' in out and st == 255, (out, err, st))
+out, err, st = board('ownercert')
+hout, herr, hst = host('whoami')
+held("the owner with no `--key-in`: by the run's certificate, what comes out is OpenSSH's, then the exchange and the status",
+     out == hout + herr + end(hst) and st == hst == 0 and err == b'', (out, err, st))
 out, err, st = board('notkey')
 held("an input whose first line is not a key: nothing sent", b'is not a key' in out and st == 255, (out, err, st))
 out, err, st = board('reader')
@@ -180,8 +196,13 @@ held("an agent's key with only `net:` for the port: refused by the kernel, ssh.n
      st != 0 and b'ssh.not-granted' in out + err and b'tester' not in out, (out, err, st))
 out, err, st = board('agentssh')
 hout, herr, hst = host('whoami')
-held("an agent's key with `ssh:` for the port: what comes out is OpenSSH's, then the exchange and the status",
+held("an agent's key with `ssh:tester@` for the port, by the run's certificate: what comes out is OpenSSH's, then the exchange and the status",
      out == hout + herr + end(hst) and st == hst == 0 and err == b'', (out, err, st))
+out, err, st = board('agentkeyin')
+held("the same key with `--key-in`: refused by the kernel, ssh.key-in", st != 0 and b'ssh.key-in' in out + err and b'tester' not in out, (out, err, st))
+out, err, st = board('agentroot')
+held("the same key as `root`, whom no grant names: the kernel does not sign (sign.user), status 255",
+     st == 255 and b'sign.user' in out + err and b'root\n' not in out, (out, err, st))
 out, err, st = board('agentfar')
 held("the same key to a port it has no `ssh:` for: refused by the kernel, ssh.not-granted",
      st != 0 and b'ssh.not-granted' in out + err and b'tester' not in out, (out, err, st))
@@ -192,10 +213,11 @@ mine = server[len(open('%s/server.log.host' % w).read().split('\n')) - 1:]
 held('port+1 was asked and never sent a USERAUTH_REQUEST; port+2 was never connected to',
      any(s == 'connect %d' % (port + 1) for s in mine) and not any(s == 'connect %d' % (port + 2) for s in mine)
      and not any(re.match(r'(auth|key|login) %d' % p, s) for s in mine for p in (port + 1, port + 2)), mine)
-held("the board's runs connected seven times and logged in seven times as tester, with the hybrid exchange",
-     sum(1 for s in mine if s == 'connect %d' % port) == 7
-     and sum(1 for s in mine if s == 'login %d tester' % port) == 7
-     and sum(1 for s in mine if s == 'kex %d mlkem768x25519-sha256' % port) == 7, mine)
+held("the board's runs connected nine times and logged in eight times as tester, with the hybrid exchange; root never asked",
+     sum(1 for s in mine if s == 'connect %d' % port) == 9
+     and sum(1 for s in mine if s == 'login %d tester' % port) == 8
+     and sum(1 for s in mine if s == 'kex %d mlkem768x25519-sha256' % port) == 9
+     and not any(s.startswith('auth %d root' % port) or s.startswith('login %d root' % port) for s in mine), mine)
 seed = bytes.fromhex(open('%s/seed' % w).read().strip())
 card = open(disk, 'rb').read()
 frames = open('%s/frames.pcap' % w, 'rb').read()
@@ -203,6 +225,10 @@ for name, blob in (('the card', card), ('the frames', frames)):
     held('the seed is nowhere in %s (hex either case, or its bytes)' % name,
          all(x not in blob for x in (seed, seed.hex().encode(), seed.hex().upper().encode())), name)
 held('there were frames to search', len(frames) > 100000, len(frames))
+issuer = open('%s/disk/ISSUER.BIN' % w, 'rb').read() if __import__('os').path.exists('%s/disk/ISSUER.BIN' % w) else b''
+held("the issuer's seed is on the card once (ISSUER.BIN), and in no frame (hex either case, or its bytes)",
+     len(issuer) == 32 and card.count(issuer) == 1 and all(x not in frames and x not in card for x in (issuer.hex().encode(), issuer.hex().upper().encode()))
+     and issuer not in frames, len(issuer))
 def tcp_ports(blob):
     # pcap: a header of 24 bytes, then a record header of 16 and an Ethernet frame each
     big = blob[:4] == b'\xa1\xb2\xc3\xd4'
@@ -221,19 +247,32 @@ held('no packet went to port+3, which no grant lets; packets went to the port th
      not any(d == port + 3 for s, d in ports) and any(d == port for s, d in ports), len(ports))
 log = [l.split(' ') for l in open('%s/disk/LOG.TXT' % w, 'rb').read().decode('latin-1').splitlines()]
 nets = [l for l in log if len(l) > 11 and l[4] == 'net' and l[10].startswith('ssh:')]
-held("the record: a `net` line a connection, eight, each the run's of program `ssh`",
-     len(nets) == 8 and sorted(l[5] for l in nets) == ['10.0.0.1:%d' % port] * 7 + ['10.0.0.1:%d' % (port + 1)],
+held("the record: a `net` line a connection, ten, each the run's of program `ssh`",
+     len(nets) == 10 and sorted(l[5] for l in nets) == ['10.0.0.1:%d' % port] * 9 + ['10.0.0.1:%d' % (port + 1)],
      [' '.join(l[:12]) for l in log])
 H, P2, P3 = '10.0.0.1:%d' % port, '10.0.0.1:%d' % (port + 2), '10.0.0.1:%d' % (port + 3)
 sshs = [(l[3], l[5], l[8]) for l in log if len(l) > 11 and l[4] == 'ssh' and l[10].startswith('ssh:')]
 want = [('owner', H, s) for s in ('0', '0', '0', '3', '0')] + [('owner', '10.0.0.1:%d' % (port + 1), '255'),
-        ('owner', H, '255'), ('owner', H, '255'), ('agent', H, '0'), ('console', H, '0')]
-held("the record: an `ssh` line a run, in its run, with the run's status (ten)", sshs == want,
+        ('owner', H, '0'), ('owner', H, '255'), ('agent', H, '0'), ('agent', H, '255'), ('console', H, '0')]
+held("the record: an `ssh` line a run, in its run, with the run's status (eleven)", sshs == want,
      (sshs, [' '.join(l[:12]) for l in log if len(l) > 4 and l[4].startswith('ssh')]))
-refused = [(l[3], l[5], l[6], l[10]) for l in log if len(l) > 10 and l[4] == 'ssh-refused']
-held("the record: an `ssh-refused` line a refusal of the kernel, its rule, in no run (five)",
+refused = [(l[3], l[5], l[6], l[10]) for l in log if len(l) > 10 and l[4] == 'ssh-refused' and l[10] == '-']
+held("the record: an `ssh-refused` line a refusal of the kernel, its rule, in no run (six)",
      refused == [('owner', P2, 'ssh.host-unknown', '-'), ('owner', H, 'ssh.known', '-'), ('owner', H, 'ssh.at-word', '-'),
-                 ('agent', H, 'ssh.not-granted', '-'), ('agent', P3, 'ssh.not-granted', '-')], refused)
+                 ('agent', H, 'ssh.not-granted', '-'), ('agent', H, 'ssh.key-in', '-'), ('agent', P3, 'ssh.not-granted', '-')], refused)
+# slice c2a: what the kernel issued and signed, and what the server saw
+issues = [(l[3], l[5], l[6], l[10]) for l in log if len(l) > 11 and l[4] == 'issue']
+signs = [(l[3], l[5], l[6], l[10]) for l in log if len(l) > 11 and l[4] == 'ssh-sign']
+denied = [(l[3], l[5], l[6]) for l in log if len(l) > 11 and l[4] == 'ssh-refused' and l[10] != '-']
+held("the record: an `issue` line a certificate (three), naming the user, each the first of its run, which is its number",
+     [i[:3] for i in issues] == [('owner', H, 'tester'), ('agent', H, 'tester'), ('agent', H, 'tester')]
+     and all(i[3] == 'ssh:%s' % l[0] for i, l in zip(issues, [l for l in log if len(l) > 11 and l[4] == 'issue'])), issues)
+held("the record: an `ssh-sign` line a signature, in the run that issued (two), and `ssh-refused ... sign.user` for root's",
+     signs == [('owner', H, 'tester', issues[0][3]), ('agent', H, 'tester', issues[1][3])] if len(issues) == 3 else False, (signs, denied))
+held("the record: root's run has `ssh-refused <host> sign.user` and no `ssh-sign`", denied == [('agent', H, 'sign.user')], denied)
+certs = [s.split(' ') for s in mine if s.startswith('cert %d ' % port)]
+held("the server let in two certificates, as tester, key ID `cancho-os:ssh:<run>` and serial the run's number",
+     len(issues) == 3 and [(c[2], c[3], c[4]) for c in certs] == [('tester', 'cancho-os:' + i[3], i[3][4:]) for i in issues[:2]], (certs, issues))
 c = subprocess.run([sys.executable, 'tests/checklog.py', '%s/disk/LOG.TXT' % w], capture_output=True)
 held('the chain of the record holds (tests/checklog.py)', c.returncode == 0, c.stdout[-300:])
 fs = subprocess.run(['fsck.fat', '-n', disk], capture_output=True)

@@ -1,6 +1,6 @@
 # Keys an agent never holds, and logins that end
 
-> **Status: decided 2026-12-07 as proposed (section 8). Slice b is built in cancho-ssh; slice c1 (`ISSUER.BIN` and `issuer`, 7.1) here; the rest of c waits for slice a and program 10.** Asked by the owner on 2026-12-07, after cancho-ssh was compared with OpenSSH
+> **Status: decided 2026-12-07 as proposed (section 8). Slices a and b are built in cancho-ssh; slice c1 (`ISSUER.BIN` and `issuer`, 7.1) here; c2 is cut in c2a (7.2, built and measured 2026-12-09) and c2b.** Asked by the owner on 2026-12-07, after cancho-ssh was compared with OpenSSH
 > for agents: short-lived certificates, and a signer the agent cannot read, designed together. It follows
 > [`ssh-client.md`](ssh-client.md) (program 10, slice a built) and stands beside [`lending.md`](lending.md) (the
 > board's own tokens, decided, step 5 not built). Claims are marked **[read]** (from a source named beside it),
@@ -206,6 +206,76 @@ What is built, and how it is judged (written before the code):
   fingerprint, the record holds one `keep` line for it, the file is on the card as 32 bytes, and `peek`, `hash`,
   `copy`, `write` and `remove` of it are refused (the tools' three a `refused-read` line each). **[measured]** in QEMU's
   virt, native backend, 2026-12-07: all of these held, and the seed's bytes are in nothing printed.
+
+### 7.2 Slice c2a: a login by a run's certificate (as designed, then measured)
+
+Slices a and b are merged in cancho-ssh (`ssh_cert`, #14; the client that asks its host to sign, #13, `f1ad92a`), and
+program 10 is built (ssh-client.md, slices b to d). c2 is cut in two again: **c2a** is a login by a run's certificate,
+end to end; **c2b** is the hostile program (`./agentic.sh`'s property), `force-command` from the grant, and OpenSSH's
+`sshd` in CI. What c2a is, made exact against what is built:
+
+- **The pin.** `SSH_REF` moves to cancho-ssh `f1ad92a`; build.sh takes `src/cert.cho` with the rest of `src/`.
+  **[measured]** 2026-12-09, native backend: built against it, `./sshrun.sh` (32), `./sshout.sh` (27), `./keys.sh` and
+  `tests/hybrid.py` pass unchanged.
+- **The signer is a device, not a new lent function.** A built-in program reaches the kernel only through what the
+  block lends (`Io`, `Fs`, `Args`, the network), and a new kind of call would be a change to the language. So, as
+  `/dev/urandom` is a handle the kernel answers (docs/clock.md, end), **`/dev/ssh`** is one, kind 13, which only
+  program 10 may open. Its six words are the kind, its state, how many requests it was given and when the certificate
+  begins; the run key's 32-byte seed is in the handle's path slot (a handle of the device has no path), with what the
+  next read gives: both in `h`, the kernel's memory, never in the program's block, written over by `close` and when the
+  run ends (`signer.noted`, then `h` as for every handle). **[built]** `src/signer.cho` is its code; `ksys` gains only
+  its three calls (open, read, write) and `close` writes the seed over; the random device moved out of `ksys.cho` to
+  `src/devices.cho` to make the room (`ksys.cho` 1,929 lines).
+- **Open**: refused (`sign.no-date`) if the board does not know the date; (`sign.no-issuer`) if `ISSUER.BIN` is not
+  on the disk (`issuer` makes it, at the console or under an owner's key: c1); (`sign.no-user`) if there is no
+  principal to name (an empty list would be a certificate for every user). Otherwise 32 bytes from the pool are the
+  run key's seed, and a line `issue <host word> <principals>` (joined by `,`) is added to the record **in the run**: it
+  is the run's first line, so its number is the run's (docs/runs.md), and that number, the line's twelfth field, is
+  the serial. **[corrected]** The design had the serial and the end of the window as fields of their own: a line has
+  one place for a source and two numbers, and both are known from it (the run's field; the line's date plus 3,600 s).
+  A line that could not be added is a refusal (5): what is not recorded is not issued.
+- **Read** gives the certificate (`ssh_cert.make`): a user certificate of the run key, nonce SHA-256 of a label and the
+  seed (**[corrected]**: not from the pool, which holds 17 words and the seed takes 8; the nonce must only differ
+  between keys, and a hash does not show the seed), serial the run's number, key ID `cancho-os:ssh:<run>`, principals as below, valid from 60 s before the board's date to 3,600 s
+  after it, no critical option, and the extension `permit-pty` only (a command with no terminal needs none: **none**).
+  Signed by `ISSUER.BIN`'s seed, which is read for that and written over at once. **`source-address` is left out**:
+  the other machine sees the address the board's packets come from, which behind QEMU's network (and any NAT) is not
+  k[4154]; a grant that names one is c2b's.
+- **Principals.** Under an agent's key, the user names of its `ssh:` grants for the line's host and port; the grant is
+  now **`ssh:<user>@<host>:<port>`** (4.4), kind 14 kept as `user@host:port`, and `ssh:<host>:<port>` with no user
+  is not a grant (slice d's form: no login is lent without a user). Under the console or an owner's key, the line's user.
+- **Write** is a request to sign: the session identifier (32), the server's host key (32) and its signature over the
+  identifier (64), then the bytes to be signed. The kernel signs with the run key, and the next read gives the 64
+  bytes, only if 4.3's rules hold: (1) the bytes are a `USERAUTH_REQUEST` that begins with that session identifier,
+  for `ssh-connection`, method `publickey` or `publickey-hostbound-v00@openssh.com`, presenting this run's certificate
+  (its key the run key's); with the bound method, the host key in it is the one given; (2) the server's signature over
+  the identifier verifies under that host key; (3) that key is one `KNOWN.TXT` lists for the line's host and port;
+  (4) the user is one of the principals; (5) fewer than eight requests, refused ones counted too, so that a program
+  cannot fill its log. A refusal answers the write 13, and the next read gives the rule (`sign.request`, `sign.bind`,
+  `sign.host`, `sign.user`, `sign.count`), which the program says on its errors: **[corrected]** the design had the read
+  answer 13, which left the program no way to say which rule.
+- **The program.** `ssh` with no `--key-in` opens `/dev/ssh`, reads the certificate, and starts cancho-ssh's client
+  with no seed and the certificate (`start_with`); at `want_signature` it writes the request and gives the client what
+  it reads (`sign_given`), or `sign_refused`. With `--key-in`, as before, at the console and under an owner's key
+  only: under an agent's key `--key-in` is refused before anything runs (`ssh.key-in`).
+- **The record.** `issue` as above; when the run ends, each signature is an `ssh-sign <host word> <user>` line and each
+  refusal an `ssh-refused <host word> sign.<rule>` line, from the run's log (kinds 11 and 12 of it, as `net` lines are:
+  docs/refused.md); then the `ssh` line of ssh-client.md 6.3. The host is the word as typed, as on the `ssh` line. The
+  run key's seed and `ISSUER.BIN`'s are in none of them.
+- **Judged by `./sshrun.sh`**, against asyncssh's server with the issuer's key as `cert-authority` for the user
+  (asyncssh checks the principals and the window): the second agent key, granted `ssh:tester@10.0.0.1:<port>`, runs
+  `whoami` with no input and gets OpenSSH's bytes; the server's log has the certificate's key ID and serial, and the
+  serial is the run's number in the record; the same key asking for `root` is refused (`sign.user`) and `root` is never
+  sent a request; under an agent's key `--key-in` is refused; the owner with no `--key-in` logs in by a certificate too;
+  the run key's seed and the issuer's are searched for on the card (as hex and as bytes; the issuer's is there, in
+  `ISSUER.BIN`, and nowhere else) and in every frame.
+  **[measured]** 2026-12-09, both backends, `./sshrun.sh` 39 of 39 (32 before; `tests/sshout.py` gained a port that
+  trusts a CA and logs `cert <port> <user> <key ID> <serial>`): the owner and the agent log in by certificates
+  `cancho-os:ssh:19` and `:25`, serials 19 and 25, the runs of their `issue` and `ssh-sign` lines; `root` is refused
+  `sign.user` and the server's log has no `auth` for root; the agent's `--key-in` is refused `ssh.key-in`; the
+  issuer's seed is on the card once and in no frame. **[not measured]** The run key's seed is not searched for: the
+  test never learns it (it is drawn and kept in the kernel), so what was searched is the issuer's and the user key's.
+  `./sshout.sh` (27), `./keys.sh` and `./authority.sh` pass unchanged.
 
 ## 8. What the owner was asked to decide
 

@@ -359,22 +359,32 @@ fn test_a_net_grant_names_one_machine_and_one_port_and_is_no_file() -> [] int {
     return 0;
 }
 
-// An `ssh:` grant (docs/ssh-client.md 6.3) lets a login to one machine and one port: no `*.`, no connection of another
-// program (`net_allows` does not read it), no file; and a `net:` grant lets no login.
-fn test_an_ssh_grant_is_one_machine_and_no_net_grant() -> [] int {
+// An `ssh:` grant (docs/ssh-client.md 6.3, docs/ssh-certificates.md 7.2) lets a login as one user to one machine and one
+// port: no `*.`, no user no grant, no connection of another program (`net_allows` does not read it), no file; and a
+// `net:` grant lets no login.
+fn test_an_ssh_grant_is_one_user_on_one_machine_and_no_net_grant() -> [] int {
     region a {
         let key = alloc_slice[a](32, byte_of(0));
         let gr = alloc_slice[a](keys.grant_room(), 0);
-        let f = "agent ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ9IxfNjM2SnUvQB+IWaJ0yLTkq0mozBPdgGMSd8GJ0F ssh:10.42.0.5:22 ssh:Build.Local:2222 net:10.42.0.1:8000 ssh:*.example.org:22 read:DOCS\n";
+        let user = alloc_slice[a](40, byte_of(0));
+        let f = "agent ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ9IxfNjM2SnUvQB+IWaJ0yLTkq0mozBPdgGMSd8GJ0F ssh:git@10.42.0.5:22 ssh:ci.bot@Build.Local:2222 net:10.42.0.1:8000 ssh:10.42.0.6:22 read:DOCS\n";
         test.assert_eq(key_of(1, key), keys.agent());
-        // `ssh:*.example.org:22` is not a grant, and ends them
+        // `ssh:10.42.0.6:22` names no user: not a grant, and it ends them
         test.assert_eq(keys.grants_for(f, len(f), key, gr, 0), 3);
         test.assert(keys.ssh_allows(gr, "10.42.0.5", 22));
         test.assert(keys.ssh_allows(gr, "build.local", 2222));
         test.assert(!keys.ssh_allows(gr, "10.42.0.5", 2222));
         test.assert(!keys.ssh_allows(gr, "10.42.0.50", 22));
-        test.assert(!keys.ssh_allows(gr, "api.example.org", 22));
+        test.assert(!keys.ssh_allows(gr, "10.42.0.6", 22));
         test.assert(!keys.ssh_allows(gr, "", 22));
+        // the user each lends, and none for another host or a grant of another kind
+        test.assert_eq(keys.ssh_user(gr, 0, "10.42.0.5", 22, user), 3);
+        test.assert(int_of(user[0]) == 'g' && int_of(user[1]) == 'i' && int_of(user[2]) == 't');
+        test.assert_eq(keys.ssh_user(gr, 1, "BUILD.local", 2222, user), 6);
+        test.assert(int_of(user[2]) == '.' && int_of(user[5]) == 't');
+        test.assert_eq(keys.ssh_user(gr, 0, "build.local", 2222, user), 0 - 1);
+        test.assert_eq(keys.ssh_user(gr, 2, "10.42.0.1", 8000, user), 0 - 1);
+        test.assert_eq(keys.ssh_user(gr, 1, "build.local", 2222, user[0..3]), 0 - 1);
         // a login is not a connection, and a connection not a login
         test.assert(!keys.net_allows(gr, "10.42.0.5", 22));
         test.assert(keys.net_allows(gr, "10.42.0.1", 8000));
@@ -387,10 +397,14 @@ fn test_an_ssh_grant_is_one_machine_and_no_net_grant() -> [] int {
         let gr = alloc_slice[b](keys.grant_room(), 0);
         gr[0] = 0;
         // one word at a time, as `grant` takes them
-        test.assert(keys.grant("ssh:10.42.0.5:22", 0, 16, gr));
-        test.assert(!keys.grant("ssh:*.example.org:22", 0, 20, gr));
-        test.assert(!keys.grant("ssh:nowhere", 0, 11, gr));
-        test.assert(!keys.grant("ssh:a:0", 0, 7, gr));
+        test.assert(keys.grant("ssh:git@10.42.0.5:22", 0, 20, gr));
+        test.assert(!keys.grant("ssh:10.42.0.5:22", 0, 16, gr));
+        test.assert(!keys.grant("ssh:git@*.example.org:22", 0, 24, gr));
+        test.assert(!keys.grant("ssh:@10.42.0.5:22", 0, 17, gr));
+        test.assert(!keys.grant("ssh:-x@10.42.0.5:22", 0, 19, gr));
+        test.assert(!keys.grant("ssh:a b@h:22", 0, 12, gr));
+        test.assert(!keys.grant("ssh:git@nowhere", 0, 15, gr));
+        test.assert(!keys.grant("ssh:git@a:0", 0, 11, gr));
         test.assert_eq(gr[0], 1);
         test.assert(keys.ssh_allows(gr, "10.42.0.5", 22));
     }
