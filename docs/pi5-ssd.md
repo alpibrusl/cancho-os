@@ -1,6 +1,7 @@
 # The Pi 5's SSD
 
-> **Status: decided 2026-12-09 (the four decisions of section 5, as recommended), not built.** Asked for by the owner: "could cancho-os read
+> **Status: decided 2026-12-09 (the four decisions of section 5, as recommended). Built: the link's first step, `ssd`,
+> which only reads (3.1); tried in QEMU, not yet on the board.** Asked for by the owner: "could cancho-os read
 > the Pi 5's SSD?" Yes, in four pieces, three of which reuse what exists. Now: read only, up to the FAT partition.
 
 ## 1. What there is
@@ -101,6 +102,14 @@ Four pieces, each one tried on the board before the next one is built.
   - the bridge reset's three words and rescal's status word;
   - the device's BAR0 window (16 KB at CPU `0x1b_8000_0000`).
   - The memory map gains those pages on a Pi 5.
+
+**Built first, read only: `ssd`** at the console. It reads two words and writes nothing:
+- rescal's status (`0x107c119508`, bit 0): whether the calibration is done;
+- the controller's status word (`0x1000114068`, bits 4 and 5): whether the link is up.
+
+Those two words are in the handle that already holds RP1's controller words (`bcm2712_pcie.cho`), and the memory map
+gains the page at `0x1000114000`. The `ssd` handle above comes with the first write. What `ssd` says on the board
+decides the rest of 3.1: open the link as it is, or bring it up.
 
 ### 3.2 The drive (`nvme.cho`, new)
 
