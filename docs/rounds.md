@@ -61,6 +61,31 @@ from two sets of 24 targets of the same kind: a set's draw moves the mean by abo
 rounds 2 and 3 were judging. Before another round: more targets a round, or the same targets held between the
 policies compared (as now) with the gate asking for a margin larger than that spread.
 
+## The gate
+
+From the three rounds' episodes (2026-12-09): over 72 targets, round 1's policy ends with a spread of 3.6 mm a target,
+so a mean of 24 has a spread of about 0.7 mm; and comparing two policies on the same targets, the standard error of
+the mean difference was 1.0 to 1.5 mm. A change is therefore judged target by target: B is kept over A only if the
+mean of B - A, over its standard error, is under -2. Run again on the recorded rounds, that gate keeps round 1's refit
+(t -2.3) and refuses round 1's new policy (t -2.0, on the line), round 2's and round 3's: with 24 targets round 1's
+3 mm was likely, not shown. A round is now 48 targets (eight seeds), and the scripted policy is measured only with
+`SCRIPTED=1`: it lost every round, t 2.5 to 5.3.
+
+## Training
+
+Round 2 trained from zero on its fit and its policy was worse on the arm; round 3 trained further from round 1's on
+one fit and gained nothing. A round now trains from the policy before, on a family of models: every round's model
+and five moved a step from them (cancho-rl `scripts/c1_family.py`, `c1_reach_ppo.py --models`). On six models moved
+from the current fit that no training saw, in the simulator, mean final distance:
+
+| policy | the six models |
+|---|---|
+| round 1's | 6.3 3.5 4.7 5.6 5.7 3.8 |
+| from round 1's, 400 updates on the family | **4.9 3.3 4.2 4.9 5.0 3.5** |
+| from zero, 400 updates on the family | 7.6 4.8 6.4 5.5 5.4 4.9 |
+
+Better on all six. Whether that holds on the arm is round 4's to say.
+
 ## What it is not yet
 
 Open loop: the arm is given the policy's requests and the policy does not see the arm. Closed loop is T8 (the policy
