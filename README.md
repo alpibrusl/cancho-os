@@ -28,8 +28,9 @@ lent one directory to read and one to write ([`docs/demo-injection.md`](docs/dem
   and the tower turned ([`wheels-tower.md`](docs/wheels-tower.md)); a picture from its USB camera
   ([`uvc.md`](docs/uvc.md));
 - its own temperature and supply; above a bound no servo is written ([`temperature.md`](docs/temperature.md));
-- an approved program file that asks the arm a 50 ms cycle at a time and keeps each cycle in one file, for training
-  ([`episode.md`](docs/episode.md)); a pin that says the kernel's loop is alive, which a board outside reads, with no
+- approved program files that ask the arm a 50 ms cycle at a time and keep each cycle in one file, for training: from
+  a plan ([`episode.md`](docs/episode.md)), or from a trained policy that reads the arm every cycle, so far measured in
+  QEMU ([`policy.md`](docs/policy.md)); a pin that says the kernel's loop is alive, which a board outside reads, with no
   switch on the arm's supply yet ([`kick.md`](docs/kick.md));
 - the console on a monitor ([`screen.md`](docs/screen.md)).
 

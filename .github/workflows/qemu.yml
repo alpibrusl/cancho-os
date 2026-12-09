@@ -1585,6 +1585,18 @@ jobs:
           CANCHO=/tmp/cancho-out/cancho ./episode.sh episode.img > episode.txt 2>&1 || { cat episode.txt; grep -v "key\|card " build/episode/console.txt | tail -40 | cut -c1-300; exit 1; }
           cat episode.txt
           test "$(grep -c '^ok' episode.txt)" = 26
+      - name: "the policy on the board: REACH.ELF asks the arm a cycle at a time from what it reads"
+        if: matrix.shard == 5
+        # docs/policy.md (T8, slice 2). programs/reach.cho, with programs/trainfile.cho and the vendored policy and
+        # kinematics, built as REACH.ELF and approved; round 1's weights; three targets against the simulated arm.
+        # tests/reach_judge.py, which shares no code with it (its own chain of so101.cho's numbers, its own network),
+        # works out every request the policy asked from the reading before it. A name that is taken and weights a
+        # number short are refused with no file. Ten checks.
+        run: |
+          rm -f reach.img; mkfs.fat -F 16 -C reach.img 16384 > /dev/null
+          CANCHO=/tmp/cancho-out/cancho ./reach.sh reach.img > reach.txt 2>&1 || { cat reach.txt; grep -v "key\|card " build/reach/console.txt | tail -40 | cut -c1-300; exit 1; }
+          cat reach.txt
+          test "$(grep -c '^ok' reach.txt)" = 10
       - name: "stage 0: a seeded plan of small moves, and the fit of how each joint follows its goal"
         if: matrix.shard == 5
         # docs/stage0.md. Two cancho programs for the trainer's machine, not parts of the kernel, each held to a judge

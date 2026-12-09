@@ -1,6 +1,6 @@
 # The policy on the board (T8)
 
-> **Status: slice 1 done (cancho-robot, 2026-12-09); slices 2 and 3 not built.** T8 of docs/training.md (PR 237): the network the trainer made runs on the
+> **Status: slices 1 and 2 done (2026-12-09), slice 2 measured in QEMU only; slice 3, the real arm, not run.** T8 of docs/training.md (PR 237): the network the trainer made runs on the
 > board, in cancho, and asks the arm a cycle at a time from what it reads. Its exit there: *the board's forward pass
 > equals the trainer's on 1,000 inputs, to the last bit or to a stated bound.*
 
@@ -50,6 +50,18 @@ row end the run. The policy is one more way of choosing a request, as the plan i
 lines, a list): targets are a file of points; for each, the policy asks until it is within a distance or a number of
 cycles, then the arm walks back to rest as the plans do. Its file has the episode's line format, so
 `tests/reach_real.py` reads it unchanged. Same row: `TRAIN/IN` read, `TRAIN/EP` made, the name `arm`.
+
+> **As built (slice 2):** `programs/reach.cho`. The readings are turned to degrees with the ranges the targets file
+> gives (`spans`, ten ticks, as `arm pose` shows them): the program is lent no way to ask the kernel for them, and a
+> wrong range only aims the policy wrong, never past the box or the safety core. The gripper is truncated to a
+> micrometre, as cancho-robot's `sim_driver where` gives it, where `reach_env` rounds the difference: at most 1 um
+> apart. The arm is asked the rest pose first, so the arm must already be near it (else three refusals end the run,
+> nothing moved). What `EPISODE.ELF` and `REACH.ELF` share (numbers into lines, a file read whole, the file made once,
+> a cycle asked) moved unchanged into `programs/trainfile.cho`; `episode.sh` still passes its 26 checks.
+> In QEMU (`./reach.sh`, ten checks, in CI): three targets, 435 cycles, every one 50 ms after the one before, none
+> refused; `tests/reach_judge.py` (its own chain of so101.cho's numbers and its own network, in Python) gives each of
+> the 360 requests of the policy from the reading before it, none at a rounding edge. A request changed by one degree
+> in the file, and the program moving 3 degrees an action instead of 4, each fail it.
 
 ## 3. Slices
 

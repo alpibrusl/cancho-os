@@ -1,0 +1,630 @@
+edition 14;
+
+// reach.cho -- `REACH.ELF <weights> <targets> <name>`: the trained policy asks the arm a cycle at a time from what the
+// arm reads (docs/policy.md, T8 slice 2), and what happened at each cycle is kept as one new file, as an episode's is.
+//
+// A program file of the card, not part of the image, with the episode's row: reading under TRAIN/IN, making a file
+// under TRAIN/EP, and the name `arm`. Each cycle it sends `step a1 a2 a3 a4 a5`, whole degrees, and the kernel reads
+// the arm, asks the safety core and writes what the core approved, as for a plan: the policy is one more way of
+// choosing a request, and nothing it computes reaches a servo another way.
+//
+// TRAIN/IN/<targets>: a line `rest a1 a2 a3 a4 a5` (whole degrees), a line `spans` and ten ticks (each joint's least
+// and most, as `arm pose` shows its range: the readings are turned to degrees with them), then one line a target, `x y
+// z` in micrometres in the arm's frame, 20 at most. For each target: `rest` asked for `hold()` cycles; then
+// `reach_cycles()` cycles of the policy, from `rest`; then the arm walked back to `rest`, 4 degrees a cycle at most.
+//
+// The policy at a cycle (docs/policy.md, D5): the reading of the cycle before, each joint to degrees (`calibration`)
+// and rounded to a thousandth; the gripper from those degrees (`kinematics.forward`), each coordinate truncated to a
+// micrometre as cancho-robot's `sim_driver where` gives it; the target less the gripper. The network's action
+// (`policy.act`), each rounded to a thousandth and kept within -1..1, moves the request by that times 4 degrees, kept
+// inside TRAIN/IN/BOX.TXT; whole degrees are asked. A refused request is not kept: the next moves from the one before.
+//
+// It ends by itself as an episode does: the last target's walk home; a servo that did not answer; three cycles refused
+// in a row; the board over its temperature bound.
+
+import std.crypto;
+import calibration;
+import kinematics;
+import policy;
+import trainfile;
+
+fn most_targets() -> [] int {
+    return 20;
+}
+
+fn hold() -> [] int {
+    return 20;
+}
+
+fn reach_cycles() -> [] int {
+    return 120;
+}
+
+// Every cycle of 20 targets: the hold, the reach and a walk home of at most 60 cycles each.
+fn most_cycles() -> [] int {
+    return 4000;
+}
+
+fn rounded(x: float) -> [] int {
+    if x < 0.0 {
+        return 0 - truncate(0.5 - x);
+    }
+    return truncate(x + 0.5);
+}
+
+// The weights: a first line `policy 8 64 64 5 tanh`, then policy.weights() whole numbers, each a float's 64 bits.
+// True if that is what the file is.
+fn read_weights[&t, &w](text: &t [byte], n: int, w: &!w [float]) -> [] bool {
+    let shape = "policy 8 64 64 5 tanh";
+    if n < len(shape) {
+        return false;
+    }
+    var i = 0;
+    while i < len(shape) {
+        if int_of(text[i]) != int_of(shape[i]) {
+            return false;
+        }
+        i = i + 1;
+    }
+    var at = len(shape);
+    var count = 0;
+    while at < n {
+        let c = int_of(text[at]);
+        if c == 10 || c == 13 || c == 32 || c == 9 {
+            at = at + 1;
+        } else {
+            var negative = false;
+            if c == 45 {
+                negative = true;
+                at = at + 1;
+            }
+            var v = 0;
+            var digits = 0;
+            while at < n && int_of(text[at]) >= 48 && int_of(text[at]) <= 57 && digits < 20 {
+                v = wrapping_add(wrapping_mul(v, 10), int_of(text[at]) - 48);
+                digits = digits + 1;
+                at = at + 1;
+            }
+            if digits == 0 || digits > 19 || count >= policy.weights() {
+                return false;
+            }
+            if negative {
+                v = wrapping_sub(0, v);
+            }
+            w[count] = float_of_bits(v);
+            count = count + 1;
+        }
+    }
+    return count == policy.weights();
+}
+
+// The targets file into `rest` (5), `spans` (10) and `points` (three a target). How many targets; or minus the line
+// (from 1) that is not one.
+fn read_targets[&t, &r, &s, &p](text: &t [byte], n: int, rest: &!r [int], spans: &!s [int], points: &!p [int]) -> [] int {
+    var count = 0;
+    var line = 0;
+    var at = 0;
+    var have_rest = false;
+    var have_spans = false;
+    region a {
+        let got = alloc_slice[a](10, 0);
+        while at < n {
+            var end = at;
+            while end < n && int_of(text[end]) != 10 {
+                end = end + 1;
+            }
+            line = line + 1;
+            var first = at;
+            while first < end && (int_of(text[first]) == 32 || int_of(text[first]) == 9 || int_of(text[first]) == 13) {
+                first = first + 1;
+            }
+            if first < end && int_of(text[first]) != 35 {
+                if end - first > 4 && trainfile.has(text[first..first + 5], 5, "rest ") {
+                    if trainfile.numbers(text, first + 5, end, got[0..5]) != 5 {
+                        return 0 - line;
+                    }
+                    var j = 0;
+                    while j < 5 {
+                        rest[j] = got[j];
+                        j = j + 1;
+                    }
+                    have_rest = true;
+                } else if end - first > 5 && trainfile.has(text[first..first + 6], 6, "spans ") {
+                    if trainfile.numbers(text, first + 6, end, got) != 10 {
+                        return 0 - line;
+                    }
+                    var j = 0;
+                    while j < 5 {
+                        if got[j * 2] < 0 || got[j * 2] >= got[j * 2 + 1] || got[j * 2 + 1] > 4095 {
+                            return 0 - line;
+                        }
+                        spans[j * 2] = got[j * 2];
+                        spans[j * 2 + 1] = got[j * 2 + 1];
+                        j = j + 1;
+                    }
+                    have_spans = true;
+                } else {
+                    if count >= most_targets() || trainfile.numbers(text, first, end, got[0..3]) != 3 {
+                        return 0 - line;
+                    }
+                    points[count * 3] = got[0];
+                    points[count * 3 + 1] = got[1];
+                    points[count * 3 + 2] = got[2];
+                    count = count + 1;
+                }
+            }
+            at = end + 1;
+        }
+    }
+    if !have_rest || !have_spans {
+        return 0 - line - 1;
+    }
+    return count;
+}
+
+// The five ticks an answer read: `cycle <ms> <t1> .. <t5> ...` into `ticks`. True if they are there.
+fn ticks_of[&a, &t](answer: &a [byte], n: int, ticks: &!t [int]) -> [] bool {
+    var word = 0;
+    var at = 0;
+    var got = 0;
+    while at < n && got < 5 {
+        while at < n && int_of(answer[at]) == 32 {
+            at = at + 1;
+        }
+        let start = at;
+        while at < n && int_of(answer[at]) != 32 {
+            at = at + 1;
+        }
+        if word >= 2 && at > start {
+            var v = 0;
+            var i = start;
+            while i < at {
+                let c = int_of(answer[i]);
+                if c < 48 || c > 57 || i - start > 5 {
+                    return false;
+                }
+                v = v * 10 + c - 48;
+                i = i + 1;
+            }
+            ticks[got] = v;
+            got = got + 1;
+        }
+        word = word + 1;
+    }
+    return got == 5;
+}
+
+// What the policy is given, from the ticks read (D5).
+fn observe[&t, &s, &p, &o](ticks: &t [int], spans: &s [int], target: &p [int], at: int, seen: &!o [float]) -> [] int {
+    region a {
+        let degrees = alloc_slice[a](5, 0.0);
+        let pose = alloc_slice[a](16, 0.0);
+        var j = 0;
+        while j < 5 {
+            degrees[j] = calibration.degrees(ticks[j], spans[j * 2], spans[j * 2 + 1]);
+            seen[j] = float_of(rounded(degrees[j] * 1000.0)) / 1000.0;
+            j = j + 1;
+        }
+        if kinematics.forward(degrees, pose) != 0 {
+            return -1;
+        }
+        seen[5] = float_of(target[at] - truncate(pose[3] * 1000000.0)) / 1000000.0;
+        seen[6] = float_of(target[at + 1] - truncate(pose[7] * 1000000.0)) / 1000000.0;
+        seen[7] = float_of(target[at + 2] - truncate(pose[11] * 1000000.0)) / 1000000.0;
+    }
+    return 0;
+}
+
+// The state of a run, in `st`: [0] why it ended (0 not yet; then as an episode's), [1] cycles, [2] written, [3]
+// refused, [4] refused in a row, [5] bytes of the body.
+fn why_name(why: int) -> [] &static [byte] {
+    if why == 1 {
+        return "targets-end";
+    }
+    if why == 2 {
+        return "no-answer";
+    }
+    if why == 3 {
+        return "refused-three-in-a-row";
+    }
+    if why == 4 {
+        return "hot.board";
+    }
+    if why == 5 {
+        return "arm-silent";
+    }
+    if why == 6 {
+        return "arm-not-here";
+    }
+    return "body-full";
+}
+
+// One cycle: `asked` sent, its line put in the body under number `t`, the reading kept in `ticks`. True if the
+// request was written (not refused).
+fn cycle[&c, &q, &a, &b, &s, &t](conn: &!c Conn, t: int, asked: &q [int], answer: &!a [byte], body: &!b [byte], st: &!s [int], ticks: &!t [int]) -> [conn_read, conn_write] bool {
+    if st[5] + trainfile.line_room() > len(body) || st[1] >= most_cycles() {
+        st[0] = 7;
+        return false;
+    }
+    let n = trainfile.ask(conn, asked, answer);
+    if n == 0 {
+        st[0] = 5;
+        return false;
+    }
+    st[1] = st[1] + 1;
+    var at = trainfile.put_num(body, st[5], t);
+    var j = 0;
+    while j < 5 {
+        at = trainfile.put(body, at, " ");
+        at = trainfile.put_num(body, at, asked[j]);
+        j = j + 1;
+    }
+    at = trainfile.put(body, at, " ");
+    at = trainfile.put_bytes(body, at, answer[0..n]);
+    at = trainfile.put(body, at, "\n");
+    st[5] = at;
+    var wrote = false;
+    if trainfile.has(answer, n, " ok ") {
+        st[2] = st[2] + 1;
+        st[4] = 0;
+        wrote = true;
+    } else if trainfile.has(answer, n, " refused ") {
+        st[3] = st[3] + 1;
+        st[4] = st[4] + 1;
+        if trainfile.has(answer, n, " refused hot.board ") {
+            st[0] = 4;
+        } else if st[4] >= 3 {
+            st[0] = 3;
+        }
+    } else if trainfile.has(answer, n, " no-answer ") {
+        st[0] = 2;
+    } else {
+        st[0] = 6;
+    }
+    if !ticks_of(answer, n, ticks) && st[0] == 0 {
+        st[0] = 6;
+    }
+    return wrote;
+}
+
+// Every target in turn on an open line to the arm. `marks` gets, for each target, the cycles before its reach ended.
+fn run[&c, &w, &r, &s, &p, &x, &b, &m, &st](conn: &!c Conn, w: &w [float], rest: &r [int], spans: &s [int], points: &p [int], count: int, box: &x [int], body: &!b [byte], marks: &!m [int], st: &!st [int]) -> [conn_read, conn_write] int {
+    region a {
+        let answer = alloc_slice[a](120, byte_of(0));
+        let asked = alloc_slice[a](5, 0);
+        let ticks = alloc_slice[a](5, 0);
+        let seen = alloc_slice[a](8, 0.0);
+        let out = alloc_slice[a](5, 0.0);
+        let req = alloc_slice[a](5, 0.0);
+        let before = alloc_slice[a](5, 0.0);
+        var i = 0;
+        while st[0] == 0 && i < count {
+            var j = 0;
+            while j < 5 {
+                asked[j] = rest[j];
+                req[j] = float_of(rest[j]);
+                j = j + 1;
+            }
+            var k = 0;
+            while st[0] == 0 && k < hold() {
+                cycle(conn, 0, asked, answer, body, st, ticks);
+                k = k + 1;
+            }
+            k = 0;
+            while st[0] == 0 && k < reach_cycles() {
+                if observe(ticks, spans, points, i * 3, seen) != 0 || policy.act(w, seen, out) != 0 {
+                    st[0] = 6;
+                } else {
+                    j = 0;
+                    while j < 5 {
+                        before[j] = req[j];
+                        var th = rounded(out[j] * 1000.0);
+                        if th > 1000 {
+                            th = 1000;
+                        }
+                        if th < 0 - 1000 {
+                            th = 0 - 1000;
+                        }
+                        var r = req[j] + float_of(th) / 1000.0 * 4.0;
+                        if r < float_of(box[j * 2]) {
+                            r = float_of(box[j * 2]);
+                        }
+                        if r > float_of(box[j * 2 + 1]) {
+                            r = float_of(box[j * 2 + 1]);
+                        }
+                        req[j] = r;
+                        asked[j] = rounded(r);
+                        j = j + 1;
+                    }
+                    if !cycle(conn, i + 1, asked, answer, body, st, ticks) {
+                        j = 0;
+                        while j < 5 {
+                            req[j] = before[j];
+                            asked[j] = rounded(before[j]);
+                            j = j + 1;
+                        }
+                    }
+                }
+                k = k + 1;
+            }
+            marks[i] = st[1];
+            // home: from the last request kept, 4 degrees a cycle at most, as the plans walk
+            var far = 0;
+            j = 0;
+            while j < 5 {
+                var d = rest[j] - asked[j];
+                if d < 0 {
+                    d = 0 - d;
+                }
+                if d > far {
+                    far = d;
+                }
+                j = j + 1;
+            }
+            let steps = (far + 3) / 4;
+            let from = alloc_slice[a](5, 0);
+            j = 0;
+            while j < 5 {
+                from[j] = asked[j];
+                j = j + 1;
+            }
+            var s = 1;
+            while st[0] == 0 && s <= steps {
+                j = 0;
+                while j < 5 {
+                    asked[j] = rounded(float_of(from[j]) + float_of(rest[j] - from[j]) * float_of(s) / float_of(steps));
+                    j = j + 1;
+                }
+                cycle(conn, 0, asked, answer, body, st, ticks);
+                s = s + 1;
+            }
+            i = i + 1;
+        }
+    }
+    if st[0] == 0 {
+        st[0] = 1;
+    }
+    return 0;
+}
+
+fn say[&i](io: &!i Io, text: &static [byte]) -> [io_write] int {
+    write_bytes(io, text);
+    return 0;
+}
+
+fn main(world: World) -> [] int {
+    let Split { io, ffi, fs, heap, args, out, ports, clock, signals, exec, tty, camera, mic, speaker, mmio, cpu } = split(world);
+    release(signals);
+    release(ffi);
+    release(ports);
+    release(clock);
+    release(exec);
+    release(tty);
+    release(camera);
+    release(mic);
+    release(speaker);
+    release(mmio);
+    release(cpu);
+    let (ins, eps) = narrow(fs, "TRAIN/IN", "TRAIN/EP");
+    let arm = narrow(out, "arm:1");
+    var status = 2;
+    var o = io;
+    var h = heap;
+    borrow mut o as &!ow in {
+        borrow args as &g in {
+            borrow ins as &pf in {
+                borrow eps as &ef in {
+                    borrow arm as &up in {
+                        borrow mut h as &!hw in {
+                            status = with_room(hw, ow, g, pf, ef, up);
+                        }
+                    }
+                }
+            }
+        }
+        flush_out(ow);
+    }
+    release(h);
+    release(o);
+    release(args);
+    release(ins);
+    release(eps);
+    release(arm);
+    return status;
+}
+
+// What is too large for a region, from the heap: a file's bytes, the weights, and a line for each cycle.
+fn with_room[&h, &i, &g, &pf, &ef, &up](heap: &!h Heap, io: &!i Io, args: &g Args, ins: &pf Fs("TRAIN/IN"), eps: &ef Fs("TRAIN/EP"), arm: &up Out("arm:1")) -> [heap, io_write, args, fs_read("TRAIN/IN"), fs_read("TRAIN/EP"), file_read, dir_read, dir_write, file_write, net_out("arm:1"), conn_read, conn_write] int {
+    var status = 2;
+    var text = box_slice(heap, 262144, byte_of(0));
+    var w = box_slice(heap, policy.weights(), 0.0);
+    var body = box_slice(heap, most_cycles() * trainfile.line_room(), byte_of(0));
+    borrow mut text as &!tx in {
+        borrow mut w as &!wx in {
+            borrow mut body as &!bd in {
+                status = reach(io, args, ins, eps, arm, contents(tx), contents(wx), contents(bd));
+            }
+        }
+    }
+    unbox_slice(heap, text);
+    unbox_slice(heap, w);
+    unbox_slice(heap, body);
+    return status;
+}
+
+// 0 every target was reached for and the file made; 1 the run ended sooner, and the file says why; 2 nothing was
+// asked of the arm; 3 the arm was asked and the file could not be made.
+fn reach[&i, &g, &pf, &ef, &up, &tx, &wx, &bd](io: &!i Io, args: &g Args, ins: &pf Fs("TRAIN/IN"), eps: &ef Fs("TRAIN/EP"), arm: &up Out("arm:1"), text: &!tx [byte], w: &!wx [float], body: &!bd [byte]) -> [io_write, args, fs_read("TRAIN/IN"), fs_read("TRAIN/EP"), file_read, dir_read, dir_write, file_write, net_out("arm:1"), conn_read, conn_write] int {
+    if arg_count(args) != 4 || !trainfile.plain(arg(args, 1)) || !trainfile.plain(arg(args, 2)) || !trainfile.plain(arg(args, 3)) {
+        say(io, "REACH.ELF <weights> <targets> <name>: TRAIN/IN/<weights> and TRAIN/IN/<targets>, the file TRAIN/EP/<name>, new (docs/policy.md)\n");
+        return 2;
+    }
+    var status = 2;
+    region r {
+        let box = alloc_slice[r](10, 0);
+        let rest = alloc_slice[r](5, 0);
+        let spans = alloc_slice[r](10, 0);
+        let points = alloc_slice[r](most_targets() * 3, 0);
+        let marks = alloc_slice[r](most_targets(), 0);
+        let path = alloc_slice[r](32, byte_of(0));
+        let wdigest = alloc_slice[r](32, byte_of(0));
+        let tdigest = alloc_slice[r](32, byte_of(0));
+        let head = alloc_slice[r](600, byte_of(0));
+        let tail = alloc_slice[r](1600, byte_of(0));
+        let st = alloc_slice[r](6, 0);
+        var good = true;
+        var count = 0;
+        var pn = trainfile.put(path, 0, "TRAIN/IN/BOX.TXT");
+        let bn = trainfile.slurp(ins, path[0..pn], text);
+        if bn < 0 || !trainfile.read_box(text, bn, box) {
+            say(io, "reach: no box: TRAIN/IN/BOX.TXT is ten whole degrees, the least and the most each joint may be asked\n");
+            good = false;
+        }
+        if good {
+            pn = trainfile.put(path, 0, "TRAIN/IN/");
+            pn = trainfile.put_bytes(path, pn, arg(args, 2));
+            let tn = trainfile.slurp(ins, path[0..pn], text);
+            if tn < 0 {
+                say(io, "reach: no targets: the file is not there, or is too long\n");
+                good = false;
+            } else {
+                crypto.sha256(text[0..tn], tdigest);
+                count = read_targets(text, tn, rest, spans, points);
+                if count <= 0 {
+                    say(io, "reach: the targets are not: a line `rest` and five degrees, a line `spans` and ten ticks, then 1 to 20 lines `x y z` in micrometres\n");
+                    good = false;
+                }
+            }
+        }
+        if good {
+            var j = 0;
+            while j < 5 {
+                if rest[j] < box[j * 2] || rest[j] > box[j * 2 + 1] {
+                    good = false;
+                }
+                j = j + 1;
+            }
+            if !good {
+                say(io, "reach: refused, and nothing asked of the arm: the rest pose is outside the box\n");
+            }
+        }
+        if good {
+            pn = trainfile.put(path, 0, "TRAIN/IN/");
+            pn = trainfile.put_bytes(path, pn, arg(args, 1));
+            let wn = trainfile.slurp(ins, path[0..pn], text);
+            if wn < 0 || !read_weights(text, wn, w) {
+                say(io, "reach: the weights are not: a line `policy 8 64 64 5 tanh`, then 5,061 floats' bits (docs/policy.md, D3)\n");
+                good = false;
+            } else {
+                crypto.sha256(text[0..wn], wdigest);
+            }
+        }
+        if good {
+            match open_dir(eps, "TRAIN/EP") {
+                DirOpened::Failed(reason) => {
+                    say(io, "reach: no TRAIN/EP to make the file in\n");
+                }
+                DirOpened::Ok(opened) => {
+                    let dir = opened;
+                    borrow dir as &d in {
+                        if trainfile.taken(d, arg(args, 3)) {
+                            say(io, "reach: refused, and nothing asked of the arm: TRAIN/EP has a file of that name, and an episode's file is made once\n");
+                        } else {
+                            match tcp_connect(arm, "arm", 1) {
+                                Dialed::Failed(e) => {
+                                    say(io, "reach: this run may not use the arm: its line is not the console's or a key's that holds use:arm, or another run has it\n");
+                                }
+                                Dialed::Ok(c) => {
+                                    var conn = c;
+                                    borrow mut conn as &!ch in {
+                                        run(ch, w, rest, spans, points, count, box, body, marks, st);
+                                    }
+                                    conn_close(conn);
+                                    status = kept(io, d, args, wdigest, tdigest, count, box, rest, spans, points, marks, head, body, tail, st);
+                                }
+                            }
+                        }
+                    }
+                    dir_close(dir);
+                }
+            }
+        }
+    }
+    return status;
+}
+
+fn kept[&i, &d, &g, &wd, &td, &b, &r, &s, &p, &m, &hh, &bb, &tt, &st](io: &!i Io, dir: &d Dir, args: &g Args, wdigest: &wd [byte], tdigest: &td [byte], count: int, box: &b [int], rest: &r [int], spans: &s [int], points: &p [int], marks: &m [int], head: &!hh [byte], body: &bb [byte], tail: &!tt [byte], st: &st [int]) -> [io_write, args, dir_write, file_write] int {
+    var hn = trainfile.put(head, 0, "reach 1 weights ");
+    hn = trainfile.put_bytes(head, hn, arg(args, 1));
+    hn = trainfile.put(head, hn, " sha256 ");
+    hn = trainfile.put_hex(head, hn, wdigest);
+    hn = trainfile.put(head, hn, " targets ");
+    hn = trainfile.put_bytes(head, hn, arg(args, 2));
+    hn = trainfile.put(head, hn, " sha256 ");
+    hn = trainfile.put_hex(head, hn, tdigest);
+    hn = trainfile.put(head, hn, " count ");
+    hn = trainfile.put_num(head, hn, count);
+    hn = trainfile.put(head, hn, "\nbox");
+    var i = 0;
+    while i < 10 {
+        hn = trainfile.put(head, hn, " ");
+        hn = trainfile.put_num(head, hn, box[i]);
+        i = i + 1;
+    }
+    hn = trainfile.put(head, hn, "\nspans");
+    i = 0;
+    while i < 10 {
+        hn = trainfile.put(head, hn, " ");
+        hn = trainfile.put_num(head, hn, spans[i]);
+        i = i + 1;
+    }
+    hn = trainfile.put(head, hn, "\nrest");
+    i = 0;
+    while i < 5 {
+        hn = trainfile.put(head, hn, " ");
+        hn = trainfile.put_num(head, hn, rest[i]);
+        i = i + 1;
+    }
+    hn = trainfile.put(head, hn, "\n");
+    var tn = 0;
+    i = 0;
+    while i < count && marks[i] > 0 {
+        tn = trainfile.put(tail, tn, "target ");
+        tn = trainfile.put_num(tail, tn, i + 1);
+        tn = trainfile.put(tail, tn, " mark ");
+        tn = trainfile.put_num(tail, tn, marks[i]);
+        var j = 0;
+        while j < 3 {
+            tn = trainfile.put(tail, tn, " ");
+            tn = trainfile.put_num(tail, tn, points[i * 3 + j]);
+            j = j + 1;
+        }
+        tn = trainfile.put(tail, tn, "\n");
+        i = i + 1;
+    }
+    let end_at = tn;
+    tn = trainfile.put(tail, tn, "end ");
+    tn = trainfile.put(tail, tn, why_name(st[0]));
+    tn = trainfile.put(tail, tn, " cycles ");
+    tn = trainfile.put_num(tail, tn, st[1]);
+    tn = trainfile.put(tail, tn, " written ");
+    tn = trainfile.put_num(tail, tn, st[2]);
+    tn = trainfile.put(tail, tn, " refused ");
+    tn = trainfile.put_num(tail, tn, st[3]);
+    tn = trainfile.put(tail, tn, "\n");
+    let errno = trainfile.keep(dir, arg(args, 3), head[0..hn], body[0..st[5]], tail[0..tn]);
+    write_bytes(io, "reach ");
+    write_bytes(io, arg(args, 3));
+    var status = 1;
+    if errno != 0 {
+        write_bytes(io, ": the arm was asked, and the file could NOT be made; ");
+        status = 3;
+    } else {
+        write_bytes(io, ": ");
+        if st[0] == 1 {
+            status = 0;
+        }
+    }
+    write_bytes(io, tail[end_at..tn]);
+    return status;
+}

@@ -13,6 +13,7 @@ edition 14;
 // and a name TRAIN/EP already has. The file is made once, whole, when the episode has ended.
 
 import std.crypto;
+import trainfile;
 
 fn most_requests() -> [] int {
     return 1000;
@@ -22,116 +23,6 @@ fn most_cycles() -> [] int {
     return 4000;
 }
 
-// A line for a cycle is under 140 bytes.
-fn line_room() -> [] int {
-    return 140;
-}
-
-fn put[&o](out: &!o [byte], at: int, text: &static [byte]) -> [] int {
-    var i = 0;
-    while i < len(text) && at + i < len(out) {
-        out[at + i] = text[i];
-        i = i + 1;
-    }
-    return at + i;
-}
-
-fn put_bytes[&o, &b](out: &!o [byte], at: int, text: &b [byte]) -> [] int {
-    var i = 0;
-    while i < len(text) && at + i < len(out) {
-        out[at + i] = text[i];
-        i = i + 1;
-    }
-    return at + i;
-}
-
-fn put_num[&o](out: &!o [byte], at: int, v: int) -> [] int {
-    var a = at;
-    var x = v;
-    if x < 0 {
-        a = put(out, a, "-");
-        x = 0 - x;
-    }
-    var digits = 1;
-    while digits * 10 <= x {
-        digits = digits * 10;
-    }
-    while digits > 0 && a < len(out) {
-        out[a] = byte_of(48 + x / digits % 10);
-        a = a + 1;
-        digits = digits / 10;
-    }
-    return a;
-}
-
-fn put_hex[&o, &d](out: &!o [byte], at: int, data: &d [byte]) -> [] int {
-    let hex = "0123456789abcdef";
-    var a = at;
-    var i = 0;
-    while i < len(data) && a + 1 < len(out) {
-        out[a] = hex[int_of(data[i]) / 16];
-        out[a + 1] = hex[int_of(data[i]) % 16];
-        a = a + 2;
-        i = i + 1;
-    }
-    return a;
-}
-
-// A name of the card this program will join to a directory: 1 to 12 of letters, digits, `.`, `-` and `_`, and not
-// beginning with a dot.
-fn plain[&n](name: &n [byte]) -> [] bool {
-    if len(name) < 1 || len(name) > 12 || int_of(name[0]) == 46 {
-        return false;
-    }
-    var i = 0;
-    while i < len(name) {
-        let c = int_of(name[i]);
-        let letter = c >= 65 && c <= 90 || c >= 97 && c <= 122;
-        if !(letter || c >= 48 && c <= 57 || c == 46 || c == 45 || c == 95) {
-            return false;
-        }
-        i = i + 1;
-    }
-    return true;
-}
-
-// The whole numbers of `text[from..to]`, separated by spaces or tabs, into `out`: how many, or -1 for anything that is
-// not one, or for more than `out` holds.
-fn numbers[&t, &o](text: &t [byte], from: int, to: int, out: &!o [int]) -> [] int {
-    var i = from;
-    var count = 0;
-    while i < to {
-        let c = int_of(text[i]);
-        if c == 32 || c == 9 || c == 13 {
-            i = i + 1;
-        } else {
-            var negative = false;
-            if c == 45 {
-                negative = true;
-                i = i + 1;
-            }
-            var digits = 0;
-            var v = 0;
-            while i < to && int_of(text[i]) >= 48 && int_of(text[i]) <= 57 && digits < 6 {
-                v = v * 10 + int_of(text[i]) - 48;
-                digits = digits + 1;
-                i = i + 1;
-            }
-            if digits == 0 || count >= len(out) {
-                return 0 - 1;
-            }
-            if i < to && int_of(text[i]) != 32 && int_of(text[i]) != 9 && int_of(text[i]) != 13 {
-                return 0 - 1;
-            }
-            if negative {
-                v = 0 - v;
-            }
-            out[count] = v;
-            count = count + 1;
-        }
-    }
-    return count;
-}
 
 // A plan: a line for each request, `a1 a2 a3 a4 a5` in whole degrees and, after them, for how many cycles it is asked
 // (1 if not said). A line that is empty or begins with `#` is not one. Into `req` (six words a request: the five and
@@ -155,7 +46,7 @@ fn read_plan[&t, &q](text: &t [byte], n: int, req: &!q [int]) -> [] int {
             if count >= most_requests() || (count + 1) * 6 > len(req) {
                 return 0 - line;
             }
-            let got = numbers(text, first, end, req[count * 6..count * 6 + 6]);
+            let got = trainfile.numbers(text, first, end, req[count * 6..count * 6 + 6]);
             if got == 5 {
                 req[count * 6 + 5] = 1;
             } else if got != 6 || req[count * 6 + 5] < 1 {
@@ -179,40 +70,6 @@ fn read_plan[&t, &q](text: &t [byte], n: int, req: &!q [int]) -> [] int {
     return count;
 }
 
-// The box: ten whole numbers, the least and the most each joint may be asked, in degrees. Lines beginning `#` are not
-// read. True if it was ten numbers and each least is not over its most.
-fn read_box[&t, &b](text: &t [byte], n: int, box: &!b [int]) -> [] bool {
-    var count = 0;
-    var at = 0;
-    while at < n {
-        var end = at;
-        while end < n && int_of(text[end]) != 10 {
-            end = end + 1;
-        }
-        if at < end && int_of(text[at]) != 35 {
-            if count >= 10 {
-                return false;
-            }
-            let got = numbers(text, at, end, box[count..10]);
-            if got < 0 {
-                return false;
-            }
-            count = count + got;
-        }
-        at = end + 1;
-    }
-    if count != 10 {
-        return false;
-    }
-    var j = 0;
-    while j < 5 {
-        if box[j * 2] > box[j * 2 + 1] {
-            return false;
-        }
-        j = j + 1;
-    }
-    return true;
-}
 
 // The first request outside the box (from 1), or 0.
 fn outside[&q, &b](req: &q [int], count: int, box: &b [int]) -> [] int {
@@ -230,200 +87,7 @@ fn outside[&q, &b](req: &q [int], count: int, box: &b [int]) -> [] int {
     return 0;
 }
 
-// A whole file under TRAIN/IN into `into`: how many bytes; -1 it could not be opened or read; -2 it is longer.
-fn slurp[&f, &p, &o](fs: &f Fs("TRAIN/IN"), path: &p [byte], into: &!o [byte]) -> [fs_read("TRAIN/IN"), file_read] int {
-    var got = 0 - 1;
-    match open_read(fs, path) {
-        Opened::Failed(reason) => {
-        }
-        Opened::Ok(opened) => {
-            var file = opened;
-            got = 0;
-            borrow mut file as &!handle in {
-                var going = true;
-                while going {
-                    if got >= len(into) {
-                        got = 0 - 2;
-                        going = false;
-                    } else {
-                        match file_read(handle, into[got..len(into)]) {
-                            Read::Got(n) => {
-                                if n <= 0 {
-                                    going = false;
-                                } else {
-                                    got = got + n;
-                                }
-                            }
-                            Read::End => {
-                                going = false;
-                            }
-                            Read::Failed(e) => {
-                                got = 0 - 1;
-                                going = false;
-                            }
-                        }
-                    }
-                }
-            }
-            file_close(file);
-        }
-    }
-    return got;
-}
 
-fn write_all[&f, &d](file: &!f File, data: &d [byte]) -> [file_write] int {
-    var at = 0;
-    while at < len(data) {
-        match file_write(file, data[at..len(data)]) {
-            Done::Ok(n) => {
-                if n <= 0 {
-                    return 5;
-                }
-                at = at + n;
-            }
-            Done::Failed(reason) => {
-                if reason == 0 {
-                    return 5;
-                }
-                return reason;
-            }
-        }
-    }
-    return 0;
-}
-
-// Is there a file `name` in the directory already?
-fn taken[&d, &n](dir: &d Dir, name: &n [byte]) -> [dir_read] bool {
-    var yes = false;
-    match dir_open_read(dir, name) {
-        Opened::Failed(reason) => {
-        }
-        Opened::Ok(opened) => {
-            yes = true;
-            file_close(opened);
-        }
-    }
-    return yes;
-}
-
-// The episode's file, new: `head`, `body` and `tail` written to a draft, which then takes `name` only if nothing has
-// it. 0, or what refused it.
-fn keep[&d, &n, &a, &b, &c](dir: &d Dir, name: &n [byte], head: &a [byte], body: &b [byte], tail: &c [byte]) -> [dir_write, file_write] int {
-    let temp = "EPISODE.TMP";
-    var errno = 0;
-    var opened_ok = false;
-    var attempts = 0;
-    while !opened_ok && attempts < 2 {
-        attempts = attempts + 1;
-        match dir_open_new(dir, temp) {
-            Opened::Failed(reason) => {
-                errno = reason;
-                if errno == 0 {
-                    errno = 5;
-                }
-                if attempts == 1 {
-                    // a draft an episode that was ended left
-                    dir_remove(dir, temp);
-                }
-            }
-            Opened::Ok(opened) => {
-                opened_ok = true;
-                var file = opened;
-                borrow mut file as &!handle in {
-                    errno = write_all(handle, head);
-                    if errno == 0 {
-                        errno = write_all(handle, body);
-                    }
-                    if errno == 0 {
-                        errno = write_all(handle, tail);
-                    }
-                }
-                file_close(file);
-            }
-        }
-    }
-    if errno != 0 {
-        if opened_ok {
-            dir_remove(dir, temp);
-        }
-        return errno;
-    }
-    match dir_rename_new(dir, temp, name) {
-        Done::Ok(n) => {
-        }
-        Done::Failed(reason) => {
-            errno = reason;
-            if errno == 0 {
-                errno = 5;
-            }
-            dir_remove(dir, temp);
-        }
-    }
-    return errno;
-}
-
-fn has[&t](text: &t [byte], n: int, word: &static [byte]) -> [] bool {
-    var i = 0;
-    while i + len(word) <= n {
-        var j = 0;
-        while j < len(word) && int_of(text[i + j]) == int_of(word[j]) {
-            j = j + 1;
-        }
-        if j == len(word) {
-            return true;
-        }
-        i = i + 1;
-    }
-    return false;
-}
-
-// One cycle asked of the arm: `step` and the five angles sent, and the answer's line into `into` (without its new
-// line). How long the answer is; 0 if the arm took nothing or answered nothing.
-fn ask[&c, &q, &o](conn: &!c Conn, req: &q [int], into: &!o [byte]) -> [conn_read, conn_write] int {
-    var n = 0;
-    region r {
-        let line = alloc_slice[r](64, byte_of(0));
-        var at = put(line, 0, "step");
-        var j = 0;
-        while j < 5 {
-            at = put(line, at, " ");
-            at = put_num(line, at, req[j]);
-            j = j + 1;
-        }
-        var sent = false;
-        match conn_write(conn, line[0..at]) {
-            Sent::Wrote(w) => {
-                sent = w == at;
-            }
-            Sent::Again => {
-            }
-            Sent::Failed(e) => {
-            }
-        }
-        var waiting = 0;
-        while sent && waiting < 100 {
-            match conn_read(conn, into) {
-                Received::Data(got) => {
-                    waiting = 100;
-                    n = got;
-                    while n > 0 && (int_of(into[n - 1]) == 10 || int_of(into[n - 1]) == 13) {
-                        n = n - 1;
-                    }
-                }
-                Received::Again => {
-                    waiting = waiting + 1;
-                }
-                Received::End => {
-                    waiting = 100;
-                }
-                Received::Failed(e) => {
-                    waiting = 100;
-                }
-            }
-        }
-    }
-    return n;
-}
 
 // The plan run on an open line to the arm. Each cycle is a line of `body`: the request's number (from 1), its five
 // angles, and the kernel's answer as it gave it. In `sum`: [0] why it ended (1 the plan's end, 2 a servo did not
@@ -442,35 +106,35 @@ fn run[&c, &q, &o, &s](conn: &!c Conn, req: &q [int], count: int, body: &!o [byt
         while why == 0 && i < count {
             var held = 0;
             while why == 0 && held < req[i * 6 + 5] {
-                let n = ask(conn, req[i * 6..i * 6 + 5], answer);
-                if at + line_room() > len(body) {
+                let n = trainfile.ask(conn, req[i * 6..i * 6 + 5], answer);
+                if at + trainfile.line_room() > len(body) {
                     why = 1;
                 } else if n == 0 {
                     why = 5;
                 } else {
                     cycles = cycles + 1;
-                    at = put_num(body, at, i + 1);
+                    at = trainfile.put_num(body, at, i + 1);
                     var j = 0;
                     while j < 5 {
-                        at = put(body, at, " ");
-                        at = put_num(body, at, req[i * 6 + j]);
+                        at = trainfile.put(body, at, " ");
+                        at = trainfile.put_num(body, at, req[i * 6 + j]);
                         j = j + 1;
                     }
-                    at = put(body, at, " ");
-                    at = put_bytes(body, at, answer[0..n]);
-                    at = put(body, at, "\n");
-                    if has(answer, n, " ok ") {
+                    at = trainfile.put(body, at, " ");
+                    at = trainfile.put_bytes(body, at, answer[0..n]);
+                    at = trainfile.put(body, at, "\n");
+                    if trainfile.has(answer, n, " ok ") {
                         written = written + 1;
                         in_a_row = 0;
-                    } else if has(answer, n, " refused ") {
+                    } else if trainfile.has(answer, n, " refused ") {
                         refused = refused + 1;
                         in_a_row = in_a_row + 1;
-                        if has(answer, n, " refused hot.board ") {
+                        if trainfile.has(answer, n, " refused hot.board ") {
                             why = 4;
                         } else if in_a_row >= 3 {
                             why = 3;
                         }
-                    } else if has(answer, n, " no-answer ") {
+                    } else if trainfile.has(answer, n, " no-answer ") {
                         why = 2;
                     } else {
                         why = 6;
@@ -561,7 +225,7 @@ fn with_room[&h, &i, &g, &pf, &ef, &up](heap: &!h Heap, io: &!i Io, args: &g Arg
     var status = 2;
     var text = box_slice(heap, 65536, byte_of(0));
     var req = box_slice(heap, most_requests() * 6, 0);
-    var body = box_slice(heap, most_cycles() * line_room(), byte_of(0));
+    var body = box_slice(heap, most_cycles() * trainfile.line_room(), byte_of(0));
     borrow mut text as &!tx in {
         borrow mut req as &!rq in {
             borrow mut body as &!bd in {
@@ -578,7 +242,7 @@ fn with_room[&h, &i, &g, &pf, &ef, &up](heap: &!h Heap, io: &!i Io, args: &g Arg
 // 0 the plan ran to its end and the file was made; 1 the episode ended sooner, and the file says why; 2 nothing was
 // asked of the arm; 3 the arm was asked and the file could not be made.
 fn episode[&i, &g, &pf, &ef, &up, &tx, &rq, &bd](io: &!i Io, args: &g Args, plans: &pf Fs("TRAIN/IN"), eps: &ef Fs("TRAIN/EP"), arm: &up Out("arm:1"), text: &!tx [byte], req: &!rq [int], body: &!bd [byte]) -> [io_write, args, fs_read("TRAIN/IN"), fs_read("TRAIN/EP"), file_read, dir_read, dir_write, file_write, net_out("arm:1"), conn_read, conn_write] int {
-    if arg_count(args) != 3 || !plain(arg(args, 1)) || !plain(arg(args, 2)) {
+    if arg_count(args) != 3 || !trainfile.plain(arg(args, 1)) || !trainfile.plain(arg(args, 2)) {
         say(io, "EPISODE.ELF <plan> <name>: the plan is TRAIN/IN/<plan>, the episode's file TRAIN/EP/<name>, new (docs/episode.md)\n");
         return 2;
     }
@@ -592,19 +256,19 @@ fn episode[&i, &g, &pf, &ef, &up, &tx, &rq, &bd](io: &!i Io, args: &g Args, plan
         let head = alloc_slice[r](400, byte_of(0));
         let tail = alloc_slice[r](200, byte_of(0));
         let sum = alloc_slice[r](4, 0);
-        var pn = put(path, 0, "TRAIN/IN/BOX.TXT");
-        let bn = slurp(plans, path[0..pn], text);
+        var pn = trainfile.put(path, 0, "TRAIN/IN/BOX.TXT");
+        let bn = trainfile.slurp(plans, path[0..pn], text);
         var good = true;
-        if bn < 0 || !read_box(text, bn, box) {
+        if bn < 0 || !trainfile.read_box(text, bn, box) {
             say(io, "episode: no box: TRAIN/IN/BOX.TXT is ten whole degrees, the least and the most each joint may be asked\n");
             good = false;
         }
         var count = 0;
         var tn = 0;
         if good {
-            pn = put(path, 0, "TRAIN/IN/");
-            pn = put_bytes(path, pn, plan_name);
-            tn = slurp(plans, path[0..pn], text);
+            pn = trainfile.put(path, 0, "TRAIN/IN/");
+            pn = trainfile.put_bytes(path, pn, plan_name);
+            tn = trainfile.slurp(plans, path[0..pn], text);
             if tn < 0 {
                 say(io, "episode: no plan: the file is not there, or is over 64 KB\n");
                 good = false;
@@ -614,9 +278,9 @@ fn episode[&i, &g, &pf, &ef, &up, &tx, &rq, &bd](io: &!i Io, args: &g Args, plan
             crypto.sha256(text[0..tn], digest);
             count = read_plan(text, tn, req);
             if count <= 0 {
-                var at = put(tail, 0, "episode: the plan is not one, at line ");
-                at = put_num(tail, at, 0 - count);
-                at = put(tail, at, ": a line is five whole degrees and, if said, for how many cycles; 1,000 requests and 4,000 cycles at most\n");
+                var at = trainfile.put(tail, 0, "episode: the plan is not one, at line ");
+                at = trainfile.put_num(tail, at, 0 - count);
+                at = trainfile.put(tail, at, ": a line is five whole degrees and, if said, for how many cycles; 1,000 requests and 4,000 cycles at most\n");
                 write_bytes(io, tail[0..at]);
                 good = false;
             }
@@ -624,9 +288,9 @@ fn episode[&i, &g, &pf, &ef, &up, &tx, &rq, &bd](io: &!i Io, args: &g Args, plan
         if good {
             let first = outside(req, count, box);
             if first != 0 {
-                var at = put(tail, 0, "episode: refused, and nothing asked of the arm: request ");
-                at = put_num(tail, at, first);
-                at = put(tail, at, " is outside the box\n");
+                var at = trainfile.put(tail, 0, "episode: refused, and nothing asked of the arm: request ");
+                at = trainfile.put_num(tail, at, first);
+                at = trainfile.put(tail, at, " is outside the box\n");
                 write_bytes(io, tail[0..at]);
                 good = false;
             }
@@ -639,7 +303,7 @@ fn episode[&i, &g, &pf, &ef, &up, &tx, &rq, &bd](io: &!i Io, args: &g Args, plan
                 DirOpened::Ok(opened) => {
                     let dir = opened;
                     borrow dir as &d in {
-                        if taken(d, name) {
+                        if trainfile.taken(d, name) {
                             say(io, "episode: refused, and nothing asked of the arm: TRAIN/EP has a file of that name, and an episode's file is made once\n");
                         } else {
                             status = moved(io, arm, d, plan_name, name, digest, req, count, box, head, body, tail, sum);
@@ -672,32 +336,32 @@ fn moved[&i, &up, &d, &pn, &n, &dg, &q, &b, &hh, &bb, &tt, &s](io: &!i Io, arm: 
                 total = total + req[i * 6 + 5];
                 i = i + 1;
             }
-            var hn = put(head, 0, "episode 1 plan ");
-            hn = put_bytes(head, hn, plan_name);
-            hn = put(head, hn, " sha256 ");
-            hn = put_hex(head, hn, digest);
-            hn = put(head, hn, " requests ");
-            hn = put_num(head, hn, count);
-            hn = put(head, hn, " cycles ");
-            hn = put_num(head, hn, total);
-            hn = put(head, hn, "\nbox");
+            var hn = trainfile.put(head, 0, "episode 1 plan ");
+            hn = trainfile.put_bytes(head, hn, plan_name);
+            hn = trainfile.put(head, hn, " sha256 ");
+            hn = trainfile.put_hex(head, hn, digest);
+            hn = trainfile.put(head, hn, " requests ");
+            hn = trainfile.put_num(head, hn, count);
+            hn = trainfile.put(head, hn, " cycles ");
+            hn = trainfile.put_num(head, hn, total);
+            hn = trainfile.put(head, hn, "\nbox");
             i = 0;
             while i < 10 {
-                hn = put(head, hn, " ");
-                hn = put_num(head, hn, box[i]);
+                hn = trainfile.put(head, hn, " ");
+                hn = trainfile.put_num(head, hn, box[i]);
                 i = i + 1;
             }
-            hn = put(head, hn, "\n");
-            var tn = put(tail, 0, "end ");
-            tn = put(tail, tn, why_name(sum[0]));
-            tn = put(tail, tn, " cycles ");
-            tn = put_num(tail, tn, sum[1]);
-            tn = put(tail, tn, " written ");
-            tn = put_num(tail, tn, sum[2]);
-            tn = put(tail, tn, " refused ");
-            tn = put_num(tail, tn, sum[3]);
-            tn = put(tail, tn, "\n");
-            let errno = keep(dir, name, head[0..hn], body[0..bn], tail[0..tn]);
+            hn = trainfile.put(head, hn, "\n");
+            var tn = trainfile.put(tail, 0, "end ");
+            tn = trainfile.put(tail, tn, why_name(sum[0]));
+            tn = trainfile.put(tail, tn, " cycles ");
+            tn = trainfile.put_num(tail, tn, sum[1]);
+            tn = trainfile.put(tail, tn, " written ");
+            tn = trainfile.put_num(tail, tn, sum[2]);
+            tn = trainfile.put(tail, tn, " refused ");
+            tn = trainfile.put_num(tail, tn, sum[3]);
+            tn = trainfile.put(tail, tn, "\n");
+            let errno = trainfile.keep(dir, name, head[0..hn], body[0..bn], tail[0..tn]);
             write_bytes(io, "episode ");
             write_bytes(io, name);
             if errno != 0 {
