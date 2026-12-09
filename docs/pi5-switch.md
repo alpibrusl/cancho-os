@@ -1,9 +1,9 @@
 # The Pi 5 between Linux and cancho-os, with the card left in
 
-> **Status: a design, 2026-12-09, nothing decided and nothing built.** The owner asked: "can we do it in a way that we
+> **Status: decided 2026-12-09 (section 5, all four as recommended), not built.** The owner asked: "can we do it in a way that we
 > don't need to reboot all the time?" Today every cancho-os test on the Pi 5 costs the owner three trips to the board:
 > pull the card so Linux starts from the NVMe drive, put it back so a new kernel can be copied, then `sudo reboot`; and
-> after the test, pull the card and the power again, since cancho-os cannot restart a Pi 5. The decisions are section 5.
+> after the test, pull the card and the power again, since cancho-os cannot restart a Pi 5.
 
 ## 1. What there is
 
@@ -85,22 +85,15 @@ whether to copy again. It is also run before every `sudo reboot "0 tryboot"`.
   subject (PR 248), read only.
 - `restart try` is not `try`. `try` keeps a kernel only if it comes up. `restart try` starts whatever is on the card.
 
-## 5. To decide
+## 5. Decided
 
-1. **Which start is the default:**
-   - **Linux (recommended).** A power cut, or a kernel that hangs, brings back the Linux the robot session uses.
-   - Or cancho-os, with Linux in `tryboot.txt`. Then a power cut leaves cancho-os, reachable only if `BOOT.TXT` starts
-     its network.
-2. **Where both starts live:**
-   - **Both on the card (recommended).** No EEPROM change, and no root needed to write.
-   - Or the EEPROM set to start from the NVMe drive first, with cancho-os's kernel on the drive's first partition.
-     That needs `sudo` for each new kernel, and an EEPROM change.
-3. **The command:** `restart` for the normal start and `restart try` for `tryboot.txt` (recommended). Or a separate
-   word.
-4. **Linux to cancho-os without the owner:**
-   - **The owner types `sudo reboot "0 tryboot"` (recommended for now).**
-   - Or the owner adds one sudoers line for exactly that command, so an agent can start it. That is a security setting,
-     the owner's alone.
+The owner took all four as recommended on 2026-12-09.
+
+1. **Linux is the default start.** A power cut, or a kernel that hangs, brings back the Linux the robot session uses.
+2. **Both starts live on the card.** No EEPROM change, and no root needed to write.
+3. **The commands are `restart`**, for the normal start, **and `restart try`**, for `tryboot.txt`.
+4. **The owner types `sudo reboot "0 tryboot"`** to go from Linux to cancho-os. A sudoers line for it, so an agent
+   could start it, is a security setting and the owner's alone.
 
 ## 6. How it is tried
 
