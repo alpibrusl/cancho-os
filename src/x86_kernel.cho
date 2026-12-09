@@ -1,0 +1,353 @@
+edition 17;
+
+import x86_screen;
+
+// x86_kernel.cho -- cancho-os's first piece on a PC (docs/x86.md 3.1). board/x86/efi.S has taken the memory map, the
+// screen and the ACPI root from UEFI, left the firmware, copied this kernel to 16 MB + 64 KB and called `main`. The
+// kernel reads the machine and says what it is, on the screen, and writes nothing but the screen and its own log:
+// the processor (cpuid), the RAM (the map), the screen, the ACPI tables' names, whether the firmware says there is an
+// i8042 keyboard controller (the FADT), and every PCI function in the configuration space the MCFG table names.
+//
+// The boot block (words of 8 bytes at 16 MB): 0 "CANCHOX1", 1 the screen's base, 2 its size, 3 width, 4 height,
+// 5 pixels a line, 6 the pixel format, 7 the ACPI root (RSDP), 8 the map's bytes, 9 a descriptor's size, 10 how many,
+// 11 the kernel's bytes. The map from 0x100, the console's log from 0xc000.
+
+fn word[&b](block: &!b Mmio("0x1000000..0x1010000"), k: int) -> [mmio("0x1000000..0x1010000")] int {
+    return mmio_read64(block, 0x1000000 + 8 * k);
+}
+
+// Bytes of the firmware's tables, which are not always aligned: read a byte at a time, little-endian.
+fn rd[&m](machine: &!m Mmio("0x0..0xf00000,0x4000000..0x10000000000"), at: int, n: int) -> [mmio("0x0..0xf00000,0x4000000..0x10000000000")] int {
+    var v = 0;
+    var i = n - 1;
+    while i >= 0 {
+        v = v << 8 | mmio_read8(machine, at + i);
+        i = i - 1;
+    }
+    return v;
+}
+
+// Whether every byte of [at, at + n) may be read through `machine`.
+fn readable(at: int, n: int) -> [] bool {
+    if at < 0 || n < 0 {
+        return false;
+    }
+    if at + n <= 0xf00000 {
+        return true;
+    }
+    return at >= 0x4000000 && at + n <= 0x10000000000;
+}
+
+// The four letters of a table's signature, said.
+fn sig[&b, &m, &s, &f, &g](block: &!b Mmio("0x1000000..0x1010000"), machine: &!m Mmio("0x0..0xf00000,0x4000000..0x10000000000"), st: &!s [int], font: &f [byte], grid: &!g [byte], at: int) -> [mmio("0x1000000..0x1010000"), mmio("0x0..0xf00000,0x4000000..0x10000000000")] int {
+    var i = 0;
+    while i < 4 {
+        var c = mmio_read8(machine, at + i);
+        if c < 32 || c > 126 {
+            c = 63;
+        }
+        x86_screen.putc(block, machine, st, font, grid, c);
+        i = i + 1;
+    }
+    return 0;
+}
+
+// The processor: its vendor (leaf 0) and its name (leaves 0x80000002 to 0x80000004), forty-eight letters.
+fn processor[&b, &m, &s, &f, &g, &c](block: &!b Mmio("0x1000000..0x1010000"), machine: &!m Mmio("0x0..0xf00000,0x4000000..0x10000000000"), st: &!s [int], font: &f [byte], grid: &!g [byte], cpu: &c Cpu) -> [mmio("0x1000000..0x1010000"), mmio("0x0..0xf00000,0x4000000..0x10000000000"), cpu("cpuid")] int {
+    region r {
+        let regs = alloc_slice[r](4, 0);
+        x86_screen.puts(block, machine, st, font, grid, "processor: ");
+        cpu_id(cpu, "cpuid", 0, 0, regs);
+        var k = 0;
+        while k < 3 {
+            var w = regs[1];
+            if k == 1 {
+                w = regs[3];
+            } else if k == 2 {
+                w = regs[2];
+            }
+            var b = 0;
+            while b < 4 {
+                x86_screen.putc(block, machine, st, font, grid, w >> 8 * b & 255);
+                b = b + 1;
+            }
+            k = k + 1;
+        }
+        cpu_id(cpu, "cpuid", 0x80000000, 0, regs);
+        if regs[0] >= 0x80000004 {
+            x86_screen.puts(block, machine, st, font, grid, ", ");
+            var leaf = 0x80000002;
+            var started = false;
+            while leaf <= 0x80000004 {
+                cpu_id(cpu, "cpuid", leaf, 0, regs);
+                var q = 0;
+                while q < 4 {
+                    var b = 0;
+                    while b < 4 {
+                        let c = regs[q] >> 8 * b & 255;
+                        // the name is padded with spaces in front on some processors, and ends with zeros
+                        if c != 0 && (started || c != 32) {
+                            started = true;
+                            x86_screen.putc(block, machine, st, font, grid, c);
+                        }
+                        b = b + 1;
+                    }
+                    q = q + 1;
+                }
+                leaf = leaf + 1;
+            }
+        }
+        x86_screen.puts(block, machine, st, font, grid, "\n");
+    }
+    return 0;
+}
+
+// The RAM the map gives the kernel and the firmware's code and data (types 1 to 4 and 7), in MB, and how many
+// pieces the map has.
+fn memory[&b, &m, &s, &f, &g](block: &!b Mmio("0x1000000..0x1010000"), machine: &!m Mmio("0x0..0xf00000,0x4000000..0x10000000000"), st: &!s [int], font: &f [byte], grid: &!g [byte]) -> [mmio("0x1000000..0x1010000"), mmio("0x0..0xf00000,0x4000000..0x10000000000")] int {
+    let size = word(block, 9);
+    let count = word(block, 10);
+    var pages = 0;
+    var i = 0;
+    while i < count && size >= 40 && 0x100 + (i + 1) * size <= 0xc000 {
+        let at = 0x1000100 + i * size;
+        let kind = mmio_read32(block, at);
+        if kind == 1 || kind == 2 || kind == 3 || kind == 4 || kind == 7 {
+            pages = pages + mmio_read64(block, at + 24);
+        }
+        i = i + 1;
+    }
+    x86_screen.puts(block, machine, st, font, grid, "memory: ");
+    x86_screen.put_dec(block, machine, st, font, grid, pages / 256);
+    x86_screen.puts(block, machine, st, font, grid, " MB the system may use, in a map of ");
+    x86_screen.put_dec(block, machine, st, font, grid, count);
+    x86_screen.puts(block, machine, st, font, grid, " pieces\n");
+    return 0;
+}
+
+fn screen[&b, &m, &s, &f, &g](block: &!b Mmio("0x1000000..0x1010000"), machine: &!m Mmio("0x0..0xf00000,0x4000000..0x10000000000"), st: &!s [int], font: &f [byte], grid: &!g [byte]) -> [mmio("0x1000000..0x1010000"), mmio("0x0..0xf00000,0x4000000..0x10000000000")] int {
+    x86_screen.puts(block, machine, st, font, grid, "screen: ");
+    x86_screen.put_dec(block, machine, st, font, grid, st[1]);
+    x86_screen.puts(block, machine, st, font, grid, " x ");
+    x86_screen.put_dec(block, machine, st, font, grid, st[2]);
+    x86_screen.puts(block, machine, st, font, grid, ", ");
+    x86_screen.put_dec(block, machine, st, font, grid, st[3] / 4);
+    x86_screen.puts(block, machine, st, font, grid, " pixels a line, format ");
+    x86_screen.put_dec(block, machine, st, font, grid, word(block, 6));
+    x86_screen.puts(block, machine, st, font, grid, ", at 0x");
+    x86_screen.put_hex(block, machine, st, font, grid, st[0], 1);
+    x86_screen.puts(block, machine, st, font, grid, "; letters ");
+    x86_screen.put_dec(block, machine, st, font, grid, st[10]);
+    x86_screen.puts(block, machine, st, font, grid, "x\n");
+    return 0;
+}
+
+// A PCI class (class, subclass, interface) named, for the ones a laptop has.
+fn class_name(c: int) -> [] &static [byte] {
+    if c == 0x0c0330 { return "USB (xHCI)"; }
+    if c >> 8 == 0x0c03 { return "USB"; }
+    if c >> 8 == 0x0280 { return "network, other (Wi-Fi)"; }
+    if c >> 8 == 0x0200 { return "Ethernet"; }
+    if c >> 16 == 0x03 { return "display"; }
+    if c >> 8 == 0x0108 { return "NVMe"; }
+    if c >> 8 == 0x0106 { return "SATA"; }
+    if c >> 8 == 0x0403 { return "audio"; }
+    if c >> 8 == 0x0401 { return "audio"; }
+    if c >> 8 == 0x0600 { return "host bridge"; }
+    if c >> 8 == 0x0601 { return "ISA bridge (LPC)"; }
+    if c >> 8 == 0x0604 { return "PCI bridge"; }
+    if c >> 8 == 0x0c05 { return "SMBus"; }
+    if c >> 8 == 0x0c80 { return "serial bus"; }
+    if c >> 8 == 0x0d11 { return "Bluetooth"; }
+    if c >> 8 == 0x0780 { return "communication"; }
+    if c >> 8 == 0x1180 { return "signal processing"; }
+    if c >> 8 == 0x0880 { return "system"; }
+    if c >> 8 == 0x0805 { return "SD host"; }
+    if c >> 8 == 0x0c0b { return "USB4"; }
+    if c >> 8 == 0x0480 { return "multimedia"; }
+    return "";
+}
+
+// Every function in the configuration space from bus `first` to bus `last`, at `base` (ECAM: 1 MB a bus, 32 KB a
+// device, 4 KB a function). Answers how many.
+fn pci[&b, &m, &s, &f, &g](block: &!b Mmio("0x1000000..0x1010000"), machine: &!m Mmio("0x0..0xf00000,0x4000000..0x10000000000"), st: &!s [int], font: &f [byte], grid: &!g [byte], base: int, first: int, last: int) -> [mmio("0x1000000..0x1010000"), mmio("0x0..0xf00000,0x4000000..0x10000000000")] int {
+    var found = 0;
+    var bus = first;
+    while bus <= last {
+        var dev = 0;
+        while dev < 32 {
+            var fun = 0;
+            var funs = 1;
+            while fun < funs {
+                let at = base + (bus - first) * 0x100000 + dev * 0x8000 + fun * 0x1000;
+                let id = mmio_read32(machine, at);
+                if id & 0xffff != 0xffff && id & 0xffff != 0 {
+                    if fun == 0 && mmio_read32(machine, at + 12) >> 16 & 0x80 != 0 {
+                        funs = 8;
+                    }
+                    let class = mmio_read32(machine, at + 8) >> 8;
+                    x86_screen.puts(block, machine, st, font, grid, "  ");
+                    x86_screen.put_hex(block, machine, st, font, grid, bus, 2);
+                    x86_screen.puts(block, machine, st, font, grid, ":");
+                    x86_screen.put_hex(block, machine, st, font, grid, dev, 2);
+                    x86_screen.puts(block, machine, st, font, grid, ".");
+                    x86_screen.put_dec(block, machine, st, font, grid, fun);
+                    x86_screen.puts(block, machine, st, font, grid, "  ");
+                    x86_screen.put_hex(block, machine, st, font, grid, id & 0xffff, 4);
+                    x86_screen.puts(block, machine, st, font, grid, ":");
+                    x86_screen.put_hex(block, machine, st, font, grid, id >> 16 & 0xffff, 4);
+                    x86_screen.puts(block, machine, st, font, grid, "  class ");
+                    x86_screen.put_hex(block, machine, st, font, grid, class, 6);
+                    x86_screen.puts(block, machine, st, font, grid, "  ");
+                    x86_screen.puts(block, machine, st, font, grid, class_name(class));
+                    x86_screen.puts(block, machine, st, font, grid, "\n");
+                    found = found + 1;
+                }
+                fun = fun + 1;
+            }
+            dev = dev + 1;
+        }
+        bus = bus + 1;
+    }
+    return found;
+}
+
+// The ACPI tables: the root, the list (XSDT, or RSDT on a firmware of ACPI 1.0), each table's name; then from the
+// FADT whether an i8042 is there, and from the MCFG the PCI configuration space, which is listed.
+fn acpi[&b, &m, &s, &f, &g](block: &!b Mmio("0x1000000..0x1010000"), machine: &!m Mmio("0x0..0xf00000,0x4000000..0x10000000000"), st: &!s [int], font: &f [byte], grid: &!g [byte]) -> [mmio("0x1000000..0x1010000"), mmio("0x0..0xf00000,0x4000000..0x10000000000")] int {
+    let root = word(block, 7);
+    if root == 0 || !readable(root, 36) {
+        x86_screen.puts(block, machine, st, font, grid, "ACPI: the firmware gave no root the kernel may read\n");
+        return 0;
+    }
+    // "RSD PTR "
+    if rd(machine, root, 8) != 0x2052545020445352 {
+        x86_screen.puts(block, machine, st, font, grid, "ACPI: the root has no signature\n");
+        return 0;
+    }
+    var list = rd(machine, root + 24, 8);
+    var entry = 8;
+    if rd(machine, root + 15, 1) < 2 || list == 0 {
+        list = rd(machine, root + 16, 4);
+        entry = 4;
+    }
+    if !readable(list, 36) {
+        x86_screen.puts(block, machine, st, font, grid, "ACPI: the list of tables is where the kernel may not read\n");
+        return 0;
+    }
+    let n = (rd(machine, list + 4, 4) - 36) / entry;
+    x86_screen.puts(block, machine, st, font, grid, "ACPI tables (");
+    sig(block, machine, st, font, grid, list);
+    x86_screen.puts(block, machine, st, font, grid, ", ");
+    x86_screen.put_dec(block, machine, st, font, grid, n);
+    x86_screen.puts(block, machine, st, font, grid, "):");
+    var ecam = 0;
+    var first = 0;
+    var last = 0;
+    var i8042 = 0 - 1;
+    var i = 0;
+    while i < n && i < 64 {
+        let t = rd(machine, list + 36 + i * entry, entry);
+        x86_screen.puts(block, machine, st, font, grid, " ");
+        if readable(t, 64) {
+            sig(block, machine, st, font, grid, t);
+            let name = rd(machine, t, 4);
+            // "MCFG": the first allocation, 16 bytes at 44: the base, the segment, the first and last bus
+            if name == 0x4746434d && rd(machine, t + 4, 4) >= 60 {
+                ecam = rd(machine, t + 44, 8);
+                first = rd(machine, t + 54, 1);
+                last = rd(machine, t + 55, 1);
+            }
+            // "FACP": IAPC_BOOT_ARCH at 109, bit 1 "8042"
+            if name == 0x50434146 && rd(machine, t + 4, 4) >= 111 && readable(t, 111) {
+                i8042 = rd(machine, t + 109, 2) >> 1 & 1;
+            }
+        } else {
+            x86_screen.puts(block, machine, st, font, grid, "?");
+        }
+        i = i + 1;
+    }
+    x86_screen.puts(block, machine, st, font, grid, "\n");
+    if i8042 == 1 {
+        x86_screen.puts(block, machine, st, font, grid, "keyboard: the FADT says an i8042 is there\n");
+    } else if i8042 == 0 {
+        x86_screen.puts(block, machine, st, font, grid, "keyboard: the FADT says no i8042\n");
+    } else {
+        x86_screen.puts(block, machine, st, font, grid, "keyboard: no FADT the kernel could read\n");
+    }
+    if ecam == 0 {
+        x86_screen.puts(block, machine, st, font, grid, "PCI: no MCFG table\n");
+        return 0;
+    }
+    x86_screen.puts(block, machine, st, font, grid, "PCI: configuration space at 0x");
+    x86_screen.put_hex(block, machine, st, font, grid, ecam, 1);
+    x86_screen.puts(block, machine, st, font, grid, ", buses ");
+    x86_screen.put_dec(block, machine, st, font, grid, first);
+    x86_screen.puts(block, machine, st, font, grid, " to ");
+    x86_screen.put_dec(block, machine, st, font, grid, last);
+    x86_screen.puts(block, machine, st, font, grid, "\n");
+    if last < first || !readable(ecam, (last - first + 1) * 0x100000) {
+        x86_screen.puts(block, machine, st, font, grid, "PCI: that space is where the kernel may not read\n");
+        return 0;
+    }
+    let found = pci(block, machine, st, font, grid, ecam, first, last);
+    x86_screen.puts(block, machine, st, font, grid, "PCI: ");
+    x86_screen.put_dec(block, machine, st, font, grid, found);
+    x86_screen.puts(block, machine, st, font, grid, " functions\n");
+    return 0;
+}
+
+fn main(world: World) -> [mmio("0x1000000..0x1010000"), mmio("0x0..0xf00000,0x4000000..0x10000000000"), cpu("cpuid")] int {
+    let Split { io, ffi, fs, heap, args, out, ports, clock, signals, exec, tty, camera, mic, speaker, mmio, cpu } = split(world);
+    release(io);
+    release(ffi);
+    release(fs);
+    release(args);
+    release(out);
+    release(ports);
+    release(clock);
+    release(signals);
+    release(exec);
+    release(tty);
+    release(camera);
+    release(mic);
+    release(speaker);
+    let (block, machine) = narrow(mmio, "0x1000000..0x1010000", "0x0..0xf00000,0x4000000..0x10000000000");
+    var answer = 0;
+    borrow mut block as &!b in {
+        borrow mut machine as &!m in {
+            // "CANCHOX1": efi.S wrote the block
+            if word(b, 0) != 0x31584f48434e4143 {
+                answer = 1;
+            } else {
+                borrow mut heap as &!h in {
+                    let grid = box_slice(h, 65025, byte_of(32));
+                    borrow mut grid as &!g in {
+                        region r {
+                            let st = alloc_slice[r](16, 0);
+                            let font = alloc_slice[r](1536, byte_of(0));
+                            if x86_screen.start(b, m, st, font) != 0 {
+                                answer = 2;
+                            } else {
+                                x86_screen.puts(b, m, st, font, contents(g), "cancho-os on x86-64, started by UEFI: what this machine is (read; nothing written)\n\n");
+                                borrow cpu as &c in {
+                                    processor(b, m, st, font, contents(g), c);
+                                }
+                                memory(b, m, st, font, contents(g));
+                                screen(b, m, st, font, contents(g));
+                                acpi(b, m, st, font, contents(g));
+                                x86_screen.puts(b, m, st, font, contents(g), "\nthe end: the machine is left as it is; turn it off with its button\n");
+                            }
+                        }
+                    }
+                    unbox_slice(h, grid);
+                }
+            }
+        }
+    }
+    release(heap);
+    release(block);
+    release(machine);
+    release(cpu);
+    return answer;
+}
