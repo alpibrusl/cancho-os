@@ -44,9 +44,11 @@ lent one directory to read and one to write ([`docs/demo-injection.md`](docs/dem
 
 **In QEMU only**, on every change: keys for agents by directory and until a day; `runs` and `undo run`; answers lent
 to a key or an approved program ([`answers.md`](docs/answers.md)); programs that stay and serve; a USB keyboard that
-types at the console ([`keyboard.md`](docs/keyboard.md)); cancho-tools and the compiler running on the kernel; and a
-PC started by UEFI from `BOOTX64.EFI`, whose kernel reads the processor, the RAM, ACPI and every PCI device and says
-them on the screen ([`x86.md`](docs/x86.md)).
+types at the console ([`keyboard.md`](docs/keyboard.md)); cancho-tools and the compiler running on the kernel.
+
+**On a real PC, an HP Spectre** (x86-64, started by UEFI from a USB stick; [`x86.md`](docs/x86.md)): the kernel
+leaves the firmware and says on the screen what the machine is: its processor, RAM, screen, ACPI tables and every
+PCI device.
 
 The models in the tests are scripts. cancho-ssh has been read by nobody but its author: for a network you trust. What an agentic OS is, as seven
 properties that can be failed: [`agentic-os.md`](docs/agentic-os.md).
