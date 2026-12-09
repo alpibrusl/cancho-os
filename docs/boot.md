@@ -131,3 +131,14 @@ bus, the ping not run, and `servo scan`, the one line typed, finds the servos be
   by what it is, and not where it is plugged, is not built.
 - **The first second's key still comes from the serial console only**, since no keyboard is read that early.
 
+
+## A byte that is not a key (2026-12-09, the Pi 5)
+
+On the Pi 5, with its console on the header and a BOOT.TXT of `net wifi join <name>` and `net ssh on`, two starts
+in two said `BOOT.TXT: stopped by a key` with nobody typing, and the board stayed off the network. A byte arrives
+in the first second, likely as the pins are made the UART's: one the UART did not take whole.
+
+**The rule.** A key is a byte with none of the PL011's four error bits (framing, parity, break, overrun: bits 8 to
+11 of the data register) and not 0. Any other byte in that second is taken from the UART, does not stop the file,
+and is said: `BOOT.TXT: a byte that is not a key was passed over, <the register's low 12 bits>`. A key typed in that
+second stops it as before.

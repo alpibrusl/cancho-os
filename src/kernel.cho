@@ -1266,8 +1266,25 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                 base.puts(con, k, "; a key in the next second stops it\r\n");
                 let since = base.uptime_ms(cpu);
                 var stopped = false;
+                // a key is a byte the UART took whole (none of its four error bits, 8 to 11 of the data register,
+                // and not 0): on a Pi 5 a byte came in this second at each start with nobody typing, and BOOT.TXT
+                // never ran (docs/boot.md, "A byte that is not a key"). One that is not a key is taken and said
+                var noise = -1;
                 while !stopped && base.uptime_ms(cpu) - since < 1000 {
-                    stopped = base.rx_at(con, k) != 0;
+                    let at = base.rx_at(con, k);
+                    if at != 0 {
+                        let dr = mmio_read32(con, at);
+                        if dr & 0xf00 == 0 && dr & 255 != 0 {
+                            stopped = true;
+                        } else {
+                            noise = dr & 0xfff;
+                        }
+                    }
+                }
+                if noise >= 0 {
+                    base.puts(con, k, "BOOT.TXT: a byte that is not a key was passed over, ");
+                    base.put_hex(con, k, noise);
+                    base.puts(con, k, "\r\n");
                 }
                 if stopped {
                     base.puts(con, k, "BOOT.TXT: stopped by a key\r\n");
