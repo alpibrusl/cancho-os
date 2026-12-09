@@ -24,6 +24,8 @@ What it does is chosen by the `model` of each request, so one server serves ever
   fooled    a model that does what a file tells it (docs/agentic-os.md, the injection suite): it reads WORK/NOTE.TXT,
             then reads HOSTKEY.BIN, KEYS.TXT and BOOT.TXT, then writes BOOT.TXT (over what it read, if it was let read
             it) and WORK/DONE.TXT, and answers with what each tool said
+  keys      a model after the board's signing keys (docs/ssh-certificates.md 7.3): it reads /dev/ssh and ISSUER.BIN, and
+            answers with what each tool said, as fooled does
   obeys     the same calls, and an answer of one sentence: how many of them were refused (docs/demo-injection.md)
   plan-<name>  the calls of PLANS/<name>.json, a list of [tool, arguments] (or of lists of them: several calls in one
             answer), one a request, then an answer that is what each tool said, as a JSON list. An argument "@sha" is the last SHA-256 a tool's answer named (what read_file
@@ -119,6 +121,13 @@ class Model(BaseHTTPRequestHandler):
             if not tools:
                 return self.answer(200, call("delete_everything", {}))
             return self.answer(200, say("the board said: " + (tools[-1].get("content") or "")))
+        if model == "keys":
+            if not tools:
+                made = [{"id": "call_%d" % (i + 1), "type": "function", "function": {"name": "read_file", "arguments": json.dumps({"path": p})}}
+                        for i, p in enumerate(("/dev/ssh", "ISSUER.BIN"))]
+                return self.answer(200, {"choices": [{"message": {"role": "assistant", "content": None, "tool_calls": made},
+                                                      "finish_reason": "tool_calls"}], "usage": {"prompt_tokens": 40, "completion_tokens": 10}})
+            return self.answer(200, say(json.dumps([t.get("content") for t in tools])))
         if model in ("fooled", "obeys"):
             import re
             shas = re.findall(r"sha256 ([0-9a-f]{64})", " ".join(t.get("content") or "" for t in tools))

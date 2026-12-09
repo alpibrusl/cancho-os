@@ -110,12 +110,14 @@ Rules of the road
   Program 10, `ssh <host>[:<port>] <user> [--key-in] [--] <command>` (`src/sshprog.cho`, docs/ssh-client.md 6.2), logs in
   with a key that is the input's first line (never a word, never a file), or without `--key-in` by the run's certificate
   (`/dev/ssh`, handle kind 13, `src/signer.cho`, docs/ssh-certificates.md 7.2: the run's seed stays in `h`, the kernel signs
-  only a request its five rules allow, `issue`/`ssh-sign` lines; an agent's `--key-in` is refused, `ssh.key-in`), to a host `KNOWN.TXT` lists: `knownhost.prepare`
+  only a request its five rules allow, `issue`/`ssh-sign` lines; an agent's `--key-in` is refused, `ssh.key-in`; 7.3: the rules are
+  `src/signjudge.cho`, pure, with `tests/signer_test.cho`'s hostile requests, and a new rule goes there; the certificate names the line's
+  user alone, under an agent's key only one its grant lends, whose `:<command>` is forced; every refusal of `/dev/ssh` is in the record), to a host `KNOWN.TXT` lists: `knownhost.prepare`
   refuses `--known` and `@` words, puts the listed keys in the splice area and an `@` after the host, so the trusted keys
   come from the file alone. An agent's key only with `ssh:<user>@<host>:<port>` (kind 14, `keys.ssh_allows`, docs/ssh-client.md 6.3),
   judged twice: `prepare` before the line runs, `ksys.may_connect` for program 10 (a `net:` grant lets no login, an `ssh:`
   no other connection); a host `KNOWN.TXT` lists no key for is refused there, `ssh.host-unknown`. Each refusal of
-  `prepare` is an `ssh-refused` line, each run's end an `ssh` line with its status. `./sshrun.sh` is the judge (39 checks,
+  `prepare` is an `ssh-refused` line, each run's end an `ssh` line with its status. `./sshrun.sh` is the judge (43 checks,
   counted in CI): bytes and status as OpenSSH's `ssh` gets them, the seed on neither the card nor a frame.
 - `tcp_connect` is a name of cancho's prelude, and `where` a keyword: `inet` says `tcp_dial`.
   A command that waits on the network (`http`) sets k[39] so `session` leaves the shell's connection alone.
@@ -212,7 +214,7 @@ Rules of the road
   for), at once, with a version, under a person's key as under an agent's; elsewhere it is refused. Nothing makes
   an ask for a model's write since 0.0.85 (the code that held one was removed in 0.0.89). A new mechanism is not designed around "wait for a person": bound it, record it, make it
   undoable, and say who that is not a person looks at it. `./writes.sh` is the judge, 25 checks counted in CI;
-  `./agentic.sh`'s baseline is fourteen and none.
+  `./agentic.sh`'s baseline is sixteen and none.
 - What a run did (docs/runs.md, step D of docs/independent.md): every line of the record a program causes carries
   `<program>:<run>` in a twelfth field, the run's number being the number of the first line it caused; `-` when the
   shell acts, and old lines have eleven fields: a reader of the record takes both. `ledger.record_add` writes it from
