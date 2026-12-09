@@ -1,7 +1,8 @@
 #!/bin/sh
 # tests/x86/boot.sh -- build/BOOTX64.EFI started by UEFI in QEMU (a q35 PC with edk2's firmware), as a stick would be
-# on a PC (docs/x86.md 3.1). The kernel's log is read back from its memory (32 MB + 48 KB) and checked line by line;
-# a picture of its screen is kept in build/x86/screen.ppm.
+# on a PC (docs/x86.md 3.1 and 3.2a). The kernel's log is read back from its memory (32 MB + 48 KB) and checked line by
+# line; then the shell is typed at through the keyboard (QEMU's i8042, by the monitor's `sendkey`), and what it answered
+# is read the same way. A picture of its screen is kept in build/x86/screen.ppm.
 #   FIRMWARE   edk2's code for x86-64: /usr/share/OVMF/OVMF_CODE_4M.fd on Ubuntu (the default),
 #              /opt/homebrew/share/qemu/edk2-x86_64-code.fd from Homebrew's QEMU
 #   VARS       its variables, copied before the run: /usr/share/OVMF/OVMF_VARS_4M.fd on Ubuntu; none on Homebrew
@@ -25,19 +26,41 @@ qemu=$!
 trap 'kill $qemu 2>/dev/null || true' EXIT
 # a line to QEMU's monitor, the connection held a second so the command is done before it closes
 say() { { printf '%s\n' "$1"; sleep 1; } | nc -U -w 2 "$W/monitor" > /dev/null 2>&1 || true; }
-# the log, read until its last line is there, for 90 s at most
-i=0
-while [ $i -lt 90 ]; do
-    sleep 1
-    i=$((i + 1))
-    [ -S "$W/monitor" ] || continue
-    rm -f "$W/log.bin"
-    say "pmemsave 0x200c000 16384 $W/log.bin"
-    sleep 1
-    if [ -f "$W/log.bin" ] && tr -d '\000' < "$W/log.bin" | grep -q '^the end: '; then
-        break
-    fi
-done
+# the log, read until the line `want` is in it, for `secs` seconds at most
+wait_for() {
+    want=$1
+    secs=$2
+    i=0
+    while [ $i -lt "$secs" ]; do
+        sleep 1
+        i=$((i + 1))
+        [ -S "$W/monitor" ] || continue
+        rm -f "$W/log.bin"
+        say "pmemsave 0x200c000 16384 $W/log.bin"
+        sleep 1
+        if [ -f "$W/log.bin" ] && tr -d '\000' < "$W/log.bin" | grep -q "$want"; then
+            return 0
+        fi
+    done
+    return 1
+}
+# a line typed at the keyboard, a key at a time, then Enter (only letters, digits and spaces)
+type_line() {
+    printf '%s\n' "$1" | fold -w1 | while IFS= read -r c; do
+        case $c in
+            ' ') say "sendkey spc" ;;
+            *) say "sendkey $c" ;;
+        esac
+    done
+    say "sendkey ret"
+}
+wait_for '^the keyboard is read' 90 || echo "the shell did not start"
+type_line "help"
+wait_for 'help, machine, pci' 20 || echo "help did not answer"
+type_line "keys es"
+wait_for '^keys: Spanish' 20 || echo "keys es did not answer"
+type_line "nada"
+wait_for '^not a command here' 20 || echo "a word not a command did not answer"
 say "screendump build/x86/screen.ppm"
 sleep 1
 say quit
@@ -55,7 +78,13 @@ for want in \
     '^  00:00\.0  8086:29c0  class 060000  host bridge' \
     '^  00:1f\.2  8086:2922  class 010601  SATA' \
     '^PCI: [0-9]* functions' \
-    '^the end: '; do
+    '^the keyboard is read; help says what the shell knows' \
+    '^> help$' \
+    '^help, machine, pci, keys us, keys es, clear, restart$' \
+    '^> keys es$' \
+    '^keys: Spanish$' \
+    '^> nada$' \
+    '^not a command here; help says which are$'; do
     grep -q "$want" "$W/log.txt" || { echo "FAIL: no line matching: $want"; exit 1; }
 done
-echo "PASS: the kernel started by UEFI read the machine and said what it is"
+echo "PASS: the kernel started by UEFI read the machine, said what it is, and its shell answered the keyboard"

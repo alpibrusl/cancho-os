@@ -1,0 +1,188 @@
+edition 12;
+
+module scan1;
+
+// scan1.cho -- a PC keyboard's scan code set 1 turned into USB's key usages (docs/x86.md 3.2a), so the bytes a key types
+// are keymap.cho's, the same as for a USB keyboard on a Pi. Pure: no capability, no trap on any byte.
+//
+// An i8042 hands over set 1 (it translates the keyboard's set 2 by default): one byte for a key pressed, the same with
+// bit 7 for it released, and 0xe0 before the extended keys (the arrows, the right Ctrl and Alt, the keypad's Enter
+// and /). Pause sends 0xe1 and five more bytes, passed over. 0xe0 0x2a and 0xe0 0xaa, the "fake shifts" some keyboards
+// send around the extended keys, are passed over too.
+//
+// The state `s` (3 numbers, zero at the start): 0 what came before (0 nothing, 1 an 0xe0, 2 to 6 the bytes of Pause
+// still to pass over), 1 the modifiers as USB's bits (1 left Ctrl, 2 left Shift, 4 left Alt, 8 left GUI, 16 right Ctrl,
+// 32 right Shift, 64 right Alt, which is AltGr, 128 right GUI), 2 the locks (1 Num Lock, 2 Caps Lock).
+
+// The usage of the key set 1 names by `code` (0 to 127), 0xe0 before it if `extended`; 0 for none. A modifier is not
+// here: `modifier` has it.
+pub fn usage(code: int, extended: bool) -> [] int {
+    if extended {
+        if code == 0x1c { return 88; }
+        if code == 0x35 { return 84; }
+        if code == 0x47 { return 74; }
+        if code == 0x48 { return 82; }
+        if code == 0x49 { return 75; }
+        if code == 0x4b { return 80; }
+        if code == 0x4d { return 79; }
+        if code == 0x4f { return 77; }
+        if code == 0x50 { return 81; }
+        if code == 0x51 { return 78; }
+        if code == 0x52 { return 73; }
+        if code == 0x53 { return 76; }
+        if code == 0x5d { return 101; }
+        return 0;
+    }
+    if code == 0x01 { return 41; }
+    if code >= 0x02 && code <= 0x0a { return 30 + code - 0x02; }
+    if code == 0x0b { return 39; }
+    if code == 0x0c { return 45; }
+    if code == 0x0d { return 46; }
+    if code == 0x0e { return 42; }
+    if code == 0x0f { return 43; }
+    if code >= 0x10 && code <= 0x19 { return row_q(code - 0x10); }
+    if code == 0x1a { return 47; }
+    if code == 0x1b { return 48; }
+    if code == 0x1c { return 40; }
+    if code >= 0x1e && code <= 0x26 { return row_a(code - 0x1e); }
+    if code == 0x27 { return 51; }
+    if code == 0x28 { return 52; }
+    if code == 0x29 { return 53; }
+    if code == 0x2b { return 49; }
+    if code >= 0x2c && code <= 0x32 { return row_z(code - 0x2c); }
+    if code == 0x33 { return 54; }
+    if code == 0x34 { return 55; }
+    if code == 0x35 { return 56; }
+    if code == 0x37 { return 85; }
+    if code == 0x39 { return 44; }
+    if code == 0x3a { return 57; }
+    if code >= 0x3b && code <= 0x44 { return 58 + code - 0x3b; }
+    if code == 0x45 { return 83; }
+    if code == 0x46 { return 71; }
+    if code == 0x47 { return 95; }
+    if code == 0x48 { return 96; }
+    if code == 0x49 { return 97; }
+    if code == 0x4a { return 86; }
+    if code == 0x4b { return 92; }
+    if code == 0x4c { return 93; }
+    if code == 0x4d { return 94; }
+    if code == 0x4e { return 87; }
+    if code == 0x4f { return 89; }
+    if code == 0x50 { return 90; }
+    if code == 0x51 { return 91; }
+    if code == 0x52 { return 98; }
+    if code == 0x53 { return 99; }
+    if code == 0x56 { return 100; }
+    if code == 0x57 { return 68; }
+    if code == 0x58 { return 69; }
+    return 0;
+}
+
+// Q W E R T Y U I O P
+fn row_q(i: int) -> [] int {
+    if i == 0 { return 20; }
+    if i == 1 { return 26; }
+    if i == 2 { return 8; }
+    if i == 3 { return 21; }
+    if i == 4 { return 23; }
+    if i == 5 { return 28; }
+    if i == 6 { return 24; }
+    if i == 7 { return 12; }
+    if i == 8 { return 18; }
+    return 19;
+}
+
+// A S D F G H J K L
+fn row_a(i: int) -> [] int {
+    if i == 0 { return 4; }
+    if i == 1 { return 22; }
+    if i == 2 { return 7; }
+    if i == 3 { return 9; }
+    if i == 4 { return 10; }
+    if i == 5 { return 11; }
+    if i == 6 { return 13; }
+    if i == 7 { return 14; }
+    return 15;
+}
+
+// Z X C V B N M
+fn row_z(i: int) -> [] int {
+    if i == 0 { return 29; }
+    if i == 1 { return 27; }
+    if i == 2 { return 6; }
+    if i == 3 { return 25; }
+    if i == 4 { return 5; }
+    if i == 5 { return 17; }
+    return 16;
+}
+
+// The modifier bit of the key `code` (0xe0 before it if `extended`), 0 if it is not a modifier.
+pub fn modifier(code: int, extended: bool) -> [] int {
+    if extended {
+        if code == 0x1d { return 16; }
+        if code == 0x38 { return 64; }
+        if code == 0x5b { return 8; }
+        if code == 0x5c { return 128; }
+        return 0;
+    }
+    if code == 0x1d { return 1; }
+    if code == 0x2a { return 2; }
+    if code == 0x36 { return 32; }
+    if code == 0x38 { return 4; }
+    return 0;
+}
+
+// One byte from the keyboard into the state `s`. Answers the usage of a key just pressed, or 0 (a release, a prefix,
+// a modifier, a lock, a byte passed over). A modifier changes s[1]; Caps Lock and Num Lock, pressed, change s[2].
+pub fn step[&s](s: &!s [int], byte: int) -> [] int {
+    if len(s) < 3 || byte < 0 || byte > 255 {
+        return 0;
+    }
+    if s[0] >= 2 {
+        s[0] = s[0] - 1;
+        if s[0] == 1 {
+            s[0] = 0;
+        }
+        return 0;
+    }
+    if byte == 0xe0 {
+        s[0] = 1;
+        return 0;
+    }
+    if byte == 0xe1 {
+        // Pause: five bytes more
+        s[0] = 6;
+        return 0;
+    }
+    let extended = s[0] == 1;
+    s[0] = 0;
+    let code = byte & 0x7f;
+    let released = byte & 0x80 != 0;
+    if extended && (code == 0x2a || code == 0x36) {
+        return 0;
+    }
+    let m = modifier(code, extended);
+    if m != 0 {
+        if released {
+            if s[1] & m != 0 {
+                s[1] = s[1] - m;
+            }
+        } else if s[1] & m == 0 {
+            s[1] = s[1] + m;
+        }
+        return 0;
+    }
+    if released {
+        return 0;
+    }
+    let u = usage(code, extended);
+    if u == 57 {
+        s[2] = s[2] ^ 2;
+        return 0;
+    }
+    if u == 83 {
+        s[2] = s[2] ^ 1;
+        return 0;
+    }
+    return u;
+}

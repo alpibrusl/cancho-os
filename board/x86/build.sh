@@ -3,7 +3,7 @@
 # x86-64 with no system under it, linked at 32 MB + 64 KB, made flat, and included in efi.S's PE image.
 #   board/x86/build.sh                 the kernel by cancho's own backend
 #   BACKEND=llvm board/x86/build.sh    the kernel through LLVM (cancho writes the object with clang)
-# Tools: CANCHO (a compiler with --target x86_64-none-elf, alpibrusl/cancho#1023), CLANG, LLD, OBJCOPY, NM.
+# Tools: CANCHO (a compiler with --target x86_64-none-elf, alpibrusl/cancho#1024, and its ports, cancho#1030), CLANG, LLD, OBJCOPY, NM.
 set -eu
 cd "$(dirname "$0")/../.."
 CANCHO=${CANCHO:-cancho}
@@ -11,7 +11,7 @@ CLANG=${CLANG:-clang}
 LLD=${LLD:-ld.lld}
 OBJCOPY=${OBJCOPY:-llvm-objcopy}
 NM=${NM:-llvm-nm}
-FILES="src/x86_kernel.cho src/x86_screen.cho src/paint.cho src/spleen.cho"
+FILES="src/x86_kernel.cho src/x86_machine.cho src/x86_screen.cho src/i8042.cho src/scan1.cho src/keymap.cho src/paint.cho src/spleen.cho"
 mkdir -p build/x86
 if [ "${BACKEND:-native}" = native ]; then
     "$CANCHO" build $FILES --target x86_64-none-elf --backend native --emit obj -o build/x86/kernel.o
