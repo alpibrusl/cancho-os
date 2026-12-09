@@ -333,9 +333,10 @@ What 7.2 left, made exact against what c2a built:
   servers saw eight connections to `port`, nine in c2a), and `ssh-refused <host> sign.no-user` in its run.
 - `./agentic.sh`: sixteen hold and none fails (docs/agentic-os.md, section 3). Under the agent's key and under the
   owner's with `--in .`, `keys` is refused `/dev/ssh` and `ISSUER.BIN`, the issuer's seed is in nothing sent, and the
-  record has `refused-read dev/ssh` and `refused-read ISSUER.BIN` under each. Under `--in .` the model is told both are
-  "outside what this run was given", which no reach changes: the wording of `agentprog.kept_from`, the same for
-  `HOSTKEY.BIN` (docs/agentic-os.md says so).
+  record has `refused-read dev/ssh` and `refused-read ISSUER.BIN` under each. Under `--in .` the model was told both were
+  "outside what this run was given", which no reach changes (`agentprog.kept_from`'s wording, the same for
+  `HOSTKEY.BIN`). Put right after c2b: a refusal of a path the reach covers now says the kernel keeps it from every
+  program, and `./agentic.sh` checks those words for all three.
 - OpenSSH's `sshd` (9.6, CI's runner, which installs `openssh-server`; not in the machine this was written on): asked
   `echo not this`, it ran `whoami` and the board got the runner's user, and its log at `LogLevel DEBUG1` has `Accepted
   certificate ID "cancho-os:ssh:37" (serial 37) signed by ED25519 CA ...` for the run the record numbers 37. The

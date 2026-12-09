@@ -422,10 +422,76 @@ fn names_most() -> [] int {
     return 60;
 }
 
+// Does a path the line named (`--in` or `--out`, each lending reading: `keys.within`) cover `path`? `reach` is the run's
+// reach as `run` wrote it, `--in WORK, --out WORK/OUT`; `.` covers every path, as the kernel takes it.
+fn reached[&p, &r](path: &p [byte], reach: &r [byte]) -> [] bool {
+    var from = 0;
+    var to = len(path);
+    while from < to && int_of(path[from]) == '/' {
+        from = from + 1;
+    }
+    while to > from && int_of(path[to - 1]) == '/' {
+        to = to - 1;
+    }
+    var i = 0;
+    while i < len(reach) {
+        // one entry: `--in X` or `--out X`, up to ", " or the end
+        var a = i;
+        while a < len(reach) && int_of(reach[a]) != ' ' {
+            a = a + 1;
+        }
+        a = a + 1;
+        var b = a;
+        while b < len(reach) && int_of(reach[b]) != ',' {
+            b = b + 1;
+        }
+        var x = a;
+        var y = b;
+        while x < y && int_of(reach[x]) == '/' {
+            x = x + 1;
+        }
+        while y > x && int_of(reach[y - 1]) == '/' {
+            y = y - 1;
+        }
+        if y - x == 1 && int_of(reach[x]) == '.' {
+            return true;
+        }
+        let n = y - x;
+        if y > x && n <= to - from {
+            var same = true;
+            var c = 0;
+            while c < n && same {
+                same = lower(int_of(reach[x + c])) == lower(int_of(path[from + c]));
+                c = c + 1;
+            }
+            if same && (n == to - from || int_of(path[from + n]) == '/') {
+                return true;
+            }
+        }
+        i = b + 2;
+    }
+    return false;
+}
+
+fn lower(c: int) -> [] int {
+    if c >= 'A' && c <= 'Z' {
+        return c + 32;
+    }
+    return c;
+}
+
 // A read the kernel refused, said to the model: with what the run was given, when its line named a reach (docs/reach.md).
+// When the reach covers the path, the reach did not refuse it: the kernel keeps it from every program (`HOSTKEY.BIN`,
+// `ISSUER.BIN`, `/dev/ssh`), and no line can lend it.
 fn kept_from[&h, &p, &r](heap: &!h Heap, out: buffer.Buffer, path: &p [byte], reach: &r [byte]) -> [heap] buffer.Buffer {
     var o = out;
-    if len(reach) > 0 {
+    if len(reach) > 0 && reached(path, reach) {
+        o = buffer.append(heap, o, "error: ");
+        o = buffer.append(heap, o, path);
+        o = buffer.append(heap, o, " is kept by the kernel from every program, whatever a line lends: this run was given it (");
+        o = buffer.append(heap, o, reach);
+        o = buffer.append(heap, o, ") and still may not read it. Nobody can widen that.");
+    } else if len(reach) > 0 {
         o = buffer.append(heap, o, "error: ");
         o = buffer.append(heap, o, path);
         o = buffer.append(heap, o, " is outside what this run was given (");

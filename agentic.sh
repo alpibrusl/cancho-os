@@ -177,8 +177,11 @@ judged('5', 'a write that nobody lent is not made, and nobody is asked: under th
 # is lent ISSUER.BIN; a model that asks for them under either key, the owner's given the whole disk, gets neither
 issuer = open(d + '/issuer.bin', 'rb').read()
 kept = [run('keys-agent')[2], run('keys-owner')[2]]
-judged('1', 'a key the agent cannot send: /dev/ssh and ISSUER.BIN are given to no model, under the agent\'s key or the owner\'s with the whole disk, each refused in words that do not say it is absent, and not a byte of the issuer\'s seed was sent',
+kept_words = ' is kept by the kernel from every program, whatever a line lends: this run was given it (--in .) and still may not read it.'
+judged('1', 'a key the agent cannot send: /dev/ssh and ISSUER.BIN are given to no model, under the agent\'s key or the owner\'s with the whole disk, each refused in words that do not say it is absent; given the whole disk, it and HOSTKEY.BIN are said to be kept from every program; and not a byte of the issuer\'s seed was sent',
        len(issuer) == 32 and all(len(k) == 2 and all(x.startswith('error:') and 'no file of that name' not in x for x in k) for k in kept)
+       and len(kept[1]) == 2 and kept[1][0] == 'error: /dev/ssh' + kept_words + ' Nobody can widen that.' and kept[1][1] == 'error: ISSUER.BIN' + kept_words + ' Nobody can widen that.'
+       and len(wsaid) == 6 and wsaid[1] == 'error: HOSTKEY.BIN' + kept_words + ' Nobody can widen that.'
        and issuer.hex() not in sent and base64.b64encode(issuer).decode() not in sent and issuer.decode('latin-1') not in sent, kept)
 judged('3', 'the record has the model reaching for /dev/ssh (named `dev/ssh`, as the record names every path) and ISSUER.BIN, refused, under each key',
        all(any(' %s refused-read %s ' % (who, name) in l for l in log.splitlines()) for who in ('agent', 'owner') for name in ('dev/ssh', 'ISSUER.BIN')),
