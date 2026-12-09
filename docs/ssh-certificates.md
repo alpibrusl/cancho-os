@@ -1,6 +1,6 @@
 # Keys an agent never holds, and logins that end
 
-> **Status: decided 2026-12-07 as proposed (section 8). Slices a and b are built in cancho-ssh; slice c1 (`ISSUER.BIN` and `issuer`, 7.1) here; c2 is cut in c2a (7.2, built and measured 2026-12-09) and c2b (7.3, built and measured 2026-12-09; OpenSSH's `sshd` is seen in CI only).** Asked by the owner on 2026-12-07, after cancho-ssh was compared with OpenSSH
+> **Status: decided 2026-12-07 as proposed (section 8). Slices a and b are built in cancho-ssh; slice c1 (`ISSUER.BIN` and `issuer`, 7.1) here; c2 is cut in c2a (7.2, built and measured 2026-12-09) and c2b (7.3, built and measured 2026-12-09; OpenSSH's `sshd` in CI).** Asked by the owner on 2026-12-07, after cancho-ssh was compared with OpenSSH
 > for agents: short-lived certificates, and a signer the agent cannot read, designed together. It follows
 > [`ssh-client.md`](ssh-client.md) (program 10, slice a built) and stands beside [`lending.md`](lending.md) (the
 > board's own tokens, decided, step 5 not built). Claims are marked **[read]** (from a source named beside it),
@@ -87,7 +87,7 @@ for it signed by `ISSUER.BIN`:
 The key's seed lives in the kernel's memory for the run and is written over when the run ends. **No program and no
 person ever has it**, and a certificate stolen with it would end within the hour anyway. The other machine needs no
 change when a run ends or an agent's grant is taken away: the next run simply gets no certificate.
-OpenSSH's `sshd` logs the certificate's key ID and serial at login **[to see]**: the remote log and the board's record
+OpenSSH's `sshd` logs the certificate's key ID and serial at login **[measured, 7.3]**: the remote log and the board's record
 then name the same run.
 
 ### 4.3 The kernel signs; the program asks, bound to one server
@@ -160,7 +160,7 @@ Each is a change there, with its own gate, judged against OpenSSH:
   makes, `ssh-keygen -L` reads; what `ssh-keygen -s` makes, `ssh_cert` reads; every byte changed, nothing traps.
 - **A real server**: OpenSSH's `sshd` in CI with `TrustedUserCAKeys` set to `issuer`'s line logs the run in, and refuses
   a certificate whose window has passed, a principal it does not list, and a source address that is not the board's.
-  Its log names the run's key ID **[to see]**.
+  Its log names the run's key ID **[measured, 7.3]**.
 - **The hostile program**: a test program that, under an agent's key, asks the kernel to sign for a host it is not
   granted, for a user it is not granted, with a session identifier the server did not sign, and a ninth time: each
   refused and each a record line. It becomes a property of `./agentic.sh` ("a key the agent cannot send"), with its
@@ -315,8 +315,8 @@ What 7.2 left, made exact against what c2a built:
   as, with `TrustedUserCAKeys` the issuer's line and `KNOWN.TXT` listing its host key. A second grant of the second
   agent's key, `ssh:<that user>@10.0.0.1:<port+4>:whoami`, logs in by the run's certificate with a line that asks for
   `echo not this`: what comes out is the user's name (the forced command ran), and `sshd`'s log has `Accepted
-  certificate ID "cancho-os:ssh:<run>" (serial <run>)` for the run in the record. **[to see]** that `sshd` logs that
-  line at the level CI runs it at.
+  certificate ID "cancho-os:ssh:<run>" (serial <run>)` for the run in the record. That `sshd` logs that line at
+  the level CI runs it at was **[to see]**; it does (below).
 
 **Measured** (2026-12-09, QEMU's virt, both backends):
 
@@ -336,8 +336,11 @@ What 7.2 left, made exact against what c2a built:
   record has `refused-read dev/ssh` and `refused-read ISSUER.BIN` under each. Under `--in .` the model is told both are
   "outside what this run was given", which no reach changes: the wording of `agentprog.kept_from`, the same for
   `HOSTKEY.BIN` (docs/agentic-os.md says so).
-- OpenSSH's `sshd`: not installed in this machine and not to be installed here; CI's shard 3 installs `openssh-server`.
-  Until that job has passed, the forced command under `sshd` and its `Accepted certificate ID` line are **[to see]**.
+- OpenSSH's `sshd` (9.6, CI's runner, which installs `openssh-server`; not in the machine this was written on): asked
+  `echo not this`, it ran `whoami` and the board got the runner's user, and its log at `LogLevel DEBUG1` has `Accepted
+  certificate ID "cancho-os:ssh:37" (serial 37) signed by ED25519 CA ...` for the run the record numbers 37. The
+  exchange was `curve25519-sha256`: that `sshd` has no `mlkem768x25519-sha256` (OpenSSH 9.9 added it), so the check
+  takes the name the two agreed.
 
 ## 8. What the owner was asked to decide
 

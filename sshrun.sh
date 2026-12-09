@@ -241,8 +241,10 @@ held("its grant for port+4 forces `whoami`: asked `echo not this`, what comes ou
      out == b'tester\n' + end(0) and st == 0 and err == b'' and b'not this' not in out, (out, err, st))
 if sshd:
     out, err, st = board('agentsshd')
+    # the exchange is whatever that sshd agrees: OpenSSH before 9.9 has no mlkem768x25519-sha256
     held("OpenSSH's sshd, trusting the issuer: the grant's `whoami` runs, not `echo not this`",
-         out == me.encode() + b'\n' + end(0) and st == 0 and err == b'', (out, err, st))
+         re.fullmatch(re.escape(me.encode()) + rb'\nssh: exchanged [a-z0-9@.-]+; exit status 0\n', out) is not None
+         and st == 0 and err == b'', (out, err, st))
 console = read('console.out')
 held('at the console, the seed typed and Ctrl-D: the user named, and the same end', b'\ntester\n' in console and end(0) in console, console[-600:])
 server = open('%s/server.log' % w).read().split('\n')
