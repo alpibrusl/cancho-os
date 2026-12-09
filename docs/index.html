@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>cancho-os: an operating system for agents, written in cancho</title>
-<meta name="description" content="A bare-metal kernel for the Raspberry Pi, written in cancho, with no Linux and no C. An agent is lent what it may read and write; everything is recorded and can be put back. Runs on a real Pi 4 and drives a robot.">
+<meta name="description" content="A bare-metal kernel for the Raspberry Pi, written in cancho, with no Linux and no C. An agent is lent what it may read and write; everything is recorded and can be put back. Runs on a real Pi 4, where it drives a robot, and on a real Pi 5.">
 <meta property="og:title" content="cancho-os: an operating system for agents, written in cancho">
-<meta property="og:description" content="Lent authority, a record of every run, and undo, on a kernel whose reach the compiler lists. Runs on a real Raspberry Pi 4.">
+<meta property="og:description" content="Lent authority, a record of every run, and undo, on a kernel whose reach the compiler lists. Runs on a real Raspberry Pi 4 and Pi 5.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://alpibrusl.github.io/cancho-os/">
 <meta name="color-scheme" content="light dark">
@@ -86,7 +86,7 @@ footer { margin-top: 4rem; border-top: 1px solid var(--line); padding: 1.6rem 0 
 
 <section class="hero">
   <div>
-    <p class="badge">Research &middot; <span data-version>0.0.118</span> &middot; runs on a real Raspberry Pi 4</p>
+    <p class="badge">Research &middot; <span data-version>0.0.118</span> &middot; runs on a real Raspberry Pi 4 and Pi 5</p>
     <h1>An operating system for agents, written in cancho, with nothing underneath.</h1>
     <p class="lead">An agent is lent a key, a place to read and a place to write. Nobody is asked after that: what it tries is bounded, recorded, and can be put back.</p>
     <p class="sub">One kernel image for the Raspberry Pi, drivers included. No Linux, no C. The compiler lists every address and register it can touch.</p>
@@ -139,7 +139,7 @@ owner <span class="r">refused-write</span> WORK/DONE.TXT</pre></div>
 
 <section id="today">
   <h2>What it does today</h2>
-  <p class="sub">Version <span data-version>0.0.118</span>. One real Pi 4; everything is also run in QEMU on every change.</p>
+  <p class="sub">Version <span data-version>0.0.118</span>. One real Pi 4 and one real Pi 5, from the same image; everything is also run in QEMU on every change.</p>
   <div class="cols">
     <div><h3>On the Pi 4</h3><ul>
       <li>Boots from its own card; Ethernet or Wi-Fi; SSH, several sessions, with the post-quantum hybrids</li>
@@ -154,7 +154,7 @@ owner <span class="r">refused-write</span> WORK/DONE.TXT</pre></div>
       <li>The shell, on a console on the 40-pin header</li>
       <li>RP1 reached through a PCIe path the kernel opens</li>
       <li>Its own Ethernet at 1 Gb/s, and SSH over it</li>
-      <li>Wi-Fi joined from the console, and SSH over it</li>
+      <li>Wi-Fi joined from the console, an address by DHCP, and SSH over it</li>
       <li>The console on its HDMI monitor</li>
       <li>Its card, and the SSH host key kept on it across boots</li>
     </ul></div>
@@ -170,7 +170,7 @@ owner <span class="r">refused-write</span> WORK/DONE.TXT</pre></div>
       <li>More than one core</li>
       <li>Falling back from a kernel that does not boot</li>
       <li>Wi-Fi that starts with no one at the console</li>
-      <li>On the Pi 5: USB, its NVMe drive</li>
+      <li>On the Pi 5: restarting itself, USB (so the robot), its NVMe drive</li>
     </ul></div>
   </div>
 </section>
@@ -202,13 +202,13 @@ cd cancho-os &amp;&amp; AUTHORIZED=~/.ssh/id_ed25519.pub CANCHO=/tmp/cancho-out/
     <li><b>Cable.</b> GND to pin 6, the cable's RX to pin 8, TX to pin 10. Power wire unconnected.</li>
     <li><b>Console.</b> 115200 8N1. Then <code>net eth</code>, <code>net dhcp</code>, <code>net ssh on</code>, and <code>ssh</code> in.</li>
   </ol>
-  <p class="note">More, and where a board may differ from QEMU: <a href="https://github.com/alpibrusl/cancho-os/blob/main/docs/pi4.md"><code>pi4.md</code></a>. No board: <code>./run.sh</code> boots the same image in QEMU.</p>
+  <p class="note">More, and where a board may differ from QEMU: <a href="https://github.com/alpibrusl/cancho-os/blob/main/docs/pi4.md"><code>pi4.md</code></a>. A Pi 5 takes the same card and image; its console is on the header behind RP1: <a href="https://github.com/alpibrusl/cancho-os/blob/main/docs/pi5.md"><code>pi5.md</code></a>. No board: <code>./run.sh</code> boots the same image in QEMU.</p>
 </section>
 
 <section class="status" id="status">
   <h2>Status</h2>
   <ul>
-    <li><strong>Research.</strong> One board, one card. The models in the tests are scripts that do their worst.</li>
+    <li><strong>Research.</strong> One Pi 4 and one Pi 5, one card each. The models in the tests are scripts that do their worst.</li>
     <li>Its SSH, <a href="https://github.com/alpibrusl/cancho-ssh">cancho-ssh</a>, has been read by nobody but its author: for a network you trust.</li>
     <li>The record catches a line changed; not someone who rewrites the whole card.</li>
     <li>Next: the <a href="https://github.com/alpibrusl/cancho-os/blob/main/docs/ROADMAP.md">roadmap</a>.</li>
