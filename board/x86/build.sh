@@ -1,6 +1,6 @@
 #!/bin/sh
 # board/x86/build.sh -- build/BOOTX64.EFI, cancho-os's first piece on a PC (docs/x86.md 3.1): the kernel in cancho for
-# x86-64 with no system under it, linked at 16 MB + 64 KB, made flat, and included in efi.S's PE image.
+# x86-64 with no system under it, linked at 32 MB + 64 KB, made flat, and included in efi.S's PE image.
 #   board/x86/build.sh                 the kernel by cancho's own backend
 #   BACKEND=llvm board/x86/build.sh    the kernel through LLVM (cancho writes the object with clang)
 # Tools: CANCHO (a compiler with --target x86_64-none-elf, alpibrusl/cancho#1023), CLANG, LLD, OBJCOPY, NM.

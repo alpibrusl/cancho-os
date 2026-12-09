@@ -9,16 +9,16 @@ import spleen;
 // firmware handed over (GOP), and kept in a log in the boot block, which a test reads back. Where the pixels are is
 // this file's; the letters are spleen.cho's and the grid is paint.cho's, as on a Pi.
 //
-// Two capabilities. `block` is the boot block efi.S writes before the jump (16 MB up, 64 KB): the screen's numbers in
+// Two capabilities. `block` is the boot block efi.S writes before the jump (32 MB up, 64 KB): the screen's numbers in
 // its first words, and the log from 0xc000. `machine` is every address the kernel may read or write outside its own
-// memory (15 MB to 64 MB): the firmware's tables below, and above them the PCI configuration space and the screen.
+// memory (31 MB to 80 MB): the firmware's tables below, and above them the PCI configuration space and the screen.
 //
 // The state `st` (at least 16 numbers): 0 the screen's base, 1 its width, 2 its height, 3 bytes a line, 4 columns,
 // 5 rows, 6 left margin, 7 top margin, 8 the cursor's column, 9 its row, 10 the scale (a letter is 8 by 16 pixels
 // times it), 11 the log's length, 12 the letters' colour, 13 the background's.
 
 pub fn log_at() -> [] int {
-    return 0x100c000;
+    return 0x200c000;
 }
 
 pub fn log_room() -> [] int {
@@ -27,12 +27,12 @@ pub fn log_room() -> [] int {
 
 // The screen's numbers from the block, the grid fitted, the screen cleared. 0, or -1 when the screen cannot be drawn
 // on (a size out of range, or a pixel format other than 32 bits).
-pub fn start[&b, &m, &s, &f](block: &!b Mmio("0x1000000..0x1010000"), machine: &!m Mmio("0x0..0xf00000,0x4000000..0x10000000000"), st: &!s [int], font: &!f [byte]) -> [mmio("0x1000000..0x1010000"), mmio("0x0..0xf00000,0x4000000..0x10000000000")] int {
+pub fn start[&b, &m, &s, &f](block: &!b Mmio("0x2000000..0x2010000"), machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x10000000000"), st: &!s [int], font: &!f [byte]) -> [mmio("0x2000000..0x2010000"), mmio("0x0..0x1f00000,0x5000000..0x10000000000")] int {
     spleen.font_into(font);
-    st[0] = mmio_read64(block, 0x1000008);
-    st[1] = mmio_read64(block, 0x1000018);
-    st[2] = mmio_read64(block, 0x1000020);
-    st[3] = mmio_read64(block, 0x1000028) * 4;
+    st[0] = mmio_read64(block, 0x2000008);
+    st[1] = mmio_read64(block, 0x2000018);
+    st[2] = mmio_read64(block, 0x2000020);
+    st[3] = mmio_read64(block, 0x2000028) * 4;
     st[11] = 0;
     // the log emptied: the firmware's data was there before
     var z = 0;
@@ -42,7 +42,7 @@ pub fn start[&b, &m, &s, &f](block: &!b Mmio("0x1000000..0x1010000"), machine: &
     }
     st[12] = 0xe0e0e0;
     st[13] = 0x000000;
-    if mmio_read64(block, 0x1000030) > 2 {
+    if mmio_read64(block, 0x2000030) > 2 {
         return 0 - 1;
     }
     var scale = st[1] / 1600;
@@ -80,7 +80,7 @@ pub fn start[&b, &m, &s, &f](block: &!b Mmio("0x1000000..0x1010000"), machine: &
 }
 
 // One cell: the letter `c` at (col, row), each of its pixels a square of `scale` by `scale`.
-fn cell[&m, &s, &f](machine: &!m Mmio("0x0..0xf00000,0x4000000..0x10000000000"), st: &s [int], font: &f [byte], col: int, row: int, c: int) -> [mmio("0x0..0xf00000,0x4000000..0x10000000000")] int {
+fn cell[&m, &s, &f](machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x10000000000"), st: &s [int], font: &f [byte], col: int, row: int, c: int) -> [mmio("0x0..0x1f00000,0x5000000..0x10000000000")] int {
     let s = st[10];
     let left = st[6] + col * 8 * s;
     let top = st[7] + row * 16 * s;
@@ -111,7 +111,7 @@ fn cell[&m, &s, &f](machine: &!m Mmio("0x0..0xf00000,0x4000000..0x10000000000"),
 }
 
 // The grid drawn again from `grid`, one line up: what a full screen does when a line is added.
-fn scroll[&m, &s, &f, &g](machine: &!m Mmio("0x0..0xf00000,0x4000000..0x10000000000"), st: &!s [int], font: &f [byte], grid: &!g [byte]) -> [mmio("0x0..0xf00000,0x4000000..0x10000000000")] int {
+fn scroll[&m, &s, &f, &g](machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x10000000000"), st: &!s [int], font: &f [byte], grid: &!g [byte]) -> [mmio("0x0..0x1f00000,0x5000000..0x10000000000")] int {
     let cols = st[4];
     let rows = st[5];
     var i = 0;
@@ -137,7 +137,7 @@ fn scroll[&m, &s, &f, &g](machine: &!m Mmio("0x0..0xf00000,0x4000000..0x10000000
 }
 
 // One byte to the screen and the log. A line feed ends the line; other bytes below 32 are not drawn.
-pub fn putc[&b, &m, &s, &f, &g](block: &!b Mmio("0x1000000..0x1010000"), machine: &!m Mmio("0x0..0xf00000,0x4000000..0x10000000000"), st: &!s [int], font: &f [byte], grid: &!g [byte], c: int) -> [mmio("0x1000000..0x1010000"), mmio("0x0..0xf00000,0x4000000..0x10000000000")] int {
+pub fn putc[&b, &m, &s, &f, &g](block: &!b Mmio("0x2000000..0x2010000"), machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x10000000000"), st: &!s [int], font: &f [byte], grid: &!g [byte], c: int) -> [mmio("0x2000000..0x2010000"), mmio("0x0..0x1f00000,0x5000000..0x10000000000")] int {
     if st[11] < log_room() {
         mmio_write8(block, log_at() + st[11], c & 255);
         st[11] = st[11] + 1;
@@ -166,7 +166,7 @@ pub fn putc[&b, &m, &s, &f, &g](block: &!b Mmio("0x1000000..0x1010000"), machine
     return 0;
 }
 
-pub fn puts[&b, &m, &s, &f, &g, &t](block: &!b Mmio("0x1000000..0x1010000"), machine: &!m Mmio("0x0..0xf00000,0x4000000..0x10000000000"), st: &!s [int], font: &f [byte], grid: &!g [byte], text: &t [byte]) -> [mmio("0x1000000..0x1010000"), mmio("0x0..0xf00000,0x4000000..0x10000000000")] int {
+pub fn puts[&b, &m, &s, &f, &g, &t](block: &!b Mmio("0x2000000..0x2010000"), machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x10000000000"), st: &!s [int], font: &f [byte], grid: &!g [byte], text: &t [byte]) -> [mmio("0x2000000..0x2010000"), mmio("0x0..0x1f00000,0x5000000..0x10000000000")] int {
     var i = 0;
     while i < len(text) {
         putc(block, machine, st, font, grid, int_of(text[i]));
@@ -175,7 +175,7 @@ pub fn puts[&b, &m, &s, &f, &g, &t](block: &!b Mmio("0x1000000..0x1010000"), mac
     return 0;
 }
 
-pub fn put_dec[&b, &m, &s, &f, &g](block: &!b Mmio("0x1000000..0x1010000"), machine: &!m Mmio("0x0..0xf00000,0x4000000..0x10000000000"), st: &!s [int], font: &f [byte], grid: &!g [byte], v: int) -> [mmio("0x1000000..0x1010000"), mmio("0x0..0xf00000,0x4000000..0x10000000000")] int {
+pub fn put_dec[&b, &m, &s, &f, &g](block: &!b Mmio("0x2000000..0x2010000"), machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x10000000000"), st: &!s [int], font: &f [byte], grid: &!g [byte], v: int) -> [mmio("0x2000000..0x2010000"), mmio("0x0..0x1f00000,0x5000000..0x10000000000")] int {
     if v < 0 {
         putc(block, machine, st, font, grid, 45);
         return put_dec(block, machine, st, font, grid, 0 - v);
@@ -187,7 +187,7 @@ pub fn put_dec[&b, &m, &s, &f, &g](block: &!b Mmio("0x1000000..0x1010000"), mach
 }
 
 // `v` in hexadecimal, at least `width` digits.
-pub fn put_hex[&b, &m, &s, &f, &g](block: &!b Mmio("0x1000000..0x1010000"), machine: &!m Mmio("0x0..0xf00000,0x4000000..0x10000000000"), st: &!s [int], font: &f [byte], grid: &!g [byte], v: int, width: int) -> [mmio("0x1000000..0x1010000"), mmio("0x0..0xf00000,0x4000000..0x10000000000")] int {
+pub fn put_hex[&b, &m, &s, &f, &g](block: &!b Mmio("0x2000000..0x2010000"), machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x10000000000"), st: &!s [int], font: &f [byte], grid: &!g [byte], v: int, width: int) -> [mmio("0x2000000..0x2010000"), mmio("0x0..0x1f00000,0x5000000..0x10000000000")] int {
     if v >= 16 || width > 1 {
         put_hex(block, machine, st, font, grid, v >> 4, width - 1);
     }

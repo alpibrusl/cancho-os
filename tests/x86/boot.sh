@@ -1,6 +1,6 @@
 #!/bin/sh
 # tests/x86/boot.sh -- build/BOOTX64.EFI started by UEFI in QEMU (a q35 PC with edk2's firmware), as a stick would be
-# on a PC (docs/x86.md 3.1). The kernel's log is read back from its memory (16 MB + 48 KB) and checked line by line;
+# on a PC (docs/x86.md 3.1). The kernel's log is read back from its memory (32 MB + 48 KB) and checked line by line;
 # a picture of its screen is kept in build/x86/screen.ppm.
 #   FIRMWARE   edk2's code for x86-64: /usr/share/OVMF/OVMF_CODE_4M.fd on Ubuntu (the default),
 #              /opt/homebrew/share/qemu/edk2-x86_64-code.fd from Homebrew's QEMU
@@ -32,7 +32,7 @@ while [ $i -lt 90 ]; do
     i=$((i + 1))
     [ -S "$W/monitor" ] || continue
     rm -f "$W/log.bin"
-    say "pmemsave 0x100c000 16384 $W/log.bin"
+    say "pmemsave 0x200c000 16384 $W/log.bin"
     sleep 1
     if [ -f "$W/log.bin" ] && tr -d '\000' < "$W/log.bin" | grep -q '^the end: '; then
         break

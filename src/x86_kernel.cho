@@ -3,21 +3,21 @@ edition 17;
 import x86_screen;
 
 // x86_kernel.cho -- cancho-os's first piece on a PC (docs/x86.md 3.1). board/x86/efi.S has taken the memory map, the
-// screen and the ACPI root from UEFI, left the firmware, copied this kernel to 16 MB + 64 KB and called `main`. The
+// screen and the ACPI root from UEFI, left the firmware, copied this kernel to 32 MB + 64 KB and called `main`. The
 // kernel reads the machine and says what it is, on the screen, and writes nothing but the screen and its own log:
 // the processor (cpuid), the RAM (the map), the screen, the ACPI tables' names, whether the firmware says there is an
 // i8042 keyboard controller (the FADT), and every PCI function in the configuration space the MCFG table names.
 //
-// The boot block (words of 8 bytes at 16 MB): 0 "CANCHOX1", 1 the screen's base, 2 its size, 3 width, 4 height,
+// The boot block (words of 8 bytes at 32 MB): 0 "CANCHOX1", 1 the screen's base, 2 its size, 3 width, 4 height,
 // 5 pixels a line, 6 the pixel format, 7 the ACPI root (RSDP), 8 the map's bytes, 9 a descriptor's size, 10 how many,
 // 11 the kernel's bytes. The map from 0x100, the console's log from 0xc000.
 
-fn word[&b](block: &!b Mmio("0x1000000..0x1010000"), k: int) -> [mmio("0x1000000..0x1010000")] int {
-    return mmio_read64(block, 0x1000000 + 8 * k);
+fn word[&b](block: &!b Mmio("0x2000000..0x2010000"), k: int) -> [mmio("0x2000000..0x2010000")] int {
+    return mmio_read64(block, 0x2000000 + 8 * k);
 }
 
 // Bytes of the firmware's tables, which are not always aligned: read a byte at a time, little-endian.
-fn rd[&m](machine: &!m Mmio("0x0..0xf00000,0x4000000..0x10000000000"), at: int, n: int) -> [mmio("0x0..0xf00000,0x4000000..0x10000000000")] int {
+fn rd[&m](machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x10000000000"), at: int, n: int) -> [mmio("0x0..0x1f00000,0x5000000..0x10000000000")] int {
     var v = 0;
     var i = n - 1;
     while i >= 0 {
@@ -32,14 +32,14 @@ fn readable(at: int, n: int) -> [] bool {
     if at < 0 || n < 0 {
         return false;
     }
-    if at + n <= 0xf00000 {
+    if at + n <= 0x1f00000 {
         return true;
     }
-    return at >= 0x4000000 && at + n <= 0x10000000000;
+    return at >= 0x5000000 && at + n <= 0x10000000000;
 }
 
 // The four letters of a table's signature, said.
-fn sig[&b, &m, &s, &f, &g](block: &!b Mmio("0x1000000..0x1010000"), machine: &!m Mmio("0x0..0xf00000,0x4000000..0x10000000000"), st: &!s [int], font: &f [byte], grid: &!g [byte], at: int) -> [mmio("0x1000000..0x1010000"), mmio("0x0..0xf00000,0x4000000..0x10000000000")] int {
+fn sig[&b, &m, &s, &f, &g](block: &!b Mmio("0x2000000..0x2010000"), machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x10000000000"), st: &!s [int], font: &f [byte], grid: &!g [byte], at: int) -> [mmio("0x2000000..0x2010000"), mmio("0x0..0x1f00000,0x5000000..0x10000000000")] int {
     var i = 0;
     while i < 4 {
         var c = mmio_read8(machine, at + i);
@@ -53,7 +53,7 @@ fn sig[&b, &m, &s, &f, &g](block: &!b Mmio("0x1000000..0x1010000"), machine: &!m
 }
 
 // The processor: its vendor (leaf 0) and its name (leaves 0x80000002 to 0x80000004), forty-eight letters.
-fn processor[&b, &m, &s, &f, &g, &c](block: &!b Mmio("0x1000000..0x1010000"), machine: &!m Mmio("0x0..0xf00000,0x4000000..0x10000000000"), st: &!s [int], font: &f [byte], grid: &!g [byte], cpu: &c Cpu) -> [mmio("0x1000000..0x1010000"), mmio("0x0..0xf00000,0x4000000..0x10000000000"), cpu("cpuid")] int {
+fn processor[&b, &m, &s, &f, &g, &c](block: &!b Mmio("0x2000000..0x2010000"), machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x10000000000"), st: &!s [int], font: &f [byte], grid: &!g [byte], cpu: &c Cpu) -> [mmio("0x2000000..0x2010000"), mmio("0x0..0x1f00000,0x5000000..0x10000000000"), cpu("cpuid")] int {
     region r {
         let regs = alloc_slice[r](4, 0);
         x86_screen.puts(block, machine, st, font, grid, "processor: ");
@@ -104,13 +104,13 @@ fn processor[&b, &m, &s, &f, &g, &c](block: &!b Mmio("0x1000000..0x1010000"), ma
 
 // The RAM the map gives the kernel and the firmware's code and data (types 1 to 4 and 7), in MB, and how many
 // pieces the map has.
-fn memory[&b, &m, &s, &f, &g](block: &!b Mmio("0x1000000..0x1010000"), machine: &!m Mmio("0x0..0xf00000,0x4000000..0x10000000000"), st: &!s [int], font: &f [byte], grid: &!g [byte]) -> [mmio("0x1000000..0x1010000"), mmio("0x0..0xf00000,0x4000000..0x10000000000")] int {
+fn memory[&b, &m, &s, &f, &g](block: &!b Mmio("0x2000000..0x2010000"), machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x10000000000"), st: &!s [int], font: &f [byte], grid: &!g [byte]) -> [mmio("0x2000000..0x2010000"), mmio("0x0..0x1f00000,0x5000000..0x10000000000")] int {
     let size = word(block, 9);
     let count = word(block, 10);
     var pages = 0;
     var i = 0;
     while i < count && size >= 40 && 0x100 + (i + 1) * size <= 0xc000 {
-        let at = 0x1000100 + i * size;
+        let at = 0x2000100 + i * size;
         let kind = mmio_read32(block, at);
         if kind == 1 || kind == 2 || kind == 3 || kind == 4 || kind == 7 {
             pages = pages + mmio_read64(block, at + 24);
@@ -125,7 +125,7 @@ fn memory[&b, &m, &s, &f, &g](block: &!b Mmio("0x1000000..0x1010000"), machine: 
     return 0;
 }
 
-fn screen[&b, &m, &s, &f, &g](block: &!b Mmio("0x1000000..0x1010000"), machine: &!m Mmio("0x0..0xf00000,0x4000000..0x10000000000"), st: &!s [int], font: &f [byte], grid: &!g [byte]) -> [mmio("0x1000000..0x1010000"), mmio("0x0..0xf00000,0x4000000..0x10000000000")] int {
+fn screen[&b, &m, &s, &f, &g](block: &!b Mmio("0x2000000..0x2010000"), machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x10000000000"), st: &!s [int], font: &f [byte], grid: &!g [byte]) -> [mmio("0x2000000..0x2010000"), mmio("0x0..0x1f00000,0x5000000..0x10000000000")] int {
     x86_screen.puts(block, machine, st, font, grid, "screen: ");
     x86_screen.put_dec(block, machine, st, font, grid, st[1]);
     x86_screen.puts(block, machine, st, font, grid, " x ");
@@ -170,7 +170,7 @@ fn class_name(c: int) -> [] &static [byte] {
 
 // Every function in the configuration space from bus `first` to bus `last`, at `base` (ECAM: 1 MB a bus, 32 KB a
 // device, 4 KB a function). Answers how many.
-fn pci[&b, &m, &s, &f, &g](block: &!b Mmio("0x1000000..0x1010000"), machine: &!m Mmio("0x0..0xf00000,0x4000000..0x10000000000"), st: &!s [int], font: &f [byte], grid: &!g [byte], base: int, first: int, last: int) -> [mmio("0x1000000..0x1010000"), mmio("0x0..0xf00000,0x4000000..0x10000000000")] int {
+fn pci[&b, &m, &s, &f, &g](block: &!b Mmio("0x2000000..0x2010000"), machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x10000000000"), st: &!s [int], font: &f [byte], grid: &!g [byte], base: int, first: int, last: int) -> [mmio("0x2000000..0x2010000"), mmio("0x0..0x1f00000,0x5000000..0x10000000000")] int {
     var found = 0;
     var bus = first;
     while bus <= last {
@@ -214,7 +214,7 @@ fn pci[&b, &m, &s, &f, &g](block: &!b Mmio("0x1000000..0x1010000"), machine: &!m
 
 // The ACPI tables: the root, the list (XSDT, or RSDT on a firmware of ACPI 1.0), each table's name; then from the
 // FADT whether an i8042 is there, and from the MCFG the PCI configuration space, which is listed.
-fn acpi[&b, &m, &s, &f, &g](block: &!b Mmio("0x1000000..0x1010000"), machine: &!m Mmio("0x0..0xf00000,0x4000000..0x10000000000"), st: &!s [int], font: &f [byte], grid: &!g [byte]) -> [mmio("0x1000000..0x1010000"), mmio("0x0..0xf00000,0x4000000..0x10000000000")] int {
+fn acpi[&b, &m, &s, &f, &g](block: &!b Mmio("0x2000000..0x2010000"), machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x10000000000"), st: &!s [int], font: &f [byte], grid: &!g [byte]) -> [mmio("0x2000000..0x2010000"), mmio("0x0..0x1f00000,0x5000000..0x10000000000")] int {
     let root = word(block, 7);
     if root == 0 || !readable(root, 36) {
         x86_screen.puts(block, machine, st, font, grid, "ACPI: the firmware gave no root the kernel may read\n");
@@ -297,7 +297,7 @@ fn acpi[&b, &m, &s, &f, &g](block: &!b Mmio("0x1000000..0x1010000"), machine: &!
     return 0;
 }
 
-fn main(world: World) -> [mmio("0x1000000..0x1010000"), mmio("0x0..0xf00000,0x4000000..0x10000000000"), cpu("cpuid")] int {
+fn main(world: World) -> [mmio("0x2000000..0x2010000"), mmio("0x0..0x1f00000,0x5000000..0x10000000000"), cpu("cpuid")] int {
     let Split { io, ffi, fs, heap, args, out, ports, clock, signals, exec, tty, camera, mic, speaker, mmio, cpu } = split(world);
     release(io);
     release(ffi);
@@ -312,7 +312,7 @@ fn main(world: World) -> [mmio("0x1000000..0x1010000"), mmio("0x0..0xf00000,0x40
     release(camera);
     release(mic);
     release(speaker);
-    let (block, machine) = narrow(mmio, "0x1000000..0x1010000", "0x0..0xf00000,0x4000000..0x10000000000");
+    let (block, machine) = narrow(mmio, "0x2000000..0x2010000", "0x0..0x1f00000,0x5000000..0x10000000000");
     var answer = 0;
     borrow mut block as &!b in {
         borrow mut machine as &!m in {

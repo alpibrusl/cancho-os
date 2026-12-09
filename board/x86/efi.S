@@ -2,19 +2,19 @@
 // (docs/x86.md 3.1). A PE32+ header written by hand, as Linux's EFI stub is, before code that is position
 // independent until the kernel is copied to its address:
 //   1. takes the screen (GOP), the ACPI root (the configuration table) and the memory map from the firmware;
-//   2. checks that 15 MB to 64 MB is free RAM in the map (the stack, the boot block, the kernel and its heap), and
-//      that the screen is at 64 MB or above, where the kernel may write; if not, says why on the firmware's console
+//   2. checks that 31 MB to 80 MB is free RAM in the map (the stack, the boot block, the kernel and its heap), and
+//      that the screen is at 80 MB or above, where the kernel may write; if not, says why on the firmware's console
 //      (and, for the memory, the map's pieces there and the large free ones) and goes back to it after a minute;
-//   3. leaves the firmware (ExitBootServices), writes the boot block at 16 MB, copies the kernel to 16 MB + 64 KB,
-//      sets the stack below 16 MB and calls the kernel's `main`.
+//   3. leaves the firmware (ExitBootServices), writes the boot block at 32 MB, copies the kernel to 32 MB + 64 KB,
+//      sets the stack below 32 MB and calls the kernel's `main`.
 // No firmware function is called after step 3. The kernel's flat image is included (kernel.bin), and its `main`
 // is given by the build as KMAIN. Calls into the firmware follow the Microsoft x64 convention: rcx, rdx, r8, r9,
 // then the stack, with 32 bytes of shadow space and the stack aligned to 16.
 
-#define BLOCK      0x1000000
-#define KERNEL_AT  0x1010000
-#define FREE_FROM  0xf00000
-#define FREE_TO    0x4000000
+#define BLOCK      0x2000000
+#define KERNEL_AT  0x2010000
+#define FREE_FROM  0x1f00000
+#define FREE_TO    0x5000000
 #define MAP_ROOM   0xbf00
 
     .text
@@ -130,7 +130,7 @@ efi_main:
     // format 3 is "no pixels, only the firmware's drawing": the kernel cannot use it
     cmpq    $3, fb_format(%rip)
     jae     refuse
-    // the screen, every line of it, at 64 MB or above and below 1 TB
+    // the screen, every line of it, at 80 MB or above and below 1 TB
     lea     said_screen_where(%rip), %rsi
     mov     fb_base(%rip), %rax
     cmp     $FREE_TO, %rax
@@ -152,7 +152,7 @@ efi_main:
     call    config_table
 1:  mov     %rax, acpi_root(%rip)
 
-    // 2 and 3. the map, the check of 15 MB to 64 MB, and leaving; a map that changed in between is asked again
+    // 2 and 3. the map, the check of 31 MB to 80 MB, and leaving; a map that changed in between is asked again
     movl    $3, tries(%rip)
 get_map:
     movq    $MAP_ROOM, map_size(%rip)
@@ -310,7 +310,7 @@ say:
     add     $40, %rsp
     ret
 
-// 15 MB to 64 MB is not free: the pieces of the map in it, and the free pieces of 48 MB or more anywhere, said, so
+// 31 MB to 80 MB is not free: the pieces of the map in it, and the free pieces of 48 MB or more anywhere, said, so
 // a photograph of the screen tells where the kernel could go.
 not_free:
     lea     said_not_free(%rip), %rsi
@@ -326,7 +326,7 @@ not_free:
     lea     said_not_free(%rip), %rsi
     jmp     refuse
 
-// edi 0: every piece of the map that meets 15 MB to 64 MB; edi 1: every free piece (type 7) of 48 MB or more.
+// edi 0: every piece of the map that meets 31 MB to 80 MB; edi 1: every free piece (type 7) of 48 MB or more.
 // One line each: its type, its start and its pages, in hexadecimal.
 dump:
     push    %rbx
@@ -429,10 +429,10 @@ acpi10_guid:    .long 0xeb9d2d30
 
 said_start:         .asciz "cancho-os: started by UEFI; taking the screen, the memory map and ACPI, then leaving the firmware\r\n"
 said_no_screen:     .asciz "cancho-os: the firmware gave no screen with pixels (GOP)\r\n"
-said_screen_where:  .asciz "cancho-os: the screen is below 64 MB or above 1 TB, where the kernel does not write\r\n"
+said_screen_where:  .asciz "cancho-os: the screen is below 80 MB or above 1 TB, where the kernel does not write\r\n"
 said_no_map:        .asciz "cancho-os: the firmware gave no memory map that fits 48 KB\r\n"
-said_not_free:      .asciz "cancho-os: the memory from 15 MB to 64 MB is not free, and the kernel runs there\r\n"
-said_in_range:      .asciz "cancho-os: what the map has from 15 MB to 64 MB:\r\n"
+said_not_free:      .asciz "cancho-os: the memory from 31 MB to 80 MB is not free, and the kernel runs there\r\n"
+said_in_range:      .asciz "cancho-os: what the map has from 31 MB to 80 MB:\r\n"
 said_free_big:      .asciz "cancho-os: the free pieces of 48 MB or more:\r\n"
 said_not_left:      .asciz "cancho-os: the firmware would not be left (ExitBootServices)\r\n"
 
