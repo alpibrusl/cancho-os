@@ -2,17 +2,19 @@
 
 `train/round.sh <n>` is one round of the loop that makes the simulator and the policy better together. A round:
 
-1. **Measure.** The policy of round n-1 and the scripted policy (inverse kinematics) are given 24 new targets on the
-   arm, four seeds of six. A plan is the policy's simulated requests (cancho-rl `scripts/c1_reach_plan.py`), every
-   cycle approved by the simulator first; `EPISODE.ELF` runs it. cancho-robot's `tests/reach_real.py` says how far the
-   real gripper ended from each target and how far the simulator's was.
+1. **Measure.** The policy of round n-1 is given 48 new targets on the arm, eight seeds of six, and runs **closed
+   loop** on the board (`REACH.ELF`, docs/policy.md): it reads the arm every cycle and sees the request it holds. Its
+   weights go to the card as `A<n>.TXT` (cancho-rl `c1_export.py`), the targets as `T<n><k>.TXT`. cancho-robot's
+   `tests/reach_real.py` says how far the real gripper ended from each target and how far the simulator's was, given
+   the same requests. Rounds 1 to 3 ran open-loop plans instead (`EPISODE.ELF`, the policy's requests worked out in
+   the simulator).
 2. **Fit.** `build/fit` (`train/fit.cho`) fits the joint model on the episodes named in `FIT`, stage 0's held-out
    episode in `HELD`. **Gate:** the candidate is kept only if stage 0 still passes and the simulator with it is closer
    to this round's real runs than the model before.
-3. **Train.** Two seeds of PPO on the simulator with the model kept (`c1_reach_ppo.py --model`, which hands it to
-   cancho-robot's `reach_env`); the one that ends closer in the simulator goes on.
-4. **Measure again.** The new policy on the same 24 targets. **Gate:** it is kept only if it ends closer on the arm.
-5. **Write it down.** A line of `table.tsv`; the round's folder keeps plans, episodes, targets, model, policies, a log.
+3. **Train.** Two seeds of PPO on the simulator with the model kept (`c1_reach_ppo.py --held --model`, which hands it
+   to cancho-robot's `reach_env`); the one that ends closer in the simulator goes on.
+4. **Measure again.** The new policy (`B<n>.TXT`) on the same 48 targets. **Gate:** it is kept only if it ends closer on the arm.
+5. **Write it down.** A line of `table.tsv`; the round's folder keeps targets, weights, episodes, model, policies, a log.
 
 Somebody is at the arm's power for every run until the stop cuts it (docs/self-training.md, section 4): a round that
 moves the arm asks for that yes first. `REPLAY=<folder>` computes a round from episodes already recorded, with no arm.
@@ -87,8 +89,32 @@ from the current fit that no training saw, in the simulator, mean final distance
 
 Better on all six. Whether that holds on the arm is round 4's to say.
 
+## Round 4, 2026-12-09: closed loop
+
+Not run through the script: docs/policy.md, sections 5 and 6. Round 1's policy run closed loop swung away from its
+targets (8 to 9 mm at the end); the same policy trained to see the request it holds (D8, `--held`) ended **2.0 mm** from
+twelve targets on the arm, eleven within 5 mm, none refused, against 6.3 mm for round 3's open-loop plans on the same
+targets (paired t 4.3). That policy is round 5's starting point, and the script now measures closed loop. Run on that
+recorded run (`REPLAY`, one seed), it gives the line `5 2.0 12/12 - 0.9 0.9 no 2.0 12/12 no`; a run that ended on
+refusals stops it.
+
+## Round 5, 2026-12-09: the first round closed loop
+
+Through the script on the arm, 16 runs of `REACH.ELF`, none refused, 48 targets (eight seeds of six; the targets
+drawn with cancho-rl `c1_reach_plan.py --targets-only`, two first attempts having stopped before the arm moved: the plan
+maker read only a policy of 8 inputs, then its scripted plan, not used, was refused in the simulator):
+
+| | on the arm, mean final distance | within 1 cm |
+|---|---|---|
+| policy of round 4 (closed loop, sees its request) | **1.9 mm** | **48 / 48** |
+| the same, trained 400 more updates (`--held`, the family) | 2.1 mm | 48 / 48 |
+
+Nothing was kept: the refit was no closer to the arm (1.1 mm both, t -0.6), and the new policy no better (t +1.9). The
+simulator is now 1.1 mm from the arm on these runs, and round 4's policy holds 1.9 mm over 48 new targets after 2.0 on
+round 4's twelve. What is left is near what the arm can show: a tick is 0.088 degree, and a joint's dead band is 3 to 10
+ticks in the fit.
+
 ## What it is not yet
 
-Open loop: the arm is given the policy's requests and the policy does not see the arm. Closed loop is T8 (the policy
-on the board). The trainer is torch, a comparison; in cancho it is cancho-rl's C2. The episodes are kept on the
-trainer's machine, not in a repository.
+The trainer is torch, a comparison; in cancho it is cancho-rl's C2. The episodes are kept on the trainer's machine,
+not in a repository. A round needs somebody at the arm's power.
