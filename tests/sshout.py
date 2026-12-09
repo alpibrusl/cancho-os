@@ -45,7 +45,8 @@ judged = asyncssh.connection.SSHServerConnection._validate_openssh_certificate
 async def judge(conn, username, cert):
     key = await judged(conn, username, cert)
     if key is not None:
-        say("cert %d %s %s %d" % (conn._owner.port, username, cert._key_id, cert._serial))
+        force = cert.options.get("force-command") if isinstance(getattr(cert, "options", None), dict) else None
+        say("cert %d %s %s %d %s" % (conn._owner.port, username, cert._key_id, cert._serial, force or "-"))
         say("login %d %s" % (conn._owner.port, username))
     return key
 
@@ -100,6 +101,8 @@ class Server(asyncssh.SSHServer):
 async def answer(process):
     words = (process.command or "").split(" ")
     name = process.get_extra_info("username")
+    # what is run, after a certificate's force-command (docs/ssh-certificates.md 7.3)
+    say("exec %d %s" % (process.get_extra_info("sockname")[1], process.command or "-"))
     status = 0
     if words[0] == "echo":
         process.stdout.write(" ".join(words[1:]) + "\n")
@@ -125,7 +128,7 @@ async def main():
     for spec in sys.argv[2:]:
         parts = spec.split(":")
         port, key = int(parts[0]), parts[1]
-        user = open(parts[2]).read().split()[1] if len(parts) > 2 else None
+        user = open(parts[2]).read().split()[1] if len(parts) > 2 and parts[2] else None
         ca = parts[3] if len(parts) > 3 else None
         await asyncssh.create_server(lambda port=port, user=user, ca=ca: Server(port, user, ca), "127.0.0.1", port,
                                      server_host_keys=[key], reuse_address=True,

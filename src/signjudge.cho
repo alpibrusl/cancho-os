@@ -1,0 +1,184 @@
+edition 14;
+
+module signjudge;
+
+import std.ed25519;
+import ssh_cert as cert;
+import ssh_wire as wire;
+
+// signjudge.cho -- the five rules `/dev/ssh` signs by (docs/ssh-certificates.md 4.3 and 7.3), pure: given a request and
+// what the run holds, says which rule refuses it, or none. `signer.request` asks it; `tests/signer_test.cho` gives it the
+// hostile requests no program of the board can make. No bytes trap it.
+//
+// A request is the session identifier (32), the server's host key (32), its signature over the identifier (64), then
+// the bytes to be signed: a USERAUTH_REQUEST of that session, for the run's certificate.
+
+pub fn ok() -> [] int {
+    return 0;
+}
+
+// More requests than a run's key is asked to sign (rule 5).
+pub fn count() -> [] int {
+    return 1;
+}
+
+// Not a USERAUTH_REQUEST of this session for this run's certificate (rule 1).
+pub fn malformed() -> [] int {
+    return 2;
+}
+
+// Bound to a host key that is not the one the server showed (rule 1, `publickey-hostbound-v00@openssh.com`).
+pub fn bound_to() -> [] int {
+    return 3;
+}
+
+// The server did not sign this session with that key, or `KNOWN.TXT` does not list it (rules 2 and 3).
+pub fn host() -> [] int {
+    return 4;
+}
+
+// The user is not the certificate's principal (rule 4).
+pub fn user() -> [] int {
+    return 5;
+}
+
+// The rule's tag, as the record and the program are told it.
+pub fn rule_name(code: int) -> [] &static [byte] {
+    if code == count() {
+        return "sign.count";
+    }
+    if code == malformed() {
+        return "sign.request";
+    }
+    if code == bound_to() {
+        return "sign.bind";
+    }
+    if code == host() {
+        return "sign.host";
+    }
+    if code == user() {
+        return "sign.user";
+    }
+    return "";
+}
+
+// Is `user` one of the names in the list `list` (as `ssh_cert.put_name` builds one)?
+pub fn listed[&l, &u](list: &l [byte], user: &u [byte]) -> [] bool {
+    var at = 0;
+    while at < len(list) {
+        let m = wire.string_len(list, at);
+        if m < 0 {
+            return false;
+        }
+        if wire.equal(list[at + 4..at + 4 + m], user) {
+            return true;
+        }
+        at = at + 4 + m;
+    }
+    return false;
+}
+
+// Is `key` (32 bytes) one of the keys of `known`, 32 bytes each?
+fn known_one[&n, &y](known: &n [byte], key: &y [byte]) -> [] bool {
+    var i = 0;
+    while i + 32 <= len(known) {
+        if wire.equal(known[i..i + 32], key[0..32]) {
+            return true;
+        }
+        i = i + 32;
+    }
+    return false;
+}
+
+// The request `bytes`, the `nth` the run was given, judged: `ok()` or the rule that refuses it. `key` is the run's
+// public key (32), `known` the keys `KNOWN.TXT` lists for the line's host and port (32 bytes each), `principals` the
+// certificate's list. The user the request names goes into `who` (64 bytes), its length into `who_n[0]`.
+pub fn judge[&b, &y, &n, &p, &w, &c](bytes: &b [byte], key: &y [byte], known: &n [byte], principals: &p [byte], nth: int, who: &!w [byte], who_n: &!c [int]) -> [] int {
+    who_n[0] = 0;
+    if nth > 8 {
+        return count();
+    }
+    if len(bytes) < 128 + 36 || len(key) != 32 || len(who) < 64 {
+        return malformed();
+    }
+    let sid = bytes[0..32];
+    let hostkey = bytes[32..64];
+    let m = bytes[128..len(bytes)];
+    // (1) a USERAUTH_REQUEST of this session, for this run's certificate
+    var good = wire.string_len(m, 0) == 32 && wire.equal(m[4..36], sid);
+    var q = 36;
+    good = good && q < len(m) && int_of(m[q]) == 50;
+    q = q + 1;
+    var bound = false;
+    var un = 0;
+    if good {
+        un = wire.string_len(m, q);
+        good = un > 0 && un <= 64;
+        if good {
+            var i = 0;
+            while i < un {
+                who[i] = m[q + 4 + i];
+                i = i + 1;
+            }
+            q = q + 4 + un;
+        }
+    }
+    if good {
+        let sn = wire.string_len(m, q);
+        good = sn >= 0 && wire.equal(m[q + 4..q + 4 + sn], "ssh-connection");
+        q = q + 4 + sn;
+    }
+    if good {
+        let mn = wire.string_len(m, q);
+        good = mn >= 0;
+        if good {
+            bound = wire.equal(m[q + 4..q + 4 + mn], "publickey-hostbound-v00@openssh.com");
+            good = bound || wire.equal(m[q + 4..q + 4 + mn], "publickey");
+            q = q + 4 + mn;
+        }
+    }
+    good = good && q < len(m) && int_of(m[q]) == 1;
+    q = q + 1;
+    if good {
+        let an = wire.string_len(m, q);
+        good = an >= 0 && wire.equal(m[q + 4..q + 4 + an], "ssh-ed25519-cert-v01@openssh.com");
+        q = q + 4 + an;
+    }
+    if good {
+        let bn = wire.string_len(m, q);
+        good = bn > 0;
+        if good {
+            region r {
+                let f = alloc_slice[r](cert.facts(), 0);
+                good = cert.read(m[q + 4..q + 4 + bn], f) == 0 && f[cert.f_kind()] == cert.user();
+                if good {
+                    let kf = q + 4 + f[cert.f_key()];
+                    good = kf + 32 <= q + 4 + bn && wire.equal(m[kf..kf + 32], key);
+                }
+            }
+            q = q + 4 + bn;
+        }
+    }
+    var bind_ok = true;
+    if good && bound {
+        bind_ok = wire.string_len(m, q) == 51 && wire.string_len(m, q + 4) == 11 && wire.equal(m[q + 8..q + 19], "ssh-ed25519") && wire.string_len(m, q + 19) == 32 && wire.equal(m[q + 23..q + 55], hostkey);
+        q = q + 55;
+    }
+    good = good && q == len(m);
+    if !good {
+        return malformed();
+    }
+    who_n[0] = un;
+    if !bind_ok {
+        return bound_to();
+    }
+    // (2) the server signed this session with that key, and (3) KNOWN.TXT lists it for the line's host
+    if ed25519.verify(hostkey, sid, bytes[64..128]) != 1 || !known_one(known, hostkey) {
+        return host();
+    }
+    // (4) the user is the certificate's principal
+    if !listed(principals, who[0..un]) {
+        return user();
+    }
+    return ok();
+}

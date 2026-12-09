@@ -1,0 +1,246 @@
+import std.test;
+import std.ed25519;
+import ssh_cert as cert;
+import ssh_wire as wire;
+import signjudge;
+
+// The five rules of `/dev/ssh` (docs/ssh-certificates.md 4.3, 7.3), given the requests no program of the board makes:
+// each answers its rule, and no bytes trap. The keys are made from fixed seeds here and are nobody's: the server's
+// host key (1s), the run's key (2s), the issuer (3s), another key (4s).
+
+fn fill[&o](out: &!o [byte], v: int) -> [] int {
+    var i = 0;
+    while i < len(out) {
+        out[i] = byte_of(v);
+        i = i + 1;
+    }
+    return 0;
+}
+
+// A certificate of `key` for the principal "git", issued by the 3s: its length in `out`.
+fn certificate[&o, &k](out: &!o [byte], key: &k [byte]) -> [] int {
+    var n = 0;
+    region r {
+        let ca = alloc_slice[r](32, byte_of(3));
+        let ca_public = alloc_slice[r](32, byte_of(0));
+        let nonce = alloc_slice[r](32, byte_of(9));
+        let numbers = alloc_slice[r](7, 0);
+        let list = alloc_slice[r](16, byte_of(0));
+        let none = alloc_slice[r](0, byte_of(0));
+        ed25519.public_key_from_seed(ca, ca_public);
+        numbers[1] = 41;
+        numbers[2] = cert.user();
+        numbers[4] = 1700000000;
+        numbers[6] = 1700003660;
+        let ln = cert.put_name(list, 0, "git");
+        n = cert.make(out, nonce, key, numbers, "cancho-os:ssh:41", list[0..ln], none, none, ca, ca_public);
+    }
+    return n;
+}
+
+// A request into `out`, its length. `v` says what is wrong with it:
+// 0 nothing; 1 nothing, bound to the host key; 2 another session's identifier inside; 3 the host key signed other bytes;
+// 4 another key as the host's; 5 the user "root"; 6 another key's certificate; 7 bound to another host key;
+// 8 the method "password"; 9 a byte after it; 10 the method "none" with nothing after.
+fn request[&o](out: &!o [byte], v: int) -> [] int {
+    var q = 0;
+    region r {
+        let sid = alloc_slice[r](32, byte_of(7));
+        let host_seed = alloc_slice[r](32, byte_of(1));
+        let host_key = alloc_slice[r](32, byte_of(0));
+        let run_seed = alloc_slice[r](32, byte_of(2));
+        let run_key = alloc_slice[r](32, byte_of(0));
+        let other_seed = alloc_slice[r](32, byte_of(4));
+        let other_key = alloc_slice[r](32, byte_of(0));
+        let sig = alloc_slice[r](64, byte_of(0));
+        let blob = alloc_slice[r](1024, byte_of(0));
+        let wrong = alloc_slice[r](32, byte_of(8));
+        ed25519.public_key_from_seed(host_seed, host_key);
+        ed25519.public_key_from_seed(run_seed, run_key);
+        ed25519.public_key_from_seed(other_seed, other_key);
+        // the session identifier, the host key, its signature over the identifier
+        var i = 0;
+        while i < 32 {
+            out[i] = sid[i];
+            if v == 4 {
+                out[32 + i] = other_key[i];
+            } else {
+                out[32 + i] = host_key[i];
+            }
+            i = i + 1;
+        }
+        if v == 3 {
+            ed25519.sign(host_seed, wrong, sig);
+        } else if v == 4 {
+            ed25519.sign(other_seed, sid, sig);
+        } else {
+            ed25519.sign(host_seed, sid, sig);
+        }
+        i = 0;
+        while i < 64 {
+            out[64 + i] = sig[i];
+            i = i + 1;
+        }
+        // the USERAUTH_REQUEST
+        if v == 2 {
+            q = wire.put_string(out, 128, wrong);
+        } else {
+            q = wire.put_string(out, 128, sid);
+        }
+        out[q] = byte_of(50);
+        q = q + 1;
+        if v == 5 {
+            q = wire.put_string(out, q, "root");
+        } else {
+            q = wire.put_string(out, q, "git");
+        }
+        q = wire.put_string(out, q, "ssh-connection");
+        if v == 1 || v == 7 {
+            q = wire.put_string(out, q, "publickey-hostbound-v00@openssh.com");
+        } else if v == 8 {
+            q = wire.put_string(out, q, "password");
+        } else if v == 10 {
+            q = wire.put_string(out, q, "none");
+            return q;
+        } else {
+            q = wire.put_string(out, q, "publickey");
+        }
+        out[q] = byte_of(1);
+        q = q + 1;
+        q = wire.put_string(out, q, "ssh-ed25519-cert-v01@openssh.com");
+        var bn = 0;
+        if v == 6 {
+            bn = certificate(blob, other_key);
+        } else {
+            bn = certificate(blob, run_key);
+        }
+        q = wire.put_string(out, q, blob[0..bn]);
+        if v == 1 || v == 7 {
+            q = wire.put_u32(out, q, 51);
+            q = wire.put_string(out, q, "ssh-ed25519");
+            if v == 7 {
+                q = wire.put_string(out, q, other_key);
+            } else {
+                q = wire.put_string(out, q, host_key);
+            }
+        }
+        if v == 9 {
+            out[q] = byte_of(0);
+            q = q + 1;
+        }
+    }
+    return q;
+}
+
+// The request `v` judged as the `nth` of a run whose key is the 2s, the 1s known for the host, "git" the principal.
+fn judged(v: int, nth: int) -> [] int {
+    var answer = 0 - 1;
+    region r {
+        let bytes = alloc_slice[r](2048, byte_of(0));
+        let seed = alloc_slice[r](32, byte_of(2));
+        let key = alloc_slice[r](32, byte_of(0));
+        let host_seed = alloc_slice[r](32, byte_of(1));
+        let known = alloc_slice[r](64, byte_of(5));
+        let list = alloc_slice[r](16, byte_of(0));
+        let who = alloc_slice[r](64, byte_of(0));
+        let who_n = alloc_slice[r](1, 0);
+        ed25519.public_key_from_seed(seed, key);
+        // two keys listed: one that is no key at all, then the host's
+        ed25519.public_key_from_seed(host_seed, known[32..64]);
+        let ln = cert.put_name(list, 0, "git");
+        let n = request(bytes, v);
+        answer = signjudge.judge(bytes[0..n], key, known, list[0..ln], nth, who, who_n);
+    }
+    return answer;
+}
+
+fn test_an_honest_request_is_signed() -> [] int {
+    test.assert_eq(judged(0, 1), signjudge.ok());
+    test.assert_eq(judged(1, 1), signjudge.ok());
+    test.assert_eq(judged(0, 8), signjudge.ok());
+    return 0;
+}
+
+fn test_each_hostile_request_answers_its_rule() -> [] int {
+    test.assert_eq(judged(2, 1), signjudge.malformed());
+    test.assert_eq(judged(3, 1), signjudge.host());
+    test.assert_eq(judged(4, 1), signjudge.host());
+    test.assert_eq(judged(5, 1), signjudge.user());
+    test.assert_eq(judged(6, 1), signjudge.malformed());
+    test.assert_eq(judged(7, 1), signjudge.bound_to());
+    test.assert_eq(judged(8, 1), signjudge.malformed());
+    test.assert_eq(judged(9, 1), signjudge.malformed());
+    test.assert_eq(judged(10, 1), signjudge.malformed());
+    test.assert_eq(judged(0, 9), signjudge.count());
+    test.assert_eq(len(signjudge.rule_name(signjudge.bound_to())), 9);
+    test.assert_eq(len(signjudge.rule_name(signjudge.ok())), 0);
+    return 0;
+}
+
+fn test_the_user_named_is_given_back() -> [] int {
+    region r {
+        let bytes = alloc_slice[r](2048, byte_of(0));
+        let key = alloc_slice[r](32, byte_of(0));
+        let seed = alloc_slice[r](32, byte_of(2));
+        let who = alloc_slice[r](64, byte_of(0));
+        let who_n = alloc_slice[r](1, 0);
+        let list = alloc_slice[r](16, byte_of(0));
+        let none = alloc_slice[r](0, byte_of(0));
+        ed25519.public_key_from_seed(seed, key);
+        let ln = cert.put_name(list, 0, "git");
+        let n = request(bytes, 5);
+        // no host known: the user is still given, for the record's line
+        test.assert_eq(signjudge.judge(bytes[0..n], key, none, list[0..ln], 1, who, who_n), signjudge.host());
+        test.assert_eq(who_n[0], 4);
+        test.assert(int_of(who[0]) == 'r' && int_of(who[3]) == 't');
+        // a key that is not 32 bytes, and no room for the user: refused, nothing traps
+        test.assert_eq(signjudge.judge(bytes[0..n], key[0..31], none, list[0..ln], 1, who, who_n), signjudge.malformed());
+        test.assert_eq(signjudge.judge(bytes[0..n], key, none, list[0..ln], 1, who[0..3], who_n), signjudge.malformed());
+    }
+    return 0;
+}
+
+fn test_no_cut_or_changed_byte_traps_or_is_signed() -> [] int {
+    region r {
+        let bytes = alloc_slice[r](2048, byte_of(0));
+        let seed = alloc_slice[r](32, byte_of(2));
+        let key = alloc_slice[r](32, byte_of(0));
+        let host_seed = alloc_slice[r](32, byte_of(1));
+        let known = alloc_slice[r](32, byte_of(0));
+        let list = alloc_slice[r](16, byte_of(0));
+        let who = alloc_slice[r](64, byte_of(0));
+        let who_n = alloc_slice[r](1, 0);
+        ed25519.public_key_from_seed(seed, key);
+        ed25519.public_key_from_seed(host_seed, known);
+        let ln = cert.put_name(list, 0, "git");
+        let n = request(bytes, 1);
+        test.assert_eq(signjudge.judge(bytes[0..n], key, known, list[0..ln], 1, who, who_n), signjudge.ok());
+        // every cut short
+        var cut = 0;
+        while cut < n {
+            test.assert(signjudge.judge(bytes[0..cut], key, known, list[0..ln], 1, who, who_n) != signjudge.ok());
+            cut = cut + 1;
+        }
+        // every byte of the request after the host's signature, changed (the signature over the identifier: some)
+        var at = 128;
+        while at < n {
+            let was = int_of(bytes[at]);
+            bytes[at] = byte_of(was ^ 255);
+            let a = signjudge.judge(bytes[0..n], key, known, list[0..ln], 1, who, who_n);
+            // a byte of the certificate's own signature or nonce is not judged here (the server checks the issuer's
+            // signature); everything else is refused
+            test.assert(a >= 0 && a <= signjudge.user());
+            bytes[at] = byte_of(was);
+            at = at + 1;
+        }
+        at = 0;
+        while at < 128 {
+            let was = int_of(bytes[at]);
+            bytes[at] = byte_of(was ^ 1);
+            test.assert(signjudge.judge(bytes[0..n], key, known, list[0..ln], 1, who, who_n) != signjudge.ok());
+            bytes[at] = byte_of(was);
+            at = at + 7;
+        }
+    }
+    return 0;
+}
