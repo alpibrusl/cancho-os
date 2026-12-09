@@ -717,6 +717,14 @@ fn enter[&mwl, &cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, 
         }
         ksys.close_connections(k, h, tcp, false);
         note_connections(con, vio, dma, k, h);
+        if k[e + 2] == 10 {
+            // the login and its status, after its connection (docs/ssh-client.md 6.3)
+            var status = 0 - 1;
+            if state == 2 {
+                status = k[e + 10];
+            }
+            knownhost.ended(con, vio, dma, k, e, status);
+        }
         i = 0;
         while i < len(h) {
             h[i] = 0;
