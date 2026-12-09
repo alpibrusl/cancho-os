@@ -670,3 +670,27 @@ board has been tried.
 
 **A card made before this** has `WIFI.*` and not `CYW43455.*`: 0.0.95 will say the card has no file it can use until
 they are put there again under the new names.
+
+## 21. Joined at the start, with nobody there *(the same Pi 4, 2026-12-09, a BOOT.TXT line)*
+
+With `wifi keep <name>` (docs/pi5-wifi.md 3.2) a BOOT.TXT line `net wifi join <name>` joins with no one at the
+console. Three restarts of the Pi 4 with that line, after `net eth` and `net dhcp`, showed two things:
+
+| what | seen |
+|---|---|
+| the chip's first start after a restart | 2 of 3: `the chip's table of cores was not read, step 2`, pins 34 to 39 found at `00000000`; the same line typed again at the console started it every time |
+| the address asked for at once after the join | 3 of 3: `nobody on this network gave an address`; `net dhcp` typed after it was given one, lent for 43,200 s, and SSH from the Mac logged in over it |
+| a second `net wifi join` line after one that worked | the chip started again over a running firmware: `the firmware did not start, step 12`, and the link was down |
+
+**The change.** Both are the shell's, around the line, and nothing in the driver changes:
+
+- a join whose step 16 answers 8 (the table of cores not read) is done once more from the chip's reset, and says
+  `wifi: once more, from the chip's reset`;
+- a join that worked and got no address asks twice more, each `net dhcp` as typed (two rounds of five seconds).
+
+So one `net wifi join <name>` line is enough; it is never written twice. When the chip still does not start, the
+board keeps the link it had before the line: with `net eth` and `net dhcp` above it, the cable.
+
+**A card made before section 20** has an old `WIFI.BIN`, the chip's firmware under its old name. `wifi keep` then
+joins and keeps nothing (`the card has a WIFI.BIN already`), and no command removes it, since the kernel keeps that
+name to itself: it is deleted with the card in another computer.
