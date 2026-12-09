@@ -681,12 +681,14 @@ console. Three restarts of the Pi 4 with that line, after `net eth` and `net dhc
 | the chip's first start after a restart | 2 of 3: `the chip's table of cores was not read, step 2`, pins 34 to 39 found at `00000000`; the same line typed again at the console started it every time |
 | the address asked for at once after the join | 3 of 3: `nobody on this network gave an address`; `net dhcp` typed after it was given one, lent for 43,200 s, and SSH from the Mac logged in over it |
 | a second `net wifi join` line after one that worked | the chip started again over a running firmware: `the firmware did not start, step 12`, and the link was down |
+| with the change below, two more restarts | 2 of 2: step 2 again, then `once more, from the chip's reset` started it; the first time joined, the address given at the second ask, SSH from the Mac over Wi-Fi; the second time the join itself was not taken (event 3 status 2, then event 0 status 1), and the same line typed at once after it joined, with the address at the third ask |
 
 **The change.** Both are the shell's, around the line, and nothing in the driver changes:
 
-- a join whose step 16 answers 8 (the table of cores not read) is done once more from the chip's reset, and says
-  `wifi: once more, from the chip's reset`;
-- a join that worked and got no address asks twice more, each `net dhcp` as typed (two rounds of five seconds).
+- a join whose step 16 answers 8 (the table of cores not read) is done again from the chip's reset, twice at most,
+  and says `wifi: once more, from the chip's reset`; so is a `net wifi join` the network did not take (67), since
+  its passphrase is the kept one and nobody is asked again (a `wifi join` typed by a person is not);
+- a join that worked and got no address asks four more times, each as `net dhcp` typed.
 
 So one `net wifi join <name>` line is enough; it is never written twice. When the chip still does not start, the
 board keeps the link it had before the line: with `net eth` and `net dhcp` above it, the cable.
