@@ -1,0 +1,56 @@
+edition 7;
+
+import std.test;
+import cyw43_join;
+
+// `cyw43_join.assoc_params`: where a join is told to look (docs/pi5-wifi.md 3.4), byte by byte as Linux's driver
+// lays out its association parameters, and every input it refuses.
+
+fn test_the_bytes() -> [] int {
+    region r {
+        let o = alloc_slice[r](64, byte_of(0xaa));
+        let ap = alloc_slice[r](8, byte_of(0));
+        var i = 0;
+        while i < 8 {
+            ap[i] = byte_of(0x10 + i);
+            i = i + 1;
+        }
+        // channel 11, 20 MHz, 2.4 GHz: 0x100b
+        test.assert(cyw43_join.assoc_params(o, 36, ap, 1, 0x100b) == 16);
+        // the six bytes from ap[1]
+        i = 0;
+        while i < 6 {
+            test.assert(int_of(o[36 + i]) == 0x11 + i);
+            i = i + 1;
+        }
+        // a count of zero, one channel, the channel low byte first, two of padding
+        test.assert(int_of(o[42]) == 0 && int_of(o[43]) == 0);
+        test.assert(int_of(o[44]) == 1 && int_of(o[45]) == 0 && int_of(o[46]) == 0 && int_of(o[47]) == 0);
+        test.assert(int_of(o[48]) == 0x0b && int_of(o[49]) == 0x10);
+        test.assert(int_of(o[50]) == 0 && int_of(o[51]) == 0);
+        // nothing before or after is touched
+        test.assert(int_of(o[35]) == 0xaa && int_of(o[52]) == 0xaa);
+        // channel 116, 80 MHz, 5 GHz as a scan gives it: 0xe06a
+        test.assert(cyw43_join.assoc_params(o, 0, ap, 0, 0xe06a) == 16);
+        test.assert(int_of(o[12]) == 0x6a && int_of(o[13]) == 0xe0);
+    }
+    return 0;
+}
+
+fn test_what_it_refuses() -> [] int {
+    region r {
+        let o = alloc_slice[r](52, byte_of(0xaa));
+        let ap = alloc_slice[r](6, byte_of(1));
+        // no room in out
+        test.assert(cyw43_join.assoc_params(o, 37, ap, 0, 1) == 0 - 3);
+        test.assert(cyw43_join.assoc_params(o, 0 - 1, ap, 0, 1) == 0 - 3);
+        // fewer than six bytes of access point
+        test.assert(cyw43_join.assoc_params(o, 0, ap, 1, 1) == 0 - 3);
+        test.assert(cyw43_join.assoc_params(o, 0, ap, 0 - 1, 1) == 0 - 3);
+        // and nothing was written
+        test.assert(int_of(o[0]) == 0xaa && int_of(o[51]) == 0xaa);
+        // the last place that fits
+        test.assert(cyw43_join.assoc_params(o, 36, ap, 0, 1) == 16);
+    }
+    return 0;
+}

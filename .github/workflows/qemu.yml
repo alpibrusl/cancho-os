@@ -120,7 +120,7 @@ jobs:
           for t in step2 step3 step4 held2 held3 held4; do /tmp/cancho-out/cancho test tests/cyw43_plane_${t}_test.cho src/cyw43_plane.cho --std; done
           /tmp/cancho-out/cancho test tests/cyw43_rom_test.cho src/cyw43_rom.cho --std
           for t in step5 step6 step7 step8 step9 step12 held5 held6 held7 held8 held9 held12 scan; do /tmp/cancho-out/cancho test tests/cyw43_frame_${t}_test.cho src/cyw43_frame.cho --std; done
-          for t in step10 step11 held10 held11; do /tmp/cancho-out/cancho test tests/cyw43_join_${t}_test.cho src/cyw43_join.cho --std; done
+          for t in step10 step11 held10 held11 assoc; do /tmp/cancho-out/cancho test tests/cyw43_join_${t}_test.cho src/cyw43_join.cho --std; done
           # a USB keyboard's pure half (docs/keyboard.md): the builder's tests and the held-out ones, made by tests/keyboard/oracle.py
           for t in tests/usb_desc_*_test.cho tests/hid_kbd_*_test.cho tests/keymap_*_test.cho tests/typed_*_test.cho; do /tmp/cancho-out/cancho test $t src/usb_desc.cho src/hid_kbd.cho src/keymap.cho src/typed.cho --std; done
           # the driver's decisions (docs/keyboard.md 9.2): pure, each step's test and the test its builder never saw

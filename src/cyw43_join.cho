@@ -187,6 +187,31 @@ pub fn join_command[&s, &p, &o, &m](i: int, ssid: &s [byte], ns: int, pass: &p [
     return size_of(i);
 }
 
+// Where the join is to look, written at `at` after the last command's name (docs/pi5-wifi.md 3.4): the access point's
+// six bytes from bssid[from], a count of zero, one channel, and that channel as the scan said it (low byte first), then
+// two bytes of padding, as Linux's driver sends it. Answers 16, the bytes written; -3 if out or bssid is too short.
+pub fn assoc_params[&o, &b](out: &!o [byte], at: int, bssid: &b [byte], from: int, chanspec: int) -> [] int {
+    if at < 0 || at + 16 > len(out) || from < 0 || from + 6 > len(bssid) {
+        return 0 - 3;
+    }
+    var j = 0;
+    while j < 6 {
+        out[at + j] = bssid[from + j];
+        j = j + 1;
+    }
+    out[at + 6] = byte_of(0);
+    out[at + 7] = byte_of(0);
+    out[at + 8] = byte_of(1);
+    out[at + 9] = byte_of(0);
+    out[at + 10] = byte_of(0);
+    out[at + 11] = byte_of(0);
+    out[at + 12] = byte_of(chanspec % 256);
+    out[at + 13] = byte_of(chanspec / 256 % 256);
+    out[at + 14] = byte_of(0);
+    out[at + 15] = byte_of(0);
+    return 16;
+}
+
 pub fn join_next(state: int, kind: int, status: int, flags: int) -> [] int {
     // the states 3, 4 and 5 are final for a join: no event changes them
     if state >= 3 {

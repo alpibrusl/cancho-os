@@ -24,11 +24,11 @@ pub fn card() -> [] int {
 // One frame read from the second function, if one waits: its 12 bytes first, which say how long it is, then the
 // rest. `buf` holds it from 0 and `m` (6 numbers) what `cyw43_frame.sdpcm_read` says of it. 1 a frame; 0 none waits;
 // -2 nothing could be read; -3 its length and its check did not agree; -4 it is longer than `buf`.
-pub fn frame[&mw, &b, &m](wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), buf: &!b [byte], m: &!m [int]) -> [mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
+pub fn frame[&mw, &b, &m](wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c"), hc: int, buf: &!b [byte], m: &!m [int]) -> [mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c")] int {
     if len(buf) < 1024 || len(m) < 6 {
         return 0 - 4;
     }
-    if sdhost.block(wl, false, 0x351a0000, sdio.cmd53(false, 2, false, true, 0x8000, 12), buf, 0, 12) != 0 {
+    if sdhost.block(wl, hc, false, 0x351a0000, sdio.cmd53(false, 2, false, true, 0x8000, 12), buf, 0, 12) != 0 {
         return 0 - 2;
     }
     let h = cyw43_frame.sdpcm_read(buf, 0, 12, m);
@@ -48,7 +48,7 @@ pub fn frame[&mw, &b, &m](wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe
         if piece > 256 {
             piece = 256;
         }
-        if sdhost.block(wl, false, 0x351a0000, sdio.cmd53(false, 2, false, true, 0x8000, piece), buf, got, piece) != 0 {
+        if sdhost.block(wl, hc, false, 0x351a0000, sdio.cmd53(false, 2, false, true, 0x8000, piece), buf, got, piece) != 0 {
             return 0 - 2;
         }
         got = got + piece;
@@ -57,14 +57,14 @@ pub fn frame[&mw, &b, &m](wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe
 }
 
 // `total` bytes of `buf`, from 0, sent to the second function in pieces of 256 at most. `total` is a multiple of 4.
-pub fn give[&mw, &b](wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), buf: &!b [byte], total: int) -> [mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
+pub fn give[&mw, &b](wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c"), hc: int, buf: &!b [byte], total: int) -> [mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c")] int {
     var sent = 0;
     while sent < total {
         var piece = total - sent;
         if piece > 256 {
             piece = 256;
         }
-        if sdhost.block(wl, true, 0x351a0000, sdio.cmd53(true, 2, false, true, 0x8000, piece), buf, sent, piece) != 0 {
+        if sdhost.block(wl, hc, true, 0x351a0000, sdio.cmd53(true, 2, false, true, 0x8000, piece), buf, sent, piece) != 0 {
             return 1;
         }
         sent = sent + piece;
@@ -75,7 +75,8 @@ pub fn give[&mw, &b](wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f
 // One Ethernet frame, pkt[0..n], sent: 12 bytes of header, the 4 a data frame has, the frame, and zero bytes up to
 // a multiple of 4. 0; 1 when the frame is no frame, the firmware will not take one now (`cyw43_frame.may_send`), or it
 // did not go.
-pub fn send[&mw, &s, &p](wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), k: &!s [int], pkt: &p [byte], n: int) -> [mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
+pub fn send[&mw, &s, &p](wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c"), k: &!s [int], pkt: &p [byte], n: int) -> [mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c")] int {
+    let hc = sdhost.home(k);
     if n < 14 || n > 1536 || n > len(pkt) || !cyw43_frame.may_send(k[18], k[17]) {
         return 1;
     }
@@ -90,7 +91,7 @@ pub fn send[&mw, &s, &p](wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2
             buf[16 + i] = pkt[i];
             i = i + 1;
         }
-        out = give(wl, buf, total);
+        out = give(wl, hc, buf, total);
         k[18] = k[18] + 1 & 255;
     }
     return out;
@@ -101,13 +102,14 @@ pub fn send[&mw, &s, &p](wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2
 // noted in k[16], and so is the network back (the link's event with that bit set, or the keys in place again). The
 // link is not taken down: a first build did that, the board lost its network within fifty minutes of doing nothing,
 // and nothing could say why or bring it back (docs/wifi.md section 18). 0 when nothing was given to `out`.
-pub fn recv[&mw, &s, &o](wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100"), k: &!s [int], out: &!o [byte]) -> [mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100")] int {
+pub fn recv[&mw, &s, &o](wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c"), k: &!s [int], out: &!o [byte]) -> [mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c")] int {
+    let hc = sdhost.home(k);
     var n = 0;
     region r {
         let buf = alloc_slice[r](2048, byte_of(0));
         let m = alloc_slice[r](6, 0);
         let e = alloc_slice[r](5, 0);
-        if frame(wl, buf, m) == 1 {
+        if frame(wl, hc, buf, m) == 1 {
             let size = m[0];
             let doff = m[3];
             k[17] = m[5];
