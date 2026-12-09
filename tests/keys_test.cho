@@ -408,6 +408,31 @@ fn test_an_ssh_grant_is_one_user_on_one_machine_and_no_net_grant() -> [] int {
         test.assert_eq(gr[0], 1);
         test.assert(keys.ssh_allows(gr, "10.42.0.5", 22));
     }
+    region c {
+        // a command the certificate forces (docs/ssh-certificates.md 7.3): one word after the port
+        let gr = alloc_slice[c](keys.grant_room(), 0);
+        let out = alloc_slice[c](64, byte_of(0));
+        gr[0] = 0;
+        test.assert(keys.grant("ssh:git@10.42.0.5:22:whoami", 0, 27, gr));
+        test.assert(keys.grant("ssh:ci@build.local:2222:/usr/bin/hash-it", 0, 40, gr));
+        test.assert(keys.grant("ssh:git@10.42.0.7:22", 0, 20, gr));
+        test.assert(!keys.grant("ssh:git@10.42.0.5:22:", 0, 21, gr));
+        test.assert(!keys.grant("ssh:git@10.42.0.5:22:a;b", 0, 24, gr));
+        test.assert(!keys.grant("ssh:git@10.42.0.5:x:whoami", 0, 26, gr));
+        test.assert(!keys.grant("ssh:git@10.42.0.5:whoami", 0, 24, gr));
+        test.assert_eq(gr[0], 3);
+        test.assert(keys.ssh_allows(gr, "10.42.0.5", 22));
+        test.assert(keys.ssh_allows(gr, "build.local", 2222));
+        test.assert(!keys.ssh_allows(gr, "10.42.0.5", 2222));
+        test.assert_eq(keys.ssh_user(gr, 0, "10.42.0.5", 22, out), 3);
+        test.assert_eq(keys.ssh_command(gr, 0, out), 6);
+        test.assert(int_of(out[0]) == 'w' && int_of(out[5]) == 'i');
+        test.assert_eq(keys.ssh_command(gr, 1, out), 16);
+        test.assert(int_of(out[0]) == '/' && int_of(out[15]) == 't');
+        test.assert_eq(keys.ssh_command(gr, 2, out), 0);
+        test.assert_eq(keys.ssh_command(gr, 1, out[0..4]), 0 - 1);
+        test.assert_eq(keys.ssh_command(gr, 3, out), 0 - 1);
+    }
     return 0;
 }
 

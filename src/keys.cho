@@ -624,7 +624,8 @@ fn net_word[&t, &g](text: &t [byte], from: int, end: int, gr: &!g [int], e: int,
 }
 
 // `ssh:` then `text[from..end]` as a grant: a user (letters, digits, `.`, `_`, `-`, not `-` first, 32 at most), an `@`,
-// then a host and a port as `net:` has them, with no `*.`. 62 bytes at most in all. Kept as kind 14, the whole word.
+// then a host and a port as `net:` has them, with no `*.`, then perhaps `:` and a command the certificate forces (letters,
+// digits, `.`, `_`, `-`, `/`: docs/ssh-certificates.md 7.3). 62 bytes at most in all. Kept as kind 14, the whole word.
 fn ssh_word[&t, &g](text: &t [byte], from: int, end: int, gr: &!g [int], e: int) -> [] bool {
     var u = from;
     while u < end && int_of(text[u]) != 64 {
@@ -637,7 +638,31 @@ fn ssh_word[&t, &g](text: &t [byte], from: int, end: int, gr: &!g [int], e: int)
     if u == from || u >= end || u - from > 32 || end - from > 62 {
         return false;
     }
-    if !net_word(text, u + 1, end, gr, e, 14) {
+    // the host's end, its port's end, and the command after
+    var hp = u + 1;
+    while hp < end && int_of(text[hp]) != 58 {
+        hp = hp + 1;
+    }
+    if hp < end {
+        hp = hp + 1;
+    }
+    while hp < end && int_of(text[hp]) != 58 {
+        hp = hp + 1;
+    }
+    if hp < end {
+        if hp + 1 >= end {
+            return false;
+        }
+        var c = hp + 1;
+        while c < end {
+            let ch = lower(int_of(text[c]));
+            if !(ch >= 97 && ch <= 122 || ch >= 48 && ch <= 57 || ch == 46 || ch == 95 || ch == 45 || ch == 47) {
+                return false;
+            }
+            c = c + 1;
+        }
+    }
+    if !net_word(text, u + 1, hp, gr, e, 14) {
         return false;
     }
     let base = 1 + e * 64;
@@ -1439,7 +1464,7 @@ fn grants_host[&g, &n](gr: &g [int], e: int, kind: int, host: &n [byte], port: i
         return false;
     }
     let base = 1 + e * 64;
-    let n = gr[base + 1];
+    var n = gr[base + 1];
     if gr[base] != kind || n < 3 || n > 62 {
         return false;
     }
@@ -1452,6 +1477,10 @@ fn grants_host[&g, &n](gr: &g [int], e: int, kind: int, host: &n [byte], port: i
         if s >= n {
             return false;
         }
+    }
+    if kind == 14 {
+        // the host and port end at the command's colon, if there is one
+        n = ssh_end(gr, base, s);
     }
     var colon = n - 1;
     while colon > s && gr[base + 2 + colon] != 58 {
@@ -1500,6 +1529,53 @@ fn grants_host[&g, &n](gr: &g [int], e: int, kind: int, host: &n [byte], port: i
         i = i + 1;
     }
     return true;
+}
+
+// Where the `host:port` of the `ssh:` grant at `gr[base..]` ends (the host beginning at `s`): its length, or the place
+// of the colon before a command.
+fn ssh_end[&g](gr: &g [int], base: int, s: int) -> [] int {
+    let n = gr[base + 1];
+    var i = s;
+    while i < n && gr[base + 2 + i] != 58 {
+        i = i + 1;
+    }
+    if i < n {
+        i = i + 1;
+    }
+    while i < n && gr[base + 2 + i] != 58 {
+        i = i + 1;
+    }
+    return i;
+}
+
+// The command an `ssh:` grant `e` forces (docs/ssh-certificates.md 7.3), into `out`: its length; 0 when it names none,
+// -1 when `e` is not an `ssh:` grant or `out` is too short.
+pub fn ssh_command[&g, &o](gr: &g [int], e: int, out: &!o [byte]) -> [] int {
+    if e < 0 || 1 + (e + 1) * 64 > len(gr) || gr[1 + e * 64] != 14 {
+        return 0 - 1;
+    }
+    let base = 1 + e * 64;
+    let n = gr[base + 1];
+    if n < 3 || n > 62 {
+        return 0 - 1;
+    }
+    var s = 0;
+    while s < n && gr[base + 2 + s] != 64 {
+        s = s + 1;
+    }
+    let at = ssh_end(gr, base, s + 1);
+    if at >= n {
+        return 0;
+    }
+    if n - at - 1 > len(out) {
+        return 0 - 1;
+    }
+    var i = at + 1;
+    while i < n {
+        out[i - at - 1] = byte_of(gr[base + 2 + i] & 255);
+        i = i + 1;
+    }
+    return n - at - 1;
 }
 
 // The user grant `e` lends a login as, into `out`, when it is an `ssh:` grant for `host` on `port`: its length; -1 when
