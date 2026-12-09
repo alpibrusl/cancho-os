@@ -1,0 +1,88 @@
+edition 14;
+
+module devices;
+
+import table;
+import ssh_sha256 as sha;
+
+// devices.cho -- what a program opens that is not a file of the disk: `/dev/urandom` (kind 6) here, and `/dev/ssh`
+// (kind 13) in `signer.cho`. Moved out of `ksys.cho`, which had come to the rule's 2,000 lines; `ksys` calls these.
+
+// ---- random bytes ----------------------------------------------------------------------------------
+// A program asks for random bytes the way cancho has a program ask for them on any system: it opens `/dev/urandom` and
+// reads (cancho docs/narrowing-into-several.md). That path is not a file of the disk. Opened, it is a handle of its
+// own (kind 6) seeded with 128 bits of the board's generator (four words of the pool, docs/network.md), each word used
+// once; its bytes are SHA-256 of the seed and a count, 32 at a time. A board with no generator says so (19, no such
+// device): a program is never given bytes that look random and are not. Reading it reveals nothing of the disk, so no
+// grant is asked for it.
+pub fn is_random[&p](path: &p [byte]) -> [] bool {
+    let want = "/dev/urandom";
+    if len(path) != len(want) {
+        return false;
+    }
+    var i = 0;
+    while i < len(want) {
+        if int_of(path[i]) != int_of(want[i]) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+pub fn random_open[&s, &hd](k: &!s [int], h: &!hd [int]) -> [] int {
+    if k[34] == 0 {
+        return 0 - 19;
+    }
+    if k[37] < 4 {
+        // the pool is filled while the shell waits for a key: a program that has used it up is told to wait
+        return 0 - 11;
+    }
+    let fd = table.fresh(h, 6, 0, 0);
+    if fd < 0 {
+        return fd;
+    }
+    let at = (fd - 3) * 6;
+    var i = 0;
+    while i < 4 {
+        k[37] = k[37] - 1;
+        let w = k[4136 + k[37]];
+        // (the word goes from the pool: nothing else is given it)
+        k[4136 + k[37]] = 0;
+        if i < 2 {
+            h[at + 1 + i] = w;
+        } else {
+            h[at + 2 + i] = w;
+        }
+        i = i + 1;
+    }
+    h[at + 3] = 0;
+    return fd;
+}
+
+// Random bytes into `into`: as many as it holds.
+pub fn random_read[&hd, &t](h: &!hd [int], at: int, into: &!t [byte]) -> [] int {
+    var got = 0;
+    region r {
+        let hs = alloc_slice[r](sha.state_len(), 0);
+        let block = alloc_slice[r](32, byte_of(0));
+        while got < len(into) {
+            sha.init(hs);
+            sha.update_u32(hs, h[at + 1] & 0xffffffff);
+            sha.update_u32(hs, h[at + 2] & 0xffffffff);
+            sha.update_u32(hs, h[at + 4] & 0xffffffff);
+            sha.update_u32(hs, h[at + 5] & 0xffffffff);
+            sha.update_u32(hs, h[at + 3] >> 32 & 0xffffffff);
+            sha.update_u32(hs, h[at + 3] & 0xffffffff);
+            sha.final(hs, block);
+            h[at + 3] = h[at + 3] + 1;
+            var i = 0;
+            while i < 32 && got < len(into) {
+                into[got] = block[i];
+                got = got + 1;
+                i = i + 1;
+            }
+        }
+    }
+    return got;
+}
