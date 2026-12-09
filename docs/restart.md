@@ -18,15 +18,16 @@ A Pi's power block has a watchdog: a counter, and a register that says what happ
 zero. The kernel gives it ten ticks (about 150 millionths of a second) and "a full reset". Two writes,
 each taken only with `0x5a` in its top byte, which is the block's guard against a stray write.
 
-- **A new capability, `pm`**: `0x3f10001c..0x3f100028` on a Pi 3 and `0xfe10001c..0xfe100028` on a Pi 4, the
-  watchdog's registers and nothing else of the power block. `restart` is the one function that holds it.
+- **A new capability, `pm`**: `0x3f10001c..0x3f100028` on a Pi 3, `0xfe10001c..0xfe100028` on a Pi 4 and
+  `0x107d20001c..0x107d200028` on a Pi 5 ([`pi5-switch.md`](pi5-switch.md)), the watchdog's registers and nothing else
+  of the power block. `restart` is the one function that holds it.
   It is one more line in `docs/authority.txt`.
 - **Half a second first.** The command says what it is about to do, adds its line to the record if there
   is a disk (`restart board`, with who asked), and the reset comes 50 ticks later, so that the words have
   left by the console or the SSH session.
 - **Who may:** the console, and an owner's key over SSH. A reader's key is refused like any command that
   changes something.
-- QEMU's `virt` machine and the Pi 5 have other ways to restart, not built: the command says so there.
+- QEMU's `virt` machine has no such watchdog: the command says so there.
 
 ## Measured
 

@@ -1175,7 +1175,7 @@ jobs:
           mcopy -i r-sd.img ::LOG.TXT rlog.out && python3 tests/checklog.py rlog.out > rlog.txt; cat rlog.txt
           grep -q "^2 [0-9]* console console restart board " rlog.txt
           MACHINE=virt ./test.sh restart about > restart-virt.txt; cat restart-virt.txt
-          grep -q "^restart is a Pi 3's and a Pi 4's" restart-virt.txt
+          grep -q "^restart is a Pi's: this machine has no such watchdog here" restart-virt.txt
           test "$(grep -c "^cancho-os booted" restart-virt.txt)" = 1
       - name: who may log in, and the host key kept
         if: matrix.shard == 4
