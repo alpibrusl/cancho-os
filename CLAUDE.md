@@ -25,7 +25,7 @@ Rules of the road
 - QEMU 8.x has only raspi3b; raspi4b needs QEMU ≥ 9. One kernel8.img serves both: the kernel reads
   MIDR_EL1 (`detect` in kernel.cho). A new board is a new branch there, from its datasheet.
 - Direction and the robot steps are in docs/ROADMAP.md ("Direction"). `src/feetech.cho`, `calibration.cho`,
-  `kinematics.cho`, `so101.cho` and `safety.cho` are vendored from cancho-robot: change them there. Since 0.0.107 the kernel can write to a servo
+  `kinematics.cho`, `so101.cho`, `safety.cho` and `policy.cho` (the trained network, used only by `programs/reach.cho`) are vendored from cancho-robot: change them there. Since 0.0.107 the kernel can write to a servo
   (the owner's decision, 2026-12-05; docs/demo-arm.md): `feetech_write.cho` has one importer, `src/arm.cho`, and there one
   caller, `write_one`, which refuses anything `body_rules.may_write` does not list. The arm's goals are only those
   `safety.approve` wrote; the wheels (9, 10) and the tower (7, 8) are written only by `src/body.cho`'s console commands

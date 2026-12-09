@@ -17,9 +17,9 @@ DISK=$1
 CANCHO=${CANCHO:-cancho}
 D=build/episode
 rm -rf $D; mkdir -p $D
-"$CANCHO" build programs/episode.cho --std --target aarch64-none-elf --program --emit obj -o $D/episode.o || exit 1
+"$CANCHO" build programs/episode.cho programs/trainfile.cho --std --target aarch64-none-elf --program --emit obj -o $D/episode.o || exit 1
 ld.lld -T board/program.ld $D/episode.o -o $D/EPISODE.ELF || exit 1
-"$CANCHO" authority programs/episode.cho --std --output json \
+"$CANCHO" authority programs/episode.cho programs/trainfile.cho --std --output json \
     | sed -n -e 's/.*{ "name": "\([a-z_]*\)", "argument": null,.*/\1/p' -e 's/.*{ "name": "\([a-z_]*\)", "argument": \("[^"]*"\),.*/\1 \2/p' > $D/EPISODE.ROW
 grep -q '^net_out "arm:1"$' $D/EPISODE.ROW || { echo "episode.sh: the row does not name the arm" >&2; cat $D/EPISODE.ROW >&2; exit 1; }
 cp $D/EPISODE.ELF $D/NOARM.ELF; grep -v '^net_out\|^conn_' $D/EPISODE.ROW > $D/NOARM.ROW
