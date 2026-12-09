@@ -1,6 +1,6 @@
 # The policy on the board (T8)
 
-> **Status: slices 1 to 3 done (2026-12-09): the round-1 policy ran on the real left arm once and did not settle (section 5); D8, the network seeing the request it holds, built and measured in QEMU (slice 4); round 4 on the arm next.** T8 of docs/training.md (PR 237): the network the trainer made runs on the
+> **Status: slices 1 to 3 done (2026-12-09): the round-1 policy ran on the real left arm once and did not settle (section 5); D8, the network seeing the request it holds, built (slice 4) and run on the real arm: 2.0 mm at the end of a reach, on average, against 6.3 for the open-loop plans (section 6).** T8 of docs/training.md (PR 237): the network the trainer made runs on the
 > board, in cancho, and asks the arm a cycle at a time from what it reads. Its exit there: *the board's forward pass
 > equals the trainer's on 1,000 inputs, to the last bit or to a stated bound.*
 
@@ -107,4 +107,21 @@ weights, the new inputs' weights zero at the start, 400 updates, round 2's model
 simulator's evaluation (600 reaches; 598 within 1 cm) against 6.5 mm for the same training without them, and from the
 real run's three readings 2.7, 2.7 and 0.9 mm at the end, swinging 0.15 to 0.26 degree a cycle, much the same with one or
 two more cycles of delay in the model. A bonus near the target and a cost on moving (tried too) did less.
+
+## 6. Round 4: the policy that sees its request, on the arm
+
+**[read]** 2026-12-09, `REACH.ELF W4.TXT T3.TXT R41.EP` (round 4's weights, section 2 D8; the same twelve targets as
+section 5; the wrist roll walked back to rest first, 4 degrees a step, from where `arm rest` had let it fall). All twelve
+targets, 1,764 cycles, none refused; the judge gave all 1,440 requests of the policy again. Where each reach ended:
+
+| target | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| round 4, closed loop (mm) | 2.5 | 1.0 | 2.4 | 0.7 | 1.1 | 2.0 | 2.6 | 1.1 | 1.9 | 1.4 | 1.7 | 5.2 |
+| round 1's weights, closed loop (section 5) | 8.7 | 8.1 | 9.2 | | | | | | | | | |
+| round 3, open-loop plans | 3.0 | 4.4 | 9.3 | 6.0 | 4.4 | 2.6 | 9.2 | 11.0 | 6.8 | 2.0 | 2.4 | 15.2 |
+
+Mean 2.0 mm (sd 1.2), eleven of twelve within 5 mm; against the open-loop plans on the same targets 4.4 mm closer on
+average, paired t 4.3 (docs/rounds.md's gate asks for 2). The requests near a target moved 0.14 to 0.22 degree a cycle
+(0.6 to 1.0 with round 1's weights), and the distance over each reach's last 40 cycles is the distance at its end:
+the arm stays. One board, one run, twelve targets.
 
