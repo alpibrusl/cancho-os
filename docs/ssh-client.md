@@ -112,7 +112,8 @@ Without `--key-in` there is nothing to log in with and the program says so.
 
 - **The console and an owner's key**: any host in `KNOWN.TXT`.
 - **A reader's key**: no (`ssh` is not in `reading`, since it reaches somewhere).
-- **An agent's key**: only with a grant **`ssh:<host>:<port>`**, a kind of its own in `src/keys.cho` (decision 3). A
+- **An agent's key**: only with a grant **`ssh:<user>@<host>:<port>`** (the user since slice c2a of
+  docs/ssh-certificates.md, section 7.2), a kind of its own in `src/keys.cho` (decision 3). A
   login is more than a connection: it runs commands as somebody there. The grant also allows the connection, so an
   agent needs no `net:` for it; `may_connect` asks `keys.ssh_allows` for program 10 as it asks `net_allows` for others.
   A refusal is made before a packet leaves: `refused: ssh.not-granted 10.0.0.5:2222`.
@@ -246,7 +247,8 @@ record says which board key ran it, and the remote machine's own log says which 
 
 Section 4.4 and 4.5, made exact against what slice c built:
 
-- **The grant.** `ssh:<host>:<port>` in an `agent` line of KEYS.TXT is kind 14 in `src/keys.cho`, kept as `net:` is
+- **The grant.** `ssh:<host>:<port>` (since slice c2a `ssh:<user>@<host>:<port>`: docs/ssh-certificates.md, 7.2) in an
+  `agent` line of KEYS.TXT is kind 14 in `src/keys.cho`, kept as `net:` is
   (`host:port`, 62 bytes at most, the port from 1 to 65535) but with **no `*.`**: a login is to one machine, and
   `KNOWN.TXT` matches a host as typed (section 8). `keys.ssh_allows(gr, host, port)` answers it; no other function reads
   kind 14, so it lends no file, and it is no `net:`: `fetch` to the same port is not let by it. A program file's row

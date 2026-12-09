@@ -110,7 +110,7 @@ Rules of the road
   Program 10, `ssh <host>[:<port>] <user> --key-in [--] <command>` (`src/sshprog.cho`, docs/ssh-client.md 6.2), logs in
   with a key that is the input's first line (never a word, never a file) to a host `KNOWN.TXT` lists: `knownhost.prepare`
   refuses `--known` and `@` words, puts the listed keys in the splice area and an `@` after the host, so the trusted keys
-  come from the file alone. An agent's key only with `ssh:<host>:<port>` (kind 14, `keys.ssh_allows`, docs/ssh-client.md 6.3),
+  come from the file alone. An agent's key only with `ssh:<user>@<host>:<port>` (kind 14, `keys.ssh_allows`, docs/ssh-client.md 6.3),
   judged twice: `prepare` before the line runs, `ksys.may_connect` for program 10 (a `net:` grant lets no login, an `ssh:`
   no other connection); a host `KNOWN.TXT` lists no key for is refused there, `ssh.host-unknown`. Each refusal of
   `prepare` is an `ssh-refused` line, each run's end an `ssh` line with its status. `./sshrun.sh` is the judge (32 checks,

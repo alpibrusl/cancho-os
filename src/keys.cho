@@ -392,8 +392,8 @@ fn grant_word[&t, &g](text: &t [byte], at: int, end: int, gr: &!g [int], e: int)
     } else if is(text, at, end, "net:") {
         return net_word(text, at + 4, end, gr, e, 3);
     } else if is(text, at, end, "ssh:") {
-        // a login to one machine (docs/ssh-client.md 6.3): kind 14, read by `ssh_allows` alone
-        return net_word(text, at + 4, end, gr, e, 14);
+        // a login as one user to one machine (docs/ssh-certificates.md 7.2): kind 14, read by `ssh_allows` and `ssh_user`
+        return ssh_word(text, at + 4, end, gr, e);
     } else if is(text, at, end, "listen:") {
         return listen_word(text, at + 7, end, gr, e);
     } else if is(text, at, end, "own:") {
@@ -616,6 +616,33 @@ fn net_word[&t, &g](text: &t [byte], from: int, end: int, gr: &!g [int], e: int,
     gr[base] = kind;
     gr[base + 1] = end - from;
     i = from;
+    while i < end {
+        gr[base + 2 + i - from] = int_of(text[i]);
+        i = i + 1;
+    }
+    return true;
+}
+
+// `ssh:` then `text[from..end]` as a grant: a user (letters, digits, `.`, `_`, `-`, not `-` first, 32 at most), an `@`,
+// then a host and a port as `net:` has them, with no `*.`. 62 bytes at most in all. Kept as kind 14, the whole word.
+fn ssh_word[&t, &g](text: &t [byte], from: int, end: int, gr: &!g [int], e: int) -> [] bool {
+    var u = from;
+    while u < end && int_of(text[u]) != 64 {
+        let c = lower(int_of(text[u]));
+        if !(c >= 97 && c <= 122 || c >= 48 && c <= 57 || c == 46 || c == 95 || c == 45 && u > from) {
+            return false;
+        }
+        u = u + 1;
+    }
+    if u == from || u >= end || u - from > 32 || end - from > 62 {
+        return false;
+    }
+    if !net_word(text, u + 1, end, gr, e, 14) {
+        return false;
+    }
+    let base = 1 + e * 64;
+    gr[base + 1] = end - from;
+    var i = from;
     while i < end {
         gr[base + 2 + i - from] = int_of(text[i]);
         i = i + 1;
@@ -1386,65 +1413,111 @@ pub fn net_allows[&g, &n](gr: &g [int], host: &n [byte], port: int) -> [] bool {
     return host_allows(gr, 3, host, port);
 }
 
-// Do the grants `gr` let program 10 log in to `host` on `port` (docs/ssh-client.md 6.3)? An `ssh:` grant of that port
-// and that host, letters compared without their case; it never has a `*.`.
+// Do the grants `gr` let program 10 log in to `host` on `port` (docs/ssh-client.md 6.3), as some user? An `ssh:` grant
+// of that port and that host, letters compared without their case; it never has a `*.`. Which users: `ssh_user`.
 pub fn ssh_allows[&g, &n](gr: &g [int], host: &n [byte], port: int) -> [] bool {
     return host_allows(gr, 14, host, port);
 }
 
 fn host_allows[&g, &n](gr: &g [int], kind: int, host: &n [byte], port: int) -> [] bool {
-    if len(gr) < 1 || len(host) == 0 {
+    if len(gr) < 1 {
         return false;
     }
     var e = 0;
     while e < gr[0] && 1 + (e + 1) * 64 <= len(gr) {
-        let base = 1 + e * 64;
-        let n = gr[base + 1];
-        if gr[base] == kind && n >= 3 && n <= 62 {
-            var colon = n - 1;
-            while colon > 0 && gr[base + 2 + colon] != 58 {
-                colon = colon - 1;
-            }
-            var p = 0;
-            var i = colon + 1;
-            while i < n {
-                p = p * 10 + gr[base + 2 + i] - 48;
-                i = i + 1;
-            }
-            if p == port && colon > 0 {
-                var same = false;
-                if kind == 3 && colon > 2 && gr[base + 2] == 42 && gr[base + 3] == 46 {
-                    // `*.` and a tail: one label, with no dot in it, then the tail with its dot
-                    let tail = colon - 1;
-                    if len(host) > tail {
-                        let label = len(host) - tail;
-                        same = true;
-                        i = 0;
-                        while i < len(host) && same {
-                            if i < label {
-                                same = int_of(host[i]) != 46;
-                            } else {
-                                same = lower(int_of(host[i])) == lower(gr[base + 3 + i - label]);
-                            }
-                            i = i + 1;
-                        }
-                    }
-                } else if colon == len(host) {
-                    same = true;
-                    i = 0;
-                    while i < colon && same {
-                        same = lower(int_of(host[i])) == lower(gr[base + 2 + i]);
-                        i = i + 1;
-                    }
-                }
-                if same {
-                    return true;
-                }
-            }
+        if grants_host(gr, e, kind, host, port) {
+            return true;
         }
         e = e + 1;
     }
     return false;
+}
+
+// Is grant `e` of `gr` one of `kind` (3 `net:`, 14 `ssh:`) for `host` on `port`? An `ssh:` grant's host is after its `@`.
+fn grants_host[&g, &n](gr: &g [int], e: int, kind: int, host: &n [byte], port: int) -> [] bool {
+    if len(host) == 0 || e < 0 || 1 + (e + 1) * 64 > len(gr) {
+        return false;
+    }
+    let base = 1 + e * 64;
+    let n = gr[base + 1];
+    if gr[base] != kind || n < 3 || n > 62 {
+        return false;
+    }
+    var s = 0;
+    if kind == 14 {
+        while s < n && gr[base + 2 + s] != 64 {
+            s = s + 1;
+        }
+        s = s + 1;
+        if s >= n {
+            return false;
+        }
+    }
+    var colon = n - 1;
+    while colon > s && gr[base + 2 + colon] != 58 {
+        colon = colon - 1;
+    }
+    if colon <= s {
+        return false;
+    }
+    var p = 0;
+    var i = colon + 1;
+    while i < n {
+        p = p * 10 + gr[base + 2 + i] - 48;
+        i = i + 1;
+    }
+    if p != port {
+        return false;
+    }
+    if kind == 3 && colon > 2 && gr[base + 2] == 42 && gr[base + 3] == 46 {
+        // `*.` and a tail: one label, with no dot in it, then the tail with its dot
+        let tail = colon - 1;
+        if len(host) <= tail {
+            return false;
+        }
+        let label = len(host) - tail;
+        i = 0;
+        while i < len(host) {
+            if i < label {
+                if int_of(host[i]) == 46 {
+                    return false;
+                }
+            } else if lower(int_of(host[i])) != lower(gr[base + 3 + i - label]) {
+                return false;
+            }
+            i = i + 1;
+        }
+        return true;
+    }
+    if colon - s != len(host) {
+        return false;
+    }
+    i = 0;
+    while i < len(host) {
+        if lower(int_of(host[i])) != lower(gr[base + 2 + s + i]) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// The user grant `e` lends a login as, into `out`, when it is an `ssh:` grant for `host` on `port`: its length; -1 when
+// it is not one (docs/ssh-certificates.md 7.2: the principals of a run's certificate are these).
+pub fn ssh_user[&g, &n, &o](gr: &g [int], e: int, host: &n [byte], port: int, out: &!o [byte]) -> [] int {
+    if !grants_host(gr, e, 14, host, port) {
+        return 0 - 1;
+    }
+    let base = 1 + e * 64;
+    var u = 0;
+    while u < gr[base + 1] && gr[base + 2 + u] != 64 {
+        if u >= len(out) {
+            return 0 - 1;
+        }
+        out[u] = byte_of(gr[base + 2 + u]);
+        u = u + 1;
+    }
+    return u;
 }
 
 // Is `path` under a directory `own:` names among the grants `gr` (docs/own-files.md)? Then a program may change a file there in

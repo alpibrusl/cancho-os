@@ -17,7 +17,7 @@
 #   a line that names `--known` itself, an `@` word, no `--key-in`, and an input whose first line is not a key: refused;
 #   at the console too, the seed typed and then Ctrl-D: the same answer as over SSH.
 # KEYS.TXT (put on the card by mtools) has a reader's key, an agent's key granted only `net:` for the port, and a second
-# agent's key, made here, granted only `ssh:10.0.0.1:<port>` (slice d, docs/ssh-client.md 6.3). The reader's key and the
+# agent's key, made here, granted only `ssh:tester@10.0.0.1:<port>` (slice d, docs/ssh-client.md 6.3). The reader's key and the
 # first agent's are refused; the second agent's runs `whoami` and gets what OpenSSH gets, and to port+3 (no grant) is
 # refused (ssh.not-granted) with no packet to that port in the frames.
 # After the board is stopped: port+1 was never sent a USERAUTH_REQUEST, port+2 never connected to, and the servers saw
@@ -61,7 +61,7 @@ done
 AKEY=$(awk '{print $2}' "$W/a.pub")
 printf '[10.0.0.1]:%d ssh-ed25519 %s\n[10.0.0.1]:%d ssh-ed25519 %s\n' $PORT "$AKEY" $P1 "$AKEY" > "$W/known.txt"
 mcopy -o -i "$DISK" "$W/known.txt" ::KNOWN.TXT || exit 1
-printf 'reader looker ssh-ed25519 %s the reader\nagent ssh-ed25519 %s net:10.0.0.1:%d the prober\nagent ssh-ed25519 %s ssh:10.0.0.1:%d the logger\n' \
+printf 'reader looker ssh-ed25519 %s the reader\nagent ssh-ed25519 %s net:10.0.0.1:%d the prober\nagent ssh-ed25519 %s ssh:tester@10.0.0.1:%d the logger\n' \
     "$(awk '{print $2}' "$READER.pub")" "$(awk '{print $2}' "$AGENT.pub")" $PORT "$(awk '{print $2}' "$W/agent2.pub")" $PORT > "$W/keys.txt"
 mcopy -o -i "$DISK" "$W/keys.txt" ::KEYS.TXT || exit 1
 # What OpenSSH's own client gets from the same server, with the same key, before the board asks.
