@@ -682,13 +682,16 @@ console. Three restarts of the Pi 4 with that line, after `net eth` and `net dhc
 | the address asked for at once after the join | 3 of 3: `nobody on this network gave an address`; `net dhcp` typed after it was given one, lent for 43,200 s, and SSH from the Mac logged in over it |
 | a second `net wifi join` line after one that worked | the chip started again over a running firmware: `the firmware did not start, step 12`, and the link was down |
 | with the change below, two more restarts | 2 of 2: step 2 again, then `once more, from the chip's reset` started it; the first time joined, the address given at the second ask, SSH from the Mac over Wi-Fi; the second time the join itself was not taken (event 3 status 2, then event 0 status 1), and the same line typed at once after it joined, with the address at the third ask |
+| a third restart, with five asks at once after the join | joined at the first start; the five asks unanswered; `net dhcp` typed just after, answered at once, and SSH over Wi-Fi |
 
 **The change.** Both are the shell's, around the line, and nothing in the driver changes:
 
 - a join whose step 16 answers 8 (the table of cores not read) is done again from the chip's reset, twice at most,
   and says `wifi: once more, from the chip's reset`; so is a `net wifi join` the network did not take (67), since
   its passphrase is the kept one and nobody is asked again (a `wifi join` typed by a person is not);
-- a join that worked and got no address asks four more times, each as `net dhcp` typed.
+- a join that worked and got no address leaves the next ask to the shell, while it waits, the way an address's
+  renewal is asked (docs/network.md): in 5 s, then every minute until one is given. Asks made at once one after the
+  other went unanswered (once five in a row), and a `net dhcp` typed just after them was answered at its first.
 
 So one `net wifi join <name>` line is enough; it is never written twice. When the chip still does not start, the
 board keeps the link it had before the line: with `net eth` and `net dhcp` above it, the cable.

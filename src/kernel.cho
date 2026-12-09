@@ -1602,12 +1602,14 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                     }
                     if up == 0 && cyw43.linked(k, n) {
                         network.net_dhcp(cpu, con, bus, wl, vio, dma, k, ns, frame, reply, wire, tcp, bufs, inbox);
-                        // the first asks, just after the join, got no answer on the board (1 or 2 of them); a later one
-                        // did: asked four more times, each as `net dhcp` typed
-                        var asks = 0;
-                        while k[4277] == 0 && asks < 4 {
-                            network.net_dhcp(cpu, con, bus, wl, vio, dma, k, ns, frame, reply, wire, tcp, bufs, inbox);
-                            asks = asks + 1;
+                        // asks made at once after the join went unanswered on the board (once 5 in a row), and a `net
+                        // dhcp` typed after them was answered at its first: so the next ask is the shell's, while it
+                        // waits, as the address's renewal is (above, in `getc`): in 5 s, then every minute until one is
+                        // given (docs/wifi.md 21). k[4158] = 2 makes "half the lease" one second, until a lease is given
+                        if k[4277] == 0 {
+                            k[4158] = 2;
+                            k[4277] = base.uptime_ms(cpu) + 4000;
+                            base.puts(con, k, "wifi: no address yet; it is asked for again in 5 s while the shell waits, then every minute\r\n");
                         }
                     }
                 } else if same(line, n, "pci") {
