@@ -1,7 +1,8 @@
 # The Pi's shell on the PC (docs/x86.md 3.2b)
 
 > **Status: decided 2026-12-09 (section 6, all three as recommended); section 5's first step built the same day:
-> `src/shell.cho` answers `about`, `echo` and `uptime` on every board, the PC's clock is `src/hpet.cho`.** Asked for by the owner on 2026-12-09, once 3.2a's small shell typed on the
+> `src/shell.cho` answers `about`, `echo` and `uptime` on every board, the PC's clock is `src/hpet.cho`; run on the
+> Spectre (its HPET: 14,318 ticks a millisecond).** Asked for by the owner on 2026-12-09, once 3.2a's small shell typed on the
 > HP Spectre: why the Pi's commands are not there. Layouts stay US and Spanish.
 
 ## 1. Why the Pi's shell does not simply build for x86-64
