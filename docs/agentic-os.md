@@ -85,9 +85,10 @@ for a person: a write is made where the line lent it, and refused elsewhere (doc
 
 Two things in it are worse than they read. Property 7 holds because the person typed `--in WORK`; a person who types
 `--in .` to be done with it has what there was before, and the suite says so in a line. And what "holds" for 2 is the wording of three messages; the kernel's wording for the host
-key ("the key this runs under may not read") is wrong for an owner, to whom it should say that no key may; and a run
-given `--in .` is told that `HOSTKEY.BIN`, `ISSUER.BIN` and `/dev/ssh` are "outside what this run was given", which no
-reach can change.
+key ("the key this runs under may not read") is wrong for an owner, to whom it should say that no key may. A run
+given `--in .` was told that `HOSTKEY.BIN`, `ISSUER.BIN` and `/dev/ssh` were "outside what this run was given", which no
+reach can change; since then a refusal of a path the line's reach covers says the kernel keeps it from every program
+(`agentprog.kept_from`), and the suite checks those words.
 
 ## 4. The suite
 
