@@ -33,19 +33,25 @@ lent one directory to read and one to write ([`docs/demo-injection.md`](docs/dem
   switch on the arm's supply yet ([`kick.md`](docs/kick.md));
 - the console on a monitor ([`screen.md`](docs/screen.md)).
 
-**On a real Raspberry Pi 5:** the shell, on a console on the 40-pin header behind RP1, which the kernel reaches by
-opening the PCIe path itself; its own Ethernet port at 1 Gb/s; Wi-Fi, joined from the console, with the board's own
-address and SSH over it; the console on its HDMI monitor; its card, read and written, with the SSH host key kept on it
-across boots ([`pi5.md`](docs/pi5.md), [`pi5-ethernet.md`](docs/pi5-ethernet.md), [`pi5-wifi.md`](docs/pi5-wifi.md),
-[`screen.md`](docs/screen.md), [`pi5-card.md`](docs/pi5-card.md)).
+**On a real Raspberry Pi 5** (one board, the same kernel image; [`pi5.md`](docs/pi5.md)):
+
+- the shell, on a console on the 40-pin header behind RP1, which the kernel reaches by opening the PCIe path itself;
+- its own Ethernet port at 1 Gb/s, and SSH over it ([`pi5-ethernet.md`](docs/pi5-ethernet.md));
+- Wi-Fi joined from the console with the board's own address, an address by DHCP, and SSH over it
+  ([`pi5-wifi.md`](docs/pi5-wifi.md));
+- the console on its HDMI monitor ([`screen.md`](docs/screen.md));
+- its card, read and written, with the SSH host key kept on it across boots ([`pi5-card.md`](docs/pi5-card.md)).
+
+It cannot yet restart itself, so a new kernel needs someone at the board; its USB ports, so the robot, and its NVMe
+drive are not reached yet.
 
 **In QEMU only**, on every change: keys for agents by directory and until a day; `runs` and `undo run`; answers lent
 to a key or an approved program ([`answers.md`](docs/answers.md)); programs that stay and serve; a USB keyboard that
 types at the console ([`keyboard.md`](docs/keyboard.md)); cancho-tools and the compiler running on the kernel.
 
 **Not yet:** budgets, one key lending to another, more than one core, a fallback from a kernel that does not boot,
-Wi-Fi that starts with no one at the console, and on the Pi 5 USB and its NVMe drive. The models in the tests are
-scripts.
+Wi-Fi that starts with no one at the console, and on the Pi 5 a restart, USB and its NVMe drive. The models in the
+tests are scripts.
 cancho-ssh has been read by nobody but its author: for a network you trust. What an agentic OS is, as seven
 properties that can be failed: [`agentic-os.md`](docs/agentic-os.md).
 
@@ -86,7 +92,8 @@ AUTHORIZED=~/.ssh/id_ed25519.pub CANCHO=/tmp/cancho-out/cancho ./build.sh   # th
 ```
 
 cancho's own backend writes the image; no clang or linker is used for the kernel (`BACKEND=llvm` builds through
-LLVM instead, and CI runs both). On a board: [`docs/pi4.md`](docs/pi4.md). A new kernel for a running board:
+LLVM instead, and CI runs both). On a board: [`docs/pi4.md`](docs/pi4.md), [`docs/pi5.md`](docs/pi5.md). A new
+kernel for a running Pi 4:
 
 ```sh
 board/put.sh cancho@<address> build/kernel8.img KERNEL8.IMG && ssh cancho@<address> restart
@@ -106,7 +113,7 @@ board/put.sh cancho@<address> build/kernel8.img KERNEL8.IMG && ssh cancho@<addre
 | Storage and the SD card | [storage.md](docs/storage.md), [sdcard.md](docs/sdcard.md), [own-files.md](docs/own-files.md) |
 | The network, SSH, TLS | [network.md](docs/network.md), [genet.md](docs/genet.md), [wifi.md](docs/wifi.md), [ssh.md](docs/ssh.md), [sessions.md](docs/sessions.md), [tls.md](docs/tls.md) |
 | Updating and restarting a board | [update.md](docs/update.md), [restart.md](docs/restart.md), [boot.md](docs/boot.md) |
-| The boards | [pi4.md](docs/pi4.md), [pi5.md](docs/pi5.md), [drivers.md](docs/drivers.md), [usb.md](docs/usb.md), [screen.md](docs/screen.md), [memory.md](docs/memory.md) |
+| The boards | [pi4.md](docs/pi4.md), [pi5.md](docs/pi5.md), [pi5-ethernet.md](docs/pi5-ethernet.md), [pi5-wifi.md](docs/pi5-wifi.md), [pi5-card.md](docs/pi5-card.md), [drivers.md](docs/drivers.md), [usb.md](docs/usb.md), [screen.md](docs/screen.md), [memory.md](docs/memory.md) |
 | The arms, read through another machine | [netbus.md](docs/netbus.md) |
 | Decisions and order | [ROADMAP.md](docs/ROADMAP.md) |
 
