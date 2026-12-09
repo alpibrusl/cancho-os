@@ -169,11 +169,12 @@ pub fn open[&b, &m, &s, &f, &g, &d, &x, &k, &i, &v](block: &!b Mmio("0x2000000..
             } else if read(machine, dma, x, clock, start, sec) != 0 {
                 answer = say(block, machine, st, font, grid, "its volume's first sector could not be read");
             } else if fat.mount(sec, start, info) != 0 {
+                let said = fat.mount(sec, start, info);
                 // what it read, so that a volume refused says why: its jump, bytes a sector, sectors a cluster,
                 // reserved sectors, tables, and its last two bytes
                 x86_screen.puts(block, machine, st, font, grid, "usb: the volume at sector ");
                 x86_screen.put_dec(block, machine, st, font, grid, start);
-                x86_screen.puts(block, machine, st, font, grid, " is not one fat.cho reads: jump ");
+                x86_screen.puts(block, machine, st, font, grid, " is not one fat.cho reads:\nusb:   jump ");
                 x86_screen.put_hex(block, machine, st, font, grid, int_of(sec[0]), 2);
                 x86_screen.puts(block, machine, st, font, grid, ", ");
                 x86_screen.put_dec(block, machine, st, font, grid, int_of(sec[11]) | int_of(sec[12]) << 8);
@@ -183,8 +184,20 @@ pub fn open[&b, &m, &s, &f, &g, &d, &x, &k, &i, &v](block: &!b Mmio("0x2000000..
                 x86_screen.put_dec(block, machine, st, font, grid, int_of(sec[14]) | int_of(sec[15]) << 8);
                 x86_screen.puts(block, machine, st, font, grid, " reserved, ");
                 x86_screen.put_dec(block, machine, st, font, grid, int_of(sec[16]));
-                x86_screen.puts(block, machine, st, font, grid, " tables, ends ");
+                x86_screen.puts(block, machine, st, font, grid, " tables\nusb:   it ends ");
                 x86_screen.put_hex(block, machine, st, font, grid, int_of(sec[510]) << 8 | int_of(sec[511]), 4);
+                x86_screen.puts(block, machine, st, font, grid, "; top entries ");
+                x86_screen.put_dec(block, machine, st, font, grid, int_of(sec[17]) | int_of(sec[18]) << 8);
+                x86_screen.puts(block, machine, st, font, grid, ", sectors ");
+                x86_screen.put_dec(block, machine, st, font, grid, int_of(sec[19]) | int_of(sec[20]) << 8);
+                x86_screen.puts(block, machine, st, font, grid, " or ");
+                x86_screen.put_dec(block, machine, st, font, grid, int_of(sec[32]) | int_of(sec[33]) << 8 | int_of(sec[34]) << 16 | int_of(sec[35]) << 24);
+                x86_screen.puts(block, machine, st, font, grid, ", a table ");
+                x86_screen.put_dec(block, machine, st, font, grid, int_of(sec[22]) | int_of(sec[23]) << 8);
+                x86_screen.puts(block, machine, st, font, grid, " or ");
+                x86_screen.put_dec(block, machine, st, font, grid, int_of(sec[36]) | int_of(sec[37]) << 8 | int_of(sec[38]) << 16 | int_of(sec[39]) << 24);
+                x86_screen.puts(block, machine, st, font, grid, " sectors; fat.mount says ");
+                x86_screen.put_dec(block, machine, st, font, grid, said);
                 x86_screen.puts(block, machine, st, font, grid, "\n");
                 answer = 1;
             } else {
