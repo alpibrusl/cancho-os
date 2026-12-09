@@ -1,9 +1,9 @@
 # The Pi 5's USB
 
-> **Status: a design, 2026-12-09, nothing decided and nothing built.** The owner asked: "will USB work on the Pi 5 as
-> on the Pi 4?" Mostly, yes. Everything above the controller is the Pi 4's: the xHCI rings, the hubs, the keyboard,
-> the camera and the servo adapters. What is new is the controller underneath, and the addresses it is given. The
-> decisions are section 5.
+> **Status: decided 2026-12-09, not built.** The owner asked: "will USB work on the Pi 5 as on the Pi 4?" Mostly,
+> yes. Everything above the controller is the Pi 4's: the xHCI rings, the hubs, the keyboard, the camera and the servo
+> adapters. What is new is the controller underneath, and the addresses it is given. The four decisions are section 5,
+> all taken as recommended.
 
 ## 1. What there is
 
@@ -104,24 +104,18 @@ on the Pi 5, they are the Pi 4's code. `servo scan` on a Pi 5 stops saying "no s
 - **Be tried in CI.** QEMU has no Pi 5. CI shows that QEMU's xHCI and the Pi 4's path are unchanged, with
   `xhci.bus` adding nothing there.
 
-## 5. To decide
+## 5. Decided
 
-1. **Both controllers, or one?**
-   - **Both (recommended).** `usb` walks the first, then the second. On the bench the keyboard is on one, and the
-     camera and the serial adapter on the other.
-   - Or only the second, where the robot's things are. It is less code, but which port is which is then a rule to
-     remember.
-2. **The DWC3's settings**:
-   - **Linux's, from the device tree (recommended).** They are Raspberry Pi's fixes for RP1: park mode off, NAK, the
-     AXI pipe limit and the thresholds.
-   - Or host mode alone, and the rest only if something fails. Fewer writes, but it runs the controller in a way
-     Raspberry Pi does not.
-3. **One function for every DMA address** (`xhci.bus`, recommended), against a fixed offset added at each place.
-   With one function, a place that was missed shows as a single grep, and QEMU and the Pi 4 see no change.
-4. **The order of work**:
-   - **After the SSD's first piece (recommended).** Both use the BCM2712's PCIe and RP1's inbound window, and the
-     SSD is already decided.
-   - Or before it, if the servo bus on the Pi 5 matters more now.
+The owner took all four as recommended on 2026-12-09.
+
+1. **Both controllers.** `usb` walks the first, then the second. On the bench the keyboard is on one, and the camera
+   and the serial adapter on the other.
+2. **Linux's DWC3 settings, from the device tree.** They are Raspberry Pi's fixes for RP1: park mode off, NAK, the AXI
+   pipe limit and the thresholds. Host mode alone would run the controller in a way Raspberry Pi does not.
+3. **One function for every DMA address,** `xhci.bus`. A place that was missed shows as a single grep, and QEMU and the
+   Pi 4 see no change.
+4. **After the SSD's first piece.** Both use the BCM2712's PCIe and RP1's inbound window, and the SSD is decided
+   first.
 
 ## 6. How it is tried
 
