@@ -63,6 +63,10 @@ pub fn allowed[&t](text: &t [byte], from: int, to: int) -> [] bool {
     if is(text, from, to, "usb keyboard layout us") || is(text, from, to, "usb keyboard layout es") {
         return true;
     }
+    // the network the card's WIFI.BIN was kept for, joined with no one at the console (docs/pi5-wifi.md 3.2)
+    if begins(text, from, to, "net wifi join ") {
+        return true;
+    }
     // (`net time` may not end in `back`: a date that goes back is a person's to take, at the console)
     if begins(text, from, to, "net time ") {
         return !(to - from > 5 && is(text, to - 5, to, " back"));
