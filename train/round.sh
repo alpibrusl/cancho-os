@@ -61,14 +61,18 @@ episode() {
   tail -1 "$here/$name.EP" | grep -q "^end plan-end" || { log "episode $name: $(tail -1 "$here/$name.EP")"; exit 1; }
 }
 
+# The k-th seed's episode is <prefix><round><k>: EPISODE.ELF takes an episode's name of at most seven characters with
+# its .EP (P20000.EP was refused on 2026-12-09), so the seed is not in the name.
 # The plans of one policy for the round's targets, made in the simulator with the model the policy was trained on.
 plans() {
   policy=$1; prefix=$2; m=$3
+  k=0
   for s in $SEEDS; do
+    k=$((k + 1))
     [ -n "${REPLAY:-}" ] && continue
     # shellcheck disable=SC2086
     "$PY" "$RL/scripts/c1_reach_plan.py" "$policy" "$ROBOT/build/reach_env" "$ROBOT/build/sim_driver" "$s" 6 $REST \
-      "$here" "$prefix$s" ${m:+--model "$m"} > /dev/null
+      "$here" "$prefix$round$k" ${m:+--model "$m"} > /dev/null
   done
 }
 
@@ -76,8 +80,10 @@ plans() {
 # distance between the real gripper and the simulator's with model $2.
 score() {
   prefix=$1; m=$2
+  k=0
   for s in $SEEDS; do
-    python3 "$ROBOT/tests/reach_real.py" "$ROBOT/build/sim_driver" "$here/$prefix$s.EP" "$here/$prefix$s.targets" ${m:+--model "$m"} | tail -1
+    k=$((k + 1))
+    python3 "$ROBOT/tests/reach_real.py" "$ROBOT/build/sim_driver" "$here/$prefix$round$k.EP" "$here/$prefix$round$k.targets" ${m:+--model "$m"} | tail -1
   done | awk '{ r += $3 * $NF; a += $7 * $NF; k += $9; n += $NF } END { printf "%.1f %.1f %d %d\n", r / n, a / n, k, n }'
 }
 
@@ -90,7 +96,8 @@ fi
 # 1. Measure: the policy and the scripted policy on the round's targets.
 plans "$before/policy.pt" P "$model"
 plans scripted K "$model"
-for s in $SEEDS; do episode "$here/P$s.PLN" "P$s"; episode "$here/K$s.PLN" "K$s"; done
+k=0
+for s in $SEEDS; do k=$((k + 1)); episode "$here/P$round$k.PLN" "P$round$k"; episode "$here/K$round$k.PLN" "K$round$k"; done
 set -- $(score P "$model"); p_real=$1; apart_before=$2; p_near=$3; n=$4
 set -- $(score K "$model"); k_real=$1; k_near=$3
 log "measured: policy $p_real mm ($p_near of $n within 1 cm), scripted $k_real mm ($k_near of $n); the simulator $apart_before mm from the arm"
@@ -118,7 +125,8 @@ log "trained: seed $best ends closer in the simulator ($(awk '/^policy/ { f += $
 
 # 4. Measure the new policy on the same targets, and keep it only if it ends closer on the arm.
 plans "$here/train$best/policy.pt" N "$model"
-for s in $SEEDS; do episode "$here/N$s.PLN" "N$s"; done
+k=0
+for s in $SEEDS; do k=$((k + 1)); episode "$here/N$round$k.PLN" "N$round$k"; done
 set -- $(score N "$model"); n_real=$1; n_near=$3
 if awk "BEGIN { exit !($n_real < $p_real) }"; then cp "$here/train$best/policy.pt" "$here/policy.pt"; kept_policy=yes; else cp "$before/policy.pt" "$here/policy.pt"; kept_policy=no; fi
 log "new policy: $n_real mm ($n_near of $n within 1 cm) against $p_real: kept $kept_policy"

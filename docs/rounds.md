@@ -30,6 +30,22 @@ Done by hand on the left arm, then run again through the script on its recorded 
 The refitted model put the simulated gripper 3.7 mm from the real one, against 5.8 mm. Both gates were seen refusing:
 swapped episodes keep the old policy, and a fit on small moves alone keeps the old model.
 
+## Round 2, 2026-12-09
+
+The first round run by the script on the arm, 12 runs, none refused:
+
+| | on the arm, mean final distance | within 1 cm |
+|---|---|---|
+| policy of round 1 | **4.7 mm** | **24 / 24** |
+| policy trained on round 2's model | 6.6 mm | 20 / 24 |
+| scripted | 12.3 mm | 13 / 24 |
+
+The refit (all reach runs so far) brought the simulator from 3.0 to 2.1 mm of the arm and was kept. It makes joint 3
+slower (delay 3 cycles, gain 3), and both training seeds ended 8.1 mm from the targets in that simulator, against
+5.3 to 6.0 mm in round 1's: a harder simulator gave a more cautious policy, worse on the arm, and the gate kept
+round 1's. A first attempt stopped at its first run: `EPISODE.ELF` refused the name `P20000.EP`, so episodes are now
+named by round and place (`P21`).
+
 ## What it is not yet
 
 Open loop: the arm is given the policy's requests and the policy does not see the arm. Closed loop is T8 (the policy
