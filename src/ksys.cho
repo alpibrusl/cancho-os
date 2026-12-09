@@ -1369,6 +1369,10 @@ fn may_connect[&s, &n](k: &!s [int], host: &n [byte], port: int) -> [] bool {
     if k[4179] != 3 || len(k) < 4280 + keys.grant_room() {
         return false;
     }
+    if inside(k) && k[table.entry_at(k[table.running_at()] - 1) + 2] == 10 {
+        // a login is let by an `ssh:` grant and nothing else (docs/ssh-client.md 6.3)
+        return keys.ssh_allows(k[4280..4280 + keys.grant_room()], host, port);
+    }
     return keys.net_allows(k[4280..4280 + keys.grant_room()], host, port);
 }
 
