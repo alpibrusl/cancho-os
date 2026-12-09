@@ -1,6 +1,7 @@
 # The Pi 5 between Linux and cancho-os, with the card left in
 
-> **Status: decided 2026-12-09 (section 5, all four as recommended), not built.** The owner asked: "can we do it in a way that we
+> **Status: decided 2026-12-09 (section 5, all four as recommended). Built: `restart` and `restart try` on a Pi 5,
+> `board/pi5-two.sh`; tried in QEMU, not yet on the board.** The owner asked: "can we do it in a way that we
 > don't need to reboot all the time?" Today every cancho-os test on the Pi 5 costs the owner three trips to the board:
 > pull the card so Linux starts from the NVMe drive, put it back so a new kernel can be copied, then `sudo reboot`; and
 > after the test, pull the card and the power again, since cancho-os cannot restart a Pi 5.
