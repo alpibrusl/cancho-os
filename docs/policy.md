@@ -1,6 +1,6 @@
 # The policy on the board (T8)
 
-> **Status: slices 1 and 2 done (2026-12-09), slice 2 measured in QEMU only; slice 3, the real arm, not run.** T8 of docs/training.md (PR 237): the network the trainer made runs on the
+> **Status: slices 1 to 3 done (2026-12-09): the round-1 policy ran on the real left arm once and did not settle (section 5); D8, the network seeing the request it holds, built and measured in QEMU (slice 4); round 4 on the arm next.** T8 of docs/training.md (PR 237): the network the trainer made runs on the
 > board, in cancho, and asks the arm a cycle at a time from what it reads. Its exit there: *the board's forward pass
 > equals the trainer's on 1,000 inputs, to the last bit or to a stated bound.*
 
@@ -63,15 +63,48 @@ cycles, then the arm walks back to rest as the plans do. Its file has the episod
 > the 360 requests of the policy from the reading before it, none at a rounding edge. A request changed by one degree
 > in the file, and the program moving 3 degrees an action instead of 4, each fail it.
 
+**D8. The network also sees the request it holds** **[choice, 2026-12-09, after slice 3]**: five more inputs, each
+joint's request held less its reading, in degrees times 0.01, so the shape is `policy 13 64 64 5 tanh` (5,381 weights).
+The arm follows a request three cycles late (the fitted delay, cancho-robot `sim.left_model`), and a network that sees
+only where the joints are cannot know what it has already asked for: it keeps pushing and swings past (section 5). The
+request held is known exactly on both sides: `reach.step` keeps it (the rest pose at an episode's start, a refused
+request forgotten) and `REACH.ELF` keeps the same. Nothing is added to `reach_env`'s output: the trainer tracks it
+from the actions and the rules, as the board does. A file of the old shape is refused (D3).
+
+> **As built (slice 4):** cancho-rl `c1_reach_ppo.py --held` from round 1's weights (the new inputs' weights zero), on
+> the family of eight models, 400 updates: **1.6 mm** at the end in the simulator's evaluation, 600 reaches of 600
+> within 1 cm, none refused. cancho-robot `policy.cho` at 13 inputs: 1,000 actions within 2.7e-15 of torch's, every
+> action as sent equal; the new inputs' scale at 0.011 fails it. `./reach.sh` with those weights: ten checks of ten,
+> 360 requests given again by the judge; `REACH.ELF` with the held request's sign reversed fails it.
+
 ## 3. Slices
 
 | slice | what | shown when |
 |---|---|---|
 | 1 | `policy.cho` in cancho-robot; the export (cancho-rl `scripts/c1_export.py`) and `tests/policy_check.py` | D4's bound on 1,000 inputs, the actions identical; a changed weight and a changed tanh each seen failing |
 | 2 | `REACH.ELF` in QEMU with `sim/servos.cho` | a run's requests equal the same weights' in cancho-robot's simulator, cycle for cycle, from the same readings |
-| 3 | `REACH.ELF` on the real left arm, the owner at the power | T9: closer than the open-loop plans on the same targets, by the paired gate of docs/rounds.md |
+| 3 | `REACH.ELF` on the real left arm, the owner at the power | the run judged as in slice 2; how near it ends, against the open-loop plans on the same targets |
+| 4 | D8: the network at 13 inputs, trained, checked against torch, `REACH.ELF` and its judge again in QEMU | as slices 1 and 2; then round 4 on the arm |
 
 ## 4. What it will not show
 
 That the policy is good: only that the board runs the one that was trained. How long a forward pass takes on the
 Pi 4 is measured in slice 3, not assumed (about 10,000 multiplications and 128 tanh a cycle, against 50 ms).
+
+## 5. Slice 3: the first run on the arm, and why D8
+
+**[read]** 2026-12-09, `REACH.ELF W1.TXT T3.TXT R31.EP`: round 1's weights, the twelve targets of round 3's policy
+plans. `tests/reach_judge.py` gave all 335 requests of the policy from the reading before each (six checks of six).
+The gripper came within 2.0, 2.2 and 1.5 mm of the first three targets and was 8.7, 8.1 and 9.2 mm off when each reach
+ended (the open-loop plans: 3.0, 4.4, 9.3). Near each target the requests of the shoulder and the elbow swung up to 4
+degrees a cycle, one way then the other (0.6 to 1.0 degree a cycle on average). On the third target the swing took
+the gripper out of the workspace and the safety core refused three requests in a row: the run ended there, as D6 says.
+
+**[read]** The simulator does the same: the same weights, closed loop through `sim_driver` with round 2's model, from
+the same readings, come within 2.0 and 0.9 mm of targets 2 and 3 and end 7.3 and 8.1 mm off, swinging as much. So it is
+the policy, not a gap between the simulator and the arm. Trained again with the five inputs of D8 (from round 1's
+weights, the new inputs' weights zero at the start, 400 updates, round 2's model): **1.3 mm** at the end in the
+simulator's evaluation (600 reaches; 598 within 1 cm) against 6.5 mm for the same training without them, and from the
+real run's three readings 2.7, 2.7 and 0.9 mm at the end, swinging 0.15 to 0.26 degree a cycle, much the same with one or
+two more cycles of delay in the model. A bonus near the target and a cost on moving (tried too) did less.
+

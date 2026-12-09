@@ -3,7 +3,7 @@
 # reads, in QEMU's virt machine, and tests/reach_judge.py works out every request again from the file it kept.
 #   CANCHO=path ./reach.sh <empty FAT image>
 # programs/reach.cho (with programs/trainfile.cho and the vendored policy, kinematics, calibration and so101) is built
-# as REACH.ELF with the row the compiler gives it, and approved at the console. The weights are round 1's policy
+# as REACH.ELF with the row the compiler gives it, and approved at the console. The weights are round 4's policy
 # (tests/reach/weights.txt, cancho-rl's c1_export.py); the simulated arm's rest and ranges are not the real arm's, so
 # the box and the rest pose here are its own. Then:
 #   R1.EP     three targets reached for, each a hold, 120 cycles of the policy and a walk home
@@ -23,7 +23,7 @@ ld.lld -T board/program.ld $D/reach.o -o $D/REACH.ELF || exit 1
     | sed -n -e 's/.*{ "name": "\([a-z_]*\)", "argument": null,.*/\1/p' -e 's/.*{ "name": "\([a-z_]*\)", "argument": \("[^"]*"\),.*/\1 \2/p' > $D/REACH.ROW
 grep -q '^net_out "arm:1"$' $D/REACH.ROW || { echo "reach.sh: the row does not name the arm" >&2; cat $D/REACH.ROW >&2; exit 1; }
 cp tests/reach/weights.txt $D/W1.TXT
-head -n 5061 tests/reach/weights.txt > $D/WBAD.TXT
+head -n 5381 tests/reach/weights.txt > $D/WBAD.TXT
 cat > $D/T1.TXT <<'EOF'
 # the simulated arm's own rest and ranges (`arm pose` in QEMU), and three points near its gripper, in micrometres
 rest 5 14 33 -41 44

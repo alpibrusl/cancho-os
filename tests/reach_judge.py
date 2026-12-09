@@ -2,7 +2,7 @@
 """The judge of a REACH.ELF run (docs/policy.md, slice 2), sharing no code with the program: it reads the file the
 board kept, the weights and the targets it was given, and works out, cycle by cycle, what the policy should have asked
 from the reading the cycle before: degrees from ticks (calibration's formula), the gripper (the chain of so101.cho's
-numbers, in Python's own arithmetic), the network (Python's math.tanh), the request (thousandths, 4 degrees, the box).
+numbers, in Python's own arithmetic), the request held (D8), the network (Python's math.tanh), the request (thousandths, 4 degrees, the box).
 
     python3 tests/reach_judge.py <episode file> <weights file> <so101.cho>
 
@@ -55,14 +55,14 @@ def gripper(deg):
 lines = open(w_path).read().split("\n")
 import struct
 w = [struct.unpack("<d", struct.pack("<q", int(x)))[0] for x in lines[1:] if x.strip()]
-held("the weights file is the shape and 5,061 numbers", lines[0] == "policy 8 64 64 5 tanh" and len(w) == 5061, (lines[0], len(w)))
-SCALE = [0.01] * 5 + [10.0] * 3
+held("the weights file is the shape and 5,381 numbers", lines[0] == "policy 13 64 64 5 tanh" and len(w) == 5381, (lines[0], len(w)))
+SCALE = [0.01] * 5 + [10.0] * 3 + [0.01] * 5
 
 
 def act(seen):
     x = [s * k for s, k in zip(seen, SCALE)]
     at = 0
-    for n_in, n_out, bent in ((8, 64, True), (64, 64, True), (64, 5, False)):
+    for n_in, n_out, bent in ((13, 64, True), (64, 64, True), (64, 5, False)):
         out = []
         for r in range(n_out):
             s = 0.0
@@ -103,6 +103,7 @@ for t in targets:
         deg = [(prev[j] - (spans[j * 2] + spans[j * 2 + 1]) / 2.0) * 360.0 / 4095.0 for j in range(5)]
         g = gripper(deg)
         seen = [rounded(d * 1000.0) / 1000.0 for d in deg] + [(goal[c] - int(g[c] * 1e6)) / 1e6 for c in range(3)]
+        seen += [req[j] - seen[j] for j in range(5)]      # D8: the request held less the reading
         edge = any(abs(g[c] * 1e6 - round(g[c] * 1e6)) < 1e-6 for c in range(3))
         out = act(seen)
         before = list(req)

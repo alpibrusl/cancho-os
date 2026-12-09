@@ -15,7 +15,8 @@ edition 14;
 //
 // The policy at a cycle (docs/policy.md, D5): the reading of the cycle before, each joint to degrees (`calibration`)
 // and rounded to a thousandth; the gripper from those degrees (`kinematics.forward`), each coordinate truncated to a
-// micrometre as cancho-robot's `sim_driver where` gives it; the target less the gripper. The network's action
+// micrometre as cancho-robot's `sim_driver where` gives it; the target less the gripper; each joint's request held
+// less its degrees (D8: what it asked for and the arm has not yet done). The network's action
 // (`policy.act`), each rounded to a thousandth and kept within -1..1, moves the request by that times 4 degrees, kept
 // inside TRAIN/IN/BOX.TXT; whole degrees are asked. A refused request is not kept: the next moves from the one before.
 //
@@ -52,10 +53,10 @@ fn rounded(x: float) -> [] int {
     return truncate(x + 0.5);
 }
 
-// The weights: a first line `policy 8 64 64 5 tanh`, then policy.weights() whole numbers, each a float's 64 bits.
+// The weights: a first line `policy 13 64 64 5 tanh`, then policy.weights() whole numbers, each a float's 64 bits.
 // True if that is what the file is.
 fn read_weights[&t, &w](text: &t [byte], n: int, w: &!w [float]) -> [] bool {
-    let shape = "policy 8 64 64 5 tanh";
+    let shape = "policy 13 64 64 5 tanh";
     if n < len(shape) {
         return false;
     }
@@ -293,7 +294,7 @@ fn run[&c, &w, &r, &s, &p, &x, &b, &m, &st](conn: &!c Conn, w: &w [float], rest:
         let answer = alloc_slice[a](120, byte_of(0));
         let asked = alloc_slice[a](5, 0);
         let ticks = alloc_slice[a](5, 0);
-        let seen = alloc_slice[a](8, 0.0);
+        let seen = alloc_slice[a](policy.observed(), 0.0);
         let out = alloc_slice[a](5, 0.0);
         let req = alloc_slice[a](5, 0.0);
         let before = alloc_slice[a](5, 0.0);
@@ -312,7 +313,15 @@ fn run[&c, &w, &r, &s, &p, &x, &b, &m, &st](conn: &!c Conn, w: &w [float], rest:
             }
             k = 0;
             while st[0] == 0 && k < reach_cycles() {
-                if observe(ticks, spans, points, i * 3, seen) != 0 || policy.act(w, seen, out) != 0 {
+                if observe(ticks, spans, points, i * 3, seen) != 0 {
+                    st[0] = 6;
+                }
+                j = 0;
+                while st[0] == 0 && j < 5 {
+                    seen[8 + j] = req[j] - seen[j];
+                    j = j + 1;
+                }
+                if st[0] != 0 || policy.act(w, seen, out) != 0 {
                     st[0] = 6;
                 } else {
                     j = 0;
@@ -513,7 +522,7 @@ fn reach[&i, &g, &pf, &ef, &up, &tx, &wx, &bd](io: &!i Io, args: &g Args, ins: &
             pn = trainfile.put_bytes(path, pn, arg(args, 1));
             let wn = trainfile.slurp(ins, path[0..pn], text);
             if wn < 0 || !read_weights(text, wn, w) {
-                say(io, "reach: the weights are not: a line `policy 8 64 64 5 tanh`, then 5,061 floats' bits (docs/policy.md, D3)\n");
+                say(io, "reach: the weights are not: a line `policy 13 64 64 5 tanh`, then 5,381 floats' bits (docs/policy.md, D3, D8)\n");
                 good = false;
             } else {
                 crypto.sha256(text[0..wn], wdigest);
