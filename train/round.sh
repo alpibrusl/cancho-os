@@ -82,16 +82,16 @@ episode() {
 # The k-th seed's episode is <prefix><round><k>, short so that the line typed at the console is short: the serial line
 # to the console loses bytes of a long line (corrected 2026-12-09: `EPISODE.ELF P20000.PLN P20000.EP` arrived garbled
 # and was answered with the usage; the name's length was not what was refused). SAY should type slowly for long lines.
-# The round's targets, six a seed, as T<round><k>.TXT: the points c1_reach_plan.py draws for the seed (the plan it
-# makes is not used), after the rest pose and the arm's ranges.
+# The round's targets, six a seed, as T<round><k>.TXT: the points c1_reach_plan.py draws for the seed
+# (`--targets-only`: no plan is made), after the rest pose and the arm's ranges.
 targets() {
   k=0
   for s in $SEEDS; do
     k=$((k + 1))
     [ -n "${REPLAY:-}" ] && continue
     # shellcheck disable=SC2086
-    "$PY" "$RL/scripts/c1_reach_plan.py" "$before/policy.pt" "$ROBOT/build/reach_env" "$ROBOT/build/sim_driver" "$s" 6 $REST \
-      "$here" "D$round$k" ${model:+--model "$model"} > /dev/null
+    "$PY" "$RL/scripts/c1_reach_plan.py" scripted "$ROBOT/build/reach_env" "$ROBOT/build/sim_driver" "$s" 6 $REST \
+      "$here" "D$round$k" ${model:+--model "$model"} --targets-only > /dev/null
     { echo "# round $round, seed $s"; echo "rest $REST"; echo "spans $SPANS"; awk '{ print $3, $4, $5 }' "$here/D$round$k.targets"; } > "$here/T$round$k.TXT"
   done
 }

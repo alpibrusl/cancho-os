@@ -98,6 +98,22 @@ targets (paired t 4.3). That policy is round 5's starting point, and the script 
 recorded run (`REPLAY`, one seed), it gives the line `5 2.0 12/12 - 0.9 0.9 no 2.0 12/12 no`; a run that ended on
 refusals stops it.
 
+## Round 5, 2026-12-09: the first round closed loop
+
+Through the script on the arm, 16 runs of `REACH.ELF`, none refused, 48 targets (eight seeds of six; the targets
+drawn with cancho-rl `c1_reach_plan.py --targets-only`, two first attempts having stopped before the arm moved: the plan
+maker read only a policy of 8 inputs, then its scripted plan, not used, was refused in the simulator):
+
+| | on the arm, mean final distance | within 1 cm |
+|---|---|---|
+| policy of round 4 (closed loop, sees its request) | **1.9 mm** | **48 / 48** |
+| the same, trained 400 more updates (`--held`, the family) | 2.1 mm | 48 / 48 |
+
+Nothing was kept: the refit was no closer to the arm (1.1 mm both, t -0.6), and the new policy no better (t +1.9). The
+simulator is now 1.1 mm from the arm on these runs, and round 4's policy holds 1.9 mm over 48 new targets after 2.0 on
+round 4's twelve. What is left is near what the arm can show: a tick is 0.088 degree, and a joint's dead band is 3 to 10
+ticks in the fit.
+
 ## What it is not yet
 
 The trainer is torch, a comparison; in cancho it is cancho-rl's C2. The episodes are kept on the trainer's machine,
