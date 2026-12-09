@@ -46,6 +46,21 @@ slower (delay 3 cycles, gain 3), and both training seeds ended 8.1 mm from the t
 round 1's. A first attempt stopped at its first run: `EPISODE.ELF` refused the name `P20000.EP`, so episodes are now
 named by round and place (`P21`).
 
+## Round 3, 2026-12-09
+
+Training started from round 2's policy (round 1's), 400 updates; 12 runs, none refused. Nothing was kept:
+
+| | on the arm | within 1 cm |
+|---|---|---|
+| policy of round 1 | **6.8 mm** | 17 / 24 |
+| the same, trained 400 more updates on round 2's model | 8.0 mm | 17 / 24 |
+| scripted | 13.5 mm | 7 / 24 |
+
+The refit was no closer to the arm (4.5 mm both) and was not kept. Round 1's policy has now ended 4.7 and 6.8 mm
+from two sets of 24 targets of the same kind: a set's draw moves the mean by about 2 mm, as much as the differences
+rounds 2 and 3 were judging. Before another round: more targets a round, or the same targets held between the
+policies compared (as now) with the gate asking for a margin larger than that spread.
+
 ## What it is not yet
 
 Open loop: the arm is given the policy's requests and the policy does not see the arm. Closed loop is T8 (the policy

@@ -16,6 +16,8 @@
 #   HELD    the stage 0 episode held out, which a new model must still pass (docs/stage0.md)
 #   SEEDS   the seeds of the round's targets, six a seed (default: four seeds from 10000 * round)
 #   ROUNDS  where the rounds are kept (default build/rounds)
+#   TRAIN   arguments for the trainer (default: start from the round before's policy, 400 updates; round 2 trained
+#           from zero and its policy was worse on the arm, docs/rounds.md)
 #   BOARD, SSH_OPTS, SAY   as train/bench.sh: the board's SSH address and options, and a command that types a line at
 #           its console and prints what came back. SAY is asked for nothing while another program sends a kernel.
 #   REPLAY  a folder of episodes and targets already recorded (<name>.EP, <name>.targets): the arm is not used, and
@@ -118,7 +120,9 @@ log "fit: the candidate is $apart_after mm from the arm against $apart_before, s
 # 3. Train: two seeds on the simulator with the model; the one that ends closer in the simulator goes to the arm.
 for t in 1 2; do
   [ -n "${REPLAY:-}" ] && [ -f "$REPLAY/policy$t.pt" ] && { mkdir -p "$here/train$t"; cp "$REPLAY/policy$t.pt" "$here/train$t/policy.pt"; cp "$REPLAY/eval$t.txt" "$here/train$t/eval.txt"; continue; }
-  "$PY" "$RL/scripts/c1_reach_ppo.py" "$ROBOT/build/reach_env" "$here/train$t" --seed "$t" ${model:+--model "$model"} > "$here/train$t.log" 2>&1
+  # shellcheck disable=SC2086
+  "$PY" "$RL/scripts/c1_reach_ppo.py" "$ROBOT/build/reach_env" "$here/train$t" --seed "$t" ${model:+--model "$model"} \
+    ${TRAIN:---init $before/policy.pt --updates 400} > "$here/train$t.log" 2>&1
 done
 best=$(for t in 1 2; do awk -v t=$t '/^policy/ { f += $12; n++ } END { print f / n, t }' "$here/train$t/eval.txt"; done | sort -n | head -1 | cut -d' ' -f2)
 log "trained: seed $best ends closer in the simulator ($(awk '/^policy/ { f += $12; n++ } END { printf "%.1f", f / n / 1000 }' "$here/train$best/eval.txt") mm)"
