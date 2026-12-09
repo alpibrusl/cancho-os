@@ -1,6 +1,7 @@
 #!/bin/sh
 # One round of the loop of docs/rounds.md: measure the policy on the arm, fit the arm's model again, train again on
-# the simulator with it, and measure whether the new policy is better on the arm. Each step that changes something has
+# the simulator with it, and measure whether the new policy is better on the arm. Since round 5 the policy runs closed
+# loop on the board (REACH.ELF, docs/policy.md): it reads the arm every cycle and sees the request it holds (D8). Each step that changes something has
 # a gate; what passes is kept in the round's folder, and the round adds one line to the table.
 #
 #     train/round.sh <round>
@@ -10,20 +11,20 @@
 # with a policy in it.
 #
 #   ROBOT   a cancho-robot checkout, built: build/reach_env, build/sim_driver
-#   RL      a cancho-rl checkout (scripts/c1_reach_plan.py, scripts/c1_reach_ppo.py)
+#   RL      a cancho-rl checkout (scripts/c1_reach_plan.py for the targets, c1_reach_ppo.py, c1_export.py)
 #   PY      a python with torch, for those two (comparison helpers: the package itself is cancho)
 #   FIT     the episode files the model is fitted on (a list, the round's own are added for the next round)
 #   HELD    the stage 0 episode held out, which a new model must still pass (docs/stage0.md)
 #   SEEDS   the seeds of the round's targets, six a seed (default: eight seeds from 10000 * round, 48 targets)
-#   SCRIPTED 1 to measure the scripted policy too (default 0: rounds 1 to 3 showed it worse every time, t 2.5 to 5.3)
+#   SPANS   the arm's ten ticks of range, as `arm pose` gives them (default: the left arm's on 2026-12-09)
 #   ROUNDS  where the rounds are kept (default build/rounds)
-#   TRAIN   arguments for the trainer (default: start from the round before's policy, 400 updates, on a family of
-#           models: every round's model so far and 5 moved a step from them, cancho-rl scripts/c1_family.py;
+#   TRAIN   arguments for the trainer (default: start from the round before's policy, `--held`, 400 updates, on a
+#           family of models: every round's model so far and 5 moved a step from them, cancho-rl scripts/c1_family.py;
 #           docs/rounds.md, "Training")
 #   BOARD, SSH_OPTS, SAY   as train/bench.sh: the board's SSH address and options, and a command that types a line at
 #           its console and prints what came back. SAY is asked for nothing while another program sends a kernel.
-#   REPLAY  a folder of episodes and targets already recorded (<name>.EP, <name>.targets): the arm is not used, and
-#           the round is computed from them. How the loop is tested without a person at the power.
+#   REPLAY  a folder of episodes already recorded (<name>.EP): the arm is not used, and the round is computed from
+#           them. How the loop is tested without a person at the power.
 #
 # Somebody is at the arm's power for every run until the stop cuts it (docs/self-training.md, section 4): a round that
 # uses the arm asks for that person's yes before it moves anything.
@@ -38,47 +39,60 @@ mkdir -p "$here"
 model=""
 [ -f "$before/model.txt" ] && model=$(cat "$before/model.txt")
 SEEDS=${SEEDS:-$(awk -v r="$round" 'BEGIN { for (i = 0; i < 8; i++) printf "%d ", 10000 * r + 100 * i }')}
-SCRIPTED=${SCRIPTED:-0}
+SPANS=${SPANS:-771 3065 428 2752 836 3053 896 3206 448 3648}
 REST="4 -101 96 -95 8"
 log() { echo "$*" | tee -a "$here/log.txt"; }
 
-# One episode on the arm: the plan put on the card, run, and its file brought back and held to the card's hash.
+# A policy's weights on the card as TRAIN/IN/<name>.TXT, in the shape REACH.ELF reads (cancho-rl c1_export.py).
+weights() {
+  policy=$1; name=$2
+  "$PY" "$RL/scripts/c1_export.py" "$policy" "$ROBOT/build/reach_env" "$here/$name.export" > /dev/null
+  cp "$here/$name.export/weights.txt" "$here/$name.TXT"
+  [ -n "${REPLAY:-}" ] && return 0
+  # shellcheck disable=SC2086
+  board/put.sh ${SSH_OPTS:-} "$BOARD" "$here/$name.TXT" "TRAIN/IN/$name.TXT" | tail -1
+}
+
+# One run on the arm: REACH.ELF with weights $1 on the targets file $2, its file brought back and held to the card's
+# hash; then <name>.targets, a target a line as reach_real.py reads it, from the file's own `target` lines.
 episode() {
-  plan=$1; name=$2
+  w=$1; targets=$2; name=$3
   if [ -n "${REPLAY:-}" ]; then
-    cp "$REPLAY/$name.EP" "$here/$name.EP"; cp "$REPLAY/$name.targets" "$here/$name.targets"; return 0
+    cp "$REPLAY/$name.EP" "$here/$name.EP"
+  else
+    count=$(grep -c "^-*[0-9]" "$here/$targets.TXT")
+    # shellcheck disable=SC2086
+    board/put.sh ${SSH_OPTS:-} "$BOARD" "$here/$targets.TXT" "TRAIN/IN/$targets.TXT" | tail -1
+    $SAY "arm power on" > /dev/null
+    sleep 3
+    $SAY "REACH.ELF $w.TXT $targets.TXT $name.EP" > /dev/null
+    sleep $((count * 8 + 8))
+    $SAY "arm power off" > /dev/null
+    # shellcheck disable=SC2086
+    ssh ${SSH_OPTS:-} "$BOARD" "cat TRAIN/EP/$name.EP" < /dev/null 2> /dev/null | tr -d '\r' | grep "^[0-9][0-9]*	" | cut -f2- > "$here/$name.EP"
+    # shellcheck disable=SC2086
+    want=$(ssh ${SSH_OPTS:-} "$BOARD" "sum TRAIN/EP/$name.EP" < /dev/null 2> /dev/null | tr -d '\r' | tail -1 | cut -c1-64)
+    if command -v sha256sum > /dev/null 2>&1; then have=$(sha256sum "$here/$name.EP" | cut -d' ' -f1); else have=$(shasum -a 256 "$here/$name.EP" | cut -d' ' -f1); fi
+    [ "$have" = "$want" ] || { log "episode $name: the file brought back is not the card's"; exit 1; }
   fi
-  cycles=$(awk '!/^#/ { c += $6 } END { print c }' "$plan")
-  # shellcheck disable=SC2086
-  board/put.sh ${SSH_OPTS:-} "$BOARD" "$plan" "TRAIN/IN/$name.PLN" | tail -1
-  $SAY "arm power on" > /dev/null
-  sleep 3
-  $SAY "EPISODE.ELF $name.PLN $name.EP" > /dev/null
-  sleep $((cycles / 20 + 8))
-  $SAY "arm rest" > /dev/null
-  $SAY "arm power off" > /dev/null
-  # shellcheck disable=SC2086
-  ssh ${SSH_OPTS:-} "$BOARD" "cat TRAIN/EP/$name.EP" < /dev/null 2> /dev/null | tr -d '\r' | grep "^[0-9][0-9]*	" | cut -f2- > "$here/$name.EP"
-  # shellcheck disable=SC2086
-  want=$(ssh ${SSH_OPTS:-} "$BOARD" "sum TRAIN/EP/$name.EP" < /dev/null 2> /dev/null | tr -d '\r' | tail -1 | cut -c1-64)
-  if command -v sha256sum > /dev/null 2>&1; then have=$(sha256sum "$here/$name.EP" | cut -d' ' -f1); else have=$(shasum -a 256 "$here/$name.EP" | cut -d' ' -f1); fi
-  [ "$have" = "$want" ] || { log "episode $name: the file brought back is not the card's"; exit 1; }
-  tail -1 "$here/$name.EP" | grep -q "^end plan-end" || { log "episode $name: $(tail -1 "$here/$name.EP")"; exit 1; }
+  tail -1 "$here/$name.EP" | grep -q "^end targets-end" || { log "episode $name: $(tail -1 "$here/$name.EP")"; exit 1; }
+  awk '/^target / { print $2, $4, $5, $6, $7, 0 }' "$here/$name.EP" > "$here/$name.targets"
 }
 
 # The k-th seed's episode is <prefix><round><k>, short so that the line typed at the console is short: the serial line
 # to the console loses bytes of a long line (corrected 2026-12-09: `EPISODE.ELF P20000.PLN P20000.EP` arrived garbled
 # and was answered with the usage; the name's length was not what was refused). SAY should type slowly for long lines.
-# The plans of one policy for the round's targets, made in the simulator with the model the policy was trained on.
-plans() {
-  policy=$1; prefix=$2; m=$3
+# The round's targets, six a seed, as T<round><k>.TXT: the points c1_reach_plan.py draws for the seed (the plan it
+# makes is not used), after the rest pose and the arm's ranges.
+targets() {
   k=0
   for s in $SEEDS; do
     k=$((k + 1))
     [ -n "${REPLAY:-}" ] && continue
     # shellcheck disable=SC2086
-    "$PY" "$RL/scripts/c1_reach_plan.py" "$policy" "$ROBOT/build/reach_env" "$ROBOT/build/sim_driver" "$s" 6 $REST \
-      "$here" "$prefix$round$k" ${m:+--model "$m"} > /dev/null
+    "$PY" "$RL/scripts/c1_reach_plan.py" "$before/policy.pt" "$ROBOT/build/reach_env" "$ROBOT/build/sim_driver" "$s" 6 $REST \
+      "$here" "D$round$k" ${model:+--model "$model"} > /dev/null
+    { echo "# round $round, seed $s"; echo "rest $REST"; echo "spans $SPANS"; awk '{ print $3, $4, $5 }' "$here/D$round$k.targets"; } > "$here/T$round$k.TXT"
   done
 }
 
@@ -119,18 +133,14 @@ if [ -z "${REPLAY:-}" ]; then
   [ "$yes" = yes ] || { echo "round.sh: nothing moved"; exit 1; }
 fi
 
-# 1. Measure: the policy and the scripted policy on the round's targets.
-plans "$before/policy.pt" P "$model"
-[ "$SCRIPTED" = 1 ] && plans scripted K "$model"
+# 1. Measure: the policy, closed loop, on the round's targets.
+targets
+weights "$before/policy.pt" "A$round"
 k=0
-for s in $SEEDS; do
-  k=$((k + 1)); episode "$here/P$round$k.PLN" "P$round$k"
-  [ "$SCRIPTED" = 1 ] && episode "$here/K$round$k.PLN" "K$round$k"
-done
+for s in $SEEDS; do k=$((k + 1)); episode "A$round" "T$round$k" "P$round$k"; done
 set -- $(score P "$model"); p_real=$1; apart_before=$2; p_near=$3; n=$4
-k_real=-; k_near=-
-[ "$SCRIPTED" = 1 ] && { set -- $(score K "$model"); k_real=$1; k_near=$3; }
-log "measured: policy $p_real mm ($p_near of $n within 1 cm), scripted $k_real mm ($k_near of $n); the simulator $apart_before mm from the arm"
+k_real=-
+log "measured: policy $p_real mm ($p_near of $n within 1 cm); the simulator $apart_before mm from the arm"
 
 # 2. Fit: the model again on what was recorded before this round, judged on this round's runs and on stage 0's.
 # shellcheck disable=SC2086
@@ -154,15 +164,15 @@ for t in 1 2; do
   [ -n "${REPLAY:-}" ] && [ -f "$REPLAY/policy$t.pt" ] && { mkdir -p "$here/train$t"; cp "$REPLAY/policy$t.pt" "$here/train$t/policy.pt"; cp "$REPLAY/eval$t.txt" "$here/train$t/eval.txt"; continue; }
   # shellcheck disable=SC2086
   "$PY" "$RL/scripts/c1_reach_ppo.py" "$ROBOT/build/reach_env" "$here/train$t" --seed "$t" ${model:+--model "$model"} \
-    ${TRAIN:---init $before/policy.pt --updates 400 --models $here/family.txt} > "$here/train$t.log" 2>&1
+    ${TRAIN:---init $before/policy.pt --held --updates 400 --models $here/family.txt} > "$here/train$t.log" 2>&1
 done
 best=$(for t in 1 2; do awk -v t=$t '/^policy/ { f += $12; n++ } END { print f / n, t }' "$here/train$t/eval.txt"; done | sort -n | head -1 | cut -d' ' -f2)
 log "trained: seed $best ends closer in the simulator ($(awk '/^policy/ { f += $12; n++ } END { printf "%.1f", f / n / 1000 }' "$here/train$best/eval.txt") mm)"
 
 # 4. Measure the new policy on the same targets, and keep it only if it ends closer on the arm.
-plans "$here/train$best/policy.pt" N "$model"
+weights "$here/train$best/policy.pt" "B$round"
 k=0
-for s in $SEEDS; do k=$((k + 1)); episode "$here/N$round$k.PLN" "N$round$k"; done
+for s in $SEEDS; do k=$((k + 1)); episode "B$round" "T$round$k" "N$round$k"; done
 set -- $(score N "$model"); n_real=$1; n_near=$3
 per P "$model" 3 > "$here/real-before.txt"; per N "$model" 3 > "$here/real-new.txt"
 if better "$here/real-before.txt" "$here/real-new.txt" > "$here/gate-policy.txt"; then cp "$here/train$best/policy.pt" "$here/policy.pt"; kept_policy=yes; else cp "$before/policy.pt" "$here/policy.pt"; kept_policy=no; fi
