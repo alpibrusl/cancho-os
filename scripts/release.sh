@@ -13,7 +13,7 @@ if grep -q byte_of build/authorized.cho; then
     echo "release.sh: build/authorized.cho has a key in it: build with AUTHORIZED unset for a release" >&2
     exit 1
 fi
-VERSION=$(sed -n 's/.*"cancho-os \([0-9.]*\): a kernel.*/\1/p' src/kernel.cho | head -1)
+VERSION=$(sed -n 's/.*"cancho-os \([0-9.]*\): a kernel.*/\1/p' src/shell.cho | head -1)
 EPOCH=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}
 COMMIT=$(git rev-parse HEAD)
 STAGE=build/release

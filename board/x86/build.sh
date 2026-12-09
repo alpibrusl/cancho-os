@@ -11,7 +11,7 @@ CLANG=${CLANG:-clang}
 LLD=${LLD:-ld.lld}
 OBJCOPY=${OBJCOPY:-llvm-objcopy}
 NM=${NM:-llvm-nm}
-FILES="src/x86_kernel.cho src/x86_machine.cho src/x86_screen.cho src/i8042.cho src/scan1.cho src/keymap.cho src/paint.cho src/spleen.cho"
+FILES="src/x86_kernel.cho src/x86_machine.cho src/x86_screen.cho src/hpet.cho src/shell.cho src/i8042.cho src/scan1.cho src/keymap.cho src/paint.cho src/spleen.cho"
 mkdir -p build/x86
 if [ "${BACKEND:-native}" = native ]; then
     "$CANCHO" build $FILES --target x86_64-none-elf --backend native --emit obj -o build/x86/kernel.o

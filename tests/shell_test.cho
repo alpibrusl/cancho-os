@@ -1,0 +1,59 @@
+import std.test;
+import shell;
+
+// `shell` with no board under it: each command's answer, byte for byte, and lines that are not its own.
+
+fn says[&l, &w](line: &l [byte], board: int, ms: int, want: &w [byte]) -> [] bool {
+    var ok = true;
+    region r {
+        let facts = alloc_slice[r](2, 0);
+        facts[0] = board;
+        facts[1] = ms;
+        let out = alloc_slice[r](128, byte_of(0));
+        let n = shell.answer(line, len(line), facts, out);
+        ok = n == len(want);
+        var i = 0;
+        while ok && i < n {
+            ok = int_of(out[i]) == int_of(want[i]);
+            i = i + 1;
+        }
+    }
+    return ok;
+}
+
+fn test_about_names_the_board() -> [] int {
+    test.assert(says("about", 64, 0, "cancho-os 0.0.118: a kernel written in cancho (a PC, x86-64)\n"));
+    test.assert(says("about", 4, 0, "cancho-os 0.0.118: a kernel written in cancho (Raspberry Pi 4)\n"));
+    test.assert(says("about", 1, 0, "cancho-os 0.0.118: a kernel written in cancho (QEMU virt)\n"));
+    return 0;
+}
+
+fn test_uptime_is_seconds_and_three_decimals() -> [] int {
+    test.assert(says("uptime", 64, 0, "0.000 s\n"));
+    test.assert(says("uptime", 64, 61042, "61.042 s\n"));
+    test.assert(says("uptime", 64, 7, "0.007 s\n"));
+    test.assert(says("uptime", 64, 0 - 1, "uptime: this board has no clock yet\n"));
+    return 0;
+}
+
+fn test_echo_says_the_rest() -> [] int {
+    test.assert(says("echo hola", 64, 0, "hola\n"));
+    test.assert(says("echo  a b", 64, 0, " a b\n"));
+    return 0;
+}
+
+fn test_other_lines_are_the_boards() -> [] int {
+    region r {
+        let facts = alloc_slice[r](2, 0);
+        let out = alloc_slice[r](8, byte_of(0));
+        test.assert_eq(shell.answer("help", 4, facts, out), 0 - 1);
+        test.assert_eq(shell.answer("echo", 4, facts, out), 0 - 1);
+        test.assert_eq(shell.answer("about", 9, facts, out), 0 - 1);
+        test.assert_eq(shell.answer("", 0, facts, out), 0 - 1);
+        test.assert(!shell.mine("echo", 4));
+        test.assert(shell.mine("echo x", 6));
+        // an answer longer than `out` is cut, not a trap
+        test.assert_eq(shell.answer("about", 5, facts, out), 8);
+    }
+    return 0;
+}

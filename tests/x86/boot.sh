@@ -61,6 +61,10 @@ type_line "keys es"
 wait_for '^keys: Spanish' 20 || echo "keys es did not answer"
 type_line "nada"
 wait_for '^not a command here' 20 || echo "a word not a command did not answer"
+type_line "about"
+wait_for '(a PC, x86-64)$' 20 || echo "about did not answer"
+type_line "uptime"
+wait_for '^[0-9]*\.[0-9][0-9][0-9] s$' 20 || echo "uptime did not answer"
 say "screendump build/x86/screen.ppm"
 sleep 1
 say quit
@@ -80,11 +84,16 @@ for want in \
     '^PCI: [0-9]* functions' \
     '^the keyboard is read; help says what the shell knows' \
     '^> help$' \
-    '^help, machine, pci, keys us, keys es, clear, restart$' \
+    '^help, about, echo <text>, uptime, machine, pci, keys us, keys es, clear, restart$' \
     '^> keys es$' \
     '^keys: Spanish$' \
     '^> nada$' \
-    '^not a command here; help says which are$'; do
+    '^not a command here; help says which are$' \
+    '^clock: the HPET, [0-9]* ticks a millisecond$' \
+    '^> about$' \
+    '^cancho-os 0\.0\.[0-9]*: a kernel written in cancho (a PC, x86-64)$' \
+    '^> uptime$' \
+    '^[0-9]*\.[0-9][0-9][0-9] s$'; do
     grep -q "$want" "$W/log.txt" || { echo "FAIL: no line matching: $want"; exit 1; }
 done
 echo "PASS: the kernel started by UEFI read the machine, said what it is, and its shell answered the keyboard"

@@ -1,6 +1,7 @@
 # The Pi's shell on the PC (docs/x86.md 3.2b)
 
-> **Status: a design, nothing decided.** Asked for by the owner on 2026-12-09, once 3.2a's small shell typed on the
+> **Status: decided 2026-12-09 (section 6, all three as recommended); section 5's first step built the same day:
+> `src/shell.cho` answers `about`, `echo` and `uptime` on every board, the PC's clock is `src/hpet.cho`.** Asked for by the owner on 2026-12-09, once 3.2a's small shell typed on the
 > HP Spectre: why the Pi's commands are not there. Layouts stay US and Spanish.
 
 ## 1. Why the Pi's shell does not simply build for x86-64
@@ -64,8 +65,11 @@ literal in cancho, calibrated against the HPET or the ACPI timer.
 
 Each is tried in QEMU `q35` (a USB stick as `-device usb-storage`) on both backends before the Spectre.
 
-## 6. To decide
+## 6. Decided
 
-1. The shell: **B, pure and served by each board** (recommended), A, or C.
-2. The files: **USB mass storage** (recommended), or read through UEFI.
-3. The clock: **HPET** (recommended), or the TSC.
+The owner took all three as recommended on 2026-12-09.
+
+1. **The shell is pure, served by each board** (2.B). *Why*: each board's rows stay exact, and a command is written
+   once.
+2. **The stick's files by USB mass storage** (3.A). *Why*: writes survive, and no firmware code reads them.
+3. **The clock is the HPET** (4). *Why*: an `Mmio` read; no compiler work.

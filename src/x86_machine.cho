@@ -307,3 +307,41 @@ pub fn report[&b, &m, &s, &f, &g, &c](block: &!b Mmio("0x2000000..0x2010000"), m
     acpi(block, machine, st, font, grid);
     return 0;
 }
+
+// Where the ACPI table whose signature is `name` (its four bytes, little-endian) is, or 0: the first in the list.
+pub fn table[&b, &m](block: &!b Mmio("0x2000000..0x2010000"), machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x10000000000"), name: int) -> [mmio("0x2000000..0x2010000"), mmio("0x0..0x1f00000,0x5000000..0x10000000000")] int {
+    let root = word(block, 7);
+    if root == 0 || !readable(root, 36) || rd(machine, root, 8) != 0x2052545020445352 {
+        return 0;
+    }
+    var list = rd(machine, root + 24, 8);
+    var entry = 8;
+    if rd(machine, root + 15, 1) < 2 || list == 0 {
+        list = rd(machine, root + 16, 4);
+        entry = 4;
+    }
+    if !readable(list, 36) {
+        return 0;
+    }
+    let n = (rd(machine, list + 4, 4) - 36) / entry;
+    var i = 0;
+    while i < n && i < 64 {
+        let t = rd(machine, list + 36 + i * entry, entry);
+        if readable(t, 64) && rd(machine, t, 4) == name {
+            return t;
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
+// The HPET's registers, from its ACPI table (the address of its generic address at 40, the address itself at 44), or
+// 0 with no table or a timer that is not in memory.
+pub fn hpet_base[&b, &m](block: &!b Mmio("0x2000000..0x2010000"), machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x10000000000")) -> [mmio("0x2000000..0x2010000"), mmio("0x0..0x1f00000,0x5000000..0x10000000000")] int {
+    // "HPET"
+    let t = table(block, machine, 0x54455048);
+    if t == 0 || rd(machine, t + 4, 4) < 56 || rd(machine, t + 40, 1) != 0 {
+        return 0;
+    }
+    return rd(machine, t + 44, 8);
+}
