@@ -1,0 +1,37 @@
+# Rounds: measure, fit, train, measure again
+
+`train/round.sh <n>` is one round of the loop that makes the simulator and the policy better together. A round:
+
+1. **Measure.** The policy of round n-1 and the scripted policy (inverse kinematics) are given 24 new targets on the
+   arm, four seeds of six. A plan is the policy's simulated requests (cancho-rl `scripts/c1_reach_plan.py`), every
+   cycle approved by the simulator first; `EPISODE.ELF` runs it. cancho-robot's `tests/reach_real.py` says how far the
+   real gripper ended from each target and how far the simulator's was.
+2. **Fit.** `build/fit` (`train/fit.cho`) fits the joint model on the episodes named in `FIT`, stage 0's held-out
+   episode in `HELD`. **Gate:** the candidate is kept only if stage 0 still passes and the simulator with it is closer
+   to this round's real runs than the model before.
+3. **Train.** Two seeds of PPO on the simulator with the model kept (`c1_reach_ppo.py --model`, which hands it to
+   cancho-robot's `reach_env`); the one that ends closer in the simulator goes on.
+4. **Measure again.** The new policy on the same 24 targets. **Gate:** it is kept only if it ends closer on the arm.
+5. **Write it down.** A line of `table.tsv`; the round's folder keeps plans, episodes, targets, model, policies, a log.
+
+Somebody is at the arm's power for every run until the stop cuts it (docs/self-training.md, section 4): a round that
+moves the arm asks for that yes first. `REPLAY=<folder>` computes a round from episodes already recorded, with no arm.
+
+## Round 1, 2026-12-09
+
+Done by hand on the left arm, then run again through the script on its recorded episodes, which gives the same line:
+
+| | on the arm, mean final distance | within 1 cm |
+|---|---|---|
+| policy trained on stage 0's model | 9.2 mm | 14 / 24 |
+| policy trained on the refitted model | **6.1 mm** | **21 / 24** |
+| scripted | 14.8 mm | 8 / 24 |
+
+The refitted model put the simulated gripper 3.7 mm from the real one, against 5.8 mm. Both gates were seen refusing:
+swapped episodes keep the old policy, and a fit on small moves alone keeps the old model.
+
+## What it is not yet
+
+Open loop: the arm is given the policy's requests and the policy does not see the arm. Closed loop is T8 (the policy
+on the board). The trainer is torch, a comparison; in cancho it is cancho-rl's C2. The episodes are kept on the
+trainer's machine, not in a repository.
