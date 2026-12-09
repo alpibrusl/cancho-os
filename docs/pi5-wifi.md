@@ -1,6 +1,7 @@
 # Wi-Fi on both Pis at boot
 
-> **Status: decided 2026-12-08 (the four decisions of section 5, as recommended), not built.** Asked for by the owner: "how difficult would it be for both the Pi 4 and
+> **Status: decided 2026-12-08 (the four decisions of section 5, as recommended). Sections 3.1, 3.3 and 3.4 are built
+> and work on the Pi 5 (2026-12-09, section 6); section 3.2 is not built.** Asked for by the owner: "how difficult would it be for both the Pi 4 and
 > the Pi 5 to start on Wi-Fi, so that no Ethernet has to be plugged in?" The Pi 5's card ([`pi5-card.md`](pi5-card.md))
 > was the first step: a Pi 5 now has a `BOOT.TXT` to start from and files to load the chip's firmware from. This is
 > the rest. The Pi 4's Wi-Fi is [`wifi.md`](wifi.md); what is said of it here is read from that file and from `src/`.
@@ -165,4 +166,10 @@ The owner took all four as recommended on 2026-12-08.
    - `wifi join <name>`, with the passphrase typed: "wifi: firmware running", then joined, then an address by
      `net dhcp`;
    - SSH in over Wi-Fi with the Ethernet cable out.
+
+   Seen on the Pi 5, 2026-12-09, with sections 3.3 and 3.4: the scan found the network's access point on channel 11
+   at -51 dBm. The join took under a second, with events 3, 7, 16 and then 46 status 6 (keys in place). `net dhcp`
+   got an address on the home network, lent for 43,200 s. Then, from the Mac over Wi-Fi: ping 5 of 5, 8 to 19 ms;
+   `ssh cancho@<address> uptime` and `net` answered. The Ethernet's cable was still in, but the Wi-Fi was the card.
+   The 5 GHz network (channel 116, DFS) was not tried.
 4. **On both boards**: `wifi keep`, a `BOOT.TXT` line, a restart, and SSH in with no cable and no one at the console.
