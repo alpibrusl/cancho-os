@@ -108,9 +108,24 @@ and [`sealed.md`](sealed.md) is what would change it for both.
   board that loads that file. Two boards on one network would then share an address.
 - **So on a Pi 5 the kernel gives the chip the board's address**, before the radio is turned on: `cur_etheraddr`, the
   setting Linux's driver writes. The address is the Ethernet's (the firmware's, which `rp1_gem` already asks for) plus
-  one, as the board's own Linux gives `wlan0`. Once the chip is the card, `k[19]` already holds it and it is given
-  again as it is.
-- If the Ethernet has given no address, nothing is set and the chip keeps the settings file's.
+  one, as the board's own Linux gives `wlan0`. `wifi` asks the firmware for it itself, so `net eth` is not needed
+  first. The setting is the first one sent, before the country, as in Linux's driver.
+- If the firmware gives no address, nothing is set and the chip keeps the settings file's.
+
+### 3.4 A join is told where to look
+
+- **What was seen on the board (2026-12-09).** The first join, by name alone, worked. Every later one, with the
+  settings file's address or with the board's, ended in event 0 with status 3: the firmware found no network of that
+  name, while a scan a moment earlier showed it at -53 dBm. One try ended in status 1. The firmware's own search during
+  a join misses the network often.
+- **Linux's driver does not join by name alone.** It scans first, then sends the join with the access point and its
+  channel: after the 36 bytes of the name come 16 more, the access point's six bytes, a count of zero, one channel, the
+  channel, and two of padding (`cyw43_join.assoc_params`).
+- **So `wifi join` scans first.** Only the networks with that name are shown. The strongest is the one the join is
+  told, with the channel as the scan gave it. If the network is not seen, the join is still asked by name alone, as
+  before.
+- **Events 1, 3 and 7 are shown too**: joined, authenticated, associated. A join that fails then shows the step it
+  stopped at, with that event's status and reason.
 
 ## 4. What it will not do
 
