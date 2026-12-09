@@ -169,7 +169,24 @@ pub fn open[&b, &m, &s, &f, &g, &d, &x, &k, &i, &v](block: &!b Mmio("0x2000000..
             } else if read(machine, dma, x, clock, start, sec) != 0 {
                 answer = say(block, machine, st, font, grid, "its volume's first sector could not be read");
             } else if fat.mount(sec, start, info) != 0 {
-                answer = say(block, machine, st, font, grid, "its volume is not one fat.cho reads");
+                // what it read, so that a volume refused says why: its jump, bytes a sector, sectors a cluster,
+                // reserved sectors, tables, and its last two bytes
+                x86_screen.puts(block, machine, st, font, grid, "usb: the volume at sector ");
+                x86_screen.put_dec(block, machine, st, font, grid, start);
+                x86_screen.puts(block, machine, st, font, grid, " is not one fat.cho reads: jump ");
+                x86_screen.put_hex(block, machine, st, font, grid, int_of(sec[0]), 2);
+                x86_screen.puts(block, machine, st, font, grid, ", ");
+                x86_screen.put_dec(block, machine, st, font, grid, int_of(sec[11]) | int_of(sec[12]) << 8);
+                x86_screen.puts(block, machine, st, font, grid, " bytes a sector, ");
+                x86_screen.put_dec(block, machine, st, font, grid, int_of(sec[13]));
+                x86_screen.puts(block, machine, st, font, grid, " a cluster, ");
+                x86_screen.put_dec(block, machine, st, font, grid, int_of(sec[14]) | int_of(sec[15]) << 8);
+                x86_screen.puts(block, machine, st, font, grid, " reserved, ");
+                x86_screen.put_dec(block, machine, st, font, grid, int_of(sec[16]));
+                x86_screen.puts(block, machine, st, font, grid, " tables, ends ");
+                x86_screen.put_hex(block, machine, st, font, grid, int_of(sec[510]) << 8 | int_of(sec[511]), 4);
+                x86_screen.puts(block, machine, st, font, grid, "\n");
+                answer = 1;
             } else {
                 info[15] = 1;
                 x86_screen.puts(block, machine, st, font, grid, "usb: FAT");

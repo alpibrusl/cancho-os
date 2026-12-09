@@ -152,8 +152,11 @@ fn push[&d, &s, &o](dma: &!d Mmio("0x4800000..0x5000000"), x: &!s [int], ring: i
 // ---- events ----
 
 // The next event of type `want` (32 a transfer, 33 a command's completion) into `e`, waited for `ms` at most: 1, or 0
-// when none came. Every event on the way is taken, the event ring's dequeue pointer moved past it.
-fn event[&m, &d, &s, &k, &e](machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x10000000000"), dma: &!d Mmio("0x4800000..0x5000000"), x: &!s [int], clock: &!k [int], want: int, ms: int, e: &!e [int]) -> [mmio("0x0..0x1f00000,0x5000000..0x10000000000"), mmio("0x4800000..0x5000000")] int {
+// when none came. With `trb` not 0, only the event that names the TRB at that address counts: one that came late for
+// an earlier transfer is not taken for this one's. A transfer event that names `aside` (a control transfer's data
+// stage, which has one only when it is short) puts the bytes it did not carry in x[22]. Every event on the way is taken, the event ring's dequeue pointer
+// moved past it.
+fn event[&m, &d, &s, &k, &e](machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x10000000000"), dma: &!d Mmio("0x4800000..0x5000000"), x: &!s [int], clock: &!k [int], want: int, trb: int, aside: int, ms: int, e: &!e [int]) -> [mmio("0x0..0x1f00000,0x5000000..0x10000000000"), mmio("0x4800000..0x5000000")] int {
     let t = now(machine, clock);
     let ring = base() + 0x2000;
     var n = 0;
@@ -174,7 +177,11 @@ fn event[&m, &d, &s, &k, &e](machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x1000
             let next = ring + 16 * x[7];
             set_rt(machine, x, 0x38, (next & 0xffffffff) | 8);
             set_rt(machine, x, 0x3c, 0);
-            if xhci_trb.trb_type(e) == want {
+            let named = xhci_trb.pointer_of(e) & 0xfffffffffff0;
+            if aside != 0 && xhci_trb.trb_type(e) == 32 && named == aside {
+                x[22] = xhci_trb.residual(e);
+            }
+            if xhci_trb.trb_type(e) == want && (trb == 0 || named == trb) {
                 return 1;
             }
         } else if waited(machine, clock, t, ms) {
@@ -195,7 +202,7 @@ fn command[&m, &d, &s, &k, &o](machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x10
     var code = 0;
     region r {
         let e = alloc_slice[r](4, 0);
-        if event(machine, dma, x, clock, 33, 1000, e) == 1 {
+        if event(machine, dma, x, clock, 33, 0, 0, 1000, e) == 1 {
             code = xhci_trb.completion_code(e);
             if enabling && code == 1 {
                 x[10] = xhci_trb.slot_of(e);
@@ -492,27 +499,25 @@ pub fn control[&m, &d, &s, &k](machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x10
         xhci_trb.setup(o, kind, request, value, index, length, x[14]);
         push(dma, x, ring, 13, o);
         var back = 1;
+        var data_trb = 0;
         if length > 0 {
+            data_trb = ring + 16 * x[13];
             xhci_trb.data(o, control_at(), length, comes_in, x[14]);
             o[3] = o[3] | comes_in << 2;
             push(dma, x, ring, 13, o);
             back = 1 - comes_in;
         }
+        let status_trb = ring + 16 * x[13];
         xhci_trb.status(o, back, x[14]);
         push(dma, x, ring, 13, o);
         ring_bell(machine, x, x[10], 1);
         var left = 0;
         var code = 0;
-        if event(machine, dma, x, clock, 32, 1000, e) == 1 {
+        // the status stage's event; a short data stage's, if one comes first, says what it did not carry
+        x[22] = 0;
+        if event(machine, dma, x, clock, 32, status_trb, data_trb, 1000, e) == 1 {
             code = xhci_trb.completion_code(e);
-            if code == 13 {
-                left = xhci_trb.residual(e);
-                if event(machine, dma, x, clock, 32, 1000, e) == 1 {
-                    code = xhci_trb.completion_code(e);
-                } else {
-                    code = 0;
-                }
-            }
+            left = x[22];
         }
         x[21] = code;
         if code == 1 {
@@ -626,10 +631,11 @@ pub fn bulk[&m, &d, &s, &k](machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x10000
     var carried = 0 - 1;
     region r {
         let o = alloc_slice[r](4, 0);
+        let at = ring + 16 * x[i];
         xhci_trb.normal(o, buffer, length, x[i + 1]);
         push(dma, x, ring, i, o);
         ring_bell(machine, x, x[10], target);
-        let code = event(machine, dma, x, clock, 32, ms, o);
+        let code = event(machine, dma, x, clock, 32, at, 0, ms, o);
         x[21] = 0;
         if code == 1 {
             x[21] = xhci_trb.completion_code(o);
