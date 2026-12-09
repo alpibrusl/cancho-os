@@ -1266,8 +1266,25 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                 base.puts(con, k, "; a key in the next second stops it\r\n");
                 let since = base.uptime_ms(cpu);
                 var stopped = false;
+                // a key is a byte the UART took whole (none of its four error bits, 8 to 11 of the data register,
+                // and not 0): on a Pi 5 a byte came in this second at each start with nobody typing, and BOOT.TXT
+                // never ran (docs/boot.md, "A byte that is not a key"). One that is not a key is taken and said
+                var noise = -1;
                 while !stopped && base.uptime_ms(cpu) - since < 1000 {
-                    stopped = base.rx_at(con, k) != 0;
+                    let at = base.rx_at(con, k);
+                    if at != 0 {
+                        let dr = mmio_read32(con, at);
+                        if dr & 0xf00 == 0 && dr & 255 != 0 {
+                            stopped = true;
+                        } else {
+                            noise = dr & 0xfff;
+                        }
+                    }
+                }
+                if noise >= 0 {
+                    base.puts(con, k, "BOOT.TXT: a byte that is not a key was passed over, ");
+                    base.put_hex(con, k, noise);
+                    base.puts(con, k, "\r\n");
                 }
                 if stopped {
                     base.puts(con, k, "BOOT.TXT: stopped by a key\r\n");
@@ -1588,7 +1605,30 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                     // the xHCI controller reset, and what is plugged in named (usb.cho, docs/usb.md): console and owner only
                     usb_kbd.typed(cpu, con, xh, k, pci.place(pc, k), line, n);
                 } else if n >= 4 && same(line, 4, "wifi") || n > 14 && same(line, 14, "net wifi join ") {
-                    if cyw43.report(cpu, con, wl, fw, vio, dma, heap, rng, k, line, n) == 0 && cyw43.linked(k, n) { network.net_dhcp(cpu, con, bus, wl, vio, dma, k, ns, frame, reply, wire, tcp, bufs, inbox); }
+                    var up = cyw43.report(cpu, con, wl, fw, vio, dma, heap, rng, k, line, n);
+                    // a Pi 4's chip, the first time after a restart: the table of cores is not read (step 16's 2, answered
+                    // as 8), and the same line typed again works; so it is done again, from the chip's reset, twice at most (docs/wifi.md 21)
+                    // A join with the kept passphrase that the network did not take (67: event 0's status 2, the
+                    // network too slow, seen once just after a restart) is done again too: nobody is asked anything
+                    let kept = n > 14 && same(line, 14, "net wifi join ");
+                    var again = 0;
+                    while again < 2 && (up == 8 || kept && up == 67) {
+                        base.puts(con, k, "wifi: once more, from the chip's reset\r\n");
+                        up = cyw43.report(cpu, con, wl, fw, vio, dma, heap, rng, k, line, n);
+                        again = again + 1;
+                    }
+                    if up == 0 && cyw43.linked(k, n) {
+                        network.net_dhcp(cpu, con, bus, wl, vio, dma, k, ns, frame, reply, wire, tcp, bufs, inbox);
+                        // asks made at once after the join went unanswered on the board (once 5 in a row), and a `net
+                        // dhcp` typed after them was answered at its first: so the next ask is the shell's, while it
+                        // waits, as the address's renewal is (above, in `getc`): in 5 s, then every minute until one is
+                        // given (docs/wifi.md 21). k[4158] = 2 makes "half the lease" one second, until a lease is given
+                        if k[4277] == 0 {
+                            k[4158] = 2;
+                            k[4277] = base.uptime_ms(cpu) + 4000;
+                            base.puts(con, k, "wifi: no address yet; it is asked for again in 5 s while the shell waits, then every minute\r\n");
+                        }
+                    }
                 } else if same(line, n, "pci") {
                     // the PCI bus of virt, listed, and each memory BAR given an address (pci.cho, docs/usb.md): console and owner only
                     pci.list(cpu, con, pc, stage, fw, dma, k);
