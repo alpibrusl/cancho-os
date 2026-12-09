@@ -1,7 +1,7 @@
 # Wi-Fi on both Pis at boot
 
 > **Status: decided 2026-12-08 (the four decisions of section 5, as recommended). Sections 3.1, 3.3 and 3.4 are built
-> and work on the Pi 5 (2026-12-09, section 6); section 3.2 is not built.** Asked for by the owner: "how difficult would it be for both the Pi 4 and
+> and work on the Pi 5 (2026-12-09, section 6). Section 3.2 is built and tried in QEMU, not yet on a board.** Asked for by the owner: "how difficult would it be for both the Pi 4 and
 > the Pi 5 to start on Wi-Fi, so that no Ethernet has to be plugged in?" The Pi 5's card ([`pi5-card.md`](pi5-card.md))
 > was the first step: a Pi 5 now has a `BOOT.TXT` to start from and files to load the chip's firmware from. This is
 > the rest. The Pi 4's Wi-Fi is [`wifi.md`](wifi.md); what is said of it here is read from that file and from `src/`.
@@ -88,15 +88,18 @@ Read from the bench's Pi 5 under Linux on 2026-12-08: its device tree (`/proc/de
 
 ### 3.2 A passphrase that is kept (both boards)
 
-- **`wifi keep`** at the console, after a join that worked: what the chip was given is written to the card as
-  `WIFI.BIN`.
+- **`wifi keep <name>`** at the console is `wifi join <name>`, and once the join works, what the chip was given is
+  written to the card as `WIFI.BIN`. A join that fails keeps nothing, so a passphrase mistyped is never kept.
+- **What `WIFI.BIN` holds**: one byte for the name's length, the name, one byte for the passphrase's length, and the
+  passphrase. It is made once: with a `WIFI.BIN` there already, `wifi keep` joins and says nothing was kept.
 - **`WIFI.BIN` is a secret file, as `HOSTKEY.BIN` is**:
   - `files.secret` refuses it to every reader, `copy`, `put`, `OLD` and every key, owners included;
   - only the kernel reads it, to hand it to the chip;
   - a line of the record says it was kept, never what it holds.
-- **`BOOT.TXT` gains one line, `net wifi join <name>`**: with `WIFI.BIN` present it joins with no one at the console.
-  Without it, the line says so and the board goes on without Wi-Fi.
-- **What `WIFI.BIN` holds** is decision 1 (section 5).
+- **`BOOT.TXT` gains one line, `net wifi join <name>`**: with a `WIFI.BIN` kept for that name, it joins with no one
+  at the console, then asks for an address. Without one, the line says so before the chip is started, and the board
+  goes on without Wi-Fi.
+- **The passphrase itself is kept**, decision 1 (section 5).
 
 What this does not change: a card taken out of the board is read by any machine. That is `HOSTKEY.BIN`'s state today,
 and [`sealed.md`](sealed.md) is what would change it for both.

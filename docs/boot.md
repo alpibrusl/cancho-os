@@ -27,7 +27,8 @@ servo via 10.42.0.1 6000
 
 - **Only a short list is run**, because the file is run with nobody there: `net up`, `net eth`,
   `net dhcp`, `net ssh on`, `servo via ...` and `echo ...`; since 0.0.104 also `pci`, `usb`, `usb bus ...`,
-  `usb keyboard on`, `usb keyboard layout us` or `es`, and `screen on` (the last section). Each must be the whole line. A line that
+  `usb keyboard on`, `usb keyboard layout us` or `es`, and `screen on` (the last section); and `net wifi join <name>`,
+  which joins with the passphrase `wifi keep` kept ([`pi5-wifi.md`](pi5-wifi.md), 3.2). Each must be the whole line. A line that
   could change the disk, load a kernel or restart the board is not on the list (`restart` in the file
   would be a board that never stops restarting), is not run, and is counted in what the kernel says.
 - **Sixteen lines of 80 characters at most.** Empty lines and lines that begin with `#` are passed over.

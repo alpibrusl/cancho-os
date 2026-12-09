@@ -195,7 +195,8 @@ pub fn keep[&mc, &mv, &md, &s, &m, &d](con: &!mc Mmio("0x9000000..0x9000048,0x3f
 // Is `text[from..to]` the name of a key the kernel keeps: the SSH host key's file, or the issuer's, which signs the
 // board's runs' certificates (docs/ssh-certificates.md, 4.1)? The shell neither shows nor copies nor adds to them.
 pub fn secret[&r](text: &r [byte], from: int, to: int) -> [] bool {
-    return fat.named("HOSTKEY.BIN", 11, text, from, to) || fat.named("ISSUER.BIN", 10, text, from, to);
+    // WIFI.BIN: a Wi-Fi passphrase that `wifi keep` kept (docs/pi5-wifi.md 3.2)
+    return fat.named("HOSTKEY.BIN", 11, text, from, to) || fat.named("ISSUER.BIN", 10, text, from, to) || fat.named("WIFI.BIN", 8, text, from, to);
 }
 
 fn begins[&r, &w](text: &r [byte], n: int, word: &w [byte]) -> [] bool {

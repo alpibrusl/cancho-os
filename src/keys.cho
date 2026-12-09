@@ -361,7 +361,7 @@ fn kept_top[&t](text: &t [byte], from: int, to: int) -> [] bool {
     while end < to && int_of(text[end]) != 47 {
         end = end + 1;
     }
-    return same_name(text, from, end, "OLD") || same_name(text, from, end, "LOG.TXT") || same_name(text, from, end, "APPROVED.TXT") || same_name(text, from, end, "KNOWN.TXT") || same_name(text, from, end, "KEYS.TXT") || same_name(text, from, end, "BOOT.TXT") || same_name(text, from, end, "HOSTKEY.BIN") || same_name(text, from, end, "ISSUER.BIN") || same_name(text, from, end, "KERNEL8.IMG") || same_name(text, from, end, "CONFIG.TXT");
+    return same_name(text, from, end, "OLD") || same_name(text, from, end, "LOG.TXT") || same_name(text, from, end, "APPROVED.TXT") || same_name(text, from, end, "KNOWN.TXT") || same_name(text, from, end, "KEYS.TXT") || same_name(text, from, end, "BOOT.TXT") || same_name(text, from, end, "HOSTKEY.BIN") || same_name(text, from, end, "ISSUER.BIN") || same_name(text, from, end, "WIFI.BIN") || same_name(text, from, end, "KERNEL8.IMG") || same_name(text, from, end, "CONFIG.TXT");
 }
 
 fn same_name[&t](text: &t [byte], from: int, to: int, word: &static [byte]) -> [] bool {
