@@ -43,8 +43,9 @@ The first round run by the script on the arm, 12 runs, none refused:
 The refit (all reach runs so far) brought the simulator from 3.0 to 2.1 mm of the arm and was kept. It makes joint 3
 slower (delay 3 cycles, gain 3), and both training seeds ended 8.1 mm from the targets in that simulator, against
 5.3 to 6.0 mm in round 1's: a harder simulator gave a more cautious policy, worse on the arm, and the gate kept
-round 1's. A first attempt stopped at its first run: `EPISODE.ELF` refused the name `P20000.EP`, so episodes are now
-named by round and place (`P21`).
+round 1's. A first attempt stopped at its first run: the line `EPISODE.ELF P20000.PLN P20000.EP` lost bytes on the console's
+serial line and was answered with the usage (first read as the name being refused; corrected the same day). Episodes
+are now named by round and place (`P21`), which keeps the line short.
 
 ## Round 3, 2026-12-09
 

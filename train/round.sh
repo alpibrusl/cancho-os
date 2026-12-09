@@ -66,8 +66,9 @@ episode() {
   tail -1 "$here/$name.EP" | grep -q "^end plan-end" || { log "episode $name: $(tail -1 "$here/$name.EP")"; exit 1; }
 }
 
-# The k-th seed's episode is <prefix><round><k>: EPISODE.ELF takes an episode's name of at most seven characters with
-# its .EP (P20000.EP was refused on 2026-12-09), so the seed is not in the name.
+# The k-th seed's episode is <prefix><round><k>, short so that the line typed at the console is short: the serial line
+# to the console loses bytes of a long line (corrected 2026-12-09: `EPISODE.ELF P20000.PLN P20000.EP` arrived garbled
+# and was answered with the usage; the name's length was not what was refused). SAY should type slowly for long lines.
 # The plans of one policy for the round's targets, made in the simulator with the model the policy was trained on.
 plans() {
   policy=$1; prefix=$2; m=$3
