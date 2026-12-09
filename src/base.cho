@@ -175,7 +175,7 @@ pub fn bus_get[&mu, &s](bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe2
 // sixty-five-thousandths of a second from now the board is reset, as at power-on, unless this is called again
 // first; with 0 it is stopped. Only once `watch on` has been typed (k[4274]): QEMU's Pi resets when the watchdog is
 // started, without counting, so a kernel that always started it could not be tried there. Twenty bits of count: sixteen seconds at most. Other machines have none here.
-pub fn watchdog[&mk, &s](pm: &!mk Mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028"), k: &!s [int], ticks: int) -> [mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028")] int {
+pub fn watchdog[&mk, &s](pm: &!mk Mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028,0x107d20001c..0x107d200028"), k: &!s [int], ticks: int) -> [mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028,0x107d20001c..0x107d200028")] int {
     var b = 0;
     if k[1] == 3 {
         b = 0x3f100000;

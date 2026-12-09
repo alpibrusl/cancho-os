@@ -42,17 +42,11 @@ lent one directory to read and one to write ([`docs/demo-injection.md`](docs/dem
 - the console on its HDMI monitor ([`screen.md`](docs/screen.md));
 - its card, read and written, with the SSH host key kept on it across boots ([`pi5-card.md`](docs/pi5-card.md)).
 
-It cannot yet restart itself, so a new kernel needs someone at the board; its USB ports, so the robot, and its NVMe
-drive are not reached yet.
-
 **In QEMU only**, on every change: keys for agents by directory and until a day; `runs` and `undo run`; answers lent
 to a key or an approved program ([`answers.md`](docs/answers.md)); programs that stay and serve; a USB keyboard that
 types at the console ([`keyboard.md`](docs/keyboard.md)); cancho-tools and the compiler running on the kernel.
 
-**Not yet:** budgets, one key lending to another, more than one core, a fallback from a kernel that does not boot,
-Wi-Fi that starts with no one at the console, and on the Pi 5 a restart, USB and its NVMe drive. The models in the
-tests are scripts.
-cancho-ssh has been read by nobody but its author: for a network you trust. What an agentic OS is, as seven
+The models in the tests are scripts. cancho-ssh has been read by nobody but its author: for a network you trust. What an agentic OS is, as seven
 properties that can be failed: [`agentic-os.md`](docs/agentic-os.md).
 
 ## How it is held together
@@ -107,7 +101,7 @@ board/put.sh cancho@<address> build/kernel8.img KERNEL8.IMG && ssh cancho@<addre
 | A person lends and is not asked; what comes next | [independent.md](docs/independent.md) |
 | What a run did, a run put back, an answer that is lent | [runs.md](docs/runs.md), [undo.md](docs/undo.md), [refused.md](docs/refused.md), [answers.md](docs/answers.md) |
 | A model's loop, what it reads and where it writes | [agent.md](docs/agent.md), [reach.md](docs/reach.md), [agent-write.md](docs/agent-write.md) |
-| Keys, grants, versions, the record | [permissions.md](docs/permissions.md), [asks.md](docs/asks.md), [lending.md](docs/lending.md) (its first three steps built); designed, not built: [principals.md](docs/principals.md) |
+| Keys, grants, versions, the record | [permissions.md](docs/permissions.md), [asks.md](docs/asks.md), [lending.md](docs/lending.md), [principals.md](docs/principals.md) |
 | Programs: blocks, ones that stay, files of the card, their rows | [programs.md](docs/programs.md), [loaded-programs.md](docs/loaded-programs.md), [manifest.md](docs/manifest.md) |
 | The tools and the compiler on the board | [tools.md](docs/tools.md), [compile.md](docs/compile.md), [build.md](docs/build.md) |
 | Storage and the SD card | [storage.md](docs/storage.md), [sdcard.md](docs/sdcard.md), [own-files.md](docs/own-files.md) |
