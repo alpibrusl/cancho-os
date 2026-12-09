@@ -107,13 +107,15 @@ Rules of the road
   (`src/knownhost.cho`), in two steps, the second naming the fingerprint offered then. Its asking is a key exchange and
   nothing more (cancho-ssh's client told no at `want_host_key`): never let it reach a login. `./sshout.sh` is the judge
   (27 checks, counted in CI), with asyncssh's servers, whose logs must show no USERAUTH_REQUEST.
-  Program 10, `ssh <host>[:<port>] <user> --key-in [--] <command>` (`src/sshprog.cho`, docs/ssh-client.md 6.2), logs in
-  with a key that is the input's first line (never a word, never a file) to a host `KNOWN.TXT` lists: `knownhost.prepare`
+  Program 10, `ssh <host>[:<port>] <user> [--key-in] [--] <command>` (`src/sshprog.cho`, docs/ssh-client.md 6.2), logs in
+  with a key that is the input's first line (never a word, never a file), or without `--key-in` by the run's certificate
+  (`/dev/ssh`, handle kind 13, `src/signer.cho`, docs/ssh-certificates.md 7.2: the run's seed stays in `h`, the kernel signs
+  only a request its five rules allow, `issue`/`ssh-sign` lines; an agent's `--key-in` is refused, `ssh.key-in`), to a host `KNOWN.TXT` lists: `knownhost.prepare`
   refuses `--known` and `@` words, puts the listed keys in the splice area and an `@` after the host, so the trusted keys
   come from the file alone. An agent's key only with `ssh:<user>@<host>:<port>` (kind 14, `keys.ssh_allows`, docs/ssh-client.md 6.3),
   judged twice: `prepare` before the line runs, `ksys.may_connect` for program 10 (a `net:` grant lets no login, an `ssh:`
   no other connection); a host `KNOWN.TXT` lists no key for is refused there, `ssh.host-unknown`. Each refusal of
-  `prepare` is an `ssh-refused` line, each run's end an `ssh` line with its status. `./sshrun.sh` is the judge (32 checks,
+  `prepare` is an `ssh-refused` line, each run's end an `ssh` line with its status. `./sshrun.sh` is the judge (39 checks,
   counted in CI): bytes and status as OpenSSH's `ssh` gets them, the seed on neither the card nor a frame.
 - `tcp_connect` is a name of cancho's prelude, and `where` a keyword: `inet` says `tcp_dial`.
   A command that waits on the network (`http`) sets k[39] so `session` leaves the shell's connection alone.

@@ -5,6 +5,7 @@ module ksys;
 import armline;
 import base;
 import devices;
+import signer;
 import disk;
 import fat;
 import files;
@@ -587,6 +588,9 @@ pub fn open[&mwl, &mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr,
     if devices.is_random(path) {
         return devices.random_open(k, h);
     }
+    if signer.is_signer(path) {
+        return signer.open(con, vio, dma, cpu, k, h);
+    }
     if !may(k, h, 0 - 1, path, 1) {
         return 0 - 13;
     }
@@ -616,6 +620,10 @@ pub fn read_at[&mwl, &mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &
     let rnd = table.held(h, file, 6);
     if rnd >= 0 {
         return devices.random_read(h, rnd, into);
+    }
+    let sg = table.held(h, file, signer.kind());
+    if sg >= 0 {
+        return signer.give(vio, dma, k, h, sg, into);
     }
     let mine = own.owned_at(h, file);
     if mine >= 0 {
@@ -707,7 +715,7 @@ pub fn read[&mwl, &mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr,
     if turn(cpu, k, h) {
         return later();
     }
-    if table.held(h, file, 6) >= 0 {
+    if table.held(h, file, 6) >= 0 || table.held(h, file, signer.kind()) >= 0 {
         return read_at(con, vio, dma, stage, pm, cpu, k, line, h, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, file, 0, into);
     }
     var at = table.held(h, file, 2);
@@ -751,6 +759,9 @@ pub fn close[&mwl, &mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr
     }
     if h[(handle - 3) * 6] == 9 {
         unlisten(k, h, tcp, handle, false);
+    }
+    if h[(handle - 3) * 6] == signer.kind() {
+        signer.forget(h, handle);
     }
     h[(handle - 3) * 6] = 0;
     // and no poller watches it any more
@@ -951,6 +962,10 @@ pub fn write[&mwl, &mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr
         return later();
     }
     base.watchdog(pm, k, base.patience());
+    let sg = table.held(h, file, signer.kind());
+    if sg >= 0 {
+        return signer.request(k, h, sg, bytes);
+    }
     let mine = own.owned_at(h, file);
     if mine >= 0 && k[4278] != 0 {
         // a program's own file: at its place, or at its end when it was opened to add to
