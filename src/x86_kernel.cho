@@ -7,6 +7,8 @@ import scan1;
 import keymap;
 import shell;
 import hpet;
+import x86_xhci;
+import x86_stick;
 
 // x86_kernel.cho -- cancho-os on a PC (docs/x86.md 3.1 and 3.2a). board/x86/efi.S has taken the memory map, the screen
 // and the ACPI root from UEFI, left the firmware, copied this kernel to 32 MB + 64 KB and called `main`. The kernel
@@ -35,8 +37,22 @@ fn prompt[&b, &m, &s, &f, &g](block: &!b Mmio("0x2000000..0x2010000"), machine: 
     return x86_screen.puts(block, machine, st, font, grid, "> ");
 }
 
+// The stick the PC started from, opened (x86_stick.cho).
+fn stick[&b, &m, &s, &f, &g, &d, &x, &k, &i, &v](block: &!b Mmio("0x2000000..0x2010000"), machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x10000000000"), st: &!s [int], font: &f [byte], grid: &!g [byte], dma: &!d Mmio("0x4800000..0x5000000"), x: &!x [int], clock: &!k [int], info: &!i [int], v: &!v [int]) -> [mmio("0x2000000..0x2010000"), mmio("0x0..0x1f00000,0x5000000..0x10000000000"), mmio("0x4800000..0x5000000")] int {
+    var answer = 1;
+    region r {
+        let e = alloc_slice[r](3, 0);
+        if x86_machine.ecam(block, machine, e) != 0 {
+            x86_screen.puts(block, machine, st, font, grid, "usb: no PCI configuration space to look in\n");
+        } else {
+            answer = x86_stick.open(block, machine, st, font, grid, dma, x, clock, info, v, e[0], e[1], e[2]);
+        }
+    }
+    return answer;
+}
+
 // The line typed, run. Answers 1 for `restart`, which `main` does, 0 otherwise.
-fn run[&b, &m, &s, &f, &g, &l, &h, &c, &k](block: &!b Mmio("0x2000000..0x2010000"), machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x10000000000"), st: &!s [int], font: &f [byte], grid: &!g [byte], line: &l [byte], sh: &!h [int], cpu: &c Cpu, clock: &!k [int]) -> [mmio("0x2000000..0x2010000"), mmio("0x0..0x1f00000,0x5000000..0x10000000000"), cpu("cpuid")] int {
+fn run[&b, &m, &s, &f, &g, &l, &h, &c, &k, &d, &x, &i, &v](block: &!b Mmio("0x2000000..0x2010000"), machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x10000000000"), st: &!s [int], font: &f [byte], grid: &!g [byte], line: &l [byte], sh: &!h [int], cpu: &c Cpu, clock: &!k [int], dma: &!d Mmio("0x4800000..0x5000000"), x: &!x [int], info: &!i [int], v: &!v [int]) -> [mmio("0x2000000..0x2010000"), mmio("0x0..0x1f00000,0x5000000..0x10000000000"), mmio("0x4800000..0x5000000"), cpu("cpuid")] int {
     let n = sh[1];
     if n == 0 {
         return 0;
@@ -54,8 +70,12 @@ fn run[&b, &m, &s, &f, &g, &l, &h, &c, &k](block: &!b Mmio("0x2000000..0x2010000
                 i = i + 1;
             }
         }
+    } else if is(line, n, "usb") {
+        stick(block, machine, st, font, grid, dma, x, clock, info, v);
+    } else if is(line, n, "ls") {
+        x86_stick.list(block, machine, st, font, grid, dma, x, clock, info);
     } else if is(line, n, "help") {
-        x86_screen.puts(block, machine, st, font, grid, "help, about, echo <text>, uptime, machine, pci, keys us, keys es, clear, restart\n");
+        x86_screen.puts(block, machine, st, font, grid, "help, about, echo <text>, uptime, ls, usb, machine, pci, keys us, keys es, clear, restart\n");
     } else if is(line, n, "machine") {
         x86_machine.report(block, machine, st, font, grid, cpu);
     } else if is(line, n, "pci") {
@@ -110,7 +130,7 @@ fn typed[&b, &m, &s, &f, &g, &l, &h](block: &!b Mmio("0x2000000..0x2010000"), ma
     return 0;
 }
 
-fn main(world: World) -> [mmio("0x2000000..0x2010000"), mmio("0x0..0x1f00000,0x5000000..0x10000000000"), cpu("cpuid"), cpu("port 0x60"), cpu("port 0x64")] int {
+fn main(world: World) -> [mmio("0x2000000..0x2010000"), mmio("0x0..0x1f00000,0x5000000..0x10000000000"), mmio("0x4800000..0x5000000"), cpu("cpuid"), cpu("port 0x60"), cpu("port 0x64")] int {
     let Split { io, ffi, fs, heap, args, out, ports, clock, signals, exec, tty, camera, mic, speaker, mmio, cpu } = split(world);
     release(io);
     release(ffi);
@@ -125,7 +145,7 @@ fn main(world: World) -> [mmio("0x2000000..0x2010000"), mmio("0x0..0x1f00000,0x5
     release(camera);
     release(mic);
     release(speaker);
-    let (block, machine) = narrow(mmio, "0x2000000..0x2010000", "0x0..0x1f00000,0x5000000..0x10000000000");
+    let (block, machine, usbmem) = narrow(mmio, "0x2000000..0x2010000", "0x0..0x1f00000,0x5000000..0x10000000000", "0x4800000..0x5000000");
     var answer = 0;
     borrow mut block as &!b in {
         borrow mut machine as &!m in {
@@ -144,6 +164,9 @@ fn main(world: World) -> [mmio("0x2000000..0x2010000"), mmio("0x0..0x1f00000,0x5
                             let keys = alloc_slice[r](3, 0);
                             let bytes = alloc_slice[r](8, byte_of(0));
                             let clock = alloc_slice[r](5, 0);
+                            let ux = alloc_slice[r](32, 0);
+                            let info = alloc_slice[r](16, 0);
+                            let uv = alloc_slice[r](4, 0);
                             sh[0] = 1;
                             if x86_screen.start(b, m, st, font) != 0 {
                                 answer = 2;
@@ -158,6 +181,8 @@ fn main(world: World) -> [mmio("0x2000000..0x2010000"), mmio("0x0..0x1f00000,0x5
                                     } else {
                                         x86_screen.puts(b, m, st, font, contents(g), "clock: no HPET the kernel can use\n");
                                     }
+                                    borrow mut usbmem as &!um in {
+                                    stick(b, m, st, font, contents(g), um, ux, clock, info, uv);
                                     i8042.drain(c);
                                     x86_screen.puts(b, m, st, font, contents(g), "\nthe keyboard is read; help says what the shell knows\n");
                                     prompt(b, m, st, font, contents(g));
@@ -172,7 +197,7 @@ fn main(world: World) -> [mmio("0x2000000..0x2010000"), mmio("0x0..0x1f00000,0x5
                                                 var i = 0;
                                                 while i < n {
                                                     if typed(b, m, st, font, contents(g), line, sh, int_of(bytes[i])) == 1 {
-                                                        if run(b, m, st, font, contents(g), line, sh, c, clock) == 1 {
+                                                        if run(b, m, st, font, contents(g), line, sh, c, clock, um, ux, info, uv) == 1 {
                                                             i8042.reset(c);
                                                             going = false;
                                                         }
@@ -186,6 +211,7 @@ fn main(world: World) -> [mmio("0x2000000..0x2010000"), mmio("0x0..0x1f00000,0x5
                                             }
                                         }
                                     }
+                                    }
                                 }
                             }
                         }
@@ -198,6 +224,7 @@ fn main(world: World) -> [mmio("0x2000000..0x2010000"), mmio("0x0..0x1f00000,0x5
     release(heap);
     release(block);
     release(machine);
+    release(usbmem);
     release(cpu);
     return answer;
 }

@@ -345,3 +345,19 @@ pub fn hpet_base[&b, &m](block: &!b Mmio("0x2000000..0x2010000"), machine: &!m M
     }
     return rd(machine, t + 44, 8);
 }
+
+// PCI's configuration space from the MCFG table: `out` 0 its address, 1 the first bus, 2 the last. 0, or 1 with none.
+pub fn ecam[&b, &m, &o](block: &!b Mmio("0x2000000..0x2010000"), machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x10000000000"), out: &!o [int]) -> [mmio("0x2000000..0x2010000"), mmio("0x0..0x1f00000,0x5000000..0x10000000000")] int {
+    // "MCFG"
+    let t = table(block, machine, 0x4746434d);
+    if t == 0 || len(out) < 3 || rd(machine, t + 4, 4) < 60 {
+        return 1;
+    }
+    out[0] = rd(machine, t + 44, 8);
+    out[1] = rd(machine, t + 54, 1);
+    out[2] = rd(machine, t + 55, 1);
+    if out[2] < out[1] || !readable(out[0], (out[2] - out[1] + 1) * 0x100000) {
+        return 1;
+    }
+    return 0;
+}

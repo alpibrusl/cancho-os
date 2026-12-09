@@ -2,7 +2,7 @@
 
 > **Status: decided 2026-12-09 (section 6, all three as recommended); section 5's first step built the same day:
 > `src/shell.cho` answers `about`, `echo` and `uptime` on every board, the PC's clock is `src/hpet.cho`; run on the
-> Spectre (its HPET: 14,318 ticks a millisecond).** Asked for by the owner on 2026-12-09, once 3.2a's small shell typed on the
+> Spectre (its HPET: 14,318 ticks a millisecond). Step 2 built and run in QEMU (`usb`, `ls`; MBR and GUID sticks).** Asked for by the owner on 2026-12-09, once 3.2a's small shell typed on the
 > HP Spectre: why the Pi's commands are not there. Layouts stay US and Spanish.
 
 ## 1. Why the Pi's shell does not simply build for x86-64
@@ -74,3 +74,22 @@ The owner took all three as recommended on 2026-12-09.
    once.
 2. **The stick's files by USB mass storage** (3.A). *Why*: writes survive, and no firmware code reads them.
 3. **The clock is the HPET** (4). *Why*: an `Mmio` read; no compiler work.
+
+## 7. Step 2, the stick: how
+
+- **Memory the controller reads and writes**: the last 8 MB of the kernel's verified window, 72 MB to 80 MB, taken
+  from the heap (which ends at 72 MB). The kernel narrows it as its own piece, `Mmio("0x4800000..0x5000000")`, so the
+  row of everything that hands memory to the controller says exactly that. A PC's DMA is cache-coherent: no cleaning.
+- **The firmware gives the controller up first**: xHCI's USB Legacy Support capability, "OS owned" set and "BIOS
+  owned" waited for, its SMIs disabled, as Linux's `xhci_bios_handoff` does. UEFI used the controller to read the stick
+  the kernel came from.
+- **The register half is the PC's own** (`src/x86_xhci.cho`): reset, rings, a root port reset, one slot, control and
+  bulk transfers, with the HPET as the clock. Its rows name the PC's pieces. **The halves that say what bytes mean are
+  the Pi's, shared**: `xhci_trb.cho`, `xhci_ring.cho`, `xhci_ctx.cho`, `usb_cfg.cho`, `fat.cho`.
+- **One device, on a root port**: the first port with something on it that is mass storage (class 8, SCSI, bulk-only).
+  No hub is walked: the Spectre's ports are the controller's own.
+- **Mass storage** (`src/usb_bot.cho`, pure): bulk-only transport's command and status wrappers, SCSI's INQUIRY,
+  READ CAPACITY(10) and READ(10). Tested on the machine that builds it.
+- **`ls`**: the stick's first sector, its FAT partition (by its MBR, or by its GUID table through `src/gpt.cho`: the
+  first basic data partition, as macOS makes a stick), the top directory's names and sizes, by `fat.cho`.
+- **In QEMU**: `q35` with `qemu-xhci` and a `usb-storage` stick that edk2 boots from, as the Spectre does.

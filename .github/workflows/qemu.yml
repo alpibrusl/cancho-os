@@ -131,6 +131,9 @@ jobs:
           /tmp/cancho-out/cancho test tests/clock_test.cho src/clock.cho --std
           # the commands every board answers the same way, with no board under them
           /tmp/cancho-out/cancho test tests/shell_test.cho src/shell.cho --std
+          # a USB stick's wrappers and SCSI commands, and a GUID partition table, with no device under them
+          /tmp/cancho-out/cancho test tests/usb_bot_test.cho src/usb_bot.cho --std
+          /tmp/cancho-out/cancho test tests/gpt_test.cho src/gpt.cho --std
           # the file system: sectors of volumes macOS's tools made, read by a second implementation
           /tmp/cancho-out/cancho test tests/fat_test.cho src/fat.cho --std
           # the record: lines Python's hashlib chained, and every damage to them (nothing traps)

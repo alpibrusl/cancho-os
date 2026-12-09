@@ -15,12 +15,18 @@ W=build/x86/run
 rm -rf "$W"
 mkdir -p "$W/esp/EFI/BOOT"
 cp build/BOOTX64.EFI "$W/esp/EFI/BOOT/BOOTX64.EFI"
+# two files for `ls` to find: one with a short name, one with a long one (made-up contents)
+printf 'notes kept on the stick\n' > "$W/esp/NOTES.TXT"
+printf 'a file with a long name\n' > "$W/esp/A file with a long name.txt"
 set -- -drive if=pflash,format=raw,readonly=on,file="$FIRMWARE"
 if [ -n "$VARS" ]; then
     cp "$VARS" "$W/vars.fd"
     set -- "$@" -drive if=pflash,format=raw,file="$W/vars.fd"
 fi
-"$QEMU" -machine q35 -m 1024 "$@" -drive format=raw,file=fat:rw:"$W/esp" -display none \
+# the stick on QEMU's xHCI, started from by edk2 as the Spectre's firmware starts from its stick
+"$QEMU" -machine q35 -m 1024 "$@" -device qemu-xhci,id=xhci \
+    -drive if=none,id=stick,format=raw,readonly=on,file=fat:"$W/esp" -device usb-storage,bus=xhci.0,drive=stick,bootindex=0 \
+    -display none \
     -serial file:"$W/serial.log" -monitor unix:"$W/monitor",server,nowait -no-reboot &
 qemu=$!
 trap 'kill $qemu 2>/dev/null || true' EXIT
@@ -61,6 +67,8 @@ type_line "keys es"
 wait_for '^keys: Spanish' 20 || echo "keys es did not answer"
 type_line "nada"
 wait_for '^not a command here' 20 || echo "a word not a command did not answer"
+type_line "ls"
+wait_for '^NOTES.TXT ' 30 || echo "ls did not answer"
 type_line "about"
 wait_for '(a PC, x86-64)$' 20 || echo "about did not answer"
 type_line "uptime"
@@ -84,12 +92,19 @@ for want in \
     '^PCI: [0-9]* functions' \
     '^the keyboard is read; help says what the shell knows' \
     '^> help$' \
-    '^help, about, echo <text>, uptime, machine, pci, keys us, keys es, clear, restart$' \
+    '^help, about, echo <text>, uptime, ls, usb, machine, pci, keys us, keys es, clear, restart$' \
     '^> keys es$' \
     '^keys: Spanish$' \
     '^> nada$' \
     '^not a command here; help says which are$' \
     '^clock: the HPET, [0-9]* ticks a millisecond$' \
+    '^usb: xHCI 1b36:000d, [0-9]* ports, taken from the firmware and running$' \
+    '^usb: port [0-9]*, speed [0-9], 46f4:0001, mass storage: QEMU QEMU HARDDISK, [0-9]* MB$' \
+    '^usb: FAT[0-9]* from sector [0-9]*; ls says what is on it$' \
+    '^> ls$' \
+    '^EFI/$' \
+    '^NOTES.TXT  *24$' \
+    '^A file with a long name.txt  *24$' \
     '^> about$' \
     '^cancho-os 0\.0\.[0-9]*: a kernel written in cancho (a PC, x86-64)$' \
     '^> uptime$' \

@@ -1,0 +1,207 @@
+edition 12;
+
+module usb_bot;
+
+// usb_bot.cho -- USB mass storage's bulk-only transport (USB Mass Storage Class, Bulk-Only Transport 1.0) and the few SCSI
+// commands a stick is read with (docs/x86-shell.md, section 7). Pure: it writes and reads bytes the caller owns, and
+// traps on none. Whoever holds the controller sends them.
+//
+// A command goes out as a 31-byte Command Block Wrapper: "USBC", a tag, how many bytes the data stage carries, its
+// direction (0x80 in), the LUN, the length of the SCSI command, the command in 16 bytes. Then the data, if any; then
+// a 13-byte Command Status Wrapper comes in: "USBS", the same tag, what of the data was not carried, a status (0 done,
+// 1 failed, 2 a phase error). Every number in the wrappers is little-endian; in a SCSI command and its answers,
+// big-endian.
+
+pub fn inquiry() -> [] int {
+    return 0x12;
+}
+
+pub fn read_capacity() -> [] int {
+    return 0x25;
+}
+
+pub fn read10() -> [] int {
+    return 0x28;
+}
+
+pub fn unit_ready() -> [] int {
+    return 0x00;
+}
+
+pub fn request_sense() -> [] int {
+    return 0x03;
+}
+
+fn put_le[&o](o: &!o [byte], at: int, v: int, n: int) -> [] int {
+    var i = 0;
+    while i < n {
+        o[at + i] = byte_of(v >> (8 * i) & 255);
+        i = i + 1;
+    }
+    return 0;
+}
+
+fn put_be[&o](o: &!o [byte], at: int, v: int, n: int) -> [] int {
+    var i = 0;
+    while i < n {
+        o[at + i] = byte_of(v >> (8 * (n - 1 - i)) & 255);
+        i = i + 1;
+    }
+    return 0;
+}
+
+fn le[&b](b: &b [byte], at: int, n: int) -> [] int {
+    var v = 0;
+    var i = n - 1;
+    while i >= 0 {
+        v = v << 8 | int_of(b[at + i]);
+        i = i - 1;
+    }
+    return v;
+}
+
+fn be[&b](b: &b [byte], at: int, n: int) -> [] int {
+    var v = 0;
+    var i = 0;
+    while i < n {
+        v = v << 8 | int_of(b[at + i]);
+        i = i + 1;
+    }
+    return v;
+}
+
+// How many bytes the data stage of `op` carries, reading `count` blocks of `block` bytes; -1 for an op this file does
+// not build.
+pub fn data_length(op: int, count: int, block: int) -> [] int {
+    if op == 0x12 {
+        return 36;
+    }
+    if op == 0x25 {
+        return 8;
+    }
+    if op == 0x03 {
+        return 18;
+    }
+    if op == 0x00 {
+        return 0;
+    }
+    if op == 0x28 && count >= 1 && count <= 0xffff && block > 0 {
+        return count * block;
+    }
+    return 0 - 1;
+}
+
+// The wrapper of the command `op` into `o[0..31]`, with tag `tag`, for LUN 0. READ(10) reads `count` blocks of
+// `block` bytes from block `lba`. Answers 31, or -1 (an op it does not build, `o` too short, an `lba` past 32 bits).
+pub fn command[&o](o: &!o [byte], tag: int, op: int, lba: int, count: int, block: int) -> [] int {
+    let length = data_length(op, count, block);
+    if len(o) < 31 || length < 0 || lba < 0 || lba > 0xffffffff || tag < 0 || tag > 0xffffffff {
+        return 0 - 1;
+    }
+    var i = 0;
+    while i < 31 {
+        o[i] = byte_of(0);
+        i = i + 1;
+    }
+    // "USBC"
+    put_le(o, 0, 0x43425355, 4);
+    put_le(o, 4, tag, 4);
+    put_le(o, 8, length, 4);
+    if length > 0 {
+        o[12] = byte_of(0x80);
+    }
+    o[15] = byte_of(op);
+    if op == 0x12 || op == 0x03 {
+        // INQUIRY and REQUEST SENSE: 6 bytes, the allocation length in byte 4
+        o[14] = byte_of(6);
+        o[19] = byte_of(length);
+    } else if op == 0x00 {
+        o[14] = byte_of(6);
+    } else {
+        // READ CAPACITY(10) and READ(10): 10 bytes, the block at 2..5, the count at 7..8
+        o[14] = byte_of(10);
+        if op == 0x28 {
+            put_be(o, 17, lba, 4);
+            put_be(o, 22, count, 2);
+        }
+    }
+    return 31;
+}
+
+// What the status wrapper `b[0..n]` says of the command tagged `tag`: its status (0 done, 1 failed, 2 phase error), or
+// -1 when it is not a status wrapper (not 13 bytes, not "USBS"), -2 when its tag is another command's.
+pub fn status[&b](b: &b [byte], n: int, tag: int) -> [] int {
+    if n != 13 || len(b) < 13 {
+        return 0 - 1;
+    }
+    if le(b, 0, 4) != 0x53425355 {
+        return 0 - 1;
+    }
+    if le(b, 4, 4) != tag {
+        return 0 - 2;
+    }
+    let s = int_of(b[12]);
+    if s > 2 {
+        return 0 - 1;
+    }
+    return s;
+}
+
+// The bytes of the data stage the device did not carry, from a status wrapper `status` took.
+pub fn residue[&b](b: &b [byte]) -> [] int {
+    if len(b) < 13 {
+        return 0;
+    }
+    return le(b, 8, 4);
+}
+
+// READ CAPACITY(10)'s answer: how many blocks (its last block's number, plus one), and each block's bytes. -1 when
+// the answer is not 8 bytes.
+pub fn blocks[&b](b: &b [byte], n: int) -> [] int {
+    if n < 8 || len(b) < 8 {
+        return 0 - 1;
+    }
+    return be(b, 0, 4) + 1;
+}
+
+pub fn block_size[&b](b: &b [byte], n: int) -> [] int {
+    if n < 8 || len(b) < 8 {
+        return 0 - 1;
+    }
+    return be(b, 4, 4);
+}
+
+// INQUIRY's answer: the vendor (bytes 8..16) and the product (16..32), spaces at their ends left out, written to `out`
+// as "vendor product". Answers how many bytes; 0 when the answer is shorter than 32 bytes.
+pub fn name[&b, &o](b: &b [byte], n: int, out: &!o [byte]) -> [] int {
+    if n < 32 || len(b) < 32 {
+        return 0;
+    }
+    var j = 0;
+    j = field(b, 8, 16, out, j);
+    if j > 0 && j < len(out) {
+        out[j] = byte_of(32);
+        j = j + 1;
+    }
+    return field(b, 16, 32, out, j);
+}
+
+fn field[&b, &o](b: &b [byte], from: int, to: int, out: &!o [byte], at: int) -> [] int {
+    var end = to;
+    while end > from && (int_of(b[end - 1]) == 32 || int_of(b[end - 1]) == 0) {
+        end = end - 1;
+    }
+    var j = at;
+    var i = from;
+    while i < end && j < len(out) {
+        let c = int_of(b[i]);
+        if c >= 32 && c <= 126 {
+            out[j] = byte_of(c);
+        } else {
+            out[j] = byte_of(63);
+        }
+        j = j + 1;
+        i = i + 1;
+    }
+    return j;
+}
