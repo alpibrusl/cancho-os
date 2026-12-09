@@ -4,7 +4,7 @@
 //   1. takes the screen (GOP), the ACPI root (the configuration table) and the memory map from the firmware;
 //   2. checks that 15 MB to 64 MB is free RAM in the map (the stack, the boot block, the kernel and its heap), and
 //      that the screen is at 64 MB or above, where the kernel may write; if not, says why on the firmware's console
-//      and goes back to it after 10 s;
+//      (and, for the memory, the map's pieces there and the large free ones) and goes back to it after a minute;
 //   3. leaves the firmware (ExitBootServices), writes the boot block at 16 MB, copies the kernel to 16 MB + 64 KB,
 //      sets the stack below 16 MB and calls the kernel's `main`.
 // No firmware function is called after step 3. The kernel's flat image is included (kernel.bin), and its `main`
@@ -168,9 +168,8 @@ get_map:
     test    %rax, %rax
     jnz     refuse
     call    check_free
-    lea     said_not_free(%rip), %rsi
     test    %eax, %eax
-    jnz     refuse
+    jnz     not_free
     mov     image_handle(%rip), %rcx
     mov     map_key(%rip), %rdx
     mov     boot_services(%rip), %rax
@@ -311,10 +310,100 @@ say:
     add     $40, %rsp
     ret
 
-// rsi: why. Said, ten seconds to read it, and back to the firmware with "load error".
+// 15 MB to 64 MB is not free: the pieces of the map in it, and the free pieces of 48 MB or more anywhere, said, so
+// a photograph of the screen tells where the kernel could go.
+not_free:
+    lea     said_not_free(%rip), %rsi
+    call    say
+    lea     said_in_range(%rip), %rsi
+    call    say
+    xor     %edi, %edi
+    call    dump
+    lea     said_free_big(%rip), %rsi
+    call    say
+    mov     $1, %edi
+    call    dump
+    lea     said_not_free(%rip), %rsi
+    jmp     refuse
+
+// edi 0: every piece of the map that meets 15 MB to 64 MB; edi 1: every free piece (type 7) of 48 MB or more.
+// One line each: its type, its start and its pages, in hexadecimal.
+dump:
+    push    %rbx
+    push    %r12
+    push    %r13
+    mov     %edi, %r13d
+    lea     map(%rip), %rbx
+    mov     map_size(%rip), %r12
+1:  cmp     desc_size(%rip), %r12
+    jb      3f
+    test    %r13d, %r13d
+    jnz     4f
+    mov     8(%rbx), %rax
+    cmp     $FREE_TO, %rax
+    jae     2f
+    mov     24(%rbx), %rcx
+    shl     $12, %rcx
+    add     %rcx, %rax
+    cmp     $FREE_FROM, %rax
+    jbe     2f
+    jmp     5f
+4:  cmpl    $7, (%rbx)
+    jne     2f
+    cmpq    $12288, 24(%rbx)
+    jb      2f
+5:  lea     line(%rip), %rdi
+    movl    $0x70797420, (%rdi)             // " typ"
+    movl    $0x20202065, 4(%rdi)            // "e   "
+    mov     (%rbx), %eax
+    add     $7, %rdi
+    mov     $2, %ecx
+    call    hex
+    movl    $0x20746120, (%rdi)             // " at "
+    add     $4, %rdi
+    mov     8(%rbx), %rax
+    mov     $16, %ecx
+    call    hex
+    movl    $0x67617020, (%rdi)             // " pag"
+    movw    $0x7365, 4(%rdi)                // "es"
+    movb    $0x20, 6(%rdi)
+    add     $7, %rdi
+    mov     24(%rbx), %rax
+    mov     $8, %ecx
+    call    hex
+    movl    $0x000a0d, (%rdi)               // "\r\n"
+    lea     line(%rip), %rsi
+    call    say
+2:  add     desc_size(%rip), %rbx
+    sub     desc_size(%rip), %r12
+    jmp     1b
+3:  pop     %r13
+    pop     %r12
+    pop     %rbx
+    ret
+
+// rax in hexadecimal, ecx digits, to rdi; rdi left after them.
+hex:
+    lea     (%rdi,%rcx), %rdi
+    push    %rdi
+1:  dec     %rdi
+    mov     %eax, %edx
+    and     $15, %edx
+    add     $48, %edx
+    cmp     $58, %edx
+    jb      2f
+    add     $39, %edx
+2:  mov     %dl, (%rdi)
+    shr     $4, %rax
+    dec     %ecx
+    jnz     1b
+    pop     %rdi
+    ret
+
+// rsi: why. Said, a minute to read it (or photograph it), and back to the firmware with "load error".
 refuse:
     call    say
-    mov     $10000000, %ecx
+    mov     $60000000, %ecx
     mov     boot_services(%rip), %rax
     call    *248(%rax)
     movabs  $0x8000000000000001, %rax
@@ -343,6 +432,8 @@ said_no_screen:     .asciz "cancho-os: the firmware gave no screen with pixels (
 said_screen_where:  .asciz "cancho-os: the screen is below 64 MB or above 1 TB, where the kernel does not write\r\n"
 said_no_map:        .asciz "cancho-os: the firmware gave no memory map that fits 48 KB\r\n"
 said_not_free:      .asciz "cancho-os: the memory from 15 MB to 64 MB is not free, and the kernel runs there\r\n"
+said_in_range:      .asciz "cancho-os: what the map has from 15 MB to 64 MB:\r\n"
+said_free_big:      .asciz "cancho-os: the free pieces of 48 MB or more:\r\n"
 said_not_left:      .asciz "cancho-os: the firmware would not be left (ExitBootServices)\r\n"
 
     .p2align 3
@@ -364,6 +455,7 @@ desc_size:      .quad 0
 desc_version:   .quad 0
 tries:          .quad 0
 wide:           .fill 256, 2, 0
+line:           .fill 64, 1, 0
     .p2align 4
 map:            .fill MAP_ROOM, 1, 0
 
