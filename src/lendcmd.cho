@@ -240,6 +240,14 @@ pub fn granted[&mv, &md, &s, &x, &t, &q, &g](vio: &!mv Mmio("0xa000000..0xa00400
                 }
                 if eq && got > 0 {
                     count = got;
+                    // the record names the token (docs/lending.md, section 14): its id's first eight bytes, under this key
+                    let id = alloc_slice[r](32, byte_of(0));
+                    token.prefix_id(tk[0..tn], token.blocks(tk[0..tn]), id);
+                    let la = base.lent_at();
+                    k[la] = k[4184];
+                    k[la + 1] = k[4185];
+                    k[la + 2] = int_of(id[0]) << 24 | int_of(id[1]) << 16 | int_of(id[2]) << 8 | int_of(id[3]);
+                    k[la + 3] = int_of(id[4]) << 24 | int_of(id[5]) << 16 | int_of(id[6]) << 8 | int_of(id[7]);
                 } else {
                     gr[0] = 0;
                 }

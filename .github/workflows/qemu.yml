@@ -1274,7 +1274,8 @@ jobs:
         # (tests/lend_token.py signs it with the owner's key); A5 logs in, reads, makes a file, and is refused the rest; A5
         # lends A4 `read:WORK/IN/*`, and A4 reads its note and is refused the rest; a token wider than A5 holds, and one for
         # another board, are refused; A4 may not take back A5's, A5 takes back A4's and the owner A5's, and each is then
-        # refused a session. The board is told the time first: a token holds only while it knows it.
+        # refused a session. The board is told the time first: a token holds only while it knows it. The record names the
+        # token on each line a lent key made, and tests/checklent.py holds those lines to the tokens LENT.TXT keeps.
         run: |
           ssh-keygen -q -t ed25519 -N "" -C "a5" -f /tmp/a5key
           ssh-keygen -q -t ed25519 -N "" -C "a4" -f /tmp/a4key
