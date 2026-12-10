@@ -1,6 +1,7 @@
 # Three films with two boards: authority passed on, a kernel proved by another board, a model against the robot
 
-> **Status: design (2026-12-10), nothing of it built as such.** Asked for by the owner on 2026-12-10: a demonstration of
+> **Status: design (2026-12-10), its seven decisions taken as proposed by the owner the same day (section 7); nothing
+> of it built as such. C and A are started.** Asked for by the owner on 2026-12-10: a demonstration of
 > this system that is hard or impossible on a Mac or on Linux, now that the Pi 4 and the Pi 5 both run this kernel.
 > Three films, made in the order C, A, B: each builds what the next one uses. Section 1 is the story and who it is for;
 > 2 what the three share; 3 to 5 the films; 6 what the owner does at the bench; 7 what the owner decides.
@@ -177,7 +178,7 @@ For C and A: the Pi 5 with this kernel on its card, both boards on the same netw
 console. Film B can keep the Pi 5 on Linux as a witness: the witness is then a machine that is not the system under
 test, which is a strength, and the film says so.
 
-## 7. What the owner decides
+## 7. What the owner decided (2026-12-10: every one as proposed)
 
 | | question | proposed |
 |---|---|---|
