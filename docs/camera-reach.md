@@ -1,7 +1,7 @@
 # Reaching a point the camera sees
 
-> **Status: designed 2026-12-10; D1 to D4 taken as recommended the same day; C1 built and run on the front camera**
-> (section 7). This is stages 1 and 2 of docs/self-training.md, made concrete after round 5 (docs/rounds.md). The
+> **Status: designed 2026-12-10; D1 to D4 taken as recommended the same day; C1 built and run on the front camera; C2 designed**
+> (sections 7 and 8). This is stages 1 and 2 of docs/self-training.md, made concrete after round 5 (docs/rounds.md). The
 > policy reaches a point it is *told* to within 1.9 mm on the arm. Here the point comes from a picture, and a picture,
 > not the servos' word, judges where the gripper ended up.
 
@@ -117,3 +117,50 @@ sticker on the left arm's gripper, below its metal tips.
 
 With the second box the centre wanders 0.7 pixel, under section 5's one pixel. The box was set from the numbers of the
 sticker's pixels and of the strays (their V), printed on the Pi 5, not from a picture.
+
+## 8. C2, as designed (2026-12-10)
+
+Three pieces in cancho-robot, and one script that moves the arm. Nothing moves until the owner is at the power.
+
+- **`poses`** (`tools/poses.cho`): `poses <seed> <count> <five degrees: where the arm is> <ten degrees: the box>`
+  prints a walk: `step a1 a2 a3 a4 a5` lines, each at most 4 degrees from the one before in every joint, and a `look`
+  line when a pose is reached. It begins where the arm is, walks into the box, visits `count` poses drawn in it from
+  the seed, and walks back. The same arguments give the same bytes. The box is round 5's (`-3 18 -102 -80 75 97 -95
+  -74 -20 40`). Its judge is numpy: each step's size, every pose inside the box, the start and the end.
+- **`fitcam`** (`tools/fitcam.cho`, `src/camfit.cho`): rows on standard input, eight whole numbers each:
+  `<1 fit or 2 held> <five angles in thousandths of a degree, as arm pose prints them> <x> <y>` (thousandths of a
+  pixel, as spot prints them). The marker is a point fixed to the gripper: its place in the arm's base frame is
+  `kinematics.forward` of the angles applied to an offset `o`. Fitted on the rows marked 1: the 3 × 4 projection `P`
+  and `o`, minimising the distance in pixels between where `P` puts the marker and where spot saw it. How: the points
+  and pixels normalised (Hartley), `P` by the linear method with `o` held (the smallest eigenvector, Jacobi) and `o`
+  by least squares with `P` held, ten times over, then Levenberg-Marquardt on all fifteen numbers. It prints the
+  offset in micrometres, `P` (scaled so its largest entry is 10⁹), the mean and largest error of the rows fitted and
+  of the rows held, in thousandths of a pixel, and one line a row. Fewer than eight rows to fit on, or rows that do
+  not fix `P` (the poses all alike), is `refused`, never a number.
+- **`calib.sh`** (`tools/calib.sh`): asks for the person at the power, then follows `poses`' walk: a `step` is typed
+  at the console (`arm step`), a `look` waits a second, reads `arm pose` over SSH and runs `look.sh` on the Pi 5, and
+  writes one row. A look where spot says `none` is left out (section 3). Every fifth row is held. The rows, only
+  numbers, are what is kept.
+- **The judge** (`tests/fitcam_check.py`, numpy and scipy, sharing no code with `fitcam`): its own forward kinematics
+  from the URDF, a camera of 640 × 480 put in front of the arm, poses drawn in the box, the marker projected, noise
+  added. `fitcam` must give the held rows' pixels within 0.01 pixel of the truth with no noise, and within 0.05 pixel
+  of scipy's own fit with noise; the offset within 0.1 mm of scipy's; and refuse too few rows, rows all alike, and rows
+  of the wrong shape. Each check is seen failing once on a mutant.
+
+On the arm, C2 passes when the held rows are within 3 pixels (section 3).
+
+**C2's pieces, built** (cancho-robot `src/camfit.cho`, `tools/fitcam.cho`, `tools/poses.cho`, `tools/calib.sh`,
+`tests/fitcam_check.py`, `tests/poses_check.py`, branch `camera-fit`), not yet run on the arm:
+
+- `fitcam`: eleven checks, all passing. With no noise the held rows are within 0.002 pixel of the truth and the offset
+  within 2 micrometres; with half a pixel of noise the held rows are within 0.001 pixel of scipy's own fit and the
+  offset within 1 micrometre of it. Too few rows, rows all alike, rows moving one joint alone (the markers on one plane)
+  and rows of the wrong shape are refused. At most 200 rows (a region holds 64 KB). Thirteen mutations were run once
+  each, and each failed a check but one: without the check that the points spread, the rows all alike are still
+  refused by the eigenvalue check; with neither, they are taken. The reference had to start from 27 offsets: from the
+  offset at zero scipy itself stopped 178 pixels away.
+- `poses`: seven checks, all passing (each step at most 4 degrees, every look in the box, the walk back, the shape,
+  the same bytes, the spread over the box, five refusals). Nine mutations, each caught.
+- `calib.sh`, run dry with an `ssh` and a console that answer from the judge's camera: 30 poses in 151 steps, the held
+  rows 0.42 pixel from where they were seen with 0.3 pixel of noise; a step refused on the way stops the walk, rests the
+  arm, and the four rows taken are refused by the fit.
