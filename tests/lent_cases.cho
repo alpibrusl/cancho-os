@@ -1,0 +1,647 @@
+// Made by tests/lent_gen.py: do not edit. The tokens src/lent.cho is tested against, signed by Python's `cryptography`.
+module lent_cases;
+
+pub fn keys_text() -> [] &static [byte] {
+    return "# the owner and an agent\nowner ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIALq+kM0bwQyJHopAgIJfF/xPxN+/y8Ij5YhTvYDJR68 the owner\nagent worker ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMVhF1o+lemEJAMyheCqMNqawB8LqjO9pZNW4S2rGezV read:WORK write:WORK/OUT the worker\n";
+}
+
+pub fn count() -> [] int {
+    return 29;
+}
+
+pub fn label(i: int) -> [] &static [byte] {
+    if i == 0 {
+        return "the owner lends A5 two grants";
+    }
+    if i == 1 {
+        return "A5 lends A4 less";
+    }
+    if i == 2 {
+        return "A5 lends A4 a wider kind than it holds";
+    }
+    if i == 3 {
+        return "A5 lends A4 a place it does not hold";
+    }
+    if i == 4 {
+        return "A5 lends A4 a pattern wider than its own";
+    }
+    if i == 5 {
+        return "ended an hour ago";
+    }
+    if i == 6 {
+        return "A4's block ended, A5's has not";
+    }
+    if i == 7 {
+        return "a board not told the time";
+    }
+    if i == 8 {
+        return "lent for two days";
+    }
+    if i == 9 {
+        return "lent for ever";
+    }
+    if i == 10 {
+        return "a day, and a block under it that says for ever";
+    }
+    if i == 11 {
+        return "signed by a key in no line";
+    }
+    if i == 12 {
+        return "A4's block signed by the owner, not by A5";
+    }
+    if i == 13 {
+        return "a byte of a grant changed after it was signed";
+    }
+    if i == 14 {
+        return "a database's kind";
+    }
+    if i == 15 {
+        return "bytes after the token";
+    }
+    if i == 16 {
+        return "a principal that is not the holder";
+    }
+    if i == 17 {
+        return "a principal that is the holder";
+    }
+    if i == 18 {
+        return "for another board";
+    }
+    if i == 19 {
+        return "for this board by name";
+    }
+    if i == 20 {
+        return "A5's token taken back: A4's goes with it";
+    }
+    if i == 21 {
+        return "A4's own taken back";
+    }
+    if i == 22 {
+        return "another token taken back";
+    }
+    if i == 23 {
+        return "the worker lends what it holds";
+    }
+    if i == 24 {
+        return "the worker lends a place it does not hold";
+    }
+    if i == 25 {
+        return "the worker lends a yes it does not hold";
+    }
+    if i == 26 {
+        return "a kind the board does not read yet";
+    }
+    if i == 27 {
+        return "a path the board does not take";
+    }
+    if i == 28 {
+        return "five grants, one more than a key holds";
+    }
+    return "";
+}
+
+pub fn token_hex(i: int) -> [] &static [byte] {
+    if i == 0 {
+        return "00000001000000000000000000000000000000000000000000000000000000000000000000012a00000002100006574f524b2f2a14000a574f524b2f4f55542f2a000001a21f2a8ce0c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c8832eac9e02c1ee26ddb3e5e8d2bb6dcf2d68fd27d4552a3bd8142b04fa149ae4c034d8257018a049e39cc357af84a3a6ecf0f7c8515d244e0e00069ded835b5605";
+    }
+    if i == 1 {
+        return "00000002000000000000000000000000000000000000000000000000000000000000000000012a00000002100006574f524b2f2a14000a574f524b2f4f55542f2a000001a21f2a8ce0c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c8832eac9e02c1ee26ddb3e5e8d2bb6dcf2d68fd27d4552a3bd8142b04fa149ae4c034d8257018a049e39cc357af84a3a6ecf0f7c8515d244e0e00069ded835b5605000000000000000000000000000000000000000000000000000000000000000000012a00000001100009574f524b2f494e2f2a000001a21daa0760423560b6a36bcd76e25bedc66cb90dd9f51c099212b586ca250d085dcc523542fa4b9929c8754e173bcc4bb4b3eabff8c1ad846bfd14639e72be62e131d7986b56c308306f0b6ae1b97c40761185fd85ac8be4a71f213b856da2086ec927300e";
+    }
+    if i == 2 {
+        return "00000002000000000000000000000000000000000000000000000000000000000000000000012a00000002100006574f524b2f2a14000a574f524b2f4f55542f2a000001a21f2a8ce0c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c8832eac9e02c1ee26ddb3e5e8d2bb6dcf2d68fd27d4552a3bd8142b04fa149ae4c034d8257018a049e39cc357af84a3a6ecf0f7c8515d244e0e00069ded835b5605000000000000000000000000000000000000000000000000000000000000000000012a00000001110006574f524b2f2a000001a21f2a8ce0423560b6a36bcd76e25bedc66cb90dd9f51c099212b586ca250d085dcc523542c65aa9059cf32030aad7e9f9e5c8547aadaff7d4c5b042bd9c55c5b2f5445e72a597b74c7b49d047337194b74b219e0721dbc6e172a8b00215aa02e1fbbb4408";
+    }
+    if i == 3 {
+        return "00000002000000000000000000000000000000000000000000000000000000000000000000012a00000002100006574f524b2f2a14000a574f524b2f4f55542f2a000001a21f2a8ce0c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c8832eac9e02c1ee26ddb3e5e8d2bb6dcf2d68fd27d4552a3bd8142b04fa149ae4c034d8257018a049e39cc357af84a3a6ecf0f7c8515d244e0e00069ded835b5605000000000000000000000000000000000000000000000000000000000000000000012a00000001100006444f43532f2a000001a21f2a8ce0423560b6a36bcd76e25bedc66cb90dd9f51c099212b586ca250d085dcc5235425be621c9b381f8cbf7bbc848f7480dff777d8843f21ccfd1e65f3701bed478967dfa0c2361f996989add4e7b9031237d64c83500a2123184eef2de5c3152de01";
+    }
+    if i == 4 {
+        return "00000002000000000000000000000000000000000000000000000000000000000000000000012a00000002100006574f524b2f2a14000a574f524b2f4f55542f2a000001a21f2a8ce0c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c8832eac9e02c1ee26ddb3e5e8d2bb6dcf2d68fd27d4552a3bd8142b04fa149ae4c034d8257018a049e39cc357af84a3a6ecf0f7c8515d244e0e00069ded835b5605000000000000000000000000000000000000000000000000000000000000000000012a00000001100004574f522a000001a21f2a8ce0423560b6a36bcd76e25bedc66cb90dd9f51c099212b586ca250d085dcc523542234beabd2a2e2e17401c1c4d5d158d50429bbbf9273e9468568545101b259554e31b9b46ba2224212290c6fbfa2fb18792734fdfb0f7fb64246dd5b6e23cc804";
+    }
+    if i == 5 {
+        return "00000001000000000000000000000000000000000000000000000000000000000000000000012a00000001100006574f524b2f2a000001a21d3c2a60c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c88320828c796271ca8f36f8a77fcb83be52f6d3c1482003936bf7e41f5e638416142fd2cb908c19669a528b258673751fac66e4882206900ad8fc1a3d596e94a009";
+    }
+    if i == 6 {
+        return "00000002000000000000000000000000000000000000000000000000000000000000000000012a00000002100006574f524b2f2a14000a574f524b2f4f55542f2a000001a21f2a8ce0c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c8832eac9e02c1ee26ddb3e5e8d2bb6dcf2d68fd27d4552a3bd8142b04fa149ae4c034d8257018a049e39cc357af84a3a6ecf0f7c8515d244e0e00069ded835b5605000000000000000000000000000000000000000000000000000000000000000000012a00000001100009574f524b2f494e2f2a000001a21d7318df423560b6a36bcd76e25bedc66cb90dd9f51c099212b586ca250d085dcc52354265eb5bc9bc0a47bb422b79a204a097c88fdf0523b51fdf84e7c8018e5eb416523f752c16feb823398ee4ad1e3bbcc25517ed8715bc68c4bfa6c633e58e0cd104";
+    }
+    if i == 7 {
+        return "00000001000000000000000000000000000000000000000000000000000000000000000000012a00000002100006574f524b2f2a14000a574f524b2f4f55542f2a000001a21f2a8ce0c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c8832eac9e02c1ee26ddb3e5e8d2bb6dcf2d68fd27d4552a3bd8142b04fa149ae4c034d8257018a049e39cc357af84a3a6ecf0f7c8515d244e0e00069ded835b5605";
+    }
+    if i == 8 {
+        return "00000001000000000000000000000000000000000000000000000000000000000000000000012a00000001100006574f524b2f2a000001a227bfd0e0c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c88380c15a825a685a65b47a05905b40ea19a5d8dcdd59320f47474022886264391d498cc78ad738bd174476c816aaaddab6c4f3f4ceb29469794581f70b63e0390e";
+    }
+    if i == 9 {
+        return "00000001000000000000000000000000000000000000000000000000000000000000000000012a00000001100006574f524b2f2affffffffffffffffc9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c883617b6fa5e46976e5775cf04203832c8eb1e1b12420cd457b0d18e2ff41e555303a9c7467085830b4f4c19012624c2128edf2cc45c3b0b2a48dbd2fcea12d950b";
+    }
+    if i == 10 {
+        return "00000002000000000000000000000000000000000000000000000000000000000000000000012a00000002100006574f524b2f2a14000a574f524b2f4f55542f2a000001a21f2a8ce0c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c8832eac9e02c1ee26ddb3e5e8d2bb6dcf2d68fd27d4552a3bd8142b04fa149ae4c034d8257018a049e39cc357af84a3a6ecf0f7c8515d244e0e00069ded835b5605000000000000000000000000000000000000000000000000000000000000000000012a00000001100009574f524b2f494e2f2affffffffffffffff423560b6a36bcd76e25bedc66cb90dd9f51c099212b586ca250d085dcc52354294205ddc9b92fc7df3d7eb0167f0cf8cd5d53171469df78ec8cd9107e2b05d4896c41eb2020fa186281102db6f8e087cfc069fe724d8e0e938d755a0bcc13c0d";
+    }
+    if i == 11 {
+        return "00000001000000000000000000000000000000000000000000000000000000000000000000012a00000002100006574f524b2f2a14000a574f524b2f4f55542f2a000001a21f2a8ce0c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c883562cdbd202e059387a5041f6ccd2d1a2acda1eae602a126448280a63e4ccdee0224f234c8f82559c0ec29174d883c5ea6247ab98b5b4923790cb18753d04d708";
+    }
+    if i == 12 {
+        return "00000002000000000000000000000000000000000000000000000000000000000000000000012a00000002100006574f524b2f2a14000a574f524b2f4f55542f2a000001a21f2a8ce0c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c8832eac9e02c1ee26ddb3e5e8d2bb6dcf2d68fd27d4552a3bd8142b04fa149ae4c034d8257018a049e39cc357af84a3a6ecf0f7c8515d244e0e00069ded835b5605000000000000000000000000000000000000000000000000000000000000000000012a00000001100009574f524b2f494e2f2a000001a21daa0760423560b6a36bcd76e25bedc66cb90dd9f51c099212b586ca250d085dcc523542a39f1b33e1bf51e6d22da99ef751fe9739b1fa92d11903a04c70fbc86a1da211e2ea0eda53dcfb4d3773770c086e6a2a37ef40fe43cf83ef713e140d10e6660b";
+    }
+    if i == 13 {
+        return "00000001000000000000000000000000000000000000000000000000000000000000000000012a00000002100006574f524b2f2a14000a574f524b2f4f4c442f2a000001a21f2a8ce0c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c8832eac9e02c1ee26ddb3e5e8d2bb6dcf2d68fd27d4552a3bd8142b04fa149ae4c034d8257018a049e39cc357af84a3a6ecf0f7c8515d244e0e00069ded835b5605";
+    }
+    if i == 14 {
+        return "00000001000000000000000000000000000000000000000000000000000000000000000000012a00000001010006574f524b2f2a000001a21f2a8ce0c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c8838bbfd0d0524e4f3108e86846498b7f84a350a81284fe69beb4986e2ed8d26316716a316cad7baca8a831c8844073bb7c41440483d33cb4b533c14feef65b2b00";
+    }
+    if i == 15 {
+        return "00000001000000000000000000000000000000000000000000000000000000000000000000012a00000002100006574f524b2f2a14000a574f524b2f4f55542f2a000001a21f2a8ce0c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c8832eac9e02c1ee26ddb3e5e8d2bb6dcf2d68fd27d4552a3bd8142b04fa149ae4c034d8257018a049e39cc357af84a3a6ecf0f7c8515d244e0e00069ded835b560500";
+    }
+    if i == 16 {
+        return "00000001695add794ff22df6ab9f8d9e99f9e45ffff126d1920b4fd5b2e84160e8d27f8f00012a00000001100006574f524b2f2a000001a21f2a8ce0c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c8839f2b15477b5fb635b126be9c7eb5f33fe7e274f412608c1078d545f66f26edaf08f7ad45baa31dbf9e052862ee4e67b325f794394f1c08bc4bcdc9d599b4c607";
+    }
+    if i == 17 {
+        return "00000001c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c88300012a00000001100006574f524b2f2a000001a21f2a8ce0c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c8835231b6248ec925b659d98461a00b9e7f4425c4601fe2cdd2aeb14f4defbcf5b670d746d1e60d4261224c3c45ac96bfa08154ca6d4811ce8cf68e1ee8cd69c605";
+    }
+    if i == 18 {
+        return "00000001000000000000000000000000000000000000000000000000000000000000000000096b65793a666666662a00000001100006574f524b2f2a000001a21f2a8ce0c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c8833fd839a6f07e4904c5f1cd8c6b6f4f39a6d353eebf1edc4d4db69e2129657704c734f238af9bce96982652413a6a472528301a18b37b99a6db913639883cf709";
+    }
+    if i == 19 {
+        return "00000001000000000000000000000000000000000000000000000000000000000000000000146b65793a3030313132323333616162626363646400000001100006574f524b2f2a000001a21f2a8ce0c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c88386131ca5cf5cc5daa953bb63e8dc69fce05ea39f1f051de4a5d83ca2dc9ddf73822f4a12e6e469c274666db35f3f709b0138b98c974aa46b4575d5f618c84c09";
+    }
+    if i == 20 {
+        return "00000002000000000000000000000000000000000000000000000000000000000000000000012a00000002100006574f524b2f2a14000a574f524b2f4f55542f2a000001a21f2a8ce0c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c8832eac9e02c1ee26ddb3e5e8d2bb6dcf2d68fd27d4552a3bd8142b04fa149ae4c034d8257018a049e39cc357af84a3a6ecf0f7c8515d244e0e00069ded835b5605000000000000000000000000000000000000000000000000000000000000000000012a00000001100009574f524b2f494e2f2a000001a21daa0760423560b6a36bcd76e25bedc66cb90dd9f51c099212b586ca250d085dcc523542fa4b9929c8754e173bcc4bb4b3eabff8c1ad846bfd14639e72be62e131d7986b56c308306f0b6ae1b97c40761185fd85ac8be4a71f213b856da2086ec927300e";
+    }
+    if i == 21 {
+        return "00000002000000000000000000000000000000000000000000000000000000000000000000012a00000002100006574f524b2f2a14000a574f524b2f4f55542f2a000001a21f2a8ce0c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c8832eac9e02c1ee26ddb3e5e8d2bb6dcf2d68fd27d4552a3bd8142b04fa149ae4c034d8257018a049e39cc357af84a3a6ecf0f7c8515d244e0e00069ded835b5605000000000000000000000000000000000000000000000000000000000000000000012a00000001100009574f524b2f494e2f2a000001a21daa0760423560b6a36bcd76e25bedc66cb90dd9f51c099212b586ca250d085dcc523542fa4b9929c8754e173bcc4bb4b3eabff8c1ad846bfd14639e72be62e131d7986b56c308306f0b6ae1b97c40761185fd85ac8be4a71f213b856da2086ec927300e";
+    }
+    if i == 22 {
+        return "00000002000000000000000000000000000000000000000000000000000000000000000000012a00000002100006574f524b2f2a14000a574f524b2f4f55542f2a000001a21f2a8ce0c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c8832eac9e02c1ee26ddb3e5e8d2bb6dcf2d68fd27d4552a3bd8142b04fa149ae4c034d8257018a049e39cc357af84a3a6ecf0f7c8515d244e0e00069ded835b5605000000000000000000000000000000000000000000000000000000000000000000012a00000001100009574f524b2f494e2f2a000001a21daa0760423560b6a36bcd76e25bedc66cb90dd9f51c099212b586ca250d085dcc523542fa4b9929c8754e173bcc4bb4b3eabff8c1ad846bfd14639e72be62e131d7986b56c308306f0b6ae1b97c40761185fd85ac8be4a71f213b856da2086ec927300e";
+    }
+    if i == 23 {
+        return "00000001000000000000000000000000000000000000000000000000000000000000000000012a00000002100009574f524b2f494e2f2a14000d574f524b2f4f55542f41342f2a000001a21f2a8ce0423560b6a36bcd76e25bedc66cb90dd9f51c099212b586ca250d085dcc5235422b57a60939b3827f68ae62052a3447edcd5e2f156a6d70451deb3407ac4c4da92319a70714a39348a292361de0f3e3278ed03b6bbf33a27f31b1f9c7c7e03607";
+    }
+    if i == 24 {
+        return "00000001000000000000000000000000000000000000000000000000000000000000000000012a00000001100006444f43532f2a000001a21f2a8ce0423560b6a36bcd76e25bedc66cb90dd9f51c099212b586ca250d085dcc52354293e2fa642b3bf13b2e5853d9ef6fcc0422035a2aeacd2e350fae7e8fe86262032d8545aa8b15d104d07a384b1e8fbab5018124459c89b6a016f8373fa97d530c";
+    }
+    if i == 25 {
+        return "00000001000000000000000000000000000000000000000000000000000000000000000000012a000000011b000a50524f4752414d532f2a000001a21f2a8ce0423560b6a36bcd76e25bedc66cb90dd9f51c099212b586ca250d085dcc5235425a2b36dfb4e4d9577f7939461a31b9cc437bad8a26f99bfbb593ec250b97156fd434c41f0650c59928d414cab9923ee4811887d9c212b5c51280ea35beb6040f";
+    }
+    if i == 26 {
+        return "00000001000000000000000000000000000000000000000000000000000000000000000000012a0000000128000178000001a21f2a8ce0c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c8838b674d96b8a99b64036abad10bd8891cddf701e09f51377417a41e4205c8765dd2da6271d45e2898a14e8f868d022a9bd660df9d55a6c9ab5a6eb2293d41220a";
+    }
+    if i == 27 {
+        return "00000001000000000000000000000000000000000000000000000000000000000000000000012a0000000110000b2e2e2f4b4559532e545854000001a21f2a8ce0c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c883288b1aa294fc3d79752458e88d4913b61972c0668851f652fcd16307e9a72ef7139b2e900ea4bb4c547fdfd659a00313cdb3df17d5c63d7bd927c9f05077a708";
+    }
+    if i == 28 {
+        return "00000001000000000000000000000000000000000000000000000000000000000000000000012a00000005100003412f2a100003422f2a100003432f2a100003442f2a100003452f2a000001a21f2a8ce0c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c883d853d64ca2ffe6f379be786c40206e6081d4ed1a73ff3d1e5e08113a34ff613ca6ab5db7a3f5afb5878ad13b2848bbaad92aac98bf658f770aa3bc3c0100720b";
+    }
+    return "";
+}
+
+pub fn scope(i: int) -> [] &static [byte] {
+    if i == 0 {
+        return "key:00112233aabbccdd";
+    }
+    if i == 1 {
+        return "key:00112233aabbccdd";
+    }
+    if i == 2 {
+        return "key:00112233aabbccdd";
+    }
+    if i == 3 {
+        return "key:00112233aabbccdd";
+    }
+    if i == 4 {
+        return "key:00112233aabbccdd";
+    }
+    if i == 5 {
+        return "key:00112233aabbccdd";
+    }
+    if i == 6 {
+        return "key:00112233aabbccdd";
+    }
+    if i == 7 {
+        return "key:00112233aabbccdd";
+    }
+    if i == 8 {
+        return "key:00112233aabbccdd";
+    }
+    if i == 9 {
+        return "key:00112233aabbccdd";
+    }
+    if i == 10 {
+        return "key:00112233aabbccdd";
+    }
+    if i == 11 {
+        return "key:00112233aabbccdd";
+    }
+    if i == 12 {
+        return "key:00112233aabbccdd";
+    }
+    if i == 13 {
+        return "key:00112233aabbccdd";
+    }
+    if i == 14 {
+        return "key:00112233aabbccdd";
+    }
+    if i == 15 {
+        return "key:00112233aabbccdd";
+    }
+    if i == 16 {
+        return "key:00112233aabbccdd";
+    }
+    if i == 17 {
+        return "key:00112233aabbccdd";
+    }
+    if i == 18 {
+        return "key:00112233aabbccdd";
+    }
+    if i == 19 {
+        return "key:00112233aabbccdd";
+    }
+    if i == 20 {
+        return "key:00112233aabbccdd";
+    }
+    if i == 21 {
+        return "key:00112233aabbccdd";
+    }
+    if i == 22 {
+        return "key:00112233aabbccdd";
+    }
+    if i == 23 {
+        return "key:00112233aabbccdd";
+    }
+    if i == 24 {
+        return "key:00112233aabbccdd";
+    }
+    if i == 25 {
+        return "key:00112233aabbccdd";
+    }
+    if i == 26 {
+        return "key:00112233aabbccdd";
+    }
+    if i == 27 {
+        return "key:00112233aabbccdd";
+    }
+    if i == 28 {
+        return "key:00112233aabbccdd";
+    }
+    return "";
+}
+
+pub fn revoked_hex(i: int) -> [] &static [byte] {
+    if i == 0 {
+        return "";
+    }
+    if i == 1 {
+        return "";
+    }
+    if i == 2 {
+        return "";
+    }
+    if i == 3 {
+        return "";
+    }
+    if i == 4 {
+        return "";
+    }
+    if i == 5 {
+        return "";
+    }
+    if i == 6 {
+        return "";
+    }
+    if i == 7 {
+        return "";
+    }
+    if i == 8 {
+        return "";
+    }
+    if i == 9 {
+        return "";
+    }
+    if i == 10 {
+        return "";
+    }
+    if i == 11 {
+        return "";
+    }
+    if i == 12 {
+        return "";
+    }
+    if i == 13 {
+        return "";
+    }
+    if i == 14 {
+        return "";
+    }
+    if i == 15 {
+        return "";
+    }
+    if i == 16 {
+        return "";
+    }
+    if i == 17 {
+        return "";
+    }
+    if i == 18 {
+        return "";
+    }
+    if i == 19 {
+        return "";
+    }
+    if i == 20 {
+        return "562e4f942819e616554041f9bf664a31af5791d6d664cf6f2ed9b9c1a52c4407";
+    }
+    if i == 21 {
+        return "00000000000000000000000000000000000000000000000000000000000000009f7a1028c54ee0cf5a64809144c9ebd22bb221be19b8736557e7ba9b7c86956f";
+    }
+    if i == 22 {
+        return "562e4f942819e616554041f9bf664a31af5791d6d664cf6f2ed9b9c1a52c4400";
+    }
+    if i == 23 {
+        return "";
+    }
+    if i == 24 {
+        return "";
+    }
+    if i == 25 {
+        return "";
+    }
+    if i == 26 {
+        return "";
+    }
+    if i == 27 {
+        return "";
+    }
+    if i == 28 {
+        return "";
+    }
+    return "";
+}
+
+pub fn holder_hex(i: int) -> [] &static [byte] {
+    if i == 0 {
+        return "c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c883";
+    }
+    if i == 1 {
+        return "423560b6a36bcd76e25bedc66cb90dd9f51c099212b586ca250d085dcc523542";
+    }
+    if i == 2 {
+        return "423560b6a36bcd76e25bedc66cb90dd9f51c099212b586ca250d085dcc523542";
+    }
+    if i == 3 {
+        return "423560b6a36bcd76e25bedc66cb90dd9f51c099212b586ca250d085dcc523542";
+    }
+    if i == 4 {
+        return "423560b6a36bcd76e25bedc66cb90dd9f51c099212b586ca250d085dcc523542";
+    }
+    if i == 5 {
+        return "c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c883";
+    }
+    if i == 6 {
+        return "423560b6a36bcd76e25bedc66cb90dd9f51c099212b586ca250d085dcc523542";
+    }
+    if i == 7 {
+        return "c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c883";
+    }
+    if i == 8 {
+        return "c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c883";
+    }
+    if i == 9 {
+        return "c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c883";
+    }
+    if i == 10 {
+        return "423560b6a36bcd76e25bedc66cb90dd9f51c099212b586ca250d085dcc523542";
+    }
+    if i == 11 {
+        return "c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c883";
+    }
+    if i == 12 {
+        return "423560b6a36bcd76e25bedc66cb90dd9f51c099212b586ca250d085dcc523542";
+    }
+    if i == 13 {
+        return "c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c883";
+    }
+    if i == 14 {
+        return "c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c883";
+    }
+    if i == 15 {
+        return "c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c883";
+    }
+    if i == 16 {
+        return "c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c883";
+    }
+    if i == 17 {
+        return "c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c883";
+    }
+    if i == 18 {
+        return "c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c883";
+    }
+    if i == 19 {
+        return "c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c883";
+    }
+    if i == 20 {
+        return "423560b6a36bcd76e25bedc66cb90dd9f51c099212b586ca250d085dcc523542";
+    }
+    if i == 21 {
+        return "423560b6a36bcd76e25bedc66cb90dd9f51c099212b586ca250d085dcc523542";
+    }
+    if i == 22 {
+        return "423560b6a36bcd76e25bedc66cb90dd9f51c099212b586ca250d085dcc523542";
+    }
+    if i == 23 {
+        return "423560b6a36bcd76e25bedc66cb90dd9f51c099212b586ca250d085dcc523542";
+    }
+    if i == 24 {
+        return "423560b6a36bcd76e25bedc66cb90dd9f51c099212b586ca250d085dcc523542";
+    }
+    if i == 25 {
+        return "423560b6a36bcd76e25bedc66cb90dd9f51c099212b586ca250d085dcc523542";
+    }
+    if i == 26 {
+        return "c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c883";
+    }
+    if i == 27 {
+        return "c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c883";
+    }
+    if i == 28 {
+        return "c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c883";
+    }
+    return "";
+}
+
+pub fn now(i: int) -> [] int {
+    if i == 0 {
+        return 1795790412;
+    }
+    if i == 1 {
+        return 1795790412;
+    }
+    if i == 2 {
+        return 1795790412;
+    }
+    if i == 3 {
+        return 1795790412;
+    }
+    if i == 4 {
+        return 1795790412;
+    }
+    if i == 5 {
+        return 1795790412;
+    }
+    if i == 6 {
+        return 1795790412;
+    }
+    if i == 7 {
+        return 0;
+    }
+    if i == 8 {
+        return 1795790412;
+    }
+    if i == 9 {
+        return 1795790412;
+    }
+    if i == 10 {
+        return 1795790412;
+    }
+    if i == 11 {
+        return 1795790412;
+    }
+    if i == 12 {
+        return 1795790412;
+    }
+    if i == 13 {
+        return 1795790412;
+    }
+    if i == 14 {
+        return 1795790412;
+    }
+    if i == 15 {
+        return 1795790412;
+    }
+    if i == 16 {
+        return 1795790412;
+    }
+    if i == 17 {
+        return 1795790412;
+    }
+    if i == 18 {
+        return 1795790412;
+    }
+    if i == 19 {
+        return 1795790412;
+    }
+    if i == 20 {
+        return 1795790412;
+    }
+    if i == 21 {
+        return 1795790412;
+    }
+    if i == 22 {
+        return 1795790412;
+    }
+    if i == 23 {
+        return 1795790412;
+    }
+    if i == 24 {
+        return 1795790412;
+    }
+    if i == 25 {
+        return 1795790412;
+    }
+    if i == 26 {
+        return 1795790412;
+    }
+    if i == 27 {
+        return 1795790412;
+    }
+    if i == 28 {
+        return 1795790412;
+    }
+    return 0;
+}
+
+pub fn answer(i: int) -> [] int {
+    if i == 0 {
+        return 2;
+    }
+    if i == 1 {
+        return 1;
+    }
+    if i == 2 {
+        return 0 - 8;
+    }
+    if i == 3 {
+        return 0 - 8;
+    }
+    if i == 4 {
+        return 0 - 8;
+    }
+    if i == 5 {
+        return 0 - 3;
+    }
+    if i == 6 {
+        return 0 - 3;
+    }
+    if i == 7 {
+        return 0 - 3;
+    }
+    if i == 8 {
+        return 0 - 4;
+    }
+    if i == 9 {
+        return 0 - 4;
+    }
+    if i == 10 {
+        return 1;
+    }
+    if i == 11 {
+        return 0 - 2;
+    }
+    if i == 12 {
+        return 0 - 2;
+    }
+    if i == 13 {
+        return 0 - 2;
+    }
+    if i == 14 {
+        return 0 - 1;
+    }
+    if i == 15 {
+        return 0 - 1;
+    }
+    if i == 16 {
+        return 0 - 5;
+    }
+    if i == 17 {
+        return 1;
+    }
+    if i == 18 {
+        return 0 - 6;
+    }
+    if i == 19 {
+        return 1;
+    }
+    if i == 20 {
+        return 0 - 7;
+    }
+    if i == 21 {
+        return 0 - 7;
+    }
+    if i == 22 {
+        return 1;
+    }
+    if i == 23 {
+        return 2;
+    }
+    if i == 24 {
+        return 0 - 8;
+    }
+    if i == 25 {
+        return 0 - 8;
+    }
+    if i == 26 {
+        return 0 - 9;
+    }
+    if i == 27 {
+        return 0 - 9;
+    }
+    if i == 28 {
+        return 0 - 9;
+    }
+    return 0;
+}
