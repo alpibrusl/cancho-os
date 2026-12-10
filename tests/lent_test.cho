@@ -109,3 +109,30 @@ fn test_an_image_key_is_a_root_and_a_refusal_grants_nothing() -> [] int {
     }
     return 0;
 }
+
+// Without the time, an ended token still admits its holder to a session (the session then asks with the time and is
+// granted nothing); every other refusal stands.
+fn test_without_the_time_only_the_time_is_left_out() -> [] int {
+    region a {
+        let tk = alloc_slice[a](4096, byte_of(0));
+        let rev = alloc_slice[a](256, byte_of(0));
+        let holder = alloc_slice[a](32, byte_of(0));
+        let gr = alloc_slice[a](keys.grant_room(), 0);
+        let text = lent_cases.keys_text();
+        var wrong = 0;
+        var i = 0;
+        while i < lent_cases.count() {
+            let tn = unhex(lent_cases.token_hex(i), tk);
+            let rn = unhex(lent_cases.revoked_hex(i), rev);
+            let timed = lent.grants(text, len(text), "", tk[0..tn], lent_cases.now(i), lent_cases.scope(i), rev[0..rn], holder, gr);
+            let blind = lent.admits(text, len(text), "", tk[0..tn], lent_cases.scope(i), rev[0..rn], holder, gr);
+            let about_time = timed == lent.ended() || timed == lent.too_long();
+            if about_time && blind < 0 || !about_time && blind != timed {
+                wrong = wrong + 1;
+            }
+            i = i + 1;
+        }
+        test.assert_eq(wrong, 0);
+    }
+    return 0;
+}

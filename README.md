@@ -21,7 +21,8 @@ lent one directory to read and one to write ([`docs/demo-injection.md`](docs/dem
   post-quantum hybrids in SSH and TLS ([`ssh.md`](docs/ssh.md), [`tls.md`](docs/tls.md));
 - versioned files and a record of every change, each line chained to the one before;
 - a new kernel sent over SSH and a restart into it;
-- programs in memory of their own; a tool one agent brings and another approves ([`lending.md`](docs/lending.md));
+- programs in memory of their own; a tool one agent brings and another approves, and a key one agent lends another,
+  narrower, by a signed token ([`lending.md`](docs/lending.md));
 - a model's run that reaches only what it was lent;
 - the robot over USB ([`usb.md`](docs/usb.md)): two SO-101 arms read; a wrist moved by what the safety core
   approved, by a script and by a real model ([`demo-arm.md`](docs/demo-arm.md)); the wheels driven a set distance
