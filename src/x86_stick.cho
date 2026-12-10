@@ -90,18 +90,30 @@ pub fn open[&b, &m, &s, &f, &g, &d, &x, &k, &i, &v](block: &!b Mmio("0x2000000..
     x86_screen.puts(block, machine, st, font, grid, ", ");
     x86_screen.put_dec(block, machine, st, font, grid, x[9]);
     x86_screen.puts(block, machine, st, font, grid, " ports, taken from the firmware and running\n");
-    if x86_xhci.port(machine, x, clock) == 0 {
-        return say(block, machine, st, font, grid, x86_xhci.why(x[25]));
-    }
-    if x86_xhci.address(machine, dma, x, clock) == 0 || x86_xhci.storage(machine, dma, x, clock) == 0 {
-        x86_screen.puts(block, machine, st, font, grid, "usb: port ");
-        x86_screen.put_dec(block, machine, st, font, grid, x[12]);
-        x86_screen.puts(block, machine, st, font, grid, ": ");
-        x86_screen.puts(block, machine, st, font, grid, x86_xhci.why(x[25]));
-        x86_screen.puts(block, machine, st, font, grid, " (code ");
-        x86_screen.put_dec(block, machine, st, font, grid, x[21]);
-        x86_screen.puts(block, machine, st, font, grid, ")\n");
-        return 1;
+    // each port with something on it in turn, until one holds a stick: a laptop's own camera or Bluetooth is on one
+    var from = 1;
+    var found = 0;
+    while found == 0 {
+        x[10] = 0;
+        if from > x[9] || x86_xhci.port(machine, x, clock, from) == 0 {
+            if from == 1 {
+                return say(block, machine, st, font, grid, x86_xhci.why(x[25]));
+            }
+            return say(block, machine, st, font, grid, "no stick on any port");
+        }
+        if x86_xhci.address(machine, dma, x, clock) == 1 && x86_xhci.storage(machine, dma, x, clock) == 1 {
+            found = x[12];
+        } else {
+            x86_screen.puts(block, machine, st, font, grid, "usb: port ");
+            x86_screen.put_dec(block, machine, st, font, grid, x[12]);
+            x86_screen.puts(block, machine, st, font, grid, ": ");
+            x86_screen.puts(block, machine, st, font, grid, x86_xhci.why(x[25]));
+            x86_screen.puts(block, machine, st, font, grid, " (code ");
+            x86_screen.put_dec(block, machine, st, font, grid, x[21]);
+            x86_screen.puts(block, machine, st, font, grid, "); the next port\n");
+            x86_xhci.forget(machine, dma, x, clock);
+            from = x[12] + 1;
+        }
     }
     x86_screen.puts(block, machine, st, font, grid, "usb: port ");
     x86_screen.put_dec(block, machine, st, font, grid, x[12]);

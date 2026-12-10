@@ -24,8 +24,9 @@ if [ -n "$VARS" ]; then
     set -- "$@" -drive if=pflash,format=raw,file="$W/vars.fd"
 fi
 # the stick on QEMU's xHCI, started from by edk2 as the Spectre's firmware starts from its stick
-"$QEMU" -machine q35 -m 1024 "$@" -device qemu-xhci,id=xhci \
-    -drive if=none,id=stick,format=raw,readonly=on,file=fat:"$W/esp" -device usb-storage,bus=xhci.0,drive=stick,bootindex=0 \
+# a UAS device with no disk on the first port, as a laptop has its camera on one: the stick is looked for past it
+"$QEMU" -machine q35 -m 1024 "$@" -device qemu-xhci,id=xhci -device usb-uas,bus=xhci.0,port=1 \
+    -drive if=none,id=stick,format=raw,readonly=on,file=fat:"$W/esp" -device usb-storage,bus=xhci.0,port=2,drive=stick,bootindex=0 \
     -display none \
     -serial file:"$W/serial.log" -monitor unix:"$W/monitor",server,nowait -no-reboot &
 qemu=$!
@@ -99,6 +100,7 @@ for want in \
     '^not a command here; help says which are$' \
     '^clock: the HPET, [0-9]* ticks a millisecond$' \
     '^usb: xHCI 1b36:000d, [0-9]* ports, taken from the firmware and running$' \
+    '^usb: port [0-9]*: .*; the next port$' \
     '^usb: port [0-9]*, speed [0-9], 46f4:0001, mass storage: QEMU QEMU HARDDISK, [0-9]* MB$' \
     '^usb: FAT[0-9]* from sector [0-9]*; ls says what is on it$' \
     '^> ls$' \

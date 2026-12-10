@@ -392,10 +392,10 @@ fn portsc[&m, &s](machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x10000000000"), 
     return op(machine, x, 0x400 + 0x10 * (p - 1));
 }
 
-// The first root port with something on it, enabled: a USB 3 port is once its link trains, a USB 2 one after its
-// reset (bit 4, the power bit kept). Waited for two seconds, since the controller's reset dropped every link. Answers
-// the port, or 0 with x[25] the step.
-pub fn port[&m, &s, &k](machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x10000000000"), x: &!s [int], clock: &!k [int]) -> [mmio("0x0..0x1f00000,0x5000000..0x10000000000")] int {
+// The first root port from `from` on with something on it, enabled: a USB 3 port is once its link trains, a USB 2
+// one after its reset (bit 4, the power bit kept). Waited for two seconds, since the controller's reset dropped every
+// link. Answers the port, or 0 with x[25] the step.
+pub fn port[&m, &s, &k](machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x10000000000"), x: &!s [int], clock: &!k [int], from: int) -> [mmio("0x0..0x1f00000,0x5000000..0x10000000000")] int {
     // ports the controller powers itself (HCCPARAMS1 bit 3): power on
     var p = 1;
     while p <= x[9] {
@@ -408,7 +408,7 @@ pub fn port[&m, &s, &k](machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x100000000
     let t = now(machine, clock);
     var found = 0;
     while found == 0 && !waited(machine, clock, t, 2000) {
-        p = 1;
+        p = from;
         while p <= x[9] && found == 0 {
             let v = portsc(machine, x, p);
             if (v & 1) != 0 {
@@ -441,6 +441,23 @@ pub fn port[&m, &s, &k](machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x100000000
     x[12] = found;
     x[11] = v >> 10 & 15;
     return found;
+}
+
+// The slot of the device on root port x[12] given back (Disable Slot), when it had one: a device that was not the
+// stick is left, and the next port is tried.
+pub fn forget[&m, &d, &s, &k](machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x10000000000"), dma: &!d Mmio("0x4800000..0x5000000"), x: &!s [int], clock: &!k [int]) -> [mmio("0x0..0x1f00000,0x5000000..0x10000000000"), mmio("0x4800000..0x5000000")] int {
+    if x[10] == 0 {
+        return 0;
+    }
+    region r {
+        let o = alloc_slice[r](5, 0);
+        xhci_trb.disable_slot(o, x[10], x[6]);
+        command(machine, dma, x, clock, o);
+    }
+    mmio_write32(dma, base() + 8 * x[10], 0);
+    mmio_write32(dma, base() + 8 * x[10] + 4, 0);
+    x[10] = 0;
+    return 0;
 }
 
 // A slot and an address for the device on root port x[12]: Enable Slot, its contexts, Address Device. 1, or 0 with
@@ -579,6 +596,8 @@ pub fn storage[&m, &d, &s, &k](machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x10
         x[25] = 13;
         return 0;
     }
+    // the bulk rings start empty: a device tried before this one may have left TRBs on them
+    zero(dma, base() + 0x53000, 0x2000);
     x[19] = xhci_ctx.index_of(bulk_in);
     x[20] = xhci_ctx.index_of(bulk_out);
     if control(machine, dma, x, clock, 0, 9, x[30], 0, 0) < 0 {
