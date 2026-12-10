@@ -7,7 +7,8 @@
 > **what may be done**, not only under which directory. It is #110 (authority passed on narrower) and #59 (one token
 > for the board and the database), and step 7 of docs/principals.md. Sections 1 and 2 are what there is, *read*
 > from this repository and from cancho-token's `docs/spec.md`; 3 to 6 the proposal; 7 what it breaks; 8 an order;
-> 9 what the owner decided; 10 what is left out; 11 to 13 what is built; 14 step 5; 15 the lent keys' own table.
+> 9 what the owner decided; 10 what is left out; 11 to 13 what is built; 14 step 5; 15 the lent keys' own table; 16 a lent key's
+> program.
 
 ## 1. What there is
 
@@ -357,3 +358,20 @@ no holder ever had a place. In QEMU the card's `KEYS.TXT` is shorter, and every 
 **Shown how.** `lend.sh` in QEMU fills `KEYS.TXT` to the eight places before the owner lends A5, as the bench board's
 card is, and A5 must still log in, and A4 after it. `LENT.TXT` is read up to 8 KB, under thirty tokens of one block, so the
 thirty-two cannot be filled today; the check is there for when the file is read further.
+
+## 16. A program a lent key started keeps what the token lends
+
+**Found in QEMU** (2026-12-10): A5, lent `create:WORK/OUT/*`, starts `fail later 9000 WORK/OUT/L1.TXT`; the owner then
+writes any file. The write makes `load_keys` run, and `run.regrant` reads again what each program's key is granted. It
+read only `KEYS.TXT`, where A5 has no line, so the program was given nothing, and its write was `refused: 13`. Without
+the owner's write it was `written`; with no write at all, the regrant a minute later would have done the same.
+
+**The design.** `regrant` grants a program's key as a session's line is granted (`load_grants`): what `KEYS.TXT` grants
+it, and when that is nothing and the key is an agent's, what a kept token lends it now (`lendcmd.lent_grants`, at the
+board's time). So a token taken back still ends the program (its key leaves the lent table, as before), a token that has
+ended gives it nothing, and a token that still holds keeps it what it lends. The search through `LENT.TXT` is the one
+`lendcmd.granted` makes for a session; only `granted` writes the token's id where the record reads it (section 14), so
+a regrant never changes what the session's next line is recorded under.
+
+**Shown how.** `lend.sh`: A5 starts `fail later` into `WORK/OUT`, the owner writes a file while it waits, and the
+write is `written`.

@@ -67,6 +67,12 @@ away=$(token "$A5" "$A4.pub" $NOW 1 --on "$t5" --scope key:ffff* read:WORK/IN/*)
     as "$A5" 'list WORK'
     sent "$OWNER" "$t5" "lend --stdin"
 } > build/lend-a5.out
+# a program A5 starts keeps what the token lends while it waits, though the owner's write makes the keys be read again
+# (docs/lending.md, section 16)
+as "$A5" 'start fail later 9000 WORK/OUT/L1.TXT' > build/lend-later.out
+sent "$OWNER" 'by the owner' 'write --create --stdin WORK/T.TXT' >> build/lend-later.out
+sleep 12
+as "$A5" "said $(grep -o '"program":[0-9]*' build/lend-later.out | head -1 | cut -d: -f2)" >> build/lend-later.out
 {
     as "$A5" 'list WORK'
     sent "$A5" 'made by A5' 'write --create --stdin WORK/OUT/R.TXT'
@@ -103,6 +109,8 @@ cat build/lend-a5.out build/lend-a5-does.out build/lend-a4.out build/lend-wider.
 ok=0
 # before the token: A5 may not log in; the owner's lend says what it lends
 grep -q 'and from KEYS.TXT on the disk: 7' build/lend-console.out || ok=1
+grep -q '"state":"waiting"' build/lend-later.out || ok=1
+grep -q '^    written$' build/lend-later.out || ok=1
 grep -q 'Permission denied' build/lend-a5.out || ok=1
 grep -q 'lent: key:[0-9a-f]* may log in, and is lent 2; id ' build/lend-a5.out || ok=1
 [ -n "$id5" ] || ok=1
