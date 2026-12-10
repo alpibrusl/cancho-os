@@ -62,7 +62,7 @@ The same run showed something ssh-audit does not look for: the client's key, typ
 The seventh check is that the key typed at the console was not shown there. CI runs the script on shard 3 with the
 version of ssh-audit pip gives, and counts seven `ok`.
 
-**Measured** on 2026-12-10 in QEMU, with cancho-ssh at `054b58f` and ssh-audit 3.3:
+**Measured** on 2026-12-10 in QEMU, with cancho-ssh at `054b58f` (merged as `ce747c0`, the same tree) and ssh-audit 3.3:
 
 - `./audit.sh` gave seven `ok` on the LLVM build.
 - Each side now offers the MACs `hmac-sha2-256-etm@openssh.com` and `hmac-sha2-512-etm@openssh.com`, both `[info]`. Its
