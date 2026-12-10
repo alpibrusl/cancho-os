@@ -1,12 +1,13 @@
 # What may be done, lent on, and answered by an agent
 
 > **Status: design, its decisions made (2026-12-05). Steps 1 to 4 of section 8 are built (sections 11 to 13); step 3
-> has run on the real Pi 4 (0.0.110, demonstration 2 with no person, 13 checks).** Asked for by the owner: agents that approve other
-> agents' requests, keys that are temporary and limited as cancho-db's tokens are, and grants that say **what may be
-> done**, not only under which directory. It is #110 (authority passed on narrower) and #59 (one token for the board
-> and the database), and step 7 of docs/principals.md. Sections 1 and 2 are what there is, *read* from this
-> repository and from cancho-db's `docs/spec/token.md`; 3 to 6 the proposal; 7 what it breaks; 8 an order; 9 what
-> the owner decided; 10 what is left out; 11 to 13 what is built.
+> has run on the real Pi 4 (0.0.110, demonstration 2 with no person, 13 checks). Step 5 is designed in section 14; its
+> reading of a token is built and tested, and the board does not use it yet.** Asked for by the owner: agents that
+> approve other agents' requests, keys that are temporary and limited as cancho-db's tokens are, and grants that say
+> **what may be done**, not only under which directory. It is #110 (authority passed on narrower) and #59 (one token
+> for the board and the database), and step 7 of docs/principals.md. Sections 1 and 2 are what there is, *read*
+> from this repository and from cancho-token's `docs/spec.md`; 3 to 6 the proposal; 7 what it breaks; 8 an order;
+> 9 what the owner decided; 10 what is left out; 11 to 13 what is built; 14 step 5.
 
 ## 1. What there is
 
@@ -21,9 +22,9 @@
 - **An agent may answer an agent** (docs/answers.md, QEMU): `answer:undo:P`, `answer:purge:P`,
   `answer:install:P`, held by a key or lent to a program. **Not `approve`**: a program's row is said yes to by an
   owner's key or the console (docs/manifest.md).
-- **cancho-db's token** (its `docs/spec/token.md`): a chain of blocks. The first is signed by a root key; each
-  names the key that signs the next; each holds effects (a kind and a target pattern), a branch pattern and an
-  expiry in milliseconds. What a token allows is what **every** block allows, so a block added can only narrow.
+- **The token** (cancho-token's `docs/spec.md`, the format cancho-db reads too): a chain of blocks. The first is
+  signed by a root key; each names the key that signs the next; each holds effects (a kind and a target pattern), a
+  scope and an expiry in milliseconds. What a token allows is what **every** block allows, so a block added can only narrow.
   A token is revoked by its id, and every token made from it goes with it.
 
 ## 2. What is wrong
@@ -38,7 +39,7 @@
 
 ## 3. A grant is an effect and a target
 
-One shape for every grant, cancho-db's: **an effect, and a pattern of what it is done to.**
+One shape for every grant, the token's: **an effect, and a pattern of what it is done to.**
 
 | effect | done to | today it is part of |
 |---|---|---|
@@ -60,7 +61,7 @@ One shape for every grant, cancho-db's: **an effect, and a pattern of what it is
 | `use` | a part of the machine: `servo-read`, `servo-write`, `usb`, `screen`, `net-join` | (docs/principals.md) |
 | `answer` | another effect and its target: `answer:approve:PROGRAMS/*` | `answer:` |
 
-- **A target is a pattern as cancho-db's is**: bytes, and a last `*` matches everything that begins so. `WORK/*`
+- **A target is a pattern as the token's is**: bytes, and a last `*` matches everything that begins so. `WORK/*`
   is everything under `WORK`; `WORK/NOTE.TXT` is that file; `PROGRAMS/SHOW.*` is one tool and its row. Letters
   are compared without their case, as FAT compares names.
 - **The words there are stay, as short ways to say several**: `read:P` is `list` and `read` on `P` and `P/*`;
@@ -77,7 +78,7 @@ One shape for every grant, cancho-db's: **an effect, and a pattern of what it is
 
 ## 4. Lending: a block added by the one who holds
 
-The board takes cancho-db's token as it is, with its own effects in it.
+The board takes cancho-token's token as it is, with its own effects in it.
 
 - **A line of `KEYS.TXT` is a first block.** The owner wrote it; its key is the one that may add to it.
 - **A key that holds something lends less by signing a block**: the effects (each inside what it holds), an
@@ -120,7 +121,7 @@ The board takes cancho-db's token as it is, with its own effects in it.
 
 ## 6. Time
 
-- **An expiry is a moment**, in milliseconds, written `until:2026-12-05T18:30Z` in a line and as cancho-db's
+- **An expiry is a moment**, in milliseconds, written `until:2026-12-05T18:30Z` in a line and as the token's
   number in a block. `until:2026-12-31` keeps meaning the end of that day.
 - **The board's clock is what a machine on the network said** (docs/clock.md). A grant that ends does not hold
   on a board that has not been told the time. A board told a wrong time is a board whose grants end wrongly:
@@ -144,7 +145,7 @@ The board takes cancho-db's token as it is, with its own effects in it.
    end in `*` or name one file.
 3. **`answer:approve:`**, with the two rules of section 5, and demonstration 2 run with `checker`.
 4. **An expiry that is a moment.**
-5. **The token**: read and checked (pure, tested against cancho-db's own vectors and verifier), `lend`,
+5. **The token**: read and checked (pure, with cancho-token's reader, section 14), `lend`,
    `lend --no`, the last key logging in.
 6. **The record's field**, and the board's record checked against its tokens by another tool.
 7. **`use:`** (docs/principals.md, step 3) is the same table and can come at any point after 1.
@@ -250,3 +251,63 @@ all six as recommended ("accepted, build it"). They are kept as they were asked.
   its grants read again once a minute (docs/programs.md), so it may act for up to a minute after its moment.
 - **Run in QEMU** (`agents.sh`, both backends in CI): the board told it is 14:40:12; a line `until:` 14:40 of the
   same day lists nothing, one `until:` 14:45 lists `DOCS`.
+
+## 14. Step 5: a key lent by a token
+
+The token is cancho-token's (alpibrusl/cancho-token, pinned by `TOKEN_REF` in CI), unchanged: the bytes cancho-db
+reads. The board reads only its own kinds, 16 to 63 (cancho-token's spec, section 5), and a database's token is not
+one it takes.
+
+**The kinds.** Each is a word of `KEYS.TXT`; the effect's target is the path after it, read as the word reads it.
+
+| kind | word | kind | word |
+|---|---|---|---|
+| 16 | `read:` | 22 | `rename:` |
+| 17 | `write:` | 23 | `undo:` |
+| 18 | `own:` | 24 | `answer:undo:` |
+| 19 | `list:` | 25 | `answer:purge:` |
+| 20 | `create:` | 26 | `answer:install:` |
+| 21 | `replace:` | 27 | `answer:approve:` |
+
+28 to 63 are not read yet (`net:`, `listen:`, `ssh:` and `use:` among them): a token that lends one is refused.
+
+**What a token grants its holder** (`src/lent.cho`, `lent.grants`). The holder is the key the last block names.
+Nothing, with the reason, unless all of these hold, in this order:
+
+1. the bytes are one token whose kinds are all 16 to 63;
+2. its chain verifies under a key of the image or of an `owner` or `agent` line of `KEYS.TXT`: that line is its root;
+3. no prefix of it was taken back (`lend --no`, below);
+4. no block has ended, and the board knows the time;
+5. some block ends within a day of now (the owner's decision 4, section 9). A day for every token: a root line that
+   says longer does not make it longer yet;
+6. no block names another key than the holder as its principal (all zeros names none);
+7. every block's scope matches the board's name (`*` matches every board);
+8. every effect of the last block is allowed by every block (cancho-token's rule: the same kind, a pattern that
+   matches its target), is a word of the table, makes a grant `KEYS.TXT` would take, fits the four a key holds,
+   and, when the root is an agent's line, is held by that line as `keys.holds` reads it for a yes (section 12).
+
+So a token is never wider than the line it starts from, and a block never wider than the one before. One effect too
+many refuses the whole token: an agent that asks for more learns it, and is lent nothing.
+
+**Built and tested** (`tests/lent_test.cho`, CI): 29 tokens signed by Python's `cryptography` (`tests/lent_gen.py`),
+each with its answer written beside it: the owner lends A5 two grants and A5 lends A4 one; A4 asking for a wider kind,
+another place, or a wider pattern; ended, not told the time, two days, for ever; a chain signed by a stranger or out of
+order, a byte changed; a database's kind; another principal, another board; A5's token taken back and A4's with it;
+an agent's line lending what it holds and not what it does not; a kind not read, a path not taken, five grants. Thirteen
+changes to `lent.cho`, each one check left out, all fail the tests.
+
+**Not built yet: the board using it.** The design of that part:
+
+- **`lend` and the token's bytes**, in hexadecimal, from any session (`lend <hex>`, or `lend --stdin` when a token
+  does not fit a line). The board checks it as above and keeps it in `SYS/LENT.TXT`, one token a line, by its id. It
+  answers the holder's key and what it is granted, or the refusal.
+- **The holder logs in** while its token holds: `load_keys` adds each kept token's holder to the keys that may log in,
+  as an agent's; `load_grants` gives it what `lent.grants` answers at that moment. The table of keys has eight places
+  today, shared with `KEYS.TXT`'s lines; thirty-two of their own (decision 6) is a later step.
+- **`lend --no <id>`**, by the owner, the console, or a key of the token's chain: the id goes into `SYS/UNLENT.TXT`, and
+  every token with that prefix grants nothing from then on.
+- **The board's name**, which a scope matches, is `key:` and the first eight bytes of its SSH host key in hexadecimal,
+  as a record line names a key.
+- **Not in this step**: `no-lending` (a block that forbids lending on); the record's field (step 6); a lent key's own
+  home; a token whose root line says it may last longer than a day.
+

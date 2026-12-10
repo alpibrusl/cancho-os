@@ -18,6 +18,8 @@ env:
   TOOLS_REF: 658b86353d0403945eb5b50984c612633d2cddb0
   # cancho-agent (docs/agent.md), the same way
   AGENT_REF: 66ff2c494f4991eaf9ca9b365afdaa2ed0e5df68
+  # cancho-token (docs/lending.md, section 14): the token a key is lent by, the same way
+  TOKEN_REF: 5ff5e20620ccfce28a41fbfe637e43e9877bf875
 jobs:
   boot:
     # The same session twice: the kernel built by cancho through LLVM (clang, ld.lld and llvm-objcopy place it), and built by
@@ -131,6 +133,12 @@ jobs:
           /tmp/cancho-out/cancho test tests/manifest_test.cho src/manifest.cho src/keys.cho src/clock.cho --std
           # who may log in: lines of a keys file, with keys ssh-keygen made
           /tmp/cancho-out/cancho test tests/keys_test.cho src/keys.cho src/clock.cho --std
+          # a lent key (docs/lending.md, section 14): cancho-token's reader at TOKEN_REF, and tokens Python's `cryptography`
+          # signed, each with the answer written beside it; the cases are what tests/lent_gen.py makes
+          git clone -q https://github.com/alpibrusl/cancho-token /tmp/cancho-token && git -C /tmp/cancho-token checkout -q "$TOKEN_REF"
+          mkdir -p build/token && cp /tmp/cancho-token/src/token.cho build/token/
+          python3 tests/lent_gen.py | cmp - tests/lent_cases.cho
+          /tmp/cancho-out/cancho test tests/lent_test.cho tests/lent_cases.cho src/lent.cho src/keys.cho src/clock.cho build/token/token.cho --std
           /tmp/cancho-out/cancho test tests/clock_test.cho src/clock.cho --std
           # the file system: sectors of volumes macOS's tools made, read by a second implementation
           /tmp/cancho-out/cancho test tests/fat_test.cho src/fat.cho --std
