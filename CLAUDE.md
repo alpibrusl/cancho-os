@@ -117,8 +117,8 @@ Rules of the road
   come from the file alone. An agent's key only with `ssh:<user>@<host>:<port>` (kind 14, `keys.ssh_allows`, docs/ssh-client.md 6.3),
   judged twice: `prepare` before the line runs, `ksys.may_connect` for program 10 (a `net:` grant lets no login, an `ssh:`
   no other connection); a host `KNOWN.TXT` lists no key for is refused there, `ssh.host-unknown`. Each refusal of
-  `prepare` is an `ssh-refused` line, each run's end an `ssh` line with its status. `./sshrun.sh` is the judge (43 checks,
-  counted in CI): bytes and status as OpenSSH's `ssh` gets them, the seed on neither the card nor a frame.
+  `prepare` is an `ssh-refused` line, each run's end an `ssh` line with its status. `./sshrun.sh` is the judge (44 checks,
+  counted in CI): bytes and status as OpenSSH's `ssh` gets them, the seed on neither the card, a frame nor the console (typed there, it is not shown: `ksys.secret_input`).
 - `tcp_connect` is a name of cancho's prelude, and `where` a keyword: `inet` says `tcp_dial`.
   A command that waits on the network (`http`) sets k[39] so `session` leaves the shell's connection alone.
 - Randomness (docs/random.md): `rng_word` reads the generator, the pool at k[4136..] is what other code takes

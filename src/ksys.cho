@@ -77,7 +77,7 @@ pub fn err[&mwl, &mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr, 
 
 // The next byte of the program's input, or -1 at its end. Over SSH the input is what the client sent before it closed
 // its side, which the kernel collected before the program began (k[4268] is 2, k[4269] bytes of it, k[4270] of them
-// read; it waits in `stage`, 4 MB in). At the console it is what is typed, shown as it is typed, until Ctrl-D.
+// read; it waits in `stage`, 4 MB in). At the console it is what is typed, shown as it is typed (but a secret's: `secret_input`), until Ctrl-D.
 // A program started any other way has no input.
 pub fn key[&mwl, &mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr, &nw, &nt, &ng, &nh, &ni, &nb](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), stage: &!mg Mmio("0x820000..0x1020000,0x40820000..0x41020000"), pm: &!mk Mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028,0x107d20001c..0x107d200028"), cpu: &!cq Cpu, k: &!s [int], line: &!l [byte], h: &!hd [int], bus: &!nu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c"), ns: &!nn [int], frame: &!nf [byte], reply: &!nr [byte], wire: &!nw [byte], tcp: &!nt [int], bufs: &!ng [byte], inbox: &!nh [byte], si: &!ni [int], sb: &!nb [byte]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028,0x107d20001c..0x107d200028")] int {
     if turn(cpu, k, h) {
@@ -117,8 +117,22 @@ pub fn key[&mwl, &mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr, 
         c = 10;
         base.putc(con, k, 13);
     }
-    base.putc(con, k, c);
+    if c == 10 || !secret_input(k) {
+        base.putc(con, k, c);
+    }
     return c;
+}
+
+// Is the input of the program inside only a secret? `fetch`'s is the request's headers (--header-in), `agent`'s and
+// `ssh`'s a key (--key-in): no other way makes them read any (`run.takes_input`). Typed at the console, such input is
+// not shown, only its line ends: a serial line is read by whatever is at its other end, and a log of it is kept.
+fn secret_input[&s](k: &!s [int]) -> [] bool {
+    let slot = k[table.running_at()] - 1;
+    if slot < 0 || slot >= table.entries() {
+        return false;
+    }
+    let which = k[table.entry_at(slot) + 2];
+    return which == 4 || which == 9 || which == 10;
 }
 
 // Where in `stage` a program's input waits, how much of it there may be, and where the line that started the

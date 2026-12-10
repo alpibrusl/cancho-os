@@ -34,7 +34,7 @@
 # After the board is stopped: port+1 was never sent a USERAUTH_REQUEST, port+2 never connected to, and `port` saw eight
 # connections and eight logins, one by a certificate whose key ID is `cancho-os:ssh:<run>` and serial the run's number,
 # the run of an `issue` line and an `ssh-sign` line; the seed, in hexadecimal either case or as its 32 bytes,
-# is nowhere on the card nor in any frame (filter-dump), nor is the issuer's seed anywhere but in ISSUER.BIN; the record
+# is nowhere on the card nor in any frame (filter-dump) nor in what the console said, where it was typed, nor is the issuer's seed anywhere but in ISSUER.BIN; the record
 # has a `net` line a connection, of program `ssh`, an `ssh` line with its status a run, an `ssh-refused` line a refusal
 # of the kernel, and its chain holds; `fsck.fat -n` finds nothing wrong.
 # Prints `ok` or `FAILS` a check. Exit 0 if every check held.
@@ -247,6 +247,8 @@ if sshd:
          and st == 0 and err == b'', (out, err, st))
 console = read('console.out')
 held('at the console, the seed typed and Ctrl-D: the user named, and the same end', b'\ntester\n' in console and end(0) in console, console[-600:])
+held('at the console, the seed typed was not shown: it is nowhere in what the console said (hex either case)',
+     all(x not in console for x in (open('%s/seed' % w).read().strip().encode(), open('%s/seed' % w).read().strip().upper().encode())), console[-600:])
 server = open('%s/server.log' % w).read().split('\n')
 mine = server[len(open('%s/server.log.host' % w).read().split('\n')) - 1:]
 held('port+1 was asked and never sent a USERAUTH_REQUEST; port+2 was never connected to',
