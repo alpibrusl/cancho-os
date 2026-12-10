@@ -85,6 +85,9 @@ Rules of the road
   is the judge, with asyncssh, because OpenSSH on the main job's runner has no hybrid: a change to the exchange is tried with it.
   The `hybrids` job (Ubuntu 26.04, the main job's native kernel) is the other judge: `tests/openssh_pq.py` with OpenSSH 10
   (its default exchange, and new keys inside a session) and `PQ_SERVERS=1 ./tls.sh` with OpenSSL 3.5's s_server.
+  `./audit.sh` (docs/ssh-audit.md, seven checks counted in CI) is ssh-audit against the server and the client: no `[fail]`, no
+  `[warn]` but the two curve25519 exchanges the owner kept, and each side exactly its `tests/audit/` policy: a change to
+  an algorithm list in cancho-ssh changes the policy in the PR that moves `SSH_REF`.
   A real person's public key goes into an image, never into the repository: `AUTHORIZED=` writes
   `build/authorized.cho`, and `build/` is ignored. SSH must refuse to start without a generator.
 - The firmware's mailbox (`fw`, docs/genet.md) can set things as well as answer: the kernel asks four tags

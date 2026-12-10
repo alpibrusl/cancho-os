@@ -62,4 +62,12 @@ The same run showed something ssh-audit does not look for: the client's key, typ
 The seventh check is that the key typed at the console was not shown there. CI runs the script on shard 3 with the
 version of ssh-audit pip gives, and counts seven `ok`.
 
-**Measured** on 2026-12-10, in QEMU, with cancho-ssh at `054b58f`: [to see]
+**Measured** on 2026-12-10 in QEMU, with cancho-ssh at `054b58f` and ssh-audit 3.3:
+
+- `./audit.sh` gave seven `ok` on the LLVM build.
+- Each side now offers the MACs `hmac-sha2-256-etm@openssh.com` and `hmac-sha2-512-etm@openssh.com`, both `[info]`. Its
+  only `[warn]` lines are the two curve25519 exchanges. Each side passes its policy ("Result: Passed").
+- On the native build the same kernel source passed `./sshrun.sh` 42 of 42, and so did the LLVM build. The two sshd
+  checks are not made where no sshd is installed; CI has one and counts 44.
+- The warning check bites. Run on section 1's server output, it finds one warning more than the curve25519 two,
+  `hmac-sha2-256`, and would fail.
