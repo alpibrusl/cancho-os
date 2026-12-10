@@ -168,6 +168,12 @@ reset the board; and `net ssh on`, which "up" needs, is the last line of that `B
   while it waits), and before each bring-up of the Wi-Fi chip in `net wifi join`.
 - **A hang is still a reset.** Past the deadline `alive` feeds nothing, so a kernel on trial is reset at most 16 s
   after its deadline, whatever it is doing. The waits end by the counter, which a hang does not stop.
+- **Kept: the watchdog stopped for the write.** Once up, `keep` writes `TRY8.IMG` as `KERNEL8.IMG`, 6 MB a sector
+  at a time, which is longer than 16 s on the board: the second try of this section was up (`net ssh on` answered)
+  and was reset in that write, with no `kept`. So `keep` stops the watchdog first and says so on the console. The
+  writer points `KERNEL8.IMG` at the new bytes only once it has read them back, so a reset or a power cut before that
+  leaves it as it was, and the record's last line, `trying`, brings the kept kernel back at the next start. A hang
+  in the write is no longer ended by the watchdog: the power cut by hand does it.
 - **The deadline is 180 s**, a constant as before: what the bench board's `BOOT.TXT` takes to reach `net ssh on`,
   over a minute, with room. Nothing from the network or the card moves it; an agent cannot set it.
 - **QEMU** has no watchdog (`virt`), and QEMU's Pi resets the moment its watchdog is started: `try.sh` shows the
