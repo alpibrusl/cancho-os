@@ -184,7 +184,10 @@ On the arm, C2 passes when the held rows are within 3 pixels (section 3).
   8 to 10 mm of target, 1 pixel up to 9 mm (section 5's first two failures, both seen).
 - **Camera above, looking down** (seed 9): 27 rows of 30 (three looks saw the sticker edge-on); held rows 3.15 pixels
   on average, 4.78 at most. One focal length: 27 cm in front, 53 cm up, f 254; held 3.08, at most 5.2. From there 1 mm of
-  height is 0.6 to 0.8 mm of target and a pixel about 1 mm: a centimetre can be had.
+  height is 0.6 to 0.8 mm of target and a pixel about 1 mm: a centimetre can be had. A ruler agrees on the height
+  (the owner, 2026-12-10): a tape stood on the cart reads about 80.5 cm at the lens and 28 cm at the plate the left
+  arm's base is screwed to, 52.5 cm between them, where the fit says 52.5 (the ruler's reading is about a centimetre).
+  The fit's scale is the camera's own, not a mistake; the distance in front is not measured yet.
 - **What the rows do not fix: the sticker's place on the gripper.** Seen from above, the offset along the line of sight
   barely moves a pixel. Fitting with the offset's height set to 0, -3, -6 or -9 cm gives fits within a pixel of each
   other, and targets that differ by 5 cm. The two runs fitted together do not agree on one offset (the sticker was
