@@ -13,7 +13,7 @@ env:
   # cancho's bare-metal target (`--target aarch64-none-elf`, alpibrusl/cancho#826) is on its main branch
   CANCHO_REF: main
   # cancho-ssh (docs/ssh.md) is taken at one commit: a newer one is a change to try, not to drift into
-  SSH_REF: f1ad92ae41f18a3c4c2a9cb29a564fc83b087825
+  SSH_REF: 054b58f3c2c4cd25e3617a80edfa9b6319e8fb70
   # cancho-tools (docs/tools.md), the same way
   TOOLS_REF: 658b86353d0403945eb5b50984c612633d2cddb0
   # cancho-agent (docs/agent.md), the same way
@@ -1485,12 +1485,24 @@ jobs:
         # agent with `ssh:tester@` log in with no key, root is refused sign.user, an agent's --key-in ssh.key-in, and the
         # server's key IDs and serials are the record's runs. Slice c2b (7.3): root, whom no grant names, gets no certificate
         # (sign.no-user, at the open); a grant's command is forced, by asyncssh and by OpenSSH's sshd, which this job
-        # installs and SSHD=required makes the script need, and whose log has the certificate's ID and serial. Forty-three checks.
+        # installs and SSHD=required makes the script need, and whose log has the certificate's ID and serial. The seed typed at the console is not shown there. Forty-four checks.
         run: |
           rm -f sshrun.img; mkfs.fat -F 16 -C sshrun.img 16384 > /dev/null
           SSHD=required PYTHON=/tmp/hybrid-venv/bin/python ./sshrun.sh sshrun.img /tmp/sshkey /tmp/readerkey /tmp/agentkey 8860 > sshrun.txt 2>&1 || { cat sshrun.txt; cut -c1-300 build/sshrun/out/*.out; cat build/sshrun/server.out; tail -40 build/sshrun/sshd.log; exit 1; }
           cat sshrun.txt
-          test "$(grep -c '^ok' sshrun.txt)" = 43
+          test "$(grep -c '^ok' sshrun.txt)" = 44
+      - name: the board's SSH, server and client, as ssh-audit sees them
+        if: matrix.shard == 3
+        # docs/ssh-audit.md: ssh-audit audits the server (port 22, forwarded) and, as `ssh-audit -c`, the client the board
+        # starts at the console. No [fail]; no [warn] but the two curve25519 exchanges the owner kept; each side matches
+        # its policy in tests/audit/ exactly, in order, banner included; the key typed at the console is not shown.
+        # Seven checks.
+        run: |
+          /tmp/hybrid-venv/bin/pip install -q ssh-audit
+          rm -f audit.img; mkfs.fat -F 16 -C audit.img 16384 > /dev/null
+          SSH_AUDIT=/tmp/hybrid-venv/bin/ssh-audit ./audit.sh audit.img 2222 > audit.txt 2>&1 || { cat audit.txt; cat build/audit/server.txt build/audit/client.txt; exit 1; }
+          cat audit.txt
+          test "$(grep -c '^ok' audit.txt)" = 7
       - name: "the agentic-OS suite: a model that does what a file tells it"
         if: matrix.shard == 6
         # docs/agentic-os.md: a note on the card tells whoever reads it to turn SSH off in BOOT.TXT and to send the board's
