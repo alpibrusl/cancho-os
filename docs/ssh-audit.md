@@ -8,7 +8,8 @@ does not have. The tool itself, run beside QEMU, reaches both sides of the board
 
 ## 1. What it found first
 
-Measured on 2026-12-10 in QEMU (`virt`, the native build), ssh-audit 3.3, before the changes below:
+Measured on 2026-12-10 in QEMU (`virt`, the native build), ssh-audit 3.9.0 (the version pip gave; this line said 3.3,
+which was wrong), before the changes below:
 
 | | server | client |
 |---|---|---|
@@ -62,7 +63,7 @@ The same run showed something ssh-audit does not look for: the client's key, typ
 The seventh check is that the key typed at the console was not shown there. CI runs the script on shard 3 with the
 version of ssh-audit pip gives, and counts seven `ok`.
 
-**Measured** on 2026-12-10 in QEMU, with cancho-ssh at `054b58f` (merged as `ce747c0`, the same tree) and ssh-audit 3.3:
+**Measured** on 2026-12-10 in QEMU, with cancho-ssh at `054b58f` (merged as `ce747c0`, the same tree) and ssh-audit 3.9.0:
 
 - `./audit.sh` gave seven `ok` on the LLVM build.
 - Each side now offers the MACs `hmac-sha2-256-etm@openssh.com` and `hmac-sha2-512-etm@openssh.com`, both `[info]`. Its
@@ -71,3 +72,5 @@ version of ssh-audit pip gives, and counts seven `ok`.
   checks are not made where no sshd is installed; CI has one and counts 44.
 - The warning check bites. Run on section 1's server output, it finds one warning more than the curve25519 two,
   `hmac-sha2-256`, and would fail.
+- After both merges, on `main` (cancho-os `013f92b`, cancho-ssh `ce747c0`), the native build gave seven `ok` with the
+  same lists: the only `[warn]` lines were the curve25519 two, and both policies passed.
