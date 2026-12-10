@@ -75,11 +75,15 @@ jobs:
         run: |
           git clone https://github.com/alpibrusl/cancho-agent /tmp/cancho-agent
           git -C /tmp/cancho-agent checkout -q "$AGENT_REF"
+      - name: cancho-token, at the commit this kernel was tried with
+        run: |
+          git clone https://github.com/alpibrusl/cancho-token /tmp/cancho-token
+          git -C /tmp/cancho-token checkout -q "$TOKEN_REF"
       - name: build
         # with a key made here as the one that may log in over SSH
         run: |
           ssh-keygen -q -t ed25519 -N "" -C "cancho-os CI" -f /tmp/sshkey
-          AGENT=/tmp/cancho-agent SSH=/tmp/cancho-ssh TOOLS=/tmp/cancho-tools COMPILER=/tmp/cancho AUTHORIZED=/tmp/sshkey.pub CANCHO=/tmp/cancho-out/cancho BACKEND=${{ matrix.backend }} ./build.sh
+          TOKEN=/tmp/cancho-token AGENT=/tmp/cancho-agent SSH=/tmp/cancho-ssh TOOLS=/tmp/cancho-tools COMPILER=/tmp/cancho AUTHORIZED=/tmp/sshkey.pub CANCHO=/tmp/cancho-out/cancho BACKEND=${{ matrix.backend }} ./build.sh
       - name: the kernel for the job of the hybrids, with the key made above (it logs in to nothing but this CI's QEMU)
         if: matrix.backend == 'native' && matrix.shard == 1
         run: mkdir -p /tmp/for-hybrids && cp build/kernel-virt.elf /tmp/sshkey /tmp/sshkey.pub /tmp/for-hybrids/
@@ -135,8 +139,6 @@ jobs:
           /tmp/cancho-out/cancho test tests/keys_test.cho src/keys.cho src/clock.cho --std
           # a lent key (docs/lending.md, section 14): cancho-token's reader at TOKEN_REF, and tokens Python's `cryptography`
           # signed, each with the answer written beside it; the cases are what tests/lent_gen.py makes
-          git clone -q https://github.com/alpibrusl/cancho-token /tmp/cancho-token && git -C /tmp/cancho-token checkout -q "$TOKEN_REF"
-          mkdir -p build/token && cp /tmp/cancho-token/src/token.cho build/token/
           python3 tests/lent_gen.py | cmp - tests/lent_cases.cho
           /tmp/cancho-out/cancho test tests/lent_test.cho tests/lent_cases.cho src/lent.cho src/keys.cho src/clock.cho build/token/token.cho --std
           /tmp/cancho-out/cancho test tests/clock_test.cho src/clock.cho --std
@@ -1266,6 +1268,22 @@ jobs:
             grep -q " 0 that do not follow" alog.txt
             if mdir -/ -b -i a-$img.img | grep -q 'NEW.TXT\|TOP.TXT\|GONE.TXT\|R2.TXT\|cancho-lock\|cancho-tmp'; then exit 1; fi
           done
+      - name: a key lent by a token, and lent on narrower
+        if: matrix.shard == 4
+        # docs/lending.md, section 14. The owner lends A5 `read:WORK/*` and `create:WORK/OUT/*` with a cancho-token token
+        # (tests/lend_token.py signs it with the owner's key); A5 logs in, reads, makes a file, and is refused the rest; A5
+        # lends A4 `read:WORK/IN/*`, and A4 reads its note and is refused the rest; a token wider than A5 holds, and one for
+        # another board, are refused; A4 may not take back A5's, A5 takes back A4's and the owner A5's, and each is then
+        # refused a session. The board is told the time first: a token holds only while it knows it.
+        run: |
+          ssh-keygen -q -t ed25519 -N "" -C "a5" -f /tmp/a5key
+          ssh-keygen -q -t ed25519 -N "" -C "a4" -f /tmp/a4key
+          mkfs.fat -F 32 -s 1 -C lend.img 65536 > /dev/null
+          python3 tests/sntp.py 12300 1795790412 & echo $! > sntp.pid
+          SNTP=12300 ./lend.sh lend.img /tmp/sshkey /tmp/a5key /tmp/a4key > lend.txt 2>&1 || { cut -c1-220 lend.txt; kill "$(cat sntp.pid)"; exit 1; }
+          kill "$(cat sntp.pid)"
+          cut -c1-220 lend.txt
+          fsck.fat -n lend.img
       - name: a program's own files, changed in place
         if: matrix.shard == 6
         # docs/own-files.md. `pages`, built for Linux from the same source as the kernel's, writes a page file, a log and a copy

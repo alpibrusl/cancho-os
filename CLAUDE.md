@@ -59,8 +59,13 @@ Rules of the road
   its vectors come from Python's `hashlib`, and `tests/checklog.py` is the judge of a real file. Every
   command that changes the disk calls `record_add` after its data is on the disk and before the one
   sector that makes the change take effect, and stops if the line could not be added. The line format is
-  what other tools read: do not change a field without changing `checklog.py` and the doc. `OLD`, `LOG.TXT`
-  and `HOSTKEY.BIN` are names the shell does not change (`kept_name` in files.cho).
+  what other tools read: do not change a field without changing `checklog.py` and the doc. `OLD`, `LOG.TXT`,
+  `HOSTKEY.BIN`, `APPROVED.TXT`, `KNOWN.TXT`, `LENT.TXT` and `UNLENT.TXT` are names the shell does not change
+  (`kept_name` in files.cho); each of the last four has one writer.
+- Keys lent by a token (docs/lending.md, section 14): cancho-token's reader (`TOKEN=` for build.sh, `TOKEN_REF` in
+  CI) and `src/lent.cho`, pure, decide what a token lends; `src/lendcmd.cho` is `lend` and the only writer of
+  `LENT.TXT` and `UNLENT.TXT`. The board reads kinds 16 to 63 only. A token never grants more than the line it
+  starts from: change `lent.grants` with `tests/lent_gen.py`'s cases and `lend.sh` beside it.
 - The SD card (docs/sdcard.md): `src/sdcard.cho` is standard SDHCI with 32-bit register access only, every
   wait a bounded count, and it is started the first time a disk is wanted, never at boot. QEMU's raspi4b has
   its card on the other controller: `-device sd-card,drive=...,bus=main-system-bus/generic-sdhci/sd-bus`

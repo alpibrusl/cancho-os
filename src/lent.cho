@@ -166,6 +166,18 @@ fn last_block[&t](tk: &t [byte]) -> [] int {
     return at;
 }
 
+// Where the key block `j` names as the next is (32 bytes), in a token that decoded: the key that signs block `j + 1`,
+// and for the last block the holder's.
+pub fn next_key[&t](tk: &t [byte], j: int) -> [] int {
+    var at = 4;
+    var i = 0;
+    while i < j {
+        at = payload_end(tk, at) + 96;
+        i = i + 1;
+    }
+    return payload_end(tk, at);
+}
+
 // The key of the line `text[from..to]` of KEYS.TXT into `key`, if it is an owner's or an agent's line that is not
 // repeated: its role, or 0.
 fn signer_line[&t, &k](text: &t [byte], from: int, to: int, key: &!k [byte]) -> [] int {
@@ -196,6 +208,16 @@ fn low(ms: int) -> [] int {
 // no block names another key than the holder; every block's scope matches the board; and every effect of the last
 // block is allowed by every block, is a word this board reads, and is held by the line the chain starts from.
 pub fn grants[&t, &o, &k, &b, &r, &h, &g](text: &t [byte], n: int, owners: &o [byte], tk: &k [byte], now: int, board: &b [byte], revoked: &r [byte], holder: &!h [byte], gr: &!g [int]) -> [] int {
+    return judged(text, n, owners, tk, now, true, board, revoked, holder, gr);
+}
+
+// What `grants` answers with the time left out: whether the token's holder may open a session, asked where the board's
+// time is not at hand (`load_keys`). What the session is granted is asked again with the time, by `grants`.
+pub fn admits[&t, &o, &k, &b, &r, &h, &g](text: &t [byte], n: int, owners: &o [byte], tk: &k [byte], board: &b [byte], revoked: &r [byte], holder: &!h [byte], gr: &!g [int]) -> [] int {
+    return judged(text, n, owners, tk, 0, false, board, revoked, holder, gr);
+}
+
+fn judged[&t, &o, &k, &b, &r, &h, &g](text: &t [byte], n: int, owners: &o [byte], tk: &k [byte], now: int, timed: bool, board: &b [byte], revoked: &r [byte], holder: &!h [byte], gr: &!g [int]) -> [] int {
     if len(gr) < 1 || len(holder) < 32 {
         return malformed();
     }
@@ -271,10 +293,10 @@ pub fn grants[&t, &o, &k, &b, &r, &h, &g](text: &t [byte], n: int, owners: &o [b
         }
         let ms = now * 1000;
         let day = ms + 86400000 + 1;
-        if answer == 0 && (now <= 0 || token.expired(tk, high(ms), low(ms))) {
+        if timed && answer == 0 && (now <= 0 || token.expired(tk, high(ms), low(ms))) {
             answer = ended();
         }
-        if answer == 0 && !token.expired(tk, high(day), low(day)) {
+        if timed && answer == 0 && !token.expired(tk, high(day), low(day)) {
             // no block ends within a day of now: the earliest is what the token lasts
             answer = too_long();
         }

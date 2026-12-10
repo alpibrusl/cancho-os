@@ -6,6 +6,7 @@ import kinematics;
 import safety;
 import inet;
 import approved;
+import lendcmd;
 import issuer;
 import knownhost;
 import arm;
@@ -681,7 +682,7 @@ fn load_keys[&mv, &md, &s, &x](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..
         }
         k[4164] = k[4180];
         k[4182] = 0;
-        let n = files.get(vio, dma, k, "KEYS.TXT", file);
+        var n = files.get(vio, dma, k, "KEYS.TXT", file);
         if n > 0 {
             k[4164] = keys.load(file, n, sx[352..608], roles, k[4180], skipped);
             k[4182] = skipped[0];
@@ -699,6 +700,11 @@ fn load_keys[&mv, &md, &s, &x](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..
         }
         k[4177] = mask;
         k[4273] = agents;
+        // and the holders of the tokens LENT.TXT keeps, as agents' keys (docs/lending.md, section 14)
+        if n < 0 {
+            n = 0;
+        }
+        lendcmd.admit(vio, dma, k, sx, file, n);
     }
     // and the programs a key started are given what their keys are now, by the shell's loop (run.regrant)
     k[4169] = 1;
@@ -801,6 +807,20 @@ fn load_grants[&mv, &md, &s, &x](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000
         let n = files.get(vio, dma, k, "KEYS.TXT", file);
         if n > 0 && len(sx) >= 640 {
             count = keys.grants_for(file, n, sx[608..640], gr, k[4276]);
+        }
+        if count == 0 && len(sx) >= 640 {
+            // a key KEYS.TXT grants nothing may be lent by a token (docs/lending.md, section 14)
+            let key = alloc_slice[r](32, byte_of(0));
+            var b = 0;
+            while b < 32 {
+                key[b] = sx[608 + b];
+                b = b + 1;
+            }
+            var m = n;
+            if m < 0 {
+                m = 0;
+            }
+            count = lendcmd.granted(vio, dma, k, sx, file, m, key, k[4276], gr);
         }
         var i = 0;
         while i < keys.grant_room() && 4280 + i < len(k) {
@@ -1438,7 +1458,7 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                     who.say(con, vio, dma, k, sx);
                 } else if answers.gate(con, vio, dma, stage, pm, cpu, k, cmd, hd, io, args, fs, heap, k[31], clk, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, up, progs) != 0 {
                     load_keys(vio, dma, k, sx);
-                } else if k[4153] == 1 && k[4179] == 3 && !(run.agent_runs(cmd, k[31]) || same(cmd, k[31], "help") || same(cmd, k[31], "about") || run.table_line(cmd, k[31], true) || runs.mine(cmd, k[31]) || keys.may_put(k[4280..4280 + keys.grant_room()], cmd, k[31]) || keys.may_approve(k[4280..4280 + keys.grant_room()], cmd, k[31])) {
+                } else if k[4153] == 1 && k[4179] == 3 && !(run.agent_runs(cmd, k[31]) || same(cmd, k[31], "help") || same(cmd, k[31], "about") || run.table_line(cmd, k[31], true) || runs.mine(cmd, k[31]) || keys.may_put(k[4280..4280 + keys.grant_room()], cmd, k[31]) || keys.may_approve(k[4280..4280 + keys.grant_room()], cmd, k[31]) || lendcmd.mine(cmd, k[31])) {
                     let ak = keys.approve_kind(cmd, k[31]);
                     if ak == 2 {
                         // docs/lending.md, section 12: a yes in APPROVED.TXT does not say whose it was
@@ -1504,6 +1524,23 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                     }
                 } else if same(cmd, k[31], "approve") || k[31] > 8 && same(cmd, 8, "approve ") {
                     approved.command(con, vio, dma, stage, k, cmd, k[31]);
+                } else if lendcmd.stdin(cmd, k[31]) && k[4268] == 0 && k[4152] != 0 {
+                    // the token is what the client sends: collected as a program's input is, and the line run again
+                    var q = 0;
+                    while q < k[31] {
+                        mmio_write8(stage, k[14] + 0x820000 + ksys.line_at() + q, int_of(cmd[q]));
+                        q = q + 1;
+                    }
+                    k[4272] = k[31];
+                    k[4268] = 1;
+                    k[4258] = ksys.input_room() + 1;
+                    k[4259] = 0;
+                    k[4152] = 0;
+                } else if lendcmd.mine(cmd, k[31]) {
+                    if lendcmd.command(con, vio, dma, stage, k, cmd, k[31], sx) != 0 {
+                        load_keys(vio, dma, k, sx);
+                    }
+                    k[4268] = 0;
                 } else if issuer.mine(cmd, k[31]) {
                     issuer.command(con, vio, dma, k);
                 } else if knownhost.mine(cmd, k[31]) {
@@ -1648,6 +1685,10 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                     }
                 } else if same(line, n, "approve") || n > 8 && same(line, 8, "approve ") {
                     approved.command(con, vio, dma, stage, k, line, n);
+                } else if lendcmd.mine(line, n) {
+                    if lendcmd.command(con, vio, dma, stage, k, line, n, sx) != 0 {
+                        load_keys(vio, dma, k, sx);
+                    }
                 } else if issuer.mine(line, n) {
                     issuer.command(con, vio, dma, k);
                 } else if knownhost.mine(line, n) {

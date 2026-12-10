@@ -1,8 +1,8 @@
 # What may be done, lent on, and answered by an agent
 
 > **Status: design, its decisions made (2026-12-05). Steps 1 to 4 of section 8 are built (sections 11 to 13); step 3
-> has run on the real Pi 4 (0.0.110, demonstration 2 with no person, 13 checks). Step 5 is designed in section 14; its
-> reading of a token is built and tested, and the board does not use it yet.** Asked for by the owner: agents that
+> has run on the real Pi 4 (0.0.110, demonstration 2 with no person, 13 checks). Step 5 is built in QEMU (section
+> 14).** Asked for by the owner: agents that
 > approve other agents' requests, keys that are temporary and limited as cancho-db's tokens are, and grants that say
 > **what may be done**, not only under which directory. It is #110 (authority passed on narrower) and #59 (one token
 > for the board and the database), and step 7 of docs/principals.md. Sections 1 and 2 are what there is, *read*
@@ -24,8 +24,8 @@
   owner's key or the console (docs/manifest.md).
 - **The token** (cancho-token's `docs/spec.md`, the format cancho-db reads too): a chain of blocks. The first is
   signed by a root key; each names the key that signs the next; each holds effects (a kind and a target pattern), a
-  scope and an expiry in milliseconds. What a token allows is what **every** block allows, so a block added can only narrow.
-  A token is revoked by its id, and every token made from it goes with it.
+  scope and an expiry in milliseconds. What a token allows is what **every** block allows, so a block added can only
+  narrow. A token is revoked by its id, and every token made from it goes with it.
 
 ## 2. What is wrong
 
@@ -296,18 +296,28 @@ order, a byte changed; a database's kind; another principal, another board; A5's
 an agent's line lending what it holds and not what it does not; a kind not read, a path not taken, five grants. Thirteen
 changes to `lent.cho`, each one check left out, all fail the tests.
 
-**Not built yet: the board using it.** The design of that part:
+**On the board** (`src/lendcmd.cho`, run in QEMU by `lend.sh`, both backends in CI):
 
-- **`lend` and the token's bytes**, in hexadecimal, from any session (`lend <hex>`, or `lend --stdin` when a token
-  does not fit a line). The board checks it as above and keeps it in `SYS/LENT.TXT`, one token a line, by its id. It
-  answers the holder's key and what it is granted, or the refusal.
-- **The holder logs in** while its token holds: `load_keys` adds each kept token's holder to the keys that may log in,
-  as an agent's; `load_grants` gives it what `lent.grants` answers at that moment. The table of keys has eight places
-  today, shared with `KEYS.TXT`'s lines; thirty-two of their own (decision 6) is a later step.
-- **`lend --no <id>`**, by the owner, the console, or a key of the token's chain: the id goes into `SYS/UNLENT.TXT`, and
-  every token with that prefix grants nothing from then on.
-- **The board's name**, which a scope matches, is `key:` and the first eight bytes of its SSH host key in hexadecimal,
-  as a record line names a key.
-- **Not in this step**: `no-lending` (a block that forbids lending on); the record's field (step 6); a lent key's own
-  home; a token whose root line says it may last longer than a day.
+- **`lend --stdin`**, from any owner's or agent's session, with the token in hexadecimal as what the client sends
+  (`printf %s $TOKEN | ssh board lend --stdin`): a line over SSH is 256 bytes at most, and a token of two blocks is
+  some 650 digits. `lend <hex>` takes a short one on the line. The board checks it as above, at the time the line was
+  typed, and keeps it in `LENT.TXT`, one token a line. It answers the holder (`key:` and eight bytes of its SHA-256,
+  as the record names a key), how many grants, and the token's id; or `not lent:` and why. The record has a line
+  `lend key:<holder>` under the key that gave it.
+- **The holder logs in.** `load_keys` adds the holder of every kept token that passes, as an agent's key, while the
+  table of eight keys has room (it is shared with `KEYS.TXT`'s lines). Each line the holder types is granted what
+  `lent.grants` answers at that moment, with the time; a key that `KEYS.TXT` grants something is granted that instead.
+  The time is not at hand where keys are loaded, so a holder whose token has ended still opens a session, and is
+  granted nothing in it.
+- **`lend --no <id>`**, by an owner's key, the console, or a key of that token's chain (its root, or a key one of its
+  first blocks names): the id goes into `UNLENT.TXT`, and every kept token with that prefix grants nothing from then
+  on. A4 cannot take back the token A5 was lent; A5 can take back A4's.
+- **`lend`** alone lists the kept tokens: holder, id, and what each lends now or why it lends nothing; and the
+  board's own name, which a token's scope matches.
+- **The board's name** is `key:` and eight bytes of its SSH host key's SHA-256. A board that draws a new host key at
+  each start has a new name each time: a token for it by name needs the key kept (`HOSTKEY.BIN`).
+- `LENT.TXT` and `UNLENT.TXT` are names the shell does not write; `lend` alone does.
 
+**Narrower than the design, and said here:** eight keys in all, not thirty-two of their own (decision 6); no
+`no-lending`; the record does not yet name the token under which a holder acted (step 6); a day for every token;
+`LENT.TXT` read up to 8 KB, about a dozen tokens of two blocks.
