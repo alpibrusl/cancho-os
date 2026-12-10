@@ -4,7 +4,7 @@
 # The image is written to. The kernel must have been built with AUTHORIZED=<owner key>.pub; SNTP names the port of a
 # machine that says what time it is (tests/sntp.py, 1795790412), since a token holds only while the board knows the time.
 # Tokens are signed by tests/lend_token.py (PY names a Python with `cryptography`). Then:
-#   A5 may not log in; the owner lends it `read:WORK/*` and `create:WORK/OUT/*` for eight hours; A5 logs in, reads
+#   KEYS.TXT takes seven places, so the eight are full; A5 may not log in; the owner lends it `read:WORK/*` and `create:WORK/OUT/*` for eight hours; A5 logs in, reads
 #   WORK, makes a file in WORK/OUT, and is refused DOCS and KEYS.TXT;
 #   A5 lends A4 `read:WORK/IN/*` for an hour; A4 reads its note and is refused WORK/OUT, a write, and DOCS;
 #   A5 asks to lend A4 more than it holds, and a token for another board: both refused;
@@ -46,6 +46,15 @@ start build/lend-console.out
 for d in DOCS WORK WORK/IN WORK/OUT; do say "mkdir $d"; done
 say 'write --create --stdin WORK/IN/NOTE.TXT'; say 'what A4 is to read'; printf '\004' >&3; sleep 1
 say 'write --create --stdin DOCS/README.TXT'; say 'not lent to anyone'; printf '\004' >&3; sleep 1
+# KEYS.TXT fills the eight places with the image's key, as the bench board's card does (docs/lending.md, section 15):
+# a lent key must still log in
+say 'write --create --stdin KEYS.TXT'
+for i in 1 2 3 4 5 6 7; do
+    rm -f build/lend-fill$i build/lend-fill$i.pub
+    ssh-keygen -q -t ed25519 -N '' -C '' -f build/lend-fill$i
+    say "reader fill$i ssh-ed25519 $(cut -d' ' -f2 build/lend-fill$i.pub) a place taken"
+done
+printf '\004' >&3; sleep 1
 say 'net up'
 say 'net ssh on' 4
 say "net time 10.0.0.1 ${SNTP:-12300}" 3
@@ -93,6 +102,7 @@ stop
 cat build/lend-a5.out build/lend-a5-does.out build/lend-a4.out build/lend-wider.out build/lend-back.out | cut -c1-200
 ok=0
 # before the token: A5 may not log in; the owner's lend says what it lends
+grep -q 'and from KEYS.TXT on the disk: 7' build/lend-console.out || ok=1
 grep -q 'Permission denied' build/lend-a5.out || ok=1
 grep -q 'lent: key:[0-9a-f]* may log in, and is lent 2; id ' build/lend-a5.out || ok=1
 [ -n "$id5" ] || ok=1

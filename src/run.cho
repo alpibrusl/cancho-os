@@ -1130,12 +1130,16 @@ pub fn regrant[&mc, &mv, &md, &f, &s, &hd, &t, &ps, &x](con: &!mc Mmio("0x900000
                     }
                     i = i + 1;
                 }
-                if who < 0 {
+                let lentkey = who < 0 && sshd.lent_place(sx, key) >= 0;
+                if who < 0 && !lentkey {
                     stop(con, vio, dma, cpu, k, h, tcp, progs, slot, 4);
                     stopped = stopped + 1;
                 } else {
                     k[e + 3] = 1;
-                    if k[4177] >> who & 1 == 1 {
+                    if lentkey {
+                        // a key only a token lends: an agent's (docs/lending.md, section 15)
+                        k[e + 3] = 3;
+                    } else if k[4177] >> who & 1 == 1 {
                         k[e + 3] = 2;
                     } else if k[4273] >> who & 1 == 1 {
                         k[e + 3] = 3;

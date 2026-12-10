@@ -15,7 +15,7 @@ import ssh_sha256 as sha;
 // State, besides the kernel's `k`: `si` and `sb` are cancho-ssh's own; `sx` is this file's:
 //    0..32 the host key's seed   32..64 its public half   64..96 a connection's 32 random bytes
 //    96..352 what was read from the connection and not yet taken   352..608 the keys that may log in (8)
-//    608..640 the key that logged in
+//    608..640 the key that logged in   640 how many lent keys   648..1672 the keys lent by tokens (32: `lent_key_at`)
 // In `k`: k[29] the connection that has the shell, plus one   k[30] the port (22)   k[4153] 1: the port is SSH's
 //    k[4160] the host key: 0 not made, 1 made and not yet shown, 2 shown   k[4161] k[4162] the unread bytes
 //    k[4163] the session running (cancho-ssh's count; 0: none)   k[4164] how many keys may log in
@@ -38,7 +38,34 @@ pub fn bytes() -> [] int {
 }
 
 pub fn extra() -> [] int {
-    return 640;
+    return 1672;
+}
+
+// The lent keys' own table (docs/lending.md, section 15): the place of the `i`th, and how many it holds.
+pub fn lent_key_at(i: int) -> [] int {
+    return 648 + i * 32;
+}
+
+pub fn lent_most() -> [] int {
+    return 32;
+}
+
+// Is `key` one of the lent keys? Its place in their table, or -1.
+pub fn lent_place[&x, &y](sx: &x [byte], key: &y [byte]) -> [] int {
+    var i = 0;
+    while i < int_of(sx[640]) {
+        var same = true;
+        var b = 0;
+        while b < 32 && same {
+            same = int_of(sx[lent_key_at(i) + b]) == int_of(key[b]);
+            b = b + 1;
+        }
+        if same {
+            return i;
+        }
+        i = i + 1;
+    }
+    return 0 - 1;
 }
 
 // ---- several sessions (docs/sessions.md) ---------------------------------------------------------------------------
@@ -514,7 +541,7 @@ pub fn step[&s, &t, &g, &h, &l, &w, &i, &b, &x](k: &!s [int], tcp: &!t [int], bu
             }
         }
         if ssh.wants(si) == ssh.want_auth() {
-            ssh.auth_decide(si, sb, ssh.key_listed(sx[352..352 + k[4164] * 32], ssh.auth_key(si, sb)));
+            ssh.auth_decide(si, sb, ssh.key_listed(sx[352..352 + k[4164] * 32], ssh.auth_key(si, sb)) || lent_place(sx, ssh.auth_key(si, sb)) >= 0);
             moved = true;
         }
         if ssh.session(si) == ssh.session_none() {
@@ -523,6 +550,7 @@ pub fn step[&s, &t, &g, &h, &l, &w, &i, &b, &x](k: &!s [int], tcp: &!t [int], bu
             k[4163] = ssh.session_count(si);
             // whose session: the key the last request named is the one that logged in
             k[4179] = 1;
+            var listed = false;
             var who = 0;
             while who < k[4164] {
                 var same = true;
@@ -531,6 +559,7 @@ pub fn step[&s, &t, &g, &h, &l, &w, &i, &b, &x](k: &!s [int], tcp: &!t [int], bu
                     same = int_of(sx[352 + who * 32 + b]) == int_of(ssh.auth_key(si, sb)[b]);
                     b = b + 1;
                 }
+                listed = listed || same;
                 if same && k[4177] >> who & 1 == 1 {
                     k[4179] = 2;
                 } else if same && k[4273] >> who & 1 == 1 && k[4179] != 2 {
@@ -538,6 +567,10 @@ pub fn step[&s, &t, &g, &h, &l, &w, &i, &b, &x](k: &!s [int], tcp: &!t [int], bu
                     k[4179] = 3;
                 }
                 who = who + 1;
+            }
+            if !listed && lent_place(sx, ssh.auth_key(si, sb)) >= 0 {
+                // a key only a token lends: an agent's (docs/lending.md, section 15)
+                k[4179] = 3;
             }
             // the key itself, for the kernel to find the line that says what it is granted; and in four words of `k`, for
             // a program it starts to hold (docs/programs.md, 15b)
