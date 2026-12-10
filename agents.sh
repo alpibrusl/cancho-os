@@ -148,9 +148,20 @@ line4="agent builder ssh-ed25519 $akey read:DOCS until:2999-12-31 the builder"
     as "$AGENT" 'list DOCS'
 } > build/agents-until.out
 : > build/agents-dated.out
+: > build/agents-moment.out
 if [ -n "${SNTP:-}" ]; then
     say "net time 10.0.0.1 $SNTP" 3
     as "$AGENT" 'list DOCS' > build/agents-dated.out
+    # a grant that ends at a moment (docs/lending.md 6): the board is at 14:40:12; one that ended at 14:40 grants
+    # nothing, though its day is not over; one that ends at 14:45 grants what it says
+    line5="agent builder ssh-ed25519 $akey read:DOCS until:2026-11-27T14:40Z the builder"
+    line6="agent builder ssh-ed25519 $akey read:DOCS until:2026-11-27T14:45Z the builder"
+    {
+        sent "$OWNER" "$line5" "write --if-sha256 $(printf '%s\n' "$line4" | sha) --max-diff-lines 0 --stdin KEYS.TXT"
+        as "$AGENT" 'list DOCS'
+        sent "$OWNER" "$line6" "write --if-sha256 $(printf '%s\n' "$line5" | sha) --max-diff-lines 0 --stdin KEYS.TXT"
+        as "$AGENT" 'list DOCS'
+    } > build/agents-moment.out
 fi
 # the agent's key taken out while a program it started waits: the program is ended, why `revoked`, and the record says so
 {
@@ -176,7 +187,7 @@ if [ -n "${SNTP2:-}" ]; then
     as "$AGENT" "said $(number build/agents-later4.out)" >> build/agents-expired.out
 fi
 stop
-cat build/agents-yes.out build/agents-no.out build/agents-shell.out build/agents-log.out build/agents-programs.out build/agents-theirs.out build/agents-owner.out build/agents-serve.out build/agents-change.out build/agents-after.out build/agents-ls.out build/agents-until.out build/agents-dated.out build/agents-later1.out build/agents-later2.out build/agents-revoke.out build/agents-expired.out | cut -c1-240
+cat build/agents-yes.out build/agents-no.out build/agents-shell.out build/agents-log.out build/agents-programs.out build/agents-theirs.out build/agents-owner.out build/agents-serve.out build/agents-change.out build/agents-after.out build/agents-ls.out build/agents-until.out build/agents-dated.out build/agents-moment.out build/agents-later1.out build/agents-later2.out build/agents-revoke.out build/agents-expired.out | cut -c1-240
 ok=0
 # what is granted
 [ "$(grep -c '"ok":true' build/agents-yes.out)" = 6 ] || ok=1
@@ -245,5 +256,9 @@ grep -q 'R2.TXT\|NEW.TXT' build/agents-ls.out && ok=1
 grep -q '"type":"entry"' build/agents-until.out && ok=1
 if [ -n "${SNTP:-}" ]; then
     grep -q '"type":"entry","path":"DOCS/README.TXT"' build/agents-dated.out || ok=1
+    # the moment that is past: refused; the one to come: listed, once
+    [ "$(grep -c '"path":"KEYS.TXT","changed":true' build/agents-moment.out)" = 2 ] || ok=1
+    [ "$(grep -c 'io.permission-denied' build/agents-moment.out)" = 1 ] || ok=1
+    grep -q '"type":"entry","path":"DOCS/README.TXT"' build/agents-moment.out || ok=1
 fi
 exit $ok
