@@ -20,7 +20,7 @@ for line in lines:
     n += 1
     body, _, chain = line.rpartition(" ")
     f = body.split(" ")
-    ok = hashlib.sha256((prev + body + " ").encode("latin-1")).hexdigest() == chain and len(f) in (10, 11) and f[0] == str(n)
+    ok = hashlib.sha256((prev + body + " ").encode("latin-1")).hexdigest() == chain and len(f) in (10, 11, 12) and f[0] == str(n)
     if not ok:
         bad += 1
         print("line", n, "does not follow")
@@ -32,7 +32,7 @@ if len(sys.argv) > 2:
     last = {}
     for line in lines:
         f = line.split(" ")
-        if len(f) not in (11, 12):
+        if len(f) not in (11, 12, 13):
             continue
         if f[4] in ("write", "copy", "put", "install", "try", "kept"):
             last[f[5].upper()] = f[9]

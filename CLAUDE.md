@@ -65,7 +65,8 @@ Rules of the road
 - Keys lent by a token (docs/lending.md, section 14): cancho-token's reader (`TOKEN=` for build.sh, `TOKEN_REF` in
   CI) and `src/lent.cho`, pure, decide what a token lends; `src/lendcmd.cho` is `lend` and the only writer of
   `LENT.TXT` and `UNLENT.TXT`. The board reads kinds 16 to 63 only. A token never grants more than the line it
-  starts from: change `lent.grants` with `tests/lent_gen.py`'s cases and `lend.sh` beside it.
+  starts from: change `lent.grants` with `tests/lent_gen.py`'s cases and `lend.sh` beside it. A lent key's
+  record lines end with `token:<16 hex>` before the chain (`base.lent_at()`); `tests/checklent.py` judges them.
 - The SD card (docs/sdcard.md): `src/sdcard.cho` is standard SDHCI with 32-bit register access only, every
   wait a bounded count, and it is started the first time a disk is wanted, never at boot. QEMU's raspi4b has
   its card on the other controller: `-device sd-card,drive=...,bus=main-system-bus/generic-sdhci/sd-bus`

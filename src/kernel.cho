@@ -81,6 +81,7 @@ import std.json;
 //   k[4538] on a Pi 5, whether RP1's system PLL was locked when the kernel came to it (base.arrival_at(): 1 yes, 2 no)
 //   k[4539] on a Pi 5, what the path to RP1 was (base.path_at(): 1 open, 2 opened by the kernel, 3 RP1 did not answer)
 //   k[4540] on a Pi 5, what the window its Ethernet writes RAM through was (base.inbound_at(): 1 open, 2 opened by the kernel)
+//   k[4541..4544] the token the session's key was lent by, for the record (base.lent_at(), docs/lending.md section 14)
 //   k[15] the virtio network card's registers (0: none)   k[16] k[17] k[18] its queues' counters   k[19] its address
 //   k[14] where RAM starts: 0 on a Pi, 1 GB on QEMU's virt. The image, the tables and the fault note are at the same offsets from it
 //   k[20] segments TCP took without a reply   k[21] k[22] the one neighbour remembered: its address, its card   k[23] pings sent
@@ -801,6 +802,11 @@ fn alias[&r](line: &!r [byte], n: int) -> [] int {
 // before each line an agent's session runs, so that a line taken out of the file is a grant taken away at once.
 fn load_grants[&mv, &md, &s, &x](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], sx: &!x [byte]) -> [mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), mmio("0x810000..0x820000,0x40810000..0x40820000")] int {
     var count = 0;
+    var i = 0;
+    while i < 4 {
+        k[base.lent_at() + i] = 0;
+        i = i + 1;
+    }
     region r {
         let file = alloc_slice[r](2048, byte_of(0));
         let gr = alloc_slice[r](keys.grant_room(), 0);
@@ -822,7 +828,7 @@ fn load_grants[&mv, &md, &s, &x](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000
             }
             count = lendcmd.granted(vio, dma, k, sx, file, m, key, k[4276], gr);
         }
-        var i = 0;
+        i = 0;
         while i < keys.grant_room() && 4280 + i < len(k) {
             k[4280 + i] = gr[i];
             i = i + 1;

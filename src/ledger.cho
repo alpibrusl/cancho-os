@@ -237,6 +237,34 @@ pub fn record_add[&mv, &md, &s, &i, &u, &a, &r, &f, &h](vio: &!mv Mmio("0xa00000
         } else {
             at = record.word(ln, at, "-", 0, 1);
         }
+        // the token a lent key acted under (docs/lending.md, section 14): `token:` and its id's first sixteen digits. Only
+        // on a key's line, and only while the key is the one whose grants named it; no field at all on any other line
+        let la = base.lent_at();
+        if who == 1 && len(k) > la + 3 && (k[la + 2] != 0 || k[la + 3] != 0) && k[la] == k[4184] && k[la + 1] == k[4185] {
+            let tw = alloc_slice[r](22, byte_of(0));
+            let lead = "token:";
+            i = 0;
+            while i < 6 {
+                tw[i] = lead[i];
+                i = i + 1;
+            }
+            i = 0;
+            while i < 16 {
+                var v = 0;
+                if i < 8 {
+                    v = k[la + 2] >> 28 - i * 4 & 15;
+                } else {
+                    v = k[la + 3] >> 28 - (i - 8) * 4 & 15;
+                }
+                if v < 10 {
+                    tw[6 + i] = byte_of('0' + v);
+                } else {
+                    tw[6 + i] = byte_of('a' + v - 10);
+                }
+                i = i + 1;
+            }
+            at = record.word(ln, at, tw, 0, 22);
+        }
         let n = record.sealed(ln, at, prev, state, dig, hex);
         if n > 0 && disk.look(vio, dma, k, sec, wt, info, name, out, o, 0, "LOG.TXT", 0, 7) == 0 && o[0] != 0 && o[8] == fat.entry_file() {
             let es = o[1];

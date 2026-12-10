@@ -9,7 +9,8 @@
 #   A5 lends A4 `read:WORK/IN/*` for an hour; A4 reads its note and is refused WORK/OUT, a write, and DOCS;
 #   A5 asks to lend A4 more than it holds, and a token for another board: both refused;
 #   A4 may not take back A5's token; A5 takes back A4's, and A4 may log in no more; the owner takes back A5's;
-#   the record has the lending and the taking back. Exit 0 if all of that held.
+#   the record has the lending and the taking back, and names the token on each line a lent key made; then
+#   tests/checklent.py holds those lines to the tokens LENT.TXT keeps. Exit 0 if all of that held.
 set -u
 cd "$(dirname "$0")"
 DISK=$1; OWNER=$2; A5=$3; A4=$4
@@ -118,4 +119,17 @@ grep -q 'lend --no is an owner' build/lend-back.out || ok=1
 [ "$(grep -c ' lend key:' build/lend-back.out)" = 2 ] || ok=1
 [ "$(grep -c ' unlend [0-9a-f]' build/lend-back.out)" = 2 ] || ok=1
 grep -q ' agent write WORK/OUT/R.TXT ' build/lend-back.out || ok=1
+# the record names the token a lent key acted under (step 6), and a second reader holds each such line to its token
+grep -q " agent write WORK/OUT/R.TXT .* token:${id5:0:16} " build/lend-back.out || ok=1
+grep -q " agent lend key:[0-9a-f]* .* token:${id5:0:16} " build/lend-back.out || ok=1
+grep -q " owner lend key:[0-9a-f]* .* token:" build/lend-back.out && ok=1
+rm -f build/lend-log.txt build/lend-lent.txt
+mcopy -n -i "$DISK" ::LOG.TXT build/lend-log.txt && mcopy -n -i "$DISK" ::LENT.TXT build/lend-lent.txt || ok=1
+python3 tests/checklog.py build/lend-log.txt | tail -1
+python3 tests/checklog.py build/lend-log.txt > /dev/null || ok=1
+python3 tests/checklent.py build/lend-log.txt build/lend-lent.txt || ok=1
+# and it can fail: without A5's token kept, A5's lines name a token it does not know
+tail -n 1 build/lend-lent.txt > build/lend-lent-one.txt
+python3 tests/checklent.py build/lend-log.txt build/lend-lent-one.txt > build/lend-lent-one.out && ok=1
+grep -q 'names a token LENT.TXT does not hold' build/lend-lent-one.out || ok=1
 exit $ok

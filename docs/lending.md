@@ -1,8 +1,8 @@
 # What may be done, lent on, and answered by an agent
 
 > **Status: design, its decisions made (2026-12-05). Steps 1 to 4 of section 8 are built (sections 11 to 13); step 3
-> has run on the real Pi 4 (0.0.110, demonstration 2 with no person, 13 checks). Step 5 is built in QEMU (section
-> 14).** Asked for by the owner: agents that
+> has run on the real Pi 4 (0.0.110, demonstration 2 with no person, 13 checks). Steps 5 and 6 are built in QEMU
+> (section 14).** Asked for by the owner: agents that
 > approve other agents' requests, keys that are temporary and limited as cancho-db's tokens are, and grants that say
 > **what may be done**, not only under which directory. It is #110 (authority passed on narrower) and #59 (one token
 > for the board and the database), and step 7 of docs/principals.md. Sections 1 and 2 are what there is, *read*
@@ -317,7 +317,18 @@ changes to `lent.cho`, each one check left out, all fail the tests.
 - **The board's name** is `key:` and eight bytes of its SSH host key's SHA-256. A board that draws a new host key at
   each start has a new name each time: a token for it by name needs the key kept (`HOSTKEY.BIN`).
 - `LENT.TXT` and `UNLENT.TXT` are names the shell does not write; `lend` alone does.
+- **The record names the token** (step 6). A line a lent key made has one field more, before its chain: `token:` and
+  the first sixteen digits of the token's id, the id `lend` answered and `lend --no` takes. The kernel keeps the id
+  where it loads the key's grants (`base.lent_at()`), beside the key's own digits, and the field is written only on a
+  line of that key: a line of a program that stays, written while another key's session is on, has none. Lines of a
+  key `KEYS.TXT` grants, of an owner, and of the console are as they were. `undo`, `runs` and `tests/checklog.py`
+  take the longer line.
+- **Checked by another reader**: `tests/checklent.py` reads `LOG.TXT` and `LENT.TXT` off the card and holds every
+  line that names a token to it: the token is kept, its holder is the key the line names, and a file the line
+  changed (`write`, `copy`, `remove`, `rename`, `mkdir`) is one every block lends with an effect that does it.
+  `lend.sh` runs it, and runs it again with A5's token left out to see it fail. It shares nothing with the board's
+  reader and does not check signatures or times: the board did, when it took the token.
 
 **Narrower than the design, and said here:** eight keys in all, not thirty-two of their own (decision 6); no
-`no-lending`; the record does not yet name the token under which a holder acted (step 6); a day for every token;
+`no-lending`; a day for every token;
 `LENT.TXT` read up to 8 KB, about a dozen tokens of two blocks.
