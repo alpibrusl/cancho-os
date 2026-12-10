@@ -85,6 +85,9 @@ Rules of the road
   is the judge, with asyncssh, because OpenSSH on the main job's runner has no hybrid: a change to the exchange is tried with it.
   The `hybrids` job (Ubuntu 26.04, the main job's native kernel) is the other judge: `tests/openssh_pq.py` with OpenSSH 10
   (its default exchange, and new keys inside a session) and `PQ_SERVERS=1 ./tls.sh` with OpenSSL 3.5's s_server.
+  `./audit.sh` (docs/ssh-audit.md, seven checks counted in CI) is ssh-audit against the server and the client: no `[fail]`, no
+  `[warn]` but the two curve25519 exchanges the owner kept, and each side exactly its `tests/audit/` policy: a change to
+  an algorithm list in cancho-ssh changes the policy in the PR that moves `SSH_REF`.
   A real person's public key goes into an image, never into the repository: `AUTHORIZED=` writes
   `build/authorized.cho`, and `build/` is ignored. SSH must refuse to start without a generator.
 - The firmware's mailbox (`fw`, docs/genet.md) can set things as well as answer: the kernel asks four tags
@@ -117,8 +120,8 @@ Rules of the road
   come from the file alone. An agent's key only with `ssh:<user>@<host>:<port>` (kind 14, `keys.ssh_allows`, docs/ssh-client.md 6.3),
   judged twice: `prepare` before the line runs, `ksys.may_connect` for program 10 (a `net:` grant lets no login, an `ssh:`
   no other connection); a host `KNOWN.TXT` lists no key for is refused there, `ssh.host-unknown`. Each refusal of
-  `prepare` is an `ssh-refused` line, each run's end an `ssh` line with its status. `./sshrun.sh` is the judge (43 checks,
-  counted in CI): bytes and status as OpenSSH's `ssh` gets them, the seed on neither the card nor a frame.
+  `prepare` is an `ssh-refused` line, each run's end an `ssh` line with its status. `./sshrun.sh` is the judge (44 checks,
+  counted in CI): bytes and status as OpenSSH's `ssh` gets them, the seed on neither the card, a frame nor the console (typed there, it is not shown: `ksys.secret_input`).
 - `tcp_connect` is a name of cancho's prelude, and `where` a keyword: `inet` says `tcp_dial`.
   A command that waits on the network (`http`) sets k[39] so `session` leaves the shell's connection alone.
 - Randomness (docs/random.md): `rng_word` reads the generator, the pool at k[4136..] is what other code takes
