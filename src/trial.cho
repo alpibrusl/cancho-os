@@ -22,8 +22,20 @@ import ssh_sha256 as sha;
 // known, 4.. the digits.
 
 // How long the tried kernel has to come up, from its start: a constant, which nothing from the network or the card moves.
+// 180 s: the bench Pi 4's BOOT.TXT reaches `net ssh on` after more than a minute (docs/successor.md, section 9).
 pub fn deadline_ms() -> [] int {
-    return 60000;
+    return 180000;
+}
+
+// Inside a wait that can last longer than the watchdog counts (16 s), such as an address asked for: the watchdog wound
+// again if this kernel is on trial and its deadline has not passed; nothing otherwise, so that past the deadline a kernel
+// on trial is reset whatever it is doing (docs/successor.md, section 9).
+pub fn alive[&f, &mk, &s](cpu: &!f Cpu, pm: &!mk Mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028,0x107d20001c..0x107d200028"), k: &!s [int]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028,0x107d20001c..0x107d200028")] int {
+    let t = table.trial_at(k);
+    if len(k) > t + 1 && k[t] == 1 && base.uptime_ms(cpu) <= k[t + 1] {
+        return wind(pm, k, longest());
+    }
+    return 0;
 }
 
 // The watchdog of a Pi: the longest it counts, 16 s, wound before the jump and fed while the tried kernel comes up.

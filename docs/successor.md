@@ -1,7 +1,8 @@
 # A kernel tried once, kept only if it comes up, and the old one back by itself if not
 
 > **Status: 5.1 built** (`try`, `src/trial.cho`, the boot stub's try; `try.sh` in CI on both backends). 5.2 steps 2
-> and 3, on the board, are next. Task #117 (epic #105). Section 8 says where the build differs from sections 4 and 5.
+> and 3, on the board, are next. Task #117 (epic #105). Section 8 says where the build differs from sections 4 and 5;
+> section 9, the watchdog fed in long waits and the deadline of 180 s, found on the board.
 
 ## 1. What is asked
 
@@ -57,7 +58,7 @@ A last `trying` with nothing after it means the try did not come up and the boar
 `versions`. A try is never made twice by itself.
 
 **The tried kernel.** It knows it is on trial from that last `trying` line. It feeds the watchdog **only while it is on
-its way up**, and stops at a deadline (60 s from its start, a constant: nothing from the network or the card moves it).
+its way up**, and stops at a deadline (180 s from its start, section 9, a constant: nothing from the network or the card moves it).
 **Up** means, all of them: the card's file system read, the record's chain whole, the network up, SSH listening. Up,
 it writes `try up`, makes `TRY8.IMG` the kept kernel by `install`'s writer (`KERNEL8.IMG`, the old one to `OLD`, the
 line `kept <hash>`), and stops the watchdog. A check that fails is a reset, at once.
@@ -119,7 +120,7 @@ Cases, each judged by the record's checker, `fsck.fat` and the card's files by `
 
 ## 7. For the owner to decide
 
-1. **The deadline**: 60 s proposed. The board's own build is not part of it.
+1. **The deadline**: 60 s proposed, 180 s since section 9. The board's own build is not part of it.
 2. **What "up" checks**: section 4's list. More checks keep fewer kernels.
 3. **`install` stays** for a card mended elsewhere. Proposed: yes, and `try` is what an agent can ask for.
 4. **Steps**: 5.1 in CI first, then 5.2 steps 2 and 3 on the board.
@@ -148,3 +149,27 @@ Cases, each judged by the record's checker, `fsck.fat` and the card's files by `
 - **`try.sh`** (CI, both backends): the cases of 5.1, each on a new volume, judged by the console, by `tests/checklog.py`
   (`try` and `kept` are writes it checks), by the bytes `mtools` reads back and by `fsck.fat`. A kernel kept is not
   started from the card in QEMU: QEMU starts `-kernel` at every start; that is the board's to show (5.2).
+
+## 9. On the real Pi 4: the watchdog in a long line, and a longer deadline
+
+**Found (2026-12-10)**, trying `main`'s kernel on the bench Pi 4 three times: each try went back to the kept kernel,
+and none said `is not up after 60 s`. The console showed the tried kernel running `BOOT.TXT` (pci, usb, the screen,
+Ethernet, then `net wifi join`), and starting again with no word just after `wifi: joined`. There the kernel asks for an
+address (`network.net_dhcp`): two asks, each waited for up to 5 s for an offer and 5 s for the answer, which this network
+did not give at once. The watchdog counts 16 s at most, and the tried kernel fed it only between lines (`trial.tick`,
+from the shell's loop). The Wi-Fi brought up and an address unanswered are more than 16 s in one line, so the watchdog
+reset the board; and `net ssh on`, which "up" needs, is the last line of that `BOOT.TXT`, after more than a minute.
+
+**The design.**
+
+- **Fed in the long waits.** `trial.alive` winds the watchdog again when the kernel is on trial and its deadline has
+  not passed, and does nothing otherwise. It is called inside the waits that can last longer than 16 s in one line:
+  each turn of `net_dhcp`'s waits for an offer and for an answer (a `net dhcp`, a join's, or the renewal the shell makes
+  while it waits), and before each bring-up of the Wi-Fi chip in `net wifi join`.
+- **A hang is still a reset.** Past the deadline `alive` feeds nothing, so a kernel on trial is reset at most 16 s
+  after its deadline, whatever it is doing. The waits end by the counter, which a hang does not stop.
+- **The deadline is 180 s**, a constant as before: what the bench board's `BOOT.TXT` takes to reach `net ssh on`,
+  over a minute, with room. Nothing from the network or the card moves it; an agent cannot set it.
+- **QEMU** has no watchdog (`virt`), and QEMU's Pi resets the moment its watchdog is started: `try.sh` shows the
+  deadline (a kernel with no network, reset after 180 s) and that nothing else changed. That the watchdog is fed in a
+  long wait is shown on the board: a try of a kernel whose `BOOT.TXT` joins the Wi-Fi, kept.
