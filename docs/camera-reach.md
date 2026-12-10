@@ -1,7 +1,9 @@
 # Reaching a point the camera sees
 
-> **Status: designed 2026-12-10; D1 to D4 taken as recommended the same day; C1 built and run on the front camera; C2 designed**
-> (sections 7 and 8). This is stages 1 and 2 of docs/self-training.md, made concrete after round 5 (docs/rounds.md). The
+> **Status: designed 2026-12-10; D1 to D4 taken as recommended the same day; C1 built and run on the front camera; C2 built
+> and run on the arm twice; C3 designed, D5 to D8 taken as recommended the same day, and its pieces built (in QEMU and
+> against numpy), not yet run on the arm** (sections 7 to 9).
+> This is stages 1 and 2 of docs/self-training.md, made concrete after round 5 (docs/rounds.md). The
 > policy reaches a point it is *told* to within 1.9 mm on the arm. Here the point comes from a picture, and a picture,
 > not the servos' word, judges where the gripper ended up.
 
@@ -150,7 +152,7 @@ Three pieces in cancho-robot, and one script that moves the arm. Nothing moves u
 On the arm, C2 passes when the held rows are within 3 pixels (section 3).
 
 **C2's pieces, built** (cancho-robot `src/camfit.cho`, `tools/fitcam.cho`, `tools/poses.cho`, `tools/calib.sh`,
-`tests/fitcam_check.py`, `tests/poses_check.py`, branch `camera-fit`), not yet run on the arm:
+`tests/fitcam_check.py`, `tests/poses_check.py`, merged as cancho-robot PRs 48 and 49):
 
 - `fitcam`: eleven checks, all passing. With no noise the held rows are within 0.002 pixel of the truth and the offset
   within 2 micrometres; with half a pixel of noise the held rows are within 0.001 pixel of scipy's own fit and the
@@ -164,3 +166,75 @@ On the arm, C2 passes when the held rows are within 3 pixels (section 3).
 - `calib.sh`, run dry with an `ssh` and a console that answer from the judge's camera: 30 poses in 151 steps, the held
   rows 0.42 pixel from where they were seen with 0.3 pixel of noise; a step refused on the way stops the walk, rests the
   arm, and the four rows taken are refused by the fit.
+
+**C2 on the arm** (2026-12-10, the owner at the power, the left arm, REACH's kernel of main):
+
+- The first walk was refused at step 41 (`limit.workspace`): round 5's box is in joint angles, and some of its corners
+  put the gripper over the base (x 0.035 m, the bound 0.05). `poses` now keeps a pose only when every step to it leaves
+  the gripper a centimetre inside the safety core's bound, judged by the same `kinematics` and bounds.
+- In lamplight the camera's automatic white balance, which this camera does not let anyone fix, moves the sticker's
+  colour from one picture to the next: one look's centre moved 1.0 to 3.0 pixels with nothing moving. `calib.sh` now
+  takes the median of five looks; still, the centre then moved 0.2 to 0.3 pixel. A red ball in view was taken for the
+  sticker; it was taken away. The colour box was set again for the light (`100 230 145 175 165 230 50`).
+- **Camera in front, at the gripper's height** (seed 8): 28 rows of 30, none refused; held rows 1.97 pixels on average,
+  3.83 at most: four of five within section 3's 3 pixels. The fit's projection is no camera that can be: a focal length
+  of 90 pixels, 16 cm from the gripper. A camera of one focal length and its centre at the picture's middle fits the
+  same rows as well (held 2.15, at most 3.6) from where a camera can be (50 cm in front, 33 cm up, f 321). Seen from
+  there, the box's air is almost level with the camera, so a stand's height fixes a target badly: 1 mm of height is
+  8 to 10 mm of target, 1 pixel up to 9 mm (section 5's first two failures, both seen).
+- **Camera above, looking down** (seed 9): 27 rows of 30 (three looks saw the sticker edge-on); held rows 3.15 pixels
+  on average, 4.78 at most. One focal length: 27 cm in front, 53 cm up, f 254; held 3.08, at most 5.2. From there 1 mm of
+  height is 0.6 to 0.8 mm of target and a pixel about 1 mm: a centimetre can be had.
+- **What the rows do not fix: the sticker's place on the gripper.** Seen from above, the offset along the line of sight
+  barely moves a pixel. Fitting with the offset's height set to 0, -3, -6 or -9 cm gives fits within a pixel of each
+  other, and targets that differ by 5 cm. The two runs fitted together do not agree on one offset (the sticker was
+  moved between them). Simulated with the camera above, 30 poses and 2 pixels of noise: with round 5's box the offset is
+  13 mm wrong and a target 6.4 mm (median of 8); with the wrist's two joints over a wide range (flex -100 to -55, roll
+  -80 to 80) 5.7 mm and 1.5 mm. The wrist turning the sticker is what tells where it is.
+
+## 9. C3, as designed (2026-12-10)
+
+C3 is a foam ball of another colour on a stand. The camera finds it, a point comes out, `REACH.ELF` goes 3 cm above its
+top, and a picture taken while the arm stays there says how far it ended. Four decisions were the owner's:
+**decided 2026-12-10 (the owner: "Sí, como recomiendas"): D5 to D8 as recommended.**
+
+- **D5. The calibration again, with the wrist turning** (recommended): seed 9's camera, `poses` over round 5's box with
+  joint 4 from -100 to -55 and joint 5 from -80 to 80, 40 poses (seed 10 from the rest pose: 530 steps,
+  about 45 minutes at the console). Joint 4's range on the arm is -101 to 102 degrees;
+  `poses` keeps the gripper in the workspace as it does now, and a look where the sticker is edge-on is left out. The
+  other way is the sticker's place measured with a ruler and held in the fit; a ruler is a few millimetres, on the
+  line of sight, and the camera does not check it.
+- **D6. One focal length** (recommended): `fitcam` fits the camera as a pinhole, one focal length, its centre at
+  (320, 240), square pixels: seven numbers and the offset's three, where the 3 × 4 projection has eleven. Section 5
+  planned this. Its judge stays numpy and scipy on a made-up camera; held rows are still what passes it on the arm.
+- **D7. The arm stays at the target for the picture** (recommended): today `REACH.ELF` walks home after each reach. A
+  line `stay <cycles>` in the targets file holds the last request for that many cycles after the reach, and says
+  `reach: staying at target <n>` on its output; without the line it is what it is now. Built: `./reach.sh`'s ten checks
+  stay as they are, and nine more judge a run with `stay 30` (the episode judged as the first, the line said for each
+  target, 30 cycles of the last request kept) and refuse a stay over 1,200 cycles before the arm is asked. The script watches the console's log for that line, then takes the
+  median of five looks. Twelve seconds (240 cycles) is enough. The other way is to judge by the episode file's last
+  readings: the servos' word, which is what this was meant not to trust.
+- **D8. The height**: the stand's top, measured by the owner with a ruler as a distance down from the gripper's tips at
+  rest (the rest pose puts them 306 mm above the base's origin, `arm pose`), plus the ball's diameter. A millimetre of
+  ruler is less than a millimetre of target from above.
+
+The pieces, after the decisions, in cancho-robot unless said:
+
+- **`aim`**: the camera's numbers, the ball's pixel (spot's median of five), the height of the ball's centre and the
+  lift above its top, in micrometres, give the point: where the ray through the pixel meets that height, then raised.
+  It refuses a ray within 20 degrees of level, and a point outside round 5's targets (60 to 150 mm forward, -24 to
+  5 mm sideways, 306 to 343 mm up), the only air the policy was trained for. Judged against numpy's own intersection.
+- **`miss`**: after a stay, the angles (the servos' readings in the stay's second half, from the episode file: the
+  program holds the arm's line, so `arm pose` cannot ask) and the sticker's pixel give two answers in millimetres, side by
+  side: **the picture's** (the sticker's pixel taken to the height the angles give it, less the offset turned by the
+  angles: where the tips are, by the camera) and **the servos'** (the tips by the angles alone). Each against the aim.
+  Their difference is reported, never averaged.
+- **`ray`**, shared by `aim` and `miss`: where the ray through a pixel meets a height. `aim` has six checks against
+  numpy and `miss` five (twenty poses of round 5's box, the sticker where the angles put it and then 1 to 9 mm away);
+  nine and eight mutants seen failing.
+- **`train/reach.sh`** (cancho-os): asks for the person at the power; for each target the owner places, finds the
+  ball, runs `aim`, puts a targets file of one target with its `stay`, runs `REACH.ELF` with round 5's weights, looks
+  during the stay, and writes `miss`'s line.
+
+C3 passes with ten targets of ten within 1 cm by the picture (section 3). If the picture and the servos disagree by
+more than the miss, that is C3's finding, not its failure.
