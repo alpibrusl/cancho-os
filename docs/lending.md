@@ -1,12 +1,12 @@
 # What may be done, lent on, and answered by an agent
 
-> **Status: design, its decisions made (2026-12-05). Steps 1 to 3 of section 8 are built (0.0.108 and 0.0.109, sections
-> 11 and 12); step 3 has run on the real Pi 4 (0.0.110, demonstration 2 with no person, 13 checks). The rest is not built.** Asked for by the owner: agents that approve other
+> **Status: design, its decisions made (2026-12-05). Steps 1 to 4 of section 8 are built (sections 11 to 13); step 3
+> has run on the real Pi 4 (0.0.110, demonstration 2 with no person, 13 checks).** Asked for by the owner: agents that approve other
 > agents' requests, keys that are temporary and limited as cancho-db's tokens are, and grants that say **what may be
 > done**, not only under which directory. It is #110 (authority passed on narrower) and #59 (one token for the board
 > and the database), and step 7 of docs/principals.md. Sections 1 and 2 are what there is, *read* from this
 > repository and from cancho-db's `docs/spec/token.md`; 3 to 6 the proposal; 7 what it breaks; 8 an order; 9 what
-> the owner decided; 10 what is left out; 11 and 12 what is built.
+> the owner decided; 10 what is left out; 11 to 13 what is built.
 
 ## 1. What there is
 
@@ -14,8 +14,8 @@
   `answer:<kind>:P`. Inside the kernel a file's grant is asked with one number: 1 to read, 2 to write (`ksys.may`).
   So `write:WORK` is everything at once: make a file, write over one, remove one, rename one, make a directory.
   There is no way to say "may add files here and change none".
-- **A grant ends on a day** (`until:2026-12-31`), not at an hour, and is taken to have ended when the board has
-  not been told the date.
+- **A grant ends on a day** (`until:2026-12-31`) or, since step 4, at a minute (`until:2026-12-31T18:30Z`), and is
+  taken to have ended when the board has not been told the date.
 - **Who writes a grant** is whoever may write `KEYS.TXT`: the console, or an owner's key. An agent cannot give
   another agent anything.
 - **An agent may answer an agent** (docs/answers.md, QEMU): `answer:undo:P`, `answer:purge:P`,
@@ -237,3 +237,16 @@ all six as recommended ("accepted, build it"). They are kept as they were asked.
     replayed, a path that climbs out of what was lent.
   - What a yes means, said exactly: the program may act within its row, and every call is held to it. It is not a
     finding that the program's code is safe.
+
+## 13. As built: step 4, an expiry that is a moment
+
+- **`until:2026-12-05T18:30Z`** ends a line's grants at that moment, in UTC: they hold at 18:29:59 and not at
+  18:30:00. `until:2026-12-05` still holds through that day. A line of `KEYS.TXT` and a `program NAME.ELF` line take
+  both.
+- **A word that is nearly a moment grants nothing**: an hour past 23 or a minute past 59, seconds, no `Z`, a small
+  `t`. A slip of the hand ends a grant early; it never makes one last.
+- **A board not told the time** takes a moment to have passed, as it does a day.
+- **To the minute, and read when it is asked.** A session's command asks at that moment; a program that runs has
+  its grants read again once a minute (docs/programs.md), so it may act for up to a minute after its moment.
+- **Run in QEMU** (`agents.sh`, both backends in CI): the board told it is 14:40:12; a line `until:` 14:40 of the
+  same day lists nothing, one `until:` 14:45 lists `DOCS`.

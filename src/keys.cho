@@ -675,46 +675,64 @@ fn ssh_word[&t, &g](text: &t [byte], from: int, end: int, gr: &!g [int], e: int)
     return true;
 }
 
-// A word `until:YYYY-MM-DD` at `text[at..end]`: the last second of that day, in UTC; -1 if the word begins `until:`
-// and is not a day; -2 if it is another word.
+// The number written by the digits `text[from..to]`, or -1 if one of them is not a digit.
+fn digits[&t](text: &t [byte], from: int, to: int) -> [] int {
+    var v = 0;
+    var i = from;
+    while i < to {
+        let c = int_of(text[i]);
+        if c < 48 || c > 57 {
+            return 0 - 1;
+        }
+        v = v * 10 + c - 48;
+        i = i + 1;
+    }
+    return v;
+}
+
+// A word `until:` at `text[at..end]`, and the last second the line's grants hold, in UTC:
+// - `until:YYYY-MM-DD`: the last second of that day;
+// - `until:YYYY-MM-DDTHH:MMZ`: the second before that moment (docs/lending.md 6), so `T18:30Z` holds at 18:29:59
+//   and not at 18:30:00.
+// -1 if the word begins `until:` and is neither; -2 if it is another word.
 fn until_word[&t](text: &t [byte], at: int, end: int) -> [] int {
     if !is(text, at, end, "until:") {
         return 0 - 2;
     }
-    if end - at != 16 || int_of(text[at + 10]) != 45 || int_of(text[at + 13]) != 45 {
+    let day = end - at == 16;
+    let moment = end - at == 23;
+    if !(day || moment) || int_of(text[at + 10]) != 45 || int_of(text[at + 13]) != 45 {
         return 0 - 1;
     }
-    var v = 0;
-    var year = 0;
-    var month = 0;
-    var i = at + 6;
-    while i < end {
-        let c = int_of(text[i]);
-        if i == at + 10 {
-            year = v;
-            v = 0;
-        } else if i == at + 13 {
-            month = v;
-            v = 0;
-        } else if c < 48 || c > 57 {
-            return 0 - 1;
-        } else {
-            v = v * 10 + c - 48;
-        }
-        i = i + 1;
+    let year = digits(text, at + 6, at + 10);
+    let month = digits(text, at + 11, at + 13);
+    let d = digits(text, at + 14, at + 16);
+    if year < 0 || month < 0 || d < 0 {
+        return 0 - 1;
     }
-    let start = clock.day_start(year, month, v);
+    let start = clock.day_start(year, month, d);
     if start < 0 {
         return 0 - 1;
     }
-    return start + 86399;
+    if day {
+        return start + 86399;
+    }
+    if int_of(text[at + 16]) != 84 || int_of(text[at + 19]) != 58 || int_of(text[at + 22]) != 90 {
+        return 0 - 1;
+    }
+    let h = digits(text, at + 17, at + 19);
+    let m = digits(text, at + 20, at + 22);
+    if h < 0 || h > 23 || m < 0 || m > 59 {
+        return 0 - 1;
+    }
+    return start + h * 3600 + m * 60 - 1;
 }
 
 // What the file `text[0..n]` grants the key `key` (32 bytes) at the time `now`, into `gr`: how many grants. Every
 // `agent` line with that key adds its own, up to the four `gr` holds; a key with no such line is granted nothing.
 //
-// A line may end its grants with `until:YYYY-MM-DD`: they hold through that day (UTC) and not after. Such a line
-// grants nothing if the day is over, if the board has not been told the date (`now` 0: what ends on a day is taken
+// A line may end its grants with `until:YYYY-MM-DD`: they hold through that day (UTC) and not after; or with
+// `until:YYYY-MM-DDTHH:MMZ`: they hold until that moment and not at it. Such a line grants nothing if it is over, if the board has not been told the date (`now` 0: what ends on a day is taken
 // to have ended), or if the word is not a day: a line that was meant to end does not last for ever by a slip of
 // the hand. Never traps.
 pub fn grants_for[&t, &k, &g](text: &t [byte], n: int, key: &k [byte], gr: &!g [int], now: int) -> [] int {
