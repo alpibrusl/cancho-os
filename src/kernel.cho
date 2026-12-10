@@ -701,10 +701,11 @@ fn load_keys[&mv, &md, &s, &x](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..
         }
         k[4177] = mask;
         k[4273] = agents;
-        // and the holders of the tokens LENT.TXT keeps, as agents' keys (docs/lending.md, section 14)
+        // and the holders of the tokens LENT.TXT keeps, as agents' keys, in a table of their own (docs/lending.md, 15)
         if n < 0 {
             n = 0;
         }
+        sx[640] = byte_of(0);
         lendcmd.admit(vio, dma, k, sx, file, n);
     }
     // and the programs a key started are given what their keys are now, by the shell's loop (run.regrant)

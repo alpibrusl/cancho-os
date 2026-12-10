@@ -7,7 +7,7 @@
 > **what may be done**, not only under which directory. It is #110 (authority passed on narrower) and #59 (one token
 > for the board and the database), and step 7 of docs/principals.md. Sections 1 and 2 are what there is, *read*
 > from this repository and from cancho-token's `docs/spec.md`; 3 to 6 the proposal; 7 what it breaks; 8 an order;
-> 9 what the owner decided; 10 what is left out; 11 to 13 what is built; 14 step 5.
+> 9 what the owner decided; 10 what is left out; 11 to 13 what is built; 14 step 5; 15 the lent keys' own table.
 
 ## 1. What there is
 
@@ -304,8 +304,8 @@ changes to `lent.cho`, each one check left out, all fail the tests.
   typed, and keeps it in `LENT.TXT`, one token a line. It answers the holder (`key:` and eight bytes of its SHA-256,
   as the record names a key), how many grants, and the token's id; or `not lent:` and why. The record has a line
   `lend key:<holder>` under the key that gave it.
-- **The holder logs in.** `load_keys` adds the holder of every kept token that passes, as an agent's key, while the
-  table of eight keys has room (it is shared with `KEYS.TXT`'s lines). Each line the holder types is granted what
+- **The holder logs in.** `load_keys` adds the holder of every kept token that passes, as an agent's key, to a
+  table of thirty-two of their own (section 15). Each line the holder types is granted what
   `lent.grants` answers at that moment, with the time; a key that `KEYS.TXT` grants something is granted that instead.
   The time is not at hand where keys are loaded, so a holder whose token has ended still opens a session, and is
   granted nothing in it.
@@ -329,6 +329,31 @@ changes to `lent.cho`, each one check left out, all fail the tests.
   `lend.sh` runs it, and runs it again with A5's token left out to see it fail. It shares nothing with the board's
   reader and does not check signatures or times: the board did, when it took the token.
 
-**Narrower than the design, and said here:** eight keys in all, not thirty-two of their own (decision 6); no
-`no-lending`; a day for every token;
-`LENT.TXT` read up to 8 KB, about a dozen tokens of two blocks.
+**Narrower than the design, and said here:** no `no-lending`; a day for every token; `LENT.TXT` read up to 8 KB,
+about a dozen tokens of two blocks.
+
+## 15. Lent keys in a table of their own (decision 6)
+
+**Found on the real Pi 4** (`board/lend-board.sh`, 2026-12-10): the owner lent A5 a token and the board answered
+`may log in`, but A5 was refused at login. The table of keys that may log in held eight, shared by the image's keys,
+`KEYS.TXT`'s lines and the holders of lent tokens. The bench board's image has one key and its `KEYS.TXT` seven, so
+no holder ever had a place. In QEMU the card's `KEYS.TXT` is shorter, and every test passed.
+
+**The design** (the owner's decision 6: thirty-two, in memory of their own):
+
+- **Where.** `sx`, the SSH state the kernel already keeps, grows by 1032 bytes: `sx[640]` is how many lent keys there
+  are, and `sx[648..1672]` holds thirty-two keys of 32 bytes. The eight places at `sx[352..608]` stay what they were:
+  the image's keys and `KEYS.TXT`'s lines, with their roles. Sessions park `sx[64..352]` and `sx[608..640]`, so the
+  new table is one for all sessions, as the eight are.
+- **Filled** by `load_keys`, each time it runs: the count is set to 0, then `lendcmd.admit` adds the holder of every
+  kept token that passes, while there are fewer than thirty-two. A holder that already has a place, in either table,
+  is not added twice. A key `KEYS.TXT` lists keeps its line's role: its line counts, not the token.
+- **Who may log in.** A key in either table. A key found only in the lent table is an agent's key (role 3), in the
+  session (`sshd`) and for a program that stays (`run.regrant`), as a holder was before.
+- **`lend` says what is true.** After it keeps a token, it answers `may log in` only if the holder already has a place
+  or one is free. When the thirty-two are all taken, it answers that the token is kept, and that its holder may not log
+  in until a token is taken back (`lend --no`).
+
+**Shown how.** `lend.sh` in QEMU fills `KEYS.TXT` to the eight places before the owner lends A5, as the bench board's
+card is, and A5 must still log in, and A4 after it. `LENT.TXT` is read up to 8 KB, under thirty tokens of one block, so the
+thirty-two cannot be filled today; the check is there for when the file is read further.

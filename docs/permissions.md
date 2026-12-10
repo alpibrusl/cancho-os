@@ -96,7 +96,8 @@ policy (which company is given what). Neither should grow the other's half.
   shell will not show, copy or add to that file, for anyone.
 - **`KEYS.TXT` is read** when SSH is turned on, and again whenever the shell adds a file or adds to
   one. `src/keys.cho` reads it, and is pure like `inet` and `fat`. The keys built into the image come
-  first and are owners; eight keys in all.
+  first and are owners; eight keys in all. Keys lent by a token have thirty-two places of their own
+  (docs/lending.md, section 15).
 - **Two roles.** A session over SSH has the role of the key that logged in. An owner's runs anything
   the shell has. A reader's runs what changes nothing and reaches nowhere (`ls`, `cat`, `sum`, `disk`,
   `about`, `mem` and the like) and is told so for anything else.
