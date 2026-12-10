@@ -120,8 +120,9 @@ grep -q 'lend --no is an owner' build/lend-back.out || ok=1
 [ "$(grep -c ' unlend [0-9a-f]' build/lend-back.out)" = 2 ] || ok=1
 grep -q ' agent write WORK/OUT/R.TXT ' build/lend-back.out || ok=1
 # the record names the token a lent key acted under (step 6), and a second reader holds each such line to its token
-grep -q " agent write WORK/OUT/R.TXT .* token:${id5:0:16} " build/lend-back.out || ok=1
-grep -q " agent lend key:[0-9a-f]* .* token:${id5:0:16} " build/lend-back.out || ok=1
+p5=$(printf %s "$id5" | cut -c1-16)
+grep -q " agent write WORK/OUT/R.TXT .* token:$p5 " build/lend-back.out || ok=1
+grep -q " agent lend key:[0-9a-f]* .* token:$p5 " build/lend-back.out || ok=1
 grep -q " owner lend key:[0-9a-f]* .* token:" build/lend-back.out && ok=1
 rm -f build/lend-log.txt build/lend-lent.txt
 mcopy -n -i "$DISK" ::LOG.TXT build/lend-log.txt && mcopy -n -i "$DISK" ::LENT.TXT build/lend-lent.txt || ok=1
