@@ -246,9 +246,10 @@ pub fn asked_name[&r](text: &r [byte], from: int, to: int) -> [] bool {
 
 // The names the shell does not write, add to, copy onto or remove: the host key, the directory the versions
 // are kept in, the record, the programs a person approved (`approve` alone writes that: docs/manifest.md), and the
-// hosts the client trusts (`known` alone will write that: docs/ssh-client.md, section 4.2).
+// hosts the client trusts (`known` alone will write that: docs/ssh-client.md, section 4.2), and the keys lent by tokens
+// and the tokens taken back (`lend` alone writes those: docs/lending.md, section 14).
 fn kept_name[&r](text: &r [byte], from: int, to: int) -> [] bool {
-    return asked_name(text, from, to) || secret(text, from, to) || fat.named("OLD", 3, text, from, to) || fat.named("LOG.TXT", 7, text, from, to) || fat.named("APPROVED.TXT", 12, text, from, to) || fat.named("KNOWN.TXT", 9, text, from, to);
+    return asked_name(text, from, to) || secret(text, from, to) || fat.named("OLD", 3, text, from, to) || fat.named("LOG.TXT", 7, text, from, to) || fat.named("APPROVED.TXT", 12, text, from, to) || fat.named("KNOWN.TXT", 9, text, from, to) || fat.named("LENT.TXT", 8, text, from, to) || fat.named("UNLENT.TXT", 10, text, from, to);
 }
 
 // Is `text[from..to]` a file the board starts from? The firmware reads these before any kernel runs, and a

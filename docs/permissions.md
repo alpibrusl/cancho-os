@@ -96,7 +96,8 @@ policy (which company is given what). Neither should grow the other's half.
   shell will not show, copy or add to that file, for anyone.
 - **`KEYS.TXT` is read** when SSH is turned on, and again whenever the shell adds a file or adds to
   one. `src/keys.cho` reads it, and is pure like `inet` and `fat`. The keys built into the image come
-  first and are owners; eight keys in all.
+  first and are owners; eight keys in all. Keys lent by a token have thirty-two places of their own
+  (docs/lending.md, section 15).
 - **Two roles.** A session over SSH has the role of the key that logged in. An owner's runs anything
   the shell has. A reader's runs what changes nothing and reaches nowhere (`ls`, `cat`, `sum`, `disk`,
   `about`, `mem` and the like) and is told so for anything else.
@@ -141,12 +142,14 @@ and (until [`update.md`](update.md) removed it) the port-23 shell asked nobody a
   nothing takes effect that the record does not have:
 
   ```
-  <number> <ticks> <who> <role> <action> <target> <from> <version> <bytes> <contents> [<run>] <chain>
+  <number> <ticks> <who> <role> <action> <target> <from> <version> <bytes> <contents> [<run>] [<token>] <chain>
   3 809 key:da8e761b716a82a8 owner write O.TXT - - 20 8b318dc7f66b... 5942da9fc95a...
   ```
 
   `who` is `console`, `kernel` (the host key, written by the kernel itself), or `key:` and the
   first 16 hex digits of the SHA-256 fingerprint `ssh-keygen -l` shows for the key that logged in.
+  `token` is on the lines of a key a token lent, `token:` and the first 16 hex digits of its id
+  (docs/lending.md, section 14).
   `contents` is the SHA-256 of what was written; `chain` is the SHA-256 of the line before's chain and
   this line. `run`, since 0.0.88, is the program that caused the line and its run (`agent:57`, docs/runs.md),
   or `-`; lines from before have no such field. `ticks` is how long the machine had been running: there is still no time of day.
@@ -245,10 +248,10 @@ What this part is not:
 - **Not a statement signed by a person's key.** "The shape" says an agent's key comes with one. Here the grant is a
   line of a file only an owner or the console may write, and the chain back to a person is the record's line for
   that write. A grant cannot yet be passed on narrower by the agent itself.
-- **"Until when" is a day, and is only as good as the date.** `until:YYYY-MM-DD` after a line's grants ends them
-  when that day (UTC) is over (0.0.47). The board is told the date by a machine on its network and believes it
+- **"Until when" is a day or a minute, and is only as good as the date.** `until:YYYY-MM-DD` after a line's grants
+  ends them when that day (UTC) is over (0.0.47); `until:YYYY-MM-DDTHH:MMZ` at that minute (docs/lending.md 13). The board is told the date by a machine on its network and believes it
   ([`clock.md`](clock.md)): a board not told the date takes the grant to have ended, a date may not go back
-  before the record's last line, and a word that begins `until:` and is not a day grants nothing rather than for
+  before the record's last line, and a word that begins `until:` and is neither grants nothing rather than for
   ever. Whoever can answer for the time server's address can still make a day end early, or late by any date after
   the record's.
 - **Two rights of the six.** There is no `append`, `delete`, `purge` or `control` for an agent: no tool does them.

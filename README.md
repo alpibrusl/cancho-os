@@ -21,15 +21,17 @@ lent one directory to read and one to write ([`docs/demo-injection.md`](docs/dem
   post-quantum hybrids in SSH and TLS ([`ssh.md`](docs/ssh.md), [`tls.md`](docs/tls.md));
 - versioned files and a record of every change, each line chained to the one before;
 - a new kernel sent over SSH and a restart into it;
-- programs in memory of their own; a tool one agent brings and another approves ([`lending.md`](docs/lending.md));
+- programs in memory of their own; a tool one agent brings and another approves, and a key one agent lends another,
+  narrower, by a signed token ([`lending.md`](docs/lending.md));
 - a model's run that reaches only what it was lent;
 - the robot over USB ([`usb.md`](docs/usb.md)): two SO-101 arms read; a wrist moved by what the safety core
   approved, by a script and by a real model ([`demo-arm.md`](docs/demo-arm.md)); the wheels driven a set distance
   and the tower turned ([`wheels-tower.md`](docs/wheels-tower.md)); a picture from its USB camera
   ([`uvc.md`](docs/uvc.md));
 - its own temperature and supply; above a bound no servo is written ([`temperature.md`](docs/temperature.md));
-- an approved program file that asks the arm a 50 ms cycle at a time and keeps each cycle in one file, for training
-  ([`episode.md`](docs/episode.md)); a pin that says the kernel's loop is alive, which a board outside reads, with no
+- approved program files that ask the arm a 50 ms cycle at a time and keep each cycle in one file, for training: from
+  a plan ([`episode.md`](docs/episode.md)), or from a trained policy that reads the arm every cycle, so far measured in
+  QEMU ([`policy.md`](docs/policy.md)); a pin that says the kernel's loop is alive, which a board outside reads, with no
   switch on the arm's supply yet ([`kick.md`](docs/kick.md));
 - the console on a monitor ([`screen.md`](docs/screen.md)).
 

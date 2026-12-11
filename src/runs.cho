@@ -200,7 +200,8 @@ fn is_change[&l](ln: &l [byte], from: int, to: int) -> [] int {
 fn step[&s, &t, &l, &y](st: &!s [int], tx: &!t [byte], ln: &l [byte], n: int, mode: int, arg: int, key: &y [byte], kn: int) -> [] int {
     region r {
         let f = alloc_slice[r](28, 0);
-        if fields_of(ln, n, f) == 12 {
+        let nf = fields_of(ln, n, f);
+        if nf == 12 || nf == 13 {
             let line = num(ln, f[0], f[1]);
             let run = run_in(ln, f[20], f[21]);
             let change = is_change(ln, f[8], f[9]);
@@ -330,7 +331,8 @@ fn text[&mc, &s, &t](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048
 fn show_line[&mc, &s, &u, &l](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), k: &!s [int], st: &!u [int], ln: &l [byte], n: int, arg: int, from: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048")] int {
     region r {
         let f = alloc_slice[r](28, 0);
-        if fields_of(ln, n, f) == 12 && run_in(ln, f[20], f[21]) == arg && num(ln, f[0], f[1]) >= from {
+        let nf = fields_of(ln, n, f);
+        if (nf == 12 || nf == 13) && run_in(ln, f[20], f[21]) == arg && num(ln, f[0], f[1]) >= from {
             if st[0] >= 20 {
                 st[1] = st[1] + 1;
             } else {

@@ -1,0 +1,18 @@
+#
+# What the board's SSH client offers, exactly and in order (docs/ssh-audit.md). Written by hand, not by `ssh-audit -M`:
+# a change to any list is a decision, made in cancho-ssh, and this file changes with it.
+#
+# A policy for the board's client, audited by `ssh-audit -c` (audit.sh).
+client policy = true
+
+name = "cancho-os SSH client"
+version = 1
+allow_algorithm_subset_and_reordering = false
+allow_hostkey_subset_and_reordering = false
+allow_larger_keys = false
+banner = "SSH-2.0-cancho_0.1"
+compressions = none
+host keys = ssh-ed25519
+key exchanges = mlkem768x25519-sha256, curve25519-sha256, curve25519-sha256@libssh.org, kex-strict-c-v00@openssh.com
+ciphers = chacha20-poly1305@openssh.com, aes256-gcm@openssh.com
+macs = hmac-sha2-256-etm@openssh.com, hmac-sha2-512-etm@openssh.com

@@ -238,7 +238,9 @@ record says which board key ran it, and the remote machine's own log says which 
     (the program keeps them apart; the session does not). The comparison is with OpenSSH's output followed by its errors.
   - A server that closes the channel, or disconnects, after the exit status is the ordinary end: cancho-ssh's client
     calls that `ssh-host-closed` (`ended_cleanly`), and the program says the status, not a refusal.
-  - At the console the key is shown as it is typed, as `fetch --header-in`'s secret is (docs/tls.md): over SSH it is not.
+  - At the console the key is not shown as it is typed, only its line's end (`ksys.secret_input`, 2026-12-10): it was
+    echoed until ssh-audit's run showed its 64 digits in the console's log. `./sshrun.sh` checks that it is nowhere in
+    what the console said. Over SSH nothing is echoed.
   - A line with no host word gets no `@`, and the program gives its usage.
   The `ssh` record line of section 4.5 is slice d's (6.3): in slice c a run's record was its `net` lines. `./sshout.sh` still
   passes its 27, and `./authority.sh` says "as recorded".

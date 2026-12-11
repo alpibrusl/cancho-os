@@ -468,7 +468,8 @@ fetch https://<host>[:<port>][/<path>] --roots <file> [--post <file>] [--header-
 - **Why input, and not a file or a word of the line.** A header may be a secret. A word of the line is in the record
   and in the kept line; a file of the card that is written over or removed stays in `OLD` (docs/sealed.md, section 3).
   Input over SSH goes from the session to memory to the connection, inside TLS, and is on the card at no time.
-  `ssh board fetch ... --header-in < lines` is how it is given; at the console what is typed is shown as it is typed.
+  `ssh board fetch ... --header-in < lines` is how it is given; at the console what is typed is not shown, only each
+  line's end (`ksys.secret_input`, since 2026-12-10: it was echoed before).
 - **What `fetch` does with it.** The lines go into the request and nowhere else: never the output, never the error
   stream. The buffer the request was built in is written over before the answer is read into it, and the program's
   copy when it ends.
@@ -511,8 +512,7 @@ not searched for the key there (searching would put it in a line); that is what 
 
 **Not shown**: an answer that is chunked or compressed, which
 `fetch` gives as it came; a header line folded or longer than fits; that the SSH engine's own buffers no longer hold
-the input once it is read (they are not written over; only the kernel's staging copy and the program's are); the
-console as the way in, where what is typed is echoed; a body larger than 65,535 bytes.
+the input once it is read (they are not written over; only the kernel's staging copy and the program's are); a body larger than 65,535 bytes.
 
 ### The owner's decisions (2026-12-03)
 

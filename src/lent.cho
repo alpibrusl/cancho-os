@@ -1,0 +1,352 @@
+edition 14;
+
+module lent;
+
+import keys;
+import token;
+
+// `lent` -- what a lent key may do on this board (docs/lending.md, section 14). A token is cancho-token's (its
+// docs/spec.md): a chain of signed blocks, the first signed by the key of a line of KEYS.TXT, each naming the key that
+// signs the next. Its holder, the key the last block names, is granted what every block allows and the line's key
+// holds, and nothing else. Pure: it is given KEYS.TXT's bytes, the token's, the time and the board's name; it reads no
+// disk and never traps.
+
+// The kinds this board reads (cancho-token's spec, section 5: 16 to 63 are cancho-os's). Each is a word of KEYS.TXT,
+// and the effect's target is the path that follows it.
+pub fn lo() -> [] int {
+    return 16;
+}
+
+pub fn hi() -> [] int {
+    return 63;
+}
+
+// The word of KEYS.TXT a kind is, or "" if the board does not read it yet.
+pub fn word(kind: int) -> [] &static [byte] {
+    if kind == 16 {
+        return "read:";
+    }
+    if kind == 17 {
+        return "write:";
+    }
+    if kind == 18 {
+        return "own:";
+    }
+    if kind == 19 {
+        return "list:";
+    }
+    if kind == 20 {
+        return "create:";
+    }
+    if kind == 21 {
+        return "replace:";
+    }
+    if kind == 22 {
+        return "rename:";
+    }
+    if kind == 23 {
+        return "undo:";
+    }
+    if kind == 24 {
+        return "answer:undo:";
+    }
+    if kind == 25 {
+        return "answer:purge:";
+    }
+    if kind == 26 {
+        return "answer:install:";
+    }
+    if kind == 27 {
+        return "answer:approve:";
+    }
+    return "";
+}
+
+// Why a token grants nothing: each is a number `grants` answers.
+pub fn malformed() -> [] int {
+    return 0 - 1;
+}
+
+pub fn no_root() -> [] int {
+    return 0 - 2;
+}
+
+pub fn ended() -> [] int {
+    return 0 - 3;
+}
+
+pub fn too_long() -> [] int {
+    return 0 - 4;
+}
+
+pub fn not_the_holder() -> [] int {
+    return 0 - 5;
+}
+
+pub fn another_board() -> [] int {
+    return 0 - 6;
+}
+
+pub fn taken_back() -> [] int {
+    return 0 - 7;
+}
+
+pub fn wider() -> [] int {
+    return 0 - 8;
+}
+
+pub fn unread() -> [] int {
+    return 0 - 9;
+}
+
+// What a refusal says.
+pub fn why(r: int) -> [] &static [byte] {
+    if r == malformed() {
+        return "not a token of this board's kinds";
+    }
+    if r == no_root() {
+        return "its chain is signed by no key of KEYS.TXT";
+    }
+    if r == ended() {
+        return "it has ended, or the board has not been told the time";
+    }
+    if r == too_long() {
+        return "it lasts more than a day";
+    }
+    if r == not_the_holder() {
+        return "it names another key as the one who uses it";
+    }
+    if r == another_board() {
+        return "it is for another board";
+    }
+    if r == taken_back() {
+        return "it, or a token it was made from, was taken back";
+    }
+    if r == wider() {
+        return "it lends more than the key that lent it holds";
+    }
+    if r == unread() {
+        return "it lends what this board does not read, or more than four grants";
+    }
+    return "";
+}
+
+fn be[&d](data: &d [byte], at: int, n: int) -> [] int {
+    var v = 0;
+    var i = 0;
+    while i < n {
+        v = v * 256 + int_of(data[at + i]);
+        i = i + 1;
+    }
+    return v;
+}
+
+// The end of the payload of the block that starts at `at`, in a token that decoded (cancho-token's spec, section 1).
+fn payload_end[&t](tk: &t [byte], at: int) -> [] int {
+    var p = at + 34 + be(tk, at + 32, 2);
+    let ne = be(tk, p, 4);
+    p = p + 4;
+    var i = 0;
+    while i < ne {
+        p = p + 3 + be(tk, p + 1, 2);
+        i = i + 1;
+    }
+    return p + 8;
+}
+
+// Where the last block starts.
+fn last_block[&t](tk: &t [byte]) -> [] int {
+    let n = be(tk, 0, 4);
+    var at = 4;
+    var i = 0;
+    while i < n - 1 {
+        at = payload_end(tk, at) + 96;
+        i = i + 1;
+    }
+    return at;
+}
+
+// Where the key block `j` names as the next is (32 bytes), in a token that decoded: the key that signs block `j + 1`,
+// and for the last block the holder's.
+pub fn next_key[&t](tk: &t [byte], j: int) -> [] int {
+    var at = 4;
+    var i = 0;
+    while i < j {
+        at = payload_end(tk, at) + 96;
+        i = i + 1;
+    }
+    return payload_end(tk, at);
+}
+
+// The key of the line `text[from..to]` of KEYS.TXT into `key`, if it is an owner's or an agent's line that is not
+// repeated: its role, or 0.
+fn signer_line[&t, &k](text: &t [byte], from: int, to: int, key: &!k [byte]) -> [] int {
+    let role = keys.line(text, from, to, key);
+    if (role == keys.owner() || role == keys.agent()) && !keys.repeated(text, from, to) {
+        return role;
+    }
+    return 0;
+}
+
+// The time `ms` (milliseconds) as cancho-token's u64, in two u32 halves.
+fn high(ms: int) -> [] int {
+    return ms / 4294967296;
+}
+
+fn low(ms: int) -> [] int {
+    return ms % 4294967296;
+}
+
+// What the token `tk` grants on this board, into `gr` (as `keys.grants_for` fills it): how many grants, or why none
+// (a negative number, `why` says it). `text[0..n]` is KEYS.TXT; `owners` the keys built into the image, 32 bytes
+// each, which are owners'; `now` the time in seconds (0: not known); `board` this board's name, which a block's scope
+// must match; `revoked` ids taken back, 32 bytes each. The holder's key is written to `holder[0..32]` when the token
+// decodes.
+//
+// In this order: the bytes are a token of this board's kinds; its chain verifies under the key of an owner's or an
+// agent's line (or a key of the image); none of its ids was taken back; no block has ended; one ends within a day;
+// no block names another key than the holder; every block's scope matches the board; and every effect of the last
+// block is allowed by every block, is a word this board reads, and is held by the line the chain starts from.
+pub fn grants[&t, &o, &k, &b, &r, &h, &g](text: &t [byte], n: int, owners: &o [byte], tk: &k [byte], now: int, board: &b [byte], revoked: &r [byte], holder: &!h [byte], gr: &!g [int]) -> [] int {
+    return judged(text, n, owners, tk, now, true, board, revoked, holder, gr);
+}
+
+// What `grants` answers with the time left out: whether the token's holder may open a session, asked where the board's
+// time is not at hand (`load_keys`). What the session is granted is asked again with the time, by `grants`.
+pub fn admits[&t, &o, &k, &b, &r, &h, &g](text: &t [byte], n: int, owners: &o [byte], tk: &k [byte], board: &b [byte], revoked: &r [byte], holder: &!h [byte], gr: &!g [int]) -> [] int {
+    return judged(text, n, owners, tk, 0, false, board, revoked, holder, gr);
+}
+
+fn judged[&t, &o, &k, &b, &r, &h, &g](text: &t [byte], n: int, owners: &o [byte], tk: &k [byte], now: int, timed: bool, board: &b [byte], revoked: &r [byte], holder: &!h [byte], gr: &!g [int]) -> [] int {
+    if len(gr) < 1 || len(holder) < 32 {
+        return malformed();
+    }
+    gr[0] = 0;
+    if !token.decode(tk, lo(), hi()) {
+        return malformed();
+    }
+    let at = token.last_next_key(tk);
+    var i = 0;
+    while i < 32 {
+        holder[i] = tk[at + i];
+        i = i + 1;
+    }
+    var answer = 0;
+    region r {
+        let key = alloc_slice[r](32, byte_of(0));
+        let rootgr = alloc_slice[r](keys.grant_room(), 0);
+        let id = alloc_slice[r](32, byte_of(0));
+        // the root: a key of the image, or of a line
+        var role = 0;
+        var o = 0;
+        while role == 0 && o + 32 <= len(owners) {
+            if token.chain_ok(tk, owners[o..o + 32]) {
+                role = keys.owner();
+            }
+            o = o + 32;
+        }
+        var from = 0;
+        var m = n;
+        if n < 0 || n > len(text) {
+            m = 0;
+        }
+        while role == 0 && from < m {
+            var to = from;
+            while to < m && int_of(text[to]) != 10 {
+                to = to + 1;
+            }
+            var end = to;
+            if end > from && int_of(text[end - 1]) == 13 {
+                end = end - 1;
+            }
+            let found = signer_line(text, from, end, key);
+            if found != 0 && token.chain_ok(tk, key) {
+                role = found;
+            }
+            from = to + 1;
+        }
+        if role == 0 {
+            answer = no_root();
+        }
+        if role == keys.agent() {
+            keys.grants_for(text, m, key, rootgr, now);
+        }
+        // taken back: an id of any prefix of the chain
+        let blocks = token.blocks(tk);
+        var p = 1;
+        while answer == 0 && p <= blocks {
+            token.prefix_id(tk, p, id);
+            var q = 0;
+            while q + 32 <= len(revoked) {
+                var same = true;
+                var b = 0;
+                while same && b < 32 {
+                    same = int_of(revoked[q + b]) == int_of(id[b]);
+                    b = b + 1;
+                }
+                if same {
+                    answer = taken_back();
+                }
+                q = q + 32;
+            }
+            p = p + 1;
+        }
+        let ms = now * 1000;
+        let day = ms + 86400000 + 1;
+        if timed && answer == 0 && (now <= 0 || token.expired(tk, high(ms), low(ms))) {
+            answer = ended();
+        }
+        if timed && answer == 0 && !token.expired(tk, high(day), low(day)) {
+            // no block ends within a day of now: the earliest is what the token lasts
+            answer = too_long();
+        }
+        if answer == 0 && token.principal_denied(tk, holder[0..32]) {
+            answer = not_the_holder();
+        }
+        if answer == 0 && token.scope_denied(tk, board) {
+            answer = another_board();
+        }
+        // the last block's effects, each allowed by every block, a word, and held by the root
+        let lb = last_block(tk);
+        var e = lb + 34 + be(tk, lb + 32, 2);
+        let ne = be(tk, e, 4);
+        e = e + 4;
+        let w = alloc_slice[r](80, byte_of(0));
+        var j = 0;
+        while answer == 0 && j < ne {
+            let kind = int_of(tk[e]);
+            let tl = be(tk, e + 1, 2);
+            if token.effect_denied(tk, tk, e, 1) {
+                answer = wider();
+            } else {
+                let name = word(kind);
+                if len(name) == 0 || len(name) + tl > len(w) {
+                    answer = unread();
+                } else {
+                    var c = 0;
+                    while c < len(name) {
+                        w[c] = name[c];
+                        c = c + 1;
+                    }
+                    c = 0;
+                    while c < tl {
+                        w[len(name) + c] = tk[e + 3 + c];
+                        c = c + 1;
+                    }
+                    if !keys.grant(w, 0, len(name) + tl, gr) {
+                        answer = unread();
+                    } else if role == keys.agent() && !keys.holds(rootgr, gr, gr[0] - 1) {
+                        answer = wider();
+                    }
+                }
+            }
+            e = e + 3 + tl;
+            j = j + 1;
+        }
+    }
+    if answer < 0 {
+        gr[0] = 0;
+        return answer;
+    }
+    return gr[0];
+}

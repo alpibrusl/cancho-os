@@ -117,7 +117,8 @@ pub fn back[&mc, &mv, &md, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..
         let cmd = alloc_slice[r](600, byte_of(0));
         let tag = alloc_slice[r](16, byte_of(0));
         let got = files.walk(con, vio, dma, k, "LOG.TXT", 1, number, ln);
-        // its fields: number, ticks, who, role, action, target, from, version, bytes, contents, [the run, since docs/runs.md,] chain
+        // its fields: number, ticks, who, role, action, target, from, version, bytes, contents, [the run, since docs/runs.md,]
+        // [the token a lent key acted under, docs/lending.md section 14,] chain
         var fields = 0;
         var at = 0;
         while got > 0 && got <= 600 && at < got && fields < 13 {
@@ -133,7 +134,7 @@ pub fn back[&mc, &mv, &md, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..
         if k[26] != 0 {
             who = 1;
         }
-        if got < 0 || got > 600 || fields != 11 && fields != 12 {
+        if got < 0 || got > 600 || fields != 11 && fields != 12 && fields != 13 {
             base.puts(con, k, "the record has no such line\r\n");
         } else {
             let af = f[8];

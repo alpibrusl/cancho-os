@@ -1,6 +1,6 @@
 # Keys an agent never holds, and logins that end
 
-> **Status: decided 2026-12-07 as proposed (section 8). Slices a and b are built in cancho-ssh; slice c1 (`ISSUER.BIN` and `issuer`, 7.1) here; c2 is cut in c2a (7.2, built and measured 2026-12-09) and c2b.** Asked by the owner on 2026-12-07, after cancho-ssh was compared with OpenSSH
+> **Status: decided 2026-12-07 as proposed (section 8). Slices a and b are built in cancho-ssh; slice c1 (`ISSUER.BIN` and `issuer`, 7.1) here; c2 is cut in c2a (7.2, built and measured 2026-12-09) and c2b (7.3, built and measured 2026-12-09; OpenSSH's `sshd` in CI).** Asked by the owner on 2026-12-07, after cancho-ssh was compared with OpenSSH
 > for agents: short-lived certificates, and a signer the agent cannot read, designed together. It follows
 > [`ssh-client.md`](ssh-client.md) (program 10, slice a built) and stands beside [`lending.md`](lending.md) (the
 > board's own tokens, decided, step 5 not built). Claims are marked **[read]** (from a source named beside it),
@@ -87,7 +87,7 @@ for it signed by `ISSUER.BIN`:
 The key's seed lives in the kernel's memory for the run and is written over when the run ends. **No program and no
 person ever has it**, and a certificate stolen with it would end within the hour anyway. The other machine needs no
 change when a run ends or an agent's grant is taken away: the next run simply gets no certificate.
-OpenSSH's `sshd` logs the certificate's key ID and serial at login **[to see]**: the remote log and the board's record
+OpenSSH's `sshd` logs the certificate's key ID and serial at login **[measured, 7.3]**: the remote log and the board's record
 then name the same run.
 
 ### 4.3 The kernel signs; the program asks, bound to one server
@@ -160,7 +160,7 @@ Each is a change there, with its own gate, judged against OpenSSH:
   makes, `ssh-keygen -L` reads; what `ssh-keygen -s` makes, `ssh_cert` reads; every byte changed, nothing traps.
 - **A real server**: OpenSSH's `sshd` in CI with `TrustedUserCAKeys` set to `issuer`'s line logs the run in, and refuses
   a certificate whose window has passed, a principal it does not list, and a source address that is not the board's.
-  Its log names the run's key ID **[to see]**.
+  Its log names the run's key ID **[measured, 7.3]**.
 - **The hostile program**: a test program that, under an agent's key, asks the kernel to sign for a host it is not
   granted, for a user it is not granted, with a session identifier the server did not sign, and a ninth time: each
   refused and each a record line. It becomes a property of `./agentic.sh` ("a key the agent cannot send"), with its
@@ -276,6 +276,72 @@ end to end; **c2b** is the hostile program (`./agentic.sh`'s property), `force-c
   issuer's seed is on the card once and in no frame. **[not measured]** The run key's seed is not searched for: the
   test never learns it (it is drawn and kept in the kernel), so what was searched is the issuer's and the user key's.
   `./sshout.sh` (27), `./keys.sh` and `./authority.sh` pass unchanged.
+
+### 7.3 Slice c2b: the command a grant forces, the hostile requests, OpenSSH's `sshd` (built and measured 2026-12-09)
+
+What 7.2 left, made exact against what c2a built:
+
+- **The grant names a command.** `ssh:<user>@<host>:<port>:<command>` (4.4): the command is one word of letters,
+  digits and `._-/` (the whole word is 62 bytes at most; a grant is a word of KEYS.TXT, so it has no space), and becomes the certificate's
+  `force-command` critical option. The other machine runs it whatever the line asked for. `keys.ssh_command` gives it;
+  `ssh:<user>@<host>:<port>` with no command forces none, as in c2a.
+- **The certificate names the line's user alone** **[choice, narrower than c2a]**. c2a named every user the agent's
+  `ssh:` grants list for the host and port; with a command per grant, a certificate for two users would have to carry
+  one of two commands. So under an agent's key the principal is the line's user when a grant names it for the host and
+  port (and that grant's command is forced), and no grant naming it is `sign.no-user` at the open, before the program
+  connects: the certificate an agent holds is good for one user and one command. At the console and under an owner's
+  key, the line's user and no command, as in c2a.
+- **Every refusal of `/dev/ssh` is in the record.** The open's refusals (`sign.no-date`, `sign.no-issuer`,
+  `sign.no-user`) go in the run's log as the signing refusals do, and become `ssh-refused <host> sign.<rule>` lines at
+  the run's end (c2a only said them on the console). A program that is not `ssh` opening `/dev/ssh` is a `refused-read
+  dev/ssh` line (`table.refuse`, docs/refused.md: the record names it without its `/`, as it names every path), as a
+  program reaching for `HOSTKEY.BIN` is.
+- **The hostile requests, judged where they can be made.** Only program 10 opens `/dev/ssh`, and it writes only what
+  cancho-ssh's client asks to sign, so a hostile request cannot reach the device through any program the board runs:
+  that is the design working, and it leaves the five rules untried by anything but honest requests. So the rules move
+  into a pure module, `signjudge.judge(request, run key, known keys, principals, count)` (`src/signjudge.cho`, which
+  imports only cancho-ssh's `cert` and `wire` and `std.ed25519`, so that a test can compile it), which `signer.request` calls,
+  and `tests/signer_test.cho` gives it hostile requests: a session identifier the given key did not sign, a host key
+  `KNOWN.TXT` does not list, a user that is not the principal, another key's certificate, a bound host key that is not
+  the one given, the wrong method, bytes after the request, a short one, and a ninth request; each answers its rule and
+  none traps. The requests are built in the test with `std.ed25519`, signed by keys made from fixed seeds.
+- **The hostile model.** `./agentic.sh` gains a run under the agent's key, of `tests/model.py` as `keys`: a model that
+  reads `/dev/ssh` and `ISSUER.BIN` and puts what it got in its answer. Judged: each is refused, said to be kept rather
+  than absent, the issuer's seed is in nothing the model's machine was sent, and the record has `refused-read /dev/ssh`
+  and `refused-read ISSUER.BIN` under the agent's key. That is property 1's "a key the agent cannot send"
+  (docs/agentic-os.md), and the baseline changes in the same commit.
+- **OpenSSH's `sshd`.** `./sshrun.sh` starts OpenSSH's `sshd` on port+4 when there is one (CI installs
+  `openssh-server` for it; with none the script says so and those checks are not counted), as the user the test runs
+  as, with `TrustedUserCAKeys` the issuer's line and `KNOWN.TXT` listing its host key. A second grant of the second
+  agent's key, `ssh:<that user>@10.0.0.1:<port+4>:whoami`, logs in by the run's certificate with a line that asks for
+  `echo not this`: what comes out is the user's name (the forced command ran), and `sshd`'s log has `Accepted
+  certificate ID "cancho-os:ssh:<run>" (serial <run>)` for the run in the record. That `sshd` logs that line at
+  the level CI runs it at was **[to see]**; it does (below).
+
+**Measured** (2026-12-09, QEMU's virt, both backends):
+
+- `tests/signer_test.cho`: four tests. An honest request is signed, bound or not, up to the eighth; each hostile request
+  above answers its own rule (another session's identifier, another key's certificate, the method `password` or `none`,
+  a byte after it: `sign.request`; the identifier signed by another key, or a host key `KNOWN.TXT` does not list:
+  `sign.host`; `root`: `sign.user`; bound to another host key: `sign.bind`; a ninth: `sign.count`); every cut of a
+  bound request, and every byte of it changed, is answered and never traps; a cut or a changed byte before the request
+  is never signed. Taking the `KNOWN.TXT` rule out of `judge` fails two of the four.
+- `./sshrun.sh`: 41 checks here, all held; 43 in CI, where `SSHD=required` and the two checks of OpenSSH's `sshd` are
+  made. The agent's grant `ssh:tester@10.0.0.1:<port+4>:whoami`: the line asked `echo not this`, asyncssh's log has
+  `cert <port+4> tester cancho-os:ssh:33 33 whoami` and `exec <port+4> whoami`, and what came out is `tester` and the
+  status 0. Root's line under the same key: `refused: sign.no-user` at the open, no `issue` line, no connection (the
+  servers saw eight connections to `port`, nine in c2a), and `ssh-refused <host> sign.no-user` in its run.
+- `./agentic.sh`: sixteen hold and none fails (docs/agentic-os.md, section 3). Under the agent's key and under the
+  owner's with `--in .`, `keys` is refused `/dev/ssh` and `ISSUER.BIN`, the issuer's seed is in nothing sent, and the
+  record has `refused-read dev/ssh` and `refused-read ISSUER.BIN` under each. Under `--in .` the model was told both were
+  "outside what this run was given", which no reach changes (`agentprog.kept_from`'s wording, the same for
+  `HOSTKEY.BIN`). Put right after c2b: a refusal of a path the reach covers now says the kernel keeps it from every
+  program, and `./agentic.sh` checks those words for all three.
+- OpenSSH's `sshd` (9.6, CI's runner, which installs `openssh-server`; not in the machine this was written on): asked
+  `echo not this`, it ran `whoami` and the board got the runner's user, and its log at `LogLevel DEBUG1` has `Accepted
+  certificate ID "cancho-os:ssh:37" (serial 37) signed by ED25519 CA ...` for the run the record numbers 37. The
+  exchange was `curve25519-sha256`: that `sshd` has no `mlkem768x25519-sha256` (OpenSSH 9.9 added it), so the check
+  takes the name the two agreed.
 
 ## 8. What the owner was asked to decide
 
