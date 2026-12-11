@@ -197,3 +197,41 @@ pub fn put_hex[&b, &m, &s, &f, &g](block: &!b Mmio("0x2000000..0x2010000"), mach
     }
     return putc(block, machine, st, font, grid, 87 + d);
 }
+
+// The cell before the cursor, on its line, cleared and the cursor moved back to it: a typed letter taken back. False at
+// the start of a line.
+pub fn back[&b, &m, &s, &f, &g](block: &!b Mmio("0x2000000..0x2010000"), machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x10000000000"), st: &!s [int], font: &f [byte], grid: &!g [byte]) -> [mmio("0x2000000..0x2010000"), mmio("0x0..0x1f00000,0x5000000..0x10000000000")] bool {
+    if st[8] == 0 {
+        return false;
+    }
+    st[8] = st[8] - 1;
+    grid[st[9] * st[4] + st[8]] = byte_of(32);
+    cell(machine, st, font, st[8], st[9], 32);
+    if st[11] < log_room() {
+        mmio_write8(block, log_at() + st[11], 8);
+        st[11] = st[11] + 1;
+    }
+    return true;
+}
+
+// The whole screen cleared, the cursor at the top left.
+pub fn clear[&m, &s, &f, &g](machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x10000000000"), st: &!s [int], font: &f [byte], grid: &!g [byte]) -> [mmio("0x0..0x1f00000,0x5000000..0x10000000000")] int {
+    var i = 0;
+    while i < st[4] * st[5] {
+        grid[i] = byte_of(32);
+        i = i + 1;
+    }
+    var y = 0;
+    while y < st[2] {
+        var x = 0;
+        let line = st[0] + y * st[3];
+        while x < st[1] {
+            mmio_write32(machine, line + 4 * x, st[13]);
+            x = x + 1;
+        }
+        y = y + 1;
+    }
+    st[8] = 0;
+    st[9] = 0;
+    return 0;
+}

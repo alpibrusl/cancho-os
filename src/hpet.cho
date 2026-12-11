@@ -1,0 +1,73 @@
+edition 14;
+
+module hpet;
+
+// hpet.cho -- a PC's High Precision Event Timer as the kernel's clock (docs/x86-shell.md, decision 3): a counter in
+// memory, at the address the ACPI table `HPET` names. Read as Linux's `hpet` clock source reads it: the period from
+// the capabilities register (0x0, bits 32..63, in femtoseconds), the counter enabled (0x10, bit 0) if the firmware
+// left it stopped, and the main counter (0xf0). No interrupt: the kernel polls.
+//
+// The state `c` (5 numbers): 0 the registers' address (0 none), 1 ticks a millisecond, 2 the count when the kernel
+// started, 3 the last count read, 4 what a 32-bit counter's wraps have added.
+
+// The timer at `at` (the base address the HPET table gives) started as the clock. Answers 0, or 1 if there is none
+// the kernel can use (no table, a period out of the specification's range).
+pub fn start[&m, &c](machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x10000000000"), at: int, c: &!c [int]) -> [mmio("0x0..0x1f00000,0x5000000..0x10000000000")] int {
+    if len(c) < 5 {
+        return 1;
+    }
+    c[0] = 0;
+    c[1] = 0;
+    if at < 0x5000000 || at > 0xffffffff000 || at % 8 != 0 {
+        return 1;
+    }
+    let cap = mmio_read64(machine, at);
+    let period = cap >> 32 & 0xffffffff;
+    // the specification: at most 100 ns (10^8 fs) a tick
+    if period == 0 || period > 100000000 {
+        return 1;
+    }
+    let config = mmio_read64(machine, at + 0x10);
+    if config & 1 == 0 {
+        mmio_write64(machine, at + 0x10, config | 1);
+    }
+    c[0] = at;
+    c[1] = 1000000000000 / period;
+    c[3] = 0;
+    c[4] = 0;
+    // bit 13: a 64-bit counter; else 32 bits, and the wraps are counted
+    if cap >> 13 & 1 == 0 {
+        c[4] = 0 - 1;
+    }
+    c[2] = 0;
+    c[2] = count(machine, c);
+    return 0;
+}
+
+// The counter, with a 32-bit counter's wraps added (read often enough: at 14.3 MHz it wraps every 300 s).
+pub fn count[&m, &c](machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x10000000000"), c: &!c [int]) -> [mmio("0x0..0x1f00000,0x5000000..0x10000000000")] int {
+    if len(c) < 5 || c[0] == 0 {
+        return 0;
+    }
+    let raw = mmio_read64(machine, c[0] + 0xf0);
+    if c[4] >= 0 {
+        return raw;
+    }
+    // 32 bits: c[4] holds minus one minus the wraps' sum, so that it stays below 0
+    let low = raw & 0xffffffff;
+    var added = 0 - 1 - c[4];
+    if low < c[3] {
+        added = added + 0x100000000;
+        c[4] = 0 - 1 - added;
+    }
+    c[3] = low;
+    return added + low;
+}
+
+// Milliseconds since `start`, or -1 with no clock.
+pub fn ms[&m, &c](machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x10000000000"), c: &!c [int]) -> [mmio("0x0..0x1f00000,0x5000000..0x10000000000")] int {
+    if len(c) < 5 || c[0] == 0 || c[1] <= 0 {
+        return 0 - 1;
+    }
+    return (count(machine, c) - c[2]) / c[1];
+}

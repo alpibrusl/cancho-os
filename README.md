@@ -50,7 +50,8 @@ types at the console ([`keyboard.md`](docs/keyboard.md)); cancho-tools and the c
 
 **On a real PC, an HP Spectre** (x86-64, started by UEFI from a USB stick; [`x86.md`](docs/x86.md)): the kernel
 leaves the firmware and says on the screen what the machine is: its processor, RAM, screen, ACPI tables and every
-PCI device.
+PCI device. Its own keyboard types at a shell on that screen, in the US or the Spanish layout, and `about`, `echo` and
+`uptime` (its clock the HPET) are answered by the same code as on a Pi.
 
 The models in the tests are scripts. cancho-ssh has been read by nobody but its author: for a network you trust. What an agentic OS is, as seven
 properties that can be failed: [`agentic-os.md`](docs/agentic-os.md).

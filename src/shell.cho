@@ -1,0 +1,129 @@
+edition 12;
+
+module shell;
+
+// shell.cho -- the commands every board answers the same way (docs/x86-shell.md, decision 1). Pure: no capability,
+// no trap on any line. A board's kernel reads what it needs first (the time, which board it is) into `facts`, calls
+// `answer`, and prints what was written to `out`, a line feed (10) ending each line. What a command needs of the
+// hardware later (a sector of the disk) will be asked the same way: a need written, the board serving it.
+//
+// facts: 0 the board (1 QEMU virt, 3, 4 or 5 a Raspberry Pi of that number, 64 a PC), 1 milliseconds since the
+// kernel started (-1 for a board with no clock yet).
+
+// Is the line `line[0..n]` the word `w`?
+fn same[&l, &w](line: &l [byte], n: int, w: &w [byte]) -> [] bool {
+    if n != len(w) || n > len(line) {
+        return false;
+    }
+    var i = 0;
+    while i < n {
+        if int_of(line[i]) != int_of(w[i]) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// Does the line start with the word `w`?
+fn starts[&l, &w](line: &l [byte], n: int, w: &w [byte]) -> [] bool {
+    return n > len(w) && same(line, len(w), w);
+}
+
+// The text `t` written at `at`, as much as there is room for; answers where writing goes on.
+fn put[&o, &t](out: &!o [byte], at: int, t: &t [byte]) -> [] int {
+    var i = 0;
+    var j = at;
+    while i < len(t) && j >= 0 && j < len(out) {
+        out[j] = t[i];
+        i = i + 1;
+        j = j + 1;
+    }
+    return j;
+}
+
+fn put_byte[&o](out: &!o [byte], at: int, c: int) -> [] int {
+    if at < 0 || at >= len(out) || c < 0 || c > 255 {
+        return at;
+    }
+    out[at] = byte_of(c);
+    return at + 1;
+}
+
+// `v` in decimal, at least `width` digits.
+pub fn put_dec[&o](out: &!o [byte], at: int, v: int, width: int) -> [] int {
+    if v < 0 {
+        return put_dec(out, put_byte(out, at, 45), 0 - v, width);
+    }
+    var digits = 1;
+    var p = 10;
+    while p <= v && digits < 19 {
+        digits = digits + 1;
+        p = p * 10;
+    }
+    var j = at;
+    var pad = width - digits;
+    while pad > 0 {
+        j = put_byte(out, j, 48);
+        pad = pad - 1;
+    }
+    var d = digits;
+    while d > 0 {
+        var q = v;
+        var k = 1;
+        while k < d {
+            q = q / 10;
+            k = k + 1;
+        }
+        j = put_byte(out, j, 48 + q % 10);
+        d = d - 1;
+    }
+    return j;
+}
+
+// Is the line one of this file's commands?
+pub fn mine[&l](line: &l [byte], n: int) -> [] bool {
+    return same(line, n, "about") || same(line, n, "uptime") || starts(line, n, "echo ");
+}
+
+// The answer to the line, written to `out`: how many bytes, or -1 if the line is not one of this file's commands
+// (the board's own then).
+pub fn answer[&l, &f, &o](line: &l [byte], n: int, facts: &f [int], out: &!o [byte]) -> [] int {
+    if n < 0 || n > len(line) || len(facts) < 2 {
+        return 0 - 1;
+    }
+    var j = 0;
+    if same(line, n, "about") {
+        j = put(out, j, "cancho-os 0.0.118: a kernel written in cancho (");
+        let board = facts[0];
+        if board == 64 {
+            j = put(out, j, "a PC, x86-64");
+        } else if board >= 3 && board <= 5 {
+            j = put(out, j, "Raspberry Pi ");
+            j = put_dec(out, j, board, 1);
+        } else {
+            j = put(out, j, "QEMU virt");
+        }
+        j = put(out, j, ")\n");
+        return j;
+    }
+    if same(line, n, "uptime") {
+        let ms = facts[1];
+        if ms < 0 {
+            return put(out, j, "uptime: this board has no clock yet\n");
+        }
+        j = put_dec(out, j, ms / 1000, 1);
+        j = put_byte(out, j, 46);
+        j = put_dec(out, j, ms % 1000, 3);
+        return put(out, j, " s\n");
+    }
+    if starts(line, n, "echo ") {
+        var i = 5;
+        while i < n {
+            j = put_byte(out, j, int_of(line[i]));
+            i = i + 1;
+        }
+        return put_byte(out, j, 10);
+    }
+    return 0 - 1;
+}

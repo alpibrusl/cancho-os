@@ -1,0 +1,82 @@
+import std.test;
+import gpt;
+
+// `gpt` with no disk: a protective first sector, a header and two entries, laid out by hand as UEFI 2.10's section
+// 5.3 lays them out, with the type GUIDs' bytes in the order they lie on a disk (the first three fields little-endian).
+
+fn put[&s](s: &!s [byte], at: int, v: int, n: int) -> [] int {
+    var i = 0;
+    while i < n {
+        s[at + i] = byte_of(v >> (8 * i) & 255);
+        i = i + 1;
+    }
+    return 0;
+}
+
+fn guid[&s](s: &!s [byte], at: int, a: int, b: int, c: int, d: int, e: int) -> [] int {
+    put(s, at, a, 4);
+    put(s, at + 4, b, 2);
+    put(s, at + 6, c, 2);
+    // the last two fields as written, big-endian
+    s[at + 8] = byte_of(d >> 8 & 255);
+    s[at + 9] = byte_of(d & 255);
+    var i = 0;
+    while i < 6 {
+        s[at + 10 + i] = byte_of(e >> (8 * (5 - i)) & 255);
+        i = i + 1;
+    }
+    return 0;
+}
+
+fn test_a_protective_sector_points_to_the_table() -> [] int {
+    region r {
+        let s = alloc_slice[r](512, byte_of(0));
+        test.assert(!gpt.protective(s));
+        s[510] = byte_of(0x55);
+        s[511] = byte_of(0xaa);
+        test.assert(!gpt.protective(s));
+        s[446 + 4] = byte_of(0xee);
+        test.assert(gpt.protective(s));
+    }
+    return 0;
+}
+
+fn test_the_header_is_read() -> [] int {
+    region r {
+        let s = alloc_slice[r](512, byte_of(0));
+        let out = alloc_slice[r](3, 0);
+        test.assert_eq(gpt.header(s, out), 0 - 1);
+        // "EFI PART"
+        s[0] = byte_of(69); s[1] = byte_of(70); s[2] = byte_of(73); s[3] = byte_of(32);
+        s[4] = byte_of(80); s[5] = byte_of(65); s[6] = byte_of(82); s[7] = byte_of(84);
+        put(s, 72, 2, 8);
+        put(s, 80, 128, 4);
+        put(s, 84, 128, 4);
+        test.assert_eq(gpt.header(s, out), 0);
+        test.assert_eq(out[0], 2);
+        test.assert_eq(out[1], 128);
+        test.assert_eq(out[2], 128);
+        put(s, 84, 100, 4);
+        test.assert_eq(gpt.header(s, out), 0 - 1);
+    }
+    return 0;
+}
+
+fn test_entries_say_their_kind_and_start() -> [] int {
+    region r {
+        let s = alloc_slice[r](512, byte_of(0));
+        guid(s, 0, 0xc12a7328, 0xf81f, 0x11d2, 0xba4b, 0x00a0c93ec93b);
+        put(s, 32, 40, 8);
+        guid(s, 128, 0xebd0a0a2, 0xb9e5, 0x4433, 0x87c0, 0x68b6b72699c7);
+        put(s, 128 + 32, 409640, 8);
+        guid(s, 256, 0x48465300, 0x0000, 0x11aa, 0xaa11, 0x00306543ecac);
+        test.assert_eq(gpt.kind(s, 0, 128), 1);
+        test.assert_eq(gpt.first(s, 0, 128), 40);
+        test.assert_eq(gpt.kind(s, 1, 128), 2);
+        test.assert_eq(gpt.first(s, 1, 128), 409640);
+        test.assert_eq(gpt.kind(s, 2, 128), 0);
+        test.assert_eq(gpt.kind(s, 3, 128), 0 - 1);
+        test.assert_eq(gpt.kind(s, 4, 128), 0 - 1);
+    }
+    return 0;
+}

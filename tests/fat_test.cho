@@ -91,6 +91,24 @@ fn test_a_fat32_volume_is_read_as_the_second_implementation_reads_it() -> [] int
     return 0;
 }
 
+// A volume whose first sector does not end in 55 aa is read all the same: a 16 GB stick's had 6c 90 there.
+fn test_a_volume_is_read_without_its_last_two_bytes() -> [] int {
+    region a {
+        let s = alloc_slice[a](512, byte_of(0));
+        let info = alloc_slice[a](fat.facts(), 0);
+        set(s, boot32());
+        s[510] = byte_of(108);
+        s[511] = byte_of(144);
+        test.assert_eq(fat.mount(s, 32, info), 0);
+        test.assert_eq(info[0], 32);
+        test.assert_eq(info[8], 32);
+        // a sector with no jump at its start is still not a volume
+        s[0] = byte_of(0);
+        test.assert_eq(fat.mount(s, 32, info), fat.not_a_volume());
+    }
+    return 0;
+}
+
 fn test_a_fat16_volume_is_read_as_the_second_implementation_reads_it() -> [] int {
     region a {
         let s = alloc_slice[a](512, byte_of(0));

@@ -1,0 +1,47 @@
+edition 18;
+
+module i8042;
+
+// i8042.cho -- a PC's keyboard controller (docs/x86.md 3.2a), the one the HP Spectre's own keyboard is behind: two I/O
+// ports, data at 0x60 and status and command at 0x64. The firmware left it working and handing over scan code set 1,
+// so the kernel only reads, and writes one command, for `restart`. Its row names the two ports and nothing else
+// (alpibrusl/cancho#1030).
+
+// The next byte the keyboard sent, or -1 if none is waiting. Status bit 0 says a byte is waiting at 0x60; bit 5 that it
+// is the touchpad's (the controller's second port), which is read and passed over.
+pub fn byte[&c](cpu: &!c Cpu) -> [cpu("port 0x60"), cpu("port 0x64")] int {
+    var tries = 0;
+    while tries < 16 {
+        let status = port_in8(cpu, "port 0x64");
+        if status & 1 == 0 {
+            return 0 - 1;
+        }
+        let b = port_in8(cpu, "port 0x60");
+        if status & 0x20 == 0 {
+            return b;
+        }
+        tries = tries + 1;
+    }
+    return 0 - 1;
+}
+
+// Everything waiting, read and dropped: what was typed before the kernel listened.
+pub fn drain[&c](cpu: &!c Cpu) -> [cpu("port 0x60"), cpu("port 0x64")] int {
+    var n = 0;
+    while n < 256 && port_in8(cpu, "port 0x64") & 1 != 0 {
+        port_in8(cpu, "port 0x60");
+        n = n + 1;
+    }
+    return n;
+}
+
+// The processor's reset line pulsed by the controller (command 0xfe), once its input buffer is empty (status bit 1).
+// The machine starts again from its firmware; if it does not, this answers.
+pub fn reset[&c](cpu: &!c Cpu) -> [cpu("port 0x64")] int {
+    var wait = 0;
+    while wait < 100000 && port_in8(cpu, "port 0x64") & 2 != 0 {
+        wait = wait + 1;
+    }
+    port_out8(cpu, "port 0x64", 0xfe);
+    return 0;
+}

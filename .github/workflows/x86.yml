@@ -9,8 +9,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
-  # cancho's bare x86-64 target (`--target x86_64-none-elf`, alpibrusl/cancho#1024), at the commit this was tried with
-  X86_CANCHO_REF: 2cfeb005c5fef86e0880e7fb4f150a3181a11c31
+  # cancho's bare x86-64 target (`--target x86_64-none-elf`, alpibrusl/cancho#1024) and its I/O ports (#1030), at the commit
+  # this was tried with
+  X86_CANCHO_REF: 450b2c30ad14e1de34f66967379f54b6d9041e1f
 jobs:
   uefi:
     runs-on: ubuntu-24.04

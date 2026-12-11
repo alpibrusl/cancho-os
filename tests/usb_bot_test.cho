@@ -1,0 +1,110 @@
+import std.test;
+import usb_bot;
+
+// `usb_bot` with no device: the wrappers' bytes as the Bulk-Only Transport specification lays them out (its section 5),
+// and the SCSI commands' as SBC-3 does, written out by hand here.
+
+fn same[&a, &w](a: &a [byte], w: &w [int]) -> [] bool {
+    if len(a) < len(w) {
+        return false;
+    }
+    var i = 0;
+    while i < len(w) {
+        if int_of(a[i]) != w[i] {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn test_read10_is_laid_out_as_the_specification_says() -> [] int {
+    region r {
+        let o = alloc_slice[r](31, byte_of(0xaa));
+        test.assert_eq(usb_bot.command(o, 0x01020304, usb_bot.read10(), 0x00a0b0c0, 8, 512), 31);
+        let want = alloc_slice[r](31, 0);
+        // "USBC", the tag, 4096 bytes, in, LUN 0, 10 bytes of command
+        want[0] = 0x55; want[1] = 0x53; want[2] = 0x42; want[3] = 0x43;
+        want[4] = 0x04; want[5] = 0x03; want[6] = 0x02; want[7] = 0x01;
+        want[8] = 0x00; want[9] = 0x10; want[10] = 0; want[11] = 0;
+        want[12] = 0x80; want[13] = 0; want[14] = 10;
+        // READ(10): the op, flags, the block big-endian, group, the count big-endian, control
+        want[15] = 0x28; want[16] = 0;
+        want[17] = 0x00; want[18] = 0xa0; want[19] = 0xb0; want[20] = 0xc0;
+        want[21] = 0; want[22] = 0; want[23] = 8;
+        test.assert(same(o, want));
+    }
+    return 0;
+}
+
+fn test_the_short_commands() -> [] int {
+    region r {
+        let o = alloc_slice[r](31, byte_of(0));
+        test.assert_eq(usb_bot.command(o, 7, usb_bot.inquiry(), 0, 0, 0), 31);
+        test.assert_eq(int_of(o[8]), 36);
+        test.assert_eq(int_of(o[12]), 0x80);
+        test.assert_eq(int_of(o[14]), 6);
+        test.assert_eq(int_of(o[15]), 0x12);
+        test.assert_eq(int_of(o[19]), 36);
+        test.assert_eq(usb_bot.command(o, 8, usb_bot.read_capacity(), 0, 0, 0), 31);
+        test.assert_eq(int_of(o[8]), 8);
+        test.assert_eq(int_of(o[14]), 10);
+        test.assert_eq(usb_bot.command(o, 9, usb_bot.unit_ready(), 0, 0, 0), 31);
+        test.assert_eq(int_of(o[8]), 0);
+        test.assert_eq(int_of(o[12]), 0);
+    }
+    return 0;
+}
+
+fn test_what_is_not_built_is_refused() -> [] int {
+    region r {
+        let o = alloc_slice[r](31, byte_of(0));
+        let short = alloc_slice[r](30, byte_of(0));
+        test.assert_eq(usb_bot.command(short, 1, usb_bot.inquiry(), 0, 0, 0), 0 - 1);
+        test.assert_eq(usb_bot.command(o, 1, 0x2a, 0, 1, 512), 0 - 1);
+        test.assert_eq(usb_bot.command(o, 1, usb_bot.read10(), 0, 0, 512), 0 - 1);
+        test.assert_eq(usb_bot.command(o, 1, usb_bot.read10(), 0x100000000, 1, 512), 0 - 1);
+    }
+    return 0;
+}
+
+fn test_a_status_is_read_and_judged() -> [] int {
+    region r {
+        let b = alloc_slice[r](13, byte_of(0));
+        // "USBS", tag 5, 512 left, status 1
+        b[0] = byte_of(0x55); b[1] = byte_of(0x53); b[2] = byte_of(0x42); b[3] = byte_of(0x53);
+        b[4] = byte_of(5);
+        b[9] = byte_of(2);
+        b[12] = byte_of(1);
+        test.assert_eq(usb_bot.status(b, 13, 5), 1);
+        test.assert_eq(usb_bot.residue(b), 512);
+        test.assert_eq(usb_bot.status(b, 13, 6), 0 - 2);
+        test.assert_eq(usb_bot.status(b, 12, 5), 0 - 1);
+        b[3] = byte_of(0x43);
+        test.assert_eq(usb_bot.status(b, 13, 5), 0 - 1);
+    }
+    return 0;
+}
+
+fn test_capacity_and_name() -> [] int {
+    region r {
+        let c = alloc_slice[r](8, byte_of(0));
+        // last block 0x01dcffff, 512 bytes a block
+        c[0] = byte_of(0x01); c[1] = byte_of(0xdc); c[2] = byte_of(0xff); c[3] = byte_of(0xff);
+        c[6] = byte_of(0x02);
+        test.assert_eq(usb_bot.blocks(c, 8), 0x01dd0000);
+        test.assert_eq(usb_bot.block_size(c, 8), 512);
+        test.assert_eq(usb_bot.blocks(c, 7), 0 - 1);
+        let q = alloc_slice[r](36, byte_of(32));
+        q[8] = byte_of(65); q[9] = byte_of(66);
+        q[16] = byte_of(67); q[17] = byte_of(1);
+        let out = alloc_slice[r](40, byte_of(0));
+        test.assert_eq(usb_bot.name(q, 36, out), 5);
+        test.assert_eq(int_of(out[0]), 65);
+        test.assert_eq(int_of(out[2]), 32);
+        test.assert_eq(int_of(out[3]), 67);
+        test.assert_eq(int_of(out[4]), 63);
+        test.assert_eq(usb_bot.name(q, 31, out), 0);
+    }
+    return 0;
+}

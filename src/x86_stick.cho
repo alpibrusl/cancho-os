@@ -1,0 +1,366 @@
+edition 14;
+
+module x86_stick;
+
+import x86_screen;
+import x86_xhci;
+import usb_bot;
+import fat;
+import gpt;
+
+// x86_stick.cho -- the USB stick a PC started from, read (docs/x86-shell.md, section 7): the controller and the device
+// through x86_xhci.cho, SCSI commands in bulk-only wrappers through usb_bot.cho, and the FAT volume on it (found by
+// its MBR, or by its GUID partition table through gpt.cho) through fat.cho, the same reading of a volume a Pi's card has. Nothing is written to the stick.
+//
+// The state `x` is x86_xhci's, and x[31] the next wrapper's tag; `info` is fat.mount's (16 numbers), info[15] 1 once
+// mounted. `v` (4 numbers): 0 the stick's blocks, 1 a block's bytes, 2 1 once the stick is open.
+
+// One SCSI command: its wrapper out, its data in to x86_xhci.data_at (when it has any), its status in. Answers the
+// bytes of data that came, or -1.
+fn scsi[&m, &d, &s, &k](machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x10000000000"), dma: &!d Mmio("0x4800000..0x5000000"), x: &!s [int], clock: &!k [int], op: int, lba: int, count: int) -> [mmio("0x0..0x1f00000,0x5000000..0x10000000000"), mmio("0x4800000..0x5000000")] int {
+    var got = 0 - 1;
+    region r {
+        let w = alloc_slice[r](31, byte_of(0));
+        let st = alloc_slice[r](13, byte_of(0));
+        x[31] = x[31] + 1;
+        let tag = x[31];
+        let length = usb_bot.data_length(op, count, 512);
+        if usb_bot.command(w, tag, op, lba, count, 512) == 31 && length <= x86_xhci.data_room() {
+            var i = 0;
+            while i < 31 {
+                mmio_write8(dma, x86_xhci.wrapper_at() + i, int_of(w[i]));
+                i = i + 1;
+            }
+            if x86_xhci.bulk(machine, dma, x, clock, false, x86_xhci.wrapper_at(), 31, 1000) == 31 {
+                var came = 0;
+                if length > 0 {
+                    came = x86_xhci.bulk(machine, dma, x, clock, true, x86_xhci.data_at(), length, 5000);
+                }
+                let n = x86_xhci.bulk(machine, dma, x, clock, true, x86_xhci.status_at(), 13, 1000);
+                if came >= 0 && n == 13 {
+                    i = 0;
+                    while i < 13 {
+                        st[i] = byte_of(mmio_read8(dma, x86_xhci.status_at() + i));
+                        i = i + 1;
+                    }
+                    if usb_bot.status(st, 13, tag) == 0 {
+                        got = came;
+                    }
+                }
+            }
+        }
+    }
+    return got;
+}
+
+// Sector `lba` (512 bytes) of the stick, into `sec`. 0, or 1 if it could not be read.
+pub fn read[&m, &d, &s, &k, &b](machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x10000000000"), dma: &!d Mmio("0x4800000..0x5000000"), x: &!s [int], clock: &!k [int], lba: int, sec: &!b [byte]) -> [mmio("0x0..0x1f00000,0x5000000..0x10000000000"), mmio("0x4800000..0x5000000")] int {
+    if len(sec) < 512 || scsi(machine, dma, x, clock, usb_bot.read10(), lba, 1) != 512 {
+        return 1;
+    }
+    var i = 0;
+    while i < 512 {
+        sec[i] = byte_of(mmio_read8(dma, x86_xhci.data_at() + i));
+        i = i + 1;
+    }
+    return 0;
+}
+
+fn say[&b, &m, &s, &f, &g](block: &!b Mmio("0x2000000..0x2010000"), machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x10000000000"), st: &!s [int], font: &f [byte], grid: &!g [byte], why: &static [byte]) -> [mmio("0x2000000..0x2010000"), mmio("0x0..0x1f00000,0x5000000..0x10000000000")] int {
+    x86_screen.puts(block, machine, st, font, grid, "usb: ");
+    x86_screen.puts(block, machine, st, font, grid, why);
+    x86_screen.puts(block, machine, st, font, grid, "\n");
+    return 1;
+}
+
+// The stick opened: the controller found at `ecam` (buses `first` to `last`) and started, its device addressed and
+// configured, asked its name and size, its FAT volume mounted. What it finds is said on the screen, a line a step.
+// Answers 0, or 1 after a line that says why not.
+pub fn open[&b, &m, &s, &f, &g, &d, &x, &k, &i, &v](block: &!b Mmio("0x2000000..0x2010000"), machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x10000000000"), st: &!s [int], font: &f [byte], grid: &!g [byte], dma: &!d Mmio("0x4800000..0x5000000"), x: &!x [int], clock: &!k [int], info: &!i [int], v: &!v [int], ecam: int, first: int, last: int) -> [mmio("0x2000000..0x2010000"), mmio("0x0..0x1f00000,0x5000000..0x10000000000"), mmio("0x4800000..0x5000000")] int {
+    v[2] = 0;
+    info[15] = 0;
+    let cfg = x86_xhci.find(machine, ecam, first, last);
+    if x86_xhci.start(machine, dma, x, clock, cfg) != 0 {
+        return say(block, machine, st, font, grid, x86_xhci.why(x[25]));
+    }
+    x86_screen.puts(block, machine, st, font, grid, "usb: xHCI ");
+    x86_screen.put_hex(block, machine, st, font, grid, x[26] & 0xffff, 4);
+    x86_screen.puts(block, machine, st, font, grid, ":");
+    x86_screen.put_hex(block, machine, st, font, grid, x[26] >> 16 & 0xffff, 4);
+    x86_screen.puts(block, machine, st, font, grid, ", ");
+    x86_screen.put_dec(block, machine, st, font, grid, x[9]);
+    x86_screen.puts(block, machine, st, font, grid, " ports, taken from the firmware and running\n");
+    // each port with something on it in turn, until one holds a stick: a laptop's own camera or Bluetooth is on one
+    var from = 1;
+    var found = 0;
+    while found == 0 {
+        x[10] = 0;
+        if from > x[9] || x86_xhci.port(machine, x, clock, from) == 0 {
+            if from == 1 {
+                return say(block, machine, st, font, grid, x86_xhci.why(x[25]));
+            }
+            return say(block, machine, st, font, grid, "no stick on any port");
+        }
+        if x86_xhci.address(machine, dma, x, clock) == 1 && x86_xhci.storage(machine, dma, x, clock) == 1 {
+            found = x[12];
+        } else {
+            x86_screen.puts(block, machine, st, font, grid, "usb: port ");
+            x86_screen.put_dec(block, machine, st, font, grid, x[12]);
+            x86_screen.puts(block, machine, st, font, grid, ": ");
+            x86_screen.puts(block, machine, st, font, grid, x86_xhci.why(x[25]));
+            x86_screen.puts(block, machine, st, font, grid, " (code ");
+            x86_screen.put_dec(block, machine, st, font, grid, x[21]);
+            x86_screen.puts(block, machine, st, font, grid, "); the next port\n");
+            x86_xhci.forget(machine, dma, x, clock);
+            from = x[12] + 1;
+        }
+    }
+    x86_screen.puts(block, machine, st, font, grid, "usb: port ");
+    x86_screen.put_dec(block, machine, st, font, grid, x[12]);
+    x86_screen.puts(block, machine, st, font, grid, ", speed ");
+    x86_screen.put_dec(block, machine, st, font, grid, x[11]);
+    x86_screen.puts(block, machine, st, font, grid, ", ");
+    x86_screen.put_hex(block, machine, st, font, grid, x[23] & 0xffff, 4);
+    x86_screen.puts(block, machine, st, font, grid, ":");
+    x86_screen.put_hex(block, machine, st, font, grid, x[23] >> 16 & 0xffff, 4);
+    x86_screen.puts(block, machine, st, font, grid, ", mass storage");
+    region r {
+        let q = alloc_slice[r](40, byte_of(0));
+        let n = scsi(machine, dma, x, clock, usb_bot.inquiry(), 0, 0);
+        if n >= 32 {
+            let a = alloc_slice[r](36, byte_of(0));
+            var i = 0;
+            while i < 36 {
+                a[i] = byte_of(mmio_read8(dma, x86_xhci.data_at() + i));
+                i = i + 1;
+            }
+            let k = usb_bot.name(a, n, q);
+            x86_screen.puts(block, machine, st, font, grid, ": ");
+            i = 0;
+            while i < k {
+                x86_screen.putc(block, machine, st, font, grid, int_of(q[i]));
+                i = i + 1;
+            }
+        }
+        // a stick may say "not ready" to its first command; it is asked again
+        var tries = 0;
+        var c = 0 - 1;
+        while tries < 5 && c != 8 {
+            scsi(machine, dma, x, clock, usb_bot.unit_ready(), 0, 0);
+            c = scsi(machine, dma, x, clock, usb_bot.read_capacity(), 0, 0);
+            tries = tries + 1;
+        }
+        if c == 8 {
+            let a = alloc_slice[r](8, byte_of(0));
+            var i = 0;
+            while i < 8 {
+                a[i] = byte_of(mmio_read8(dma, x86_xhci.data_at() + i));
+                i = i + 1;
+            }
+            v[0] = usb_bot.blocks(a, 8);
+            v[1] = usb_bot.block_size(a, 8);
+            x86_screen.puts(block, machine, st, font, grid, ", ");
+            x86_screen.put_dec(block, machine, st, font, grid, v[0] * v[1] / 1000000);
+            x86_screen.puts(block, machine, st, font, grid, " MB");
+        }
+    }
+    x86_screen.puts(block, machine, st, font, grid, "\n");
+    if v[1] != 512 {
+        return say(block, machine, st, font, grid, "the stick did not say its size, or its blocks are not 512 bytes");
+    }
+    v[2] = 1;
+    var answer = 0;
+    region r {
+        let sec = alloc_slice[r](512, byte_of(0));
+        if read(machine, dma, x, clock, 0, sec) != 0 {
+            answer = say(block, machine, st, font, grid, "its first sector could not be read");
+        } else {
+            let start = volume(machine, dma, x, clock, sec);
+            if start < 0 {
+                answer = say(block, machine, st, font, grid, "no FAT volume on it");
+            } else if read(machine, dma, x, clock, start, sec) != 0 {
+                answer = say(block, machine, st, font, grid, "its volume's first sector could not be read");
+            } else if fat.mount(sec, start, info) != 0 {
+                let said = fat.mount(sec, start, info);
+                // what it read, so that a volume refused says why: its jump, bytes a sector, sectors a cluster,
+                // reserved sectors, tables, and its last two bytes
+                x86_screen.puts(block, machine, st, font, grid, "usb: the volume at sector ");
+                x86_screen.put_dec(block, machine, st, font, grid, start);
+                x86_screen.puts(block, machine, st, font, grid, " is not one fat.cho reads:\nusb:   jump ");
+                x86_screen.put_hex(block, machine, st, font, grid, int_of(sec[0]), 2);
+                x86_screen.puts(block, machine, st, font, grid, ", ");
+                x86_screen.put_dec(block, machine, st, font, grid, int_of(sec[11]) | int_of(sec[12]) << 8);
+                x86_screen.puts(block, machine, st, font, grid, " bytes a sector, ");
+                x86_screen.put_dec(block, machine, st, font, grid, int_of(sec[13]));
+                x86_screen.puts(block, machine, st, font, grid, " a cluster, ");
+                x86_screen.put_dec(block, machine, st, font, grid, int_of(sec[14]) | int_of(sec[15]) << 8);
+                x86_screen.puts(block, machine, st, font, grid, " reserved, ");
+                x86_screen.put_dec(block, machine, st, font, grid, int_of(sec[16]));
+                x86_screen.puts(block, machine, st, font, grid, " tables\nusb:   it ends ");
+                x86_screen.put_hex(block, machine, st, font, grid, int_of(sec[510]) << 8 | int_of(sec[511]), 4);
+                x86_screen.puts(block, machine, st, font, grid, "; top entries ");
+                x86_screen.put_dec(block, machine, st, font, grid, int_of(sec[17]) | int_of(sec[18]) << 8);
+                x86_screen.puts(block, machine, st, font, grid, ", sectors ");
+                x86_screen.put_dec(block, machine, st, font, grid, int_of(sec[19]) | int_of(sec[20]) << 8);
+                x86_screen.puts(block, machine, st, font, grid, " or ");
+                x86_screen.put_dec(block, machine, st, font, grid, int_of(sec[32]) | int_of(sec[33]) << 8 | int_of(sec[34]) << 16 | int_of(sec[35]) << 24);
+                x86_screen.puts(block, machine, st, font, grid, ", a table ");
+                x86_screen.put_dec(block, machine, st, font, grid, int_of(sec[22]) | int_of(sec[23]) << 8);
+                x86_screen.puts(block, machine, st, font, grid, " or ");
+                x86_screen.put_dec(block, machine, st, font, grid, int_of(sec[36]) | int_of(sec[37]) << 8 | int_of(sec[38]) << 16 | int_of(sec[39]) << 24);
+                x86_screen.puts(block, machine, st, font, grid, " sectors; fat.mount says ");
+                x86_screen.put_dec(block, machine, st, font, grid, said);
+                x86_screen.puts(block, machine, st, font, grid, "\n");
+                answer = 1;
+            } else {
+                info[15] = 1;
+                x86_screen.puts(block, machine, st, font, grid, "usb: FAT");
+                x86_screen.put_dec(block, machine, st, font, grid, info[0]);
+                x86_screen.puts(block, machine, st, font, grid, " from sector ");
+                x86_screen.put_dec(block, machine, st, font, grid, start);
+                x86_screen.puts(block, machine, st, font, grid, "; ls says what is on it\n");
+            }
+        }
+    }
+    return answer;
+}
+
+// Where the FAT volume starts, the stick's first sector in `sec`: by its MBR (fat.partition), or, when that is the
+// protective one, by its GUID table: the first basic data partition, else the first EFI system partition. -1: none.
+fn volume[&m, &d, &s, &k, &b](machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x10000000000"), dma: &!d Mmio("0x4800000..0x5000000"), x: &!s [int], clock: &!k [int], sec: &!b [byte]) -> [mmio("0x0..0x1f00000,0x5000000..0x10000000000"), mmio("0x4800000..0x5000000")] int {
+    if !gpt.protective(sec) {
+        return fat.partition(sec);
+    }
+    var found = 0 - 1;
+    region r {
+        let h = alloc_slice[r](3, 0);
+        if read(machine, dma, x, clock, 1, sec) == 0 && gpt.header(sec, h) == 0 {
+            let each = 512 / h[2];
+            var esp = 0 - 1;
+            var i = 0;
+            var going = true;
+            while going && i < h[1] && i < 128 {
+                if i % each == 0 && read(machine, dma, x, clock, h[0] + i / each, sec) != 0 {
+                    going = false;
+                } else {
+                    let k = gpt.kind(sec, i % each, h[2]);
+                    if k == 2 {
+                        found = gpt.first(sec, i % each, h[2]);
+                        going = false;
+                    } else if k == 1 && esp < 0 {
+                        esp = gpt.first(sec, i % each, h[2]);
+                    }
+                    i = i + 1;
+                }
+            }
+            if found < 0 {
+                found = esp;
+            }
+        }
+    }
+    return found;
+}
+
+// The next sector of the directory being walked, as disk.cho's walk does it: `w` 0 FAT16's fixed top directory (w[2]
+// sectors left, w[3] the next), else a chain of clusters (w[1] the cluster, w[2] the sectors of it read). 0 when there
+// are no more, -1 when the stick failed.
+fn next_sector[&m, &d, &s, &k, &i, &w, &t](machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x10000000000"), dma: &!d Mmio("0x4800000..0x5000000"), x: &!s [int], clock: &!k [int], info: &i [int], w: &!w [int], wt: &!t [byte]) -> [mmio("0x0..0x1f00000,0x5000000..0x10000000000"), mmio("0x4800000..0x5000000")] int {
+    w[4] = w[4] + 1;
+    if w[4] > 65536 {
+        return 0;
+    }
+    if w[0] == 0 {
+        if w[2] == 0 {
+            return 0;
+        }
+        w[2] = w[2] - 1;
+        w[3] = w[3] + 1;
+        return w[3] - 1;
+    }
+    if w[2] == info[1] {
+        let fs = fat.fat_sector(info, w[1]);
+        if fs < 0 || read(machine, dma, x, clock, fs, wt) != 0 {
+            return 0 - 1;
+        }
+        let after = fat.next(info, wt, w[1]);
+        if after < 2 {
+            return 0;
+        }
+        w[1] = after;
+        w[2] = 0;
+    }
+    let at = fat.cluster_sector(info, w[1]);
+    if at < 0 {
+        return 0;
+    }
+    w[2] = w[2] + 1;
+    return at + w[2] - 1;
+}
+
+// `ls`: the top directory's files and directories, a line each: the long name if it has one, its bytes.
+pub fn list[&b, &m, &s, &f, &g, &d, &x, &k, &i](block: &!b Mmio("0x2000000..0x2010000"), machine: &!m Mmio("0x0..0x1f00000,0x5000000..0x10000000000"), st: &!s [int], font: &f [byte], grid: &!g [byte], dma: &!d Mmio("0x4800000..0x5000000"), x: &!x [int], clock: &!k [int], info: &i [int]) -> [mmio("0x2000000..0x2010000"), mmio("0x0..0x1f00000,0x5000000..0x10000000000"), mmio("0x4800000..0x5000000")] int {
+    if info[15] != 1 {
+        return say(block, machine, st, font, grid, "no stick open: usb opens it");
+    }
+    var count = 0;
+    region r {
+        let sec = alloc_slice[r](512, byte_of(0));
+        let wt = alloc_slice[r](512, byte_of(0));
+        let w = alloc_slice[r](6, 0);
+        let name = alloc_slice[r](16, byte_of(0));
+        let out = alloc_slice[r](4, 0);
+        let ls = alloc_slice[r](fat.long_state(), 0);
+        let lname = alloc_slice[r](fat.long_room(), byte_of(0));
+        if info[0] == 16 {
+            w[0] = 0;
+            w[2] = info[5];
+            w[3] = info[4];
+        } else {
+            w[0] = 1;
+            w[1] = info[4];
+        }
+        var going = true;
+        while going {
+            let at = next_sector(machine, dma, x, clock, info, w, wt);
+            if at <= 0 || read(machine, dma, x, clock, at, sec) != 0 {
+                if at != 0 {
+                    say(block, machine, st, font, grid, "the stick could not be read");
+                }
+                going = false;
+            }
+            var e = 0;
+            while e < 16 && going {
+                let kind = fat.entry(sec, e, name, out);
+                let long = fat.long(sec, e, kind, ls, lname);
+                if kind == fat.entry_end() {
+                    going = false;
+                } else if (kind == fat.entry_file() || kind == fat.entry_directory()) && int_of(name[0]) != 46 {
+                    var c = 0;
+                    while c < long {
+                        x86_screen.putc(block, machine, st, font, grid, int_of(lname[c]));
+                        c = c + 1;
+                    }
+                    while long == 0 && c < out[0] {
+                        x86_screen.putc(block, machine, st, font, grid, int_of(name[c]));
+                        c = c + 1;
+                    }
+                    if kind == fat.entry_directory() {
+                        x86_screen.puts(block, machine, st, font, grid, "/");
+                    } else {
+                        x86_screen.putc(block, machine, st, font, grid, 32);
+                        c = c + 1;
+                        while c < 24 {
+                            x86_screen.putc(block, machine, st, font, grid, 32);
+                            c = c + 1;
+                        }
+                        x86_screen.put_dec(block, machine, st, font, grid, out[2]);
+                    }
+                    x86_screen.puts(block, machine, st, font, grid, "\n");
+                    count = count + 1;
+                }
+                e = e + 1;
+            }
+        }
+    }
+    return count;
+}

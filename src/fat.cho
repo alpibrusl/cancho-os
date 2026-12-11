@@ -56,10 +56,11 @@ fn le32[&b](s: &b [byte], at: int) -> [] int {
     return le16(s, at) + le16(s, at + 2) * 65536;
 }
 
-// Does this sector describe a volume? Its last two bytes, a jump at its start, 512-byte sectors (or it is
-// refused later), a cluster of 1 to 128 sectors that is a power of two, one or two tables.
+// Does this sector describe a volume? A jump at its start, 512-byte sectors (or it is refused later), a cluster of
+// 1 to 128 sectors that is a power of two, one or two tables. Its last two bytes are not asked for: a stick in use
+// had other bytes there, and its firmware and other systems read it all the same.
 fn describes[&b](s: &b [byte]) -> [] bool {
-    if len(s) < 512 || int_of(s[510]) != 85 || int_of(s[511]) != 170 {
+    if len(s) < 512 {
         return false;
     }
     let jump = int_of(s[0]);
