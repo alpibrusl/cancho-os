@@ -195,6 +195,11 @@ the rim and is withdrawn.
   (`safety.within_workspace`; the poses between are judged for collisions only, since the core judges the request),
   and no walk one joint at a time reaches ready from rest inside it: the way in is (19, −59, 42, 85, 8), 8 mm clear.
   `TRAIN/IN/BOX.TXT` on the board was still stage 0's box and refused the walk; it is now D1's.
+  **The two episodes, seeds 9 and 10, ran whole**: 3,864 and 3,858 cycles, none refused, the arm home and the torque
+  off by itself. `fit` on them, each held out once, passes both ways (held error 1,572 to 6,332 quarter ticks a joint,
+  against 7,728 to 50,068 for the at-once model). Over the basket the wrist's model moves from round 5's
+  (d 3, k 3, v 16, b 3, o −3) to (3, 3, 16, 6, +3): the turned-over wrist loads its servo the other way, as D3 expected;
+  no new term was needed. The camera's rows (seed 11) are still to take, in daylight.
 - **D4. Training from round 5's policy**: `c1_reach_ppo.py --held` on the family, targets half from the zone and half
   from stage 0, two seeds, 400 updates. The new pose shares little with the old, so this may start no closer than
   zero; from zero lost every time it was tried, so it is the second try, not the first.
