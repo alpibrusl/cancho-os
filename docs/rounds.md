@@ -220,6 +220,19 @@ the rim and is withdrawn.
   it a few degrees a second, never for long. Before 200 walks back to ready had been judged clear in the simulator
   (2.6 mm least); the arm was walked home joint by joint, the torque off. Next: fit joint 2 on this run's file
   (`stage0/build/rounds/6/N61.EP`), whose moves are the policy's own, and train again.
+  **Found the same night, and done:** replayed in the simulator, that run's first target was REACHED (1.7 mm on the arm,
+  1.5 in the simulator); the refusals were REACH.ELF's own walk back to ready, 4 degrees a cycle (80 a second), with
+  the loaded shoulder climbing about 44 at most. `servo temp` (docs/servo-temp.md, built for this) read the arm at
+  37 to 41 C and under 7 % of load holding still, so neither heat nor torque. The walk is now 2 degrees a cycle;
+  REACH.ELF rebuilt, approved by the owner's word, and run again on the same 48 targets (eight seeds of six):
+
+  | round 6's policy, on the arm over the basket | mean final distance | within 1 cm | refused cycles | the simulator apart |
+  |---|---|---|---|---|
+  | seed 1, trained on round 6's family | **1.9 mm** | **48 / 48** | 3 of 7,775 | 1.1 mm |
+
+  D5's bar for C3's policy (under 5 mm, 46 of 48) is passed. Round 5's policy was not run on these targets (it ends
+  31.7 mm from basket targets in the simulator), so the gate's paired comparison was not made. The servos read 38 to
+  45 C over the eight runs. Next: C3, the bottle on its support, and the camera's rows (seed 11) in daylight.
 - **D4. Training from round 5's policy**: `c1_reach_ppo.py --held` on the family, targets half from the zone and half
   from stage 0, two seeds, 400 updates. The new pose shares little with the old, so this may start no closer than
   zero; from zero lost every time it was tried, so it is the second try, not the first.
