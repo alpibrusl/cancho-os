@@ -114,6 +114,64 @@ simulator is now 1.1 mm from the arm on these runs, and round 4's policy holds 1
 round 4's twelve. What is left is near what the arm can show: a tick is 0.088 degree, and a joint's dead band is 3 to 10
 ticks in the fit.
 
+## Round 6, as designed (2026-12-11): over the basket, from above
+
+Round 5's policy reaches only the air it was trained in: targets drawn from stage 0's box of angles (cancho-robot
+`src/reach.cho`, `least`/`most`/`work_*`), the gripper 6 to 15 cm in front of the base, 31 to 34 cm up, pointing up as
+at rest. C3 (docs/camera-reach.md) found no target can be put there: the gripper pointing up has its own body under
+its tips, where the target would stand. Round 6 trains the gripper to come down on a target from above.
+
+The basket, measured with the tape on 2026-12-11 from the gripper's tips at rest (`arm pose`: x 69.3, y −3.3,
+z 297.0 mm in the arm's base frame, +x forward, +y to the arm's left): the near rim 4 cm behind the tips, the far rim
+10 cm ahead, the left wall 8 cm to the left, the right wall 30 cm to the right, the floor 39 cm below. The arm stands
+in the basket, its base raised about to the rim (two photographs, and the model's 29.7 cm from base to tips against
+the basket's 9.5 cm depth). In the base frame the inside is x 29..169 mm, y −303..+77 mm, floor near z −95 mm, rim
+near z 0. A first reading of the rim as 3 cm below the tips did not fit the model and was taken again.
+
+`safety.cho` already holds this basket: its tray is a solid box up to the mount's height over 35 by 45 cm, which
+contains the measured inside. With the tower and the link radii as they are (lex-robot's estimates, 5 to 6.5 cm), a
+search over a grid of tips 6 to 16 cm out, 10 cm either side and 8 to 32 cm up, keeping the gripper pointing down and
+taking for each point the pose with most room (numpy, the arm's model, safety.cho's geometry), finds one small zone
+clear by more than the margin: **x 14 to 16 cm, y −6 to −2 cm, z 8 to 17 cm**, clear by 13 to 20 mm. The tower bounds
+it (the elbow, behind the base, swings into it), and the gripper cannot point down closer than 10 cm to the base. Its
+poses are within the arm's measured ranges (the wrist up to 100 of its 101.5 degrees), and the straight path in
+angles from rest to each stays 13 mm clear. Radii of 3 to 3.5 cm would give a zone of about 6 by 16 cm; that is a
+change of the safety core the owner did not take.
+
+Decisions for the owner, **taken 2026-12-11: the basket stays solid and the target stands on a support ("Zona
+pequeña").** The first design (a box 22 to 30 cm up, a basket box added to the core) was made on the wrong reading of
+the rim and is withdrawn.
+
+- **D1. The zone**: targets drawn as now (a pose in a box of angles, then where the gripper is) from joint 0 9 to 30,
+  joint 1 −92 to −54, joint 2 0 to 66, joint 3 75 to 100, joint 4 −20 to 40, kept only if the tips are in the zone, the
+  gripper points down (its axis within 40 degrees of vertical) and `safety.approve` passes the pose. What the policy
+  may ask (`least`/`most`, `BOX.TXT`, `aim`'s box) must also hold rest and the way there: joint 0 −3 to 30, joint 1
+  −102 to −54, joint 2 0 to 97, joint 3 −95 to 100, joint 4 −20 to 40. The wrist turns about 185 degrees on the way.
+  **Built 2026-12-11** (cancho-robot branch round6-basket: `reach.in_basket`, `reset_in`, `reach_env --basket|--half`,
+  `tests/basket_check.py`, seven checks against numpy, eleven mutants each failing one; cancho-rl branch
+  round6-basket: `c1_reach_ppo.py --zone`, `c1_reach_plan.py --basket`). The simulator then showed the zone cannot be
+  reached from rest within an episode: the left arm's model turns the wrist about a degree a cycle (12 ticks), and
+  120 cycles do not turn it 190. **Decided (the owner, 2026-12-11): a basket episode begins at a ready pose**,
+  `reach.ready` (19, −59, 29, 97, 8: the tips 15 cm out, 4 cm right, 12 cm up, pointing down), and the way from
+  rest to ready is walked before the episodes, a degree a cycle, not learned. From ready, the scripted policy
+  (inverse kinematics every cycle) ends 9.1 mm from eight basket targets on average in the simulator; from rest it
+  ended 205 mm away. On the arm, REACH.ELF's targets file says `rest 19 -59 29 97 8`, so its hold and its walk back
+  between targets are at ready; the arm is walked from rest to ready before it and back after it.
+- **D2. No change to the safety core**: the tray is the basket, the radii stay the estimates. The support and the
+  bottle are not in the model; the gripper comes down on them from above, so only its tips meet them.
+- **D3. One walk for both fits**: `poses` over the zone's box, as seeds 9 and 10, giving the camera's rows (seed 11,
+  `fitcam --height`) and the simulator's (`train/fit.cho`, gated on a held episode). The wrist turned over loads the
+  servos as stage 0 never did; if the refit does not hold, a term for that load is a decision of its own.
+- **D4. Training from round 5's policy**: `c1_reach_ppo.py --held` on the family, targets half from the zone and half
+  from stage 0, two seeds, 400 updates. The new pose shares little with the old, so this may start no closer than
+  zero; from zero lost every time it was tried, so it is the second try, not the first.
+- **D5. The judge**: 48 targets in the zone on the arm (eight seeds of six), by the servos' readings. Round 5's policy
+  on them is the baseline; round 6's is kept if the gate (t under −2) says closer, and is C3's policy if its mean is
+  under 5 mm with 46 of 48 within 1 cm. Then C3: the bottle on a support that puts its cap 17.5 to 26.5 cm above the
+  basket's floor, at 14 to 16 cm out and 2 to 6 cm to the right of the base.
+
+The board is not changed by any of this until D1's box is built and the simulator has judged it.
+
 ## What it is not yet
 
 The trainer is torch, a comparison; in cancho it is cancho-rl's C2. The episodes are kept on the trainer's machine,
