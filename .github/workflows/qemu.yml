@@ -199,10 +199,13 @@ jobs:
           ./test.sh 'crash write' > write.txt; cat write.txt
           grep -q "data abort: write to read-only memory" write.txt
           # the robot: six simulated servos on the second serial port; ids 7 and 8 are not there
-          SERVOS=1 ./test.sh 'servo scan' 'servo pos' > servo.txt; cat servo.txt
+          SERVOS=1 ./test.sh 'servo scan' 'servo pos' 'servo temp' > servo.txt; cat servo.txt
           grep -q "^6 servos found" servo.txt
           grep -q "^servo 7: no answer" servo.txt
           grep -q "^servo 3: position 2348" servo.txt
+          # registers 60 to 63 as sim/servos.cho gives them: 31 C, 12.0 V, and 12.5 % of load times the id
+          grep -q "^servo 3: temperature 31 C, supply 12.0 V, load 37.5 %" servo.txt
+          grep -q "^servo 6: temperature 31 C, supply 12.0 V, load 75.0 %" servo.txt
           # the arm: the zero pose is where placo puts it (cancho-robot tests/kinematics_test.cho), to the micrometre
           ./test.sh 'arm zero' > zero.txt; cat zero.txt
           grep -q "^gripper at x 391361 y -9 z 226469 um" zero.txt
