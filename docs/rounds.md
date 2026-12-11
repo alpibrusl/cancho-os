@@ -169,6 +169,13 @@ the rim and is withdrawn.
 - **D3. One walk for both fits**: `poses` over the zone's box, as seeds 9 and 10, giving the camera's rows (seed 11,
   `fitcam --height`) and the simulator's (`train/fit.cho`, gated on a held episode). The wrist turned over loads the
   servos as stage 0 never did; if the refit does not hold, a term for that load is a decision of its own.
+  **Before it, 2026-12-11:** `poses` (cancho-robot) and `train/plan.cho` drew poses in a box of angles and knew only the
+  workspace bound; over the basket's box their walks put 138 of 956 steps (poses, seeds 9 to 11) into the tower or the
+  tray, and the old plans hit in ten of the judge's cases, some of them stage 0's. Both now keep a move only if the arm is
+  clear at every whole degree of the way, by `safety.collision_rule` at the left mount, and their judges hold that with
+  a numpy model and a plain-Python one (`tests/armclear.py`) that share no code with safety.cho. From rest no walk into
+  the basket's box is clear, so a plan takes a way in (`IN="19 -59 29 97 8" train/bench.sh ...`): rest to ready, 7 mm
+  clear, then the box, and back the same way. Stage 0's plans are the same bytes as before.
 - **D4. Training from round 5's policy**: `c1_reach_ppo.py --held` on the family, targets half from the zone and half
   from stage 0, two seeds, 400 updates. The new pose shares little with the old, so this may start no closer than
   zero; from zero lost every time it was tried, so it is the second try, not the first.

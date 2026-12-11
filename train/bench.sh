@@ -7,6 +7,8 @@
 #
 #   SSH_OPTS   options for ssh to the board (a jump host, a host key's name)
 #   OUT        where the plan and the episode's file are kept here (default build/bench)
+#   IN         five whole degrees inside the box the plan walks in through and back out of (plan's way in): round
+#              6's ready pose, `19 -59 29 97 8`, for the basket's box, which has no clear way in from rest
 #
 # The run itself is typed at the console (SAY), because a key holds `use:arm` only if the owner wrote it so
 # (docs/arm-key.md) and none does yet. Everything else is SSH. The plan is build/plan's (train/plan.cho): build it first.
@@ -22,7 +24,7 @@ board() { ssh ${SSH_OPTS:-} "$BOARD" "$1" < /dev/null 2> /dev/null | tr -d '\r';
 pose=$(board "arm pose" | awk '/^joint/ { v = $3 / 1000; printf "%d ", (v < 0 ? int(v - 0.5) : int(v + 0.5)) }')
 [ "$(echo "$pose" | wc -w | tr -d ' ')" = 5 ] || { echo "bench.sh: the arm did not answer" >&2; exit 1; }
 # shellcheck disable=SC2086
-build/plan "$seed" "$cycles" $pose "$@" > "$OUT/$name.PLN"
+build/plan "$seed" "$cycles" $pose "$@" ${IN:-} > "$OUT/$name.PLN"
 awk '!/^#/ { n++; c += $6 } END { print "plan: " n " requests, " c " cycles" }' "$OUT/$name.PLN"
 # shellcheck disable=SC2086
 board/put.sh ${SSH_OPTS:-} "$BOARD" "$OUT/$name.PLN" "TRAIN/IN/$name.PLN" | tail -1
