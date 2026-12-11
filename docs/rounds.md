@@ -189,6 +189,12 @@ the rim and is withdrawn.
   the same corners (the plan.cho of earlier that day fails on both basket plans, the poses of earlier on 6 of 910
   steps). Stage 0's plans change: their walks are one joint at a time. `bench.sh` turns the torque off only when the
   arm is where the plan ends: an episode cut short over the basket keeps its torque.
+  The first episode then (seed 9) found a second miss: with the wrist still up, the elbow coming down asked for the
+  gripper 41 mm from the base, under the core's workspace bound (`limit.workspace`), and the episode ended on three
+  refusals at cycle 223, the torque kept, the arm walked home by hand. A request is now also inside the bound
+  (`safety.within_workspace`; the poses between are judged for collisions only, since the core judges the request),
+  and no walk one joint at a time reaches ready from rest inside it: the way in is (19, −59, 42, 85, 8), 8 mm clear.
+  `TRAIN/IN/BOX.TXT` on the board was still stage 0's box and refused the walk; it is now D1's.
 - **D4. Training from round 5's policy**: `c1_reach_ppo.py --held` on the family, targets half from the zone and half
   from stage 0, two seeds, 400 updates. The new pose shares little with the old, so this may start no closer than
   zero; from zero lost every time it was tried, so it is the second try, not the first.

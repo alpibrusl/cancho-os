@@ -15,7 +15,7 @@ from pathlib import Path
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from armclear import clearance  # noqa: E402
+from armclear import MOUNT, clearance, points  # noqa: E402
 
 MOST_STEP = 12      # degrees between a request and the one before, in any joint: under ik.jump's 15
 MOST_CYCLES = 4000  # what EPISODE.ELF takes
@@ -39,6 +39,12 @@ def requests(out):
     lines = out.decode().split("\n")
     assert lines[-1] == "", "the last line has no end"
     return lines[0], [[int(w) for w in l.split()] for l in lines[1:-1]]
+
+
+def inside_bound(degrees):
+    """The gripper (the chain's last point) inside safety.cho's workspace bound, in the arm's own frame."""
+    tip = [points(list(degrees))[-1][i] - MOUNT[i] for i in range(3)]
+    return 0.05 <= tip[0] <= 0.45 and -0.35 <= tip[1] <= 0.35 and -0.30 <= tip[2] <= 0.50
 
 
 def judge(prog, seed, cycles, start, box, way_in=()):
@@ -82,6 +88,9 @@ def judge(prog, seed, cycles, start, box, way_in=()):
             if least < -1e-4:
                 why.append("request %d: the arm can hit the tower or the tray on the way to it (%.1f mm)" % (n + 1, least * 1000))
                 break
+            if not inside_bound(r[:5]):
+                why.append("request %d: the gripper is outside the safety core's workspace bound" % (n + 1))
+                break
             seen.append(r[:5])
         if reqs[0][:5] != list(start) or reqs[-1][:5] != list(start):
             why.append("it does not begin and end where the arm is")
@@ -119,10 +128,14 @@ def main():
         judge(prog, seed, 4000, (0, -80, 80, -70, 0), wide)
     judge(prog, 5, 4000, (0, -104, 100, -98, 0), wide)           # the arm at three of the box's edges (no corner is clear)
     basket = (9, 30, -92, -54, 0, 66, 75, 100, -20, 40)              # round 6's box over the basket (docs/rounds.md, D3)
-    ready = (19, -59, 29, 97, 8)
+    ready = (19, -59, 42, 85, 8)  # a way in one joint at a time reaches from rest; ready (29 and 97) does not: the elbow
+    # down first brings the gripper 41 mm from the base, under the workspace bound (2026-12-11, on the arm)
+    code, out = run(prog, 12, 4000, 4, -101, 96, -95, 8, *basket, 19, -59, 29, 97, 8)
+    held("the basket's box by way of ready: exit 3, and no plan", code == 3 and not out.startswith(b"# plan"), (code, out[:120]))
     for seed in (9, 10):                                          # from rest, in through its ready pose
         judge(prog, seed, 4000, (4, -101, 96, -95, 8), basket, ready)
-    judge(prog, 11, 4000, (4, -101, 96, -95, 8), basket)       # and from rest straight in, one joint at a time
+    code, out = run(prog, 9, 4000, 4, -101, 96, -95, 8, *basket)  # from rest, the nearest point of the box: not clear
+    held("the basket's box from rest with no way in: exit 3, and no plan", code == 3 and not out.startswith(b"# plan"), (code, out[:120]))
     code, out = run(prog, 5, 4000, 40, -60, 100, -50, 60, *wide)  # a corner where the arm hits the tray
     held("the arm where it hits the tower or the tray: exit 3, and no plan", code == 3 and not out.startswith(b"# plan"), (code, out[:120]))
     for seed in (8, 9):

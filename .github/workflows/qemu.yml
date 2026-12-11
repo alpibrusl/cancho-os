@@ -1664,7 +1664,7 @@ jobs:
           /tmp/cancho-out/cancho build train/plan.cho src/safety.cho src/kinematics.cho src/so101.cho --std -o build/plan
           /tmp/cancho-out/cancho build train/fit.cho --std -o build/fit
           python3 tests/planjudge.py build/plan > plan.txt 2>&1 || { cat plan.txt; exit 1; }
-          test "$(grep -c '^ok' plan.txt)" = 37
+          test "$(grep -c '^ok' plan.txt)" = 38
           python3 tests/fitjudge.py build/fit > fit.txt 2>&1 || { cat fit.txt; exit 1; }
           cat fit.txt
           test "$(grep -c '^ok' fit.txt)" = 12

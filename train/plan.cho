@@ -45,8 +45,11 @@ fn left_mount() -> [] safety.Mount {
     return safety.Mount { x: -0.135, y: 0.123, z: 0.76, yaw_deg: 0.0 };
 }
 
-// The arm at whole degrees `at` is clear of the tower and the tray: safety.collision_rule, the other arm absent.
-fn free[&a](at: &a [int]) -> [] bool {
+// The arm at whole degrees `at` is clear of the tower and the tray (safety.collision_rule, the other arm absent) and
+// when `asked` (a request, not a pose the arm passes through: the core judges the request) the gripper is inside the
+// workspace bound too (safety.within_workspace, limit.workspace: on 2026-12-11 the walk in, the elbow down before the
+// wrist turned, asked for the gripper 41 mm from the base, and the board refused).
+fn free[&a](at: &a [int], asked: bool) -> [] bool {
     var ok = false;
     region f {
         let degrees = alloc_slice[f](5, 0.0);
@@ -63,7 +66,7 @@ fn free[&a](at: &a [int]) -> [] bool {
         }
         if placed == 0 {
             let none = alloc_slice[f](0, safety.Capsule { ax: 0.0, ay: 0.0, az: 0.0, bx: 0.0, by: 0.0, bz: 0.0, radius: 0.0 });
-            ok = safety.collision_rule(caps, none, true) == safety.rule_ok();
+            ok = safety.collision_rule(caps, none, true) == safety.rule_ok() && (!asked || safety.within_workspace(degrees));
         }
     }
     return ok;
@@ -91,8 +94,9 @@ fn box_free[&a, &b, &c](a: &a [int], b: &b [int], c: &c [int]) -> [] bool {
             j = j + 1;
         }
         var more = true;
+        ok = free(c, true);
         while ok && more {
-            ok = free(p);
+            ok = free(p, false);
             var stepped = false;
             j = 0;
             while !stepped && j < 5 {
