@@ -10,8 +10,10 @@ edition 14;
 //
 // TRAIN/IN/<targets>: a line `rest a1 a2 a3 a4 a5` (whole degrees), a line `spans` and ten ticks (each joint's least
 // and most, as `arm pose` shows its range: the readings are turned to degrees with them), then one line a target, `x y
-// z` in micrometres in the arm's frame, 20 at most. For each target: `rest` asked for `hold()` cycles; then
-// `reach_cycles()` cycles of the policy, from `rest`; then the arm walked back to `rest`, 4 degrees a cycle at most.
+// z` in micrometres in the arm's frame, 20 at most, and if wanted a line `stay <cycles>`, 0 to `most_stay()`. For each
+// target: `rest` asked for `hold()` cycles; then `reach_cycles()` cycles of the policy, from `rest`; then, if there is a
+// stay, `reach: staying at target <n>` said on the output and the last request kept asked for that many cycles (a
+// picture is taken meanwhile: docs/camera-reach.md, D7); then the arm walked back to `rest`, 4 degrees a cycle at most.
 //
 // The policy at a cycle (docs/policy.md, D5): the reading of the cycle before, each joint to degrees (`calibration`)
 // and rounded to a thousandth; the gripper from those degrees (`kinematics.forward`), each coordinate truncated to a
@@ -41,7 +43,13 @@ fn reach_cycles() -> [] int {
     return 120;
 }
 
-// Every cycle of 20 targets: the hold, the reach and a walk home of at most 60 cycles each.
+// The longest stay at a target: a minute of cycles.
+fn most_stay() -> [] int {
+    return 1200;
+}
+
+// Every cycle of 20 targets: the hold, the reach and a walk home of at most 60 cycles each; and the stays, which a
+// targets file with a stay keeps to fewer targets (`read_targets`).
 fn most_cycles() -> [] int {
     return 4000;
 }
@@ -99,9 +107,9 @@ fn read_weights[&t, &w](text: &t [byte], n: int, w: &!w [float]) -> [] bool {
     return count == policy.weights();
 }
 
-// The targets file into `rest` (5), `spans` (10) and `points` (three a target). How many targets; or minus the line
-// (from 1) that is not one.
-fn read_targets[&t, &r, &s, &p](text: &t [byte], n: int, rest: &!r [int], spans: &!s [int], points: &!p [int]) -> [] int {
+// The targets file into `rest` (5), `spans` (10), `points` (three a target) and `stay` (1). How many targets; or minus
+// the line (from 1) that is not one. A stay and its targets must fit `most_cycles()` with the reaches and the walks.
+fn read_targets[&t, &r, &s, &p, &y](text: &t [byte], n: int, rest: &!r [int], spans: &!s [int], points: &!p [int], stay: &!y [int]) -> [] int {
     var count = 0;
     var line = 0;
     var at = 0;
@@ -144,6 +152,11 @@ fn read_targets[&t, &r, &s, &p](text: &t [byte], n: int, rest: &!r [int], spans:
                         j = j + 1;
                     }
                     have_spans = true;
+                } else if end - first > 4 && trainfile.has(text[first..first + 5], 5, "stay ") {
+                    if trainfile.numbers(text, first + 5, end, got[0..1]) != 1 || got[0] < 0 || got[0] > most_stay() {
+                        return 0 - line;
+                    }
+                    stay[0] = got[0];
                 } else {
                     if count >= most_targets() || trainfile.numbers(text, first, end, got[0..3]) != 3 {
                         return 0 - line;
@@ -158,6 +171,9 @@ fn read_targets[&t, &r, &s, &p](text: &t [byte], n: int, rest: &!r [int], spans:
         }
     }
     if !have_rest || !have_spans {
+        return 0 - line - 1;
+    }
+    if count * (hold() + reach_cycles() + 60 + stay[0]) > most_cycles() {
         return 0 - line - 1;
     }
     return count;
@@ -289,7 +305,7 @@ fn cycle[&c, &q, &a, &b, &s, &t](conn: &!c Conn, t: int, asked: &q [int], answer
 }
 
 // Every target in turn on an open line to the arm. `marks` gets, for each target, the cycles before its reach ended.
-fn run[&c, &w, &r, &s, &p, &x, &b, &m, &st](conn: &!c Conn, w: &w [float], rest: &r [int], spans: &s [int], points: &p [int], count: int, box: &x [int], body: &!b [byte], marks: &!m [int], st: &!st [int]) -> [conn_read, conn_write] int {
+fn run[&i, &c, &w, &r, &s, &p, &x, &b, &m, &st](io: &!i Io, conn: &!c Conn, w: &w [float], rest: &r [int], spans: &s [int], points: &p [int], count: int, stay: int, box: &x [int], body: &!b [byte], marks: &!m [int], st: &!st [int]) -> [io_write, conn_read, conn_write] int {
     region a {
         let answer = alloc_slice[a](120, byte_of(0));
         let asked = alloc_slice[a](5, 0);
@@ -357,6 +373,20 @@ fn run[&c, &w, &r, &s, &p, &x, &b, &m, &st](conn: &!c Conn, w: &w [float], rest:
                 k = k + 1;
             }
             marks[i] = st[1];
+            // the stay: the last request kept, asked again, after saying so
+            if st[0] == 0 && stay > 0 {
+                let said = alloc_slice[a](40, byte_of(0));
+                var sn = trainfile.put(said, 0, "reach: staying at target ");
+                sn = trainfile.put_num(said, sn, i + 1);
+                sn = trainfile.put(said, sn, "\n");
+                write_bytes(io, said[0..sn]);
+                flush_out(io);
+                k = 0;
+                while st[0] == 0 && k < stay {
+                    cycle(conn, 0, asked, answer, body, st, ticks);
+                    k = k + 1;
+                }
+            }
             // home: from the last request kept, 4 degrees a cycle at most, as the plans walk
             var far = 0;
             j = 0;
@@ -481,6 +511,7 @@ fn reach[&i, &g, &pf, &ef, &up, &tx, &wx, &bd](io: &!i Io, args: &g Args, ins: &
         let head = alloc_slice[r](600, byte_of(0));
         let tail = alloc_slice[r](1600, byte_of(0));
         let st = alloc_slice[r](6, 0);
+        let stay = alloc_slice[r](1, 0);
         var good = true;
         var count = 0;
         var pn = trainfile.put(path, 0, "TRAIN/IN/BOX.TXT");
@@ -498,9 +529,9 @@ fn reach[&i, &g, &pf, &ef, &up, &tx, &wx, &bd](io: &!i Io, args: &g Args, ins: &
                 good = false;
             } else {
                 crypto.sha256(text[0..tn], tdigest);
-                count = read_targets(text, tn, rest, spans, points);
+                count = read_targets(text, tn, rest, spans, points, stay);
                 if count <= 0 {
-                    say(io, "reach: the targets are not: a line `rest` and five degrees, a line `spans` and ten ticks, then 1 to 20 lines `x y z` in micrometres\n");
+                    say(io, "reach: the targets are not: a line `rest` and five degrees, a line `spans` and ten ticks, then 1 to 20 lines `x y z` in micrometres, and a `stay` of 0 to 1200 cycles that fits\n");
                     good = false;
                 }
             }
@@ -546,7 +577,7 @@ fn reach[&i, &g, &pf, &ef, &up, &tx, &wx, &bd](io: &!i Io, args: &g Args, ins: &
                                 Dialed::Ok(c) => {
                                     var conn = c;
                                     borrow mut conn as &!ch in {
-                                        run(ch, w, rest, spans, points, count, box, body, marks, st);
+                                        run(io, ch, w, rest, spans, points, count, stay[0], box, body, marks, st);
                                     }
                                     conn_close(conn);
                                     status = kept(io, d, args, wdigest, tdigest, count, box, rest, spans, points, marks, head, body, tail, st);
