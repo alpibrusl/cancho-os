@@ -243,7 +243,38 @@ the rim and is withdrawn.
 
 The board is not changed by any of this until D1's box is built and the simulator has judged it.
 
-## What it is not yet
+## Round 7, proposed (2026-12-11, night): the gripper round the bottle
+
+**What the owner showed.** C3 as designed needs the camera's fit over the basket, which the evening's light did not
+give (the front camera's frame at 16 to 77 of brightness; spot found only edge noise). The owner then held the arm, its
+torque off, and read it with `arm pose`: the gripper's jaws round the top of a small ink bottle that stands on a
+speaker inside the basket, the jaws' tips about the basket's rim. Two poses, each read five times the same:
+
+| what | joints (degrees) | gripper in the arm's frame (mm) | the safety core's model |
+|---|---|---|---|
+| the tip on the cap | 11.0 −31.8 52.5 89.6 8.4 | 97.8, −12.6, 37.6 | 37 mm into the tray |
+| the jaws round the cap: **the goal** | 5.5 −31.6 60.0 80.3 8.4 | 96.4, −6.7, 19.2 | 56 mm into the tray |
+
+Both are clear in the room. The owner: the bottle's place is right; the limits are what is wrong; and grasping it is
+the round's end.
+
+**Why the model refuses them.** `safety.cho` takes the tray as one solid box, ±17.5 by ±22.5 cm, from the floor to the
+arms' mounts: the basket's inside, and the air over the speaker, are solid in it. And the gripper's capsule is 6.5 cm
+in radius (and 1 cm of margin), where the jaws are 3 to 4 cm across and the wrist's block 5 to 6.
+
+**Proposed** (each a decision of the owner's, in cancho-robot first, where the core is held to its tests):
+- **R7.1 The basket as a container**: its floor, its walls up to the rim, at their measured places, in place of the
+  solid box; the speaker and the bottle as boxes of their own. Measured by touch, as above: the rim nearest the
+  bottle, the speaker's top, the cap's top (three touches, five readings each), and the wrist block's width.
+- **R7.2 The gripper's capsule its real size**, from that width, keeping the 1 cm margin.
+- **The judge**: both poses above clear in the new model, by `tests/armclear.py` and cancho-robot's numpy check, each
+  seen refusing them first (as now); every pose a walk passes through still judged as round 6 does.
+- **R7.3 The jaws**: closing the gripper is a write to servo 6, which the kernel does not make today (`arm.cho`'s
+  `write_one` refuses all but `safety.approve`'s 1 to 5). A design of its own: its torque, how a grasp is known to
+  hold, and what stops it.
+- Then the zone lowered to the grasp's height, the policy trained again, and the arm.
+
+
 
 The trainer is torch, a comparison; in cancho it is cancho-rl's C2. The episodes are kept on the trainer's machine,
 not in a repository. A round needs somebody at the arm's power.
