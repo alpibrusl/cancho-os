@@ -26,7 +26,8 @@ import user;
 // The block: its first words are the state the table reads, as a built-in program's are (0 fresh, 1 running, 2 ended
 // and at 8 its value, 3 failed and at 8 why and at 16 where, 4 waiting); at 1024 the 102 words `cpu_run_el0` keeps
 // (the program's registers while it is not running); from the first whole 2 MB that is a megabyte in (`user.placed`)
-// the program's 60 MB (`user.room`); after them its tables. The program can reach the 60 MB and nothing else.
+// the program's heap and stack, the block less 4 MB (`user.room`, docs/loaded-programs.md, section 15); after them its
+// tables. The program can reach its heap and its stack and nothing else.
 
 fn later() -> [] int {
     return 0 - 9223372036854775807 - 1;
@@ -83,8 +84,8 @@ fn memory(at: int) -> [] int {
     return user.placed(at);
 }
 
-fn tables(at: int) -> [] int {
-    return memory(at) + user.room();
+fn tables(at: int, bs: int) -> [] int {
+    return memory(at) + user.room(bs);
 }
 
 // The second-level table every program's addresses go through: one page of the staging memory nothing else uses
@@ -172,10 +173,10 @@ fn piece[&mv, &md, &s, &i, &b](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..
 
 // The program's memory emptied (no program reads what another left), its parts read into it from the file, and its
 // tables written. 0, or 1 if the disk failed.
-fn laid[&mv, &md, &ps, &s, &i, &b](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), progs: &!ps Mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), k: &!s [int], info: &i [int], head: &b [byte], first: int, size: int, at: int) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
+fn laid[&mv, &md, &ps, &s, &i, &b](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), progs: &!ps Mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), k: &!s [int], info: &i [int], head: &b [byte], first: int, size: int, at: int, bs: int) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
     let mem = memory(at);
     var a = 0;
-    while a < user.room() {
+    while a < user.room(bs) {
         mmio_write64(progs, mem + a, 0);
         a = a + 8;
     }
@@ -212,17 +213,17 @@ fn laid[&mv, &md, &ps, &s, &i, &b](vio: &!mv Mmio("0xa000000..0xa004000,0x3f3000
         }
         // the tables: the second-level one, then a third-level one for each 2 MB the file's parts are in
         let n = user.fine(head, size, work);
-        let t = tables(at);
+        let t = tables(at, bs);
         var i = 0;
         while i < 512 {
-            mmio_write64(progs, t + i * 8, user.second(i, mem, t, n));
+            mmio_write64(progs, t + i * 8, user.second(i, mem, t, n, bs));
             i = i + 1;
         }
         var f = 0;
         while f < n {
             i = 0;
             while i < 512 {
-                mmio_write64(progs, t + (1 + f) * 4096 + i * 8, user.third(head, size, f, i, mem, work));
+                mmio_write64(progs, t + (1 + f) * 4096 + i * 8, user.third(head, size, f, i, mem, work, bs));
                 i = i + 1;
             }
             f = f + 1;
@@ -282,7 +283,7 @@ fn refused[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,
 
 // A program just started: its file found (the line's first word), judged and laid out, its registers made. 0, or 1
 // when there is nothing to run, which has been said.
-fn begun[&mc, &mv, &md, &ps, &s, &l](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), progs: &!ps Mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), k: &!s [int], line: &l [byte], at: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
+fn begun[&mc, &mv, &md, &ps, &s, &l](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), progs: &!ps Mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), k: &!s [int], line: &l [byte], at: int, bs: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
     var n = 0;
     while n < k[4266] && n < len(line) && int_of(line[n]) != ' ' {
         n = n + 1;
@@ -319,7 +320,10 @@ fn begun[&mc, &mv, &md, &ps, &s, &l](con: &!mc Mmio("0x9000000..0x9000048,0x3f20
                 refused(con, k, "FAILED", "loaded.disk", "the file could not be read");
             } else if user.judge(head[0..read], size, work) != 0 {
                 refused(con, k, "INVALID_ARGS", "loaded.not-a-program", "the file is not a program for this system");
-            } else if laid(vio, dma, progs, k, info, head[0..read], first, size, at) != 0 {
+            } else if user.base() + user.fine(head[0..read], size, work) * 0x200000 > user.top(bs) {
+                // its parts reach past the heap of this block: nothing of it is written
+                refused(con, k, "INVALID_ARGS", "loaded.memory", "the file's parts are larger than three quarters of this block: `start --memory` a larger one");
+            } else if laid(vio, dma, progs, k, info, head[0..read], first, size, at, bs) != 0 {
                 refused(con, k, "FAILED", "loaded.disk", "the file could not be read");
             } else {
                 var i = 0;
@@ -347,14 +351,14 @@ fn begun[&mc, &mv, &md, &ps, &s, &l](con: &!mc Mmio("0x9000000..0x9000048,0x3f20
 // One turn of the program in the block at `at` (see the top of this file). Answers the block's state, as it has just
 // written it.
 pub fn turn[&mwl, &cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &ck, &nu, &nn, &nf, &nr, &nw, &nt, &ng, &nh, &ni, &nb, &no, &ps](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), stage: &!mg Mmio("0x820000..0x1020000,0x40820000..0x41020000"), pm: &!mk Mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028,0x107d20001c..0x107d200028"), cpu: &!cq Cpu, k: &!s [int], line: &!l [byte], h: &!hd [int], io: &!i Io, args: &g Args, fs: &f Fs(""), heap: &!hp Heap, which: int, clk: &ck Clock, bus: &!nu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c"), ns: &!nn [int], frame: &!nf [byte], reply: &!nr [byte], wire: &!nw [byte], tcp: &!nt [int], bufs: &!ng [byte], inbox: &!nh [byte], si: &!ni [int], sb: &!nb [byte], up: &no Out(""), progs: &!ps Mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), at: int, size: int) -> [cpu("cntv_cval_el0"), cpu("el0"), cpu("tlbi_vmalle1"), mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), heap, mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028,0x107d20001c..0x107d200028"), cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c")] int {
-    if size < 0x300000 + user.room() + 0x100000 {
-        refused(con, k, "INVALID_ARGS", "loaded.memory", "a program file needs a block of 64 MB or more");
+    if !user.fits(size) {
+        refused(con, k, "INVALID_ARGS", "loaded.memory", "a program file needs a block of 64 MB to 1 GB");
         mmio_write64(progs, at + 8, 1);
         mmio_write64(progs, at, 2);
         return 2;
     }
     if mmio_read64(progs, at) == 0 {
-        if begun(con, vio, dma, progs, k, line, at) != 0 {
+        if begun(con, vio, dma, progs, k, line, at, size) != 0 {
             mmio_write64(progs, at + 8, 1);
             mmio_write64(progs, at, 2);
             return 2;
@@ -388,7 +392,7 @@ pub fn turn[&mwl, &cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &c
         let l2 = shared(k);
         i = 0;
         while i < 512 {
-            mmio_write64(stage, l2 + i * 8, mmio_read64(progs, tables(at) + i * 8));
+            mmio_write64(stage, l2 + i * 8, mmio_read64(progs, tables(at, size) + i * 8));
             i = i + 1;
         }
         cpu_do(cpu, "tlbi_vmalle1");
@@ -439,10 +443,10 @@ pub fn turn[&mwl, &cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &c
                         // (a length less than nothing is refused below; times eight it would not be a number at all,
                         // and the kernel's own arithmetic would stop the kernel: the fuzzing file found that)
                         if n >= 0 {
-                            from = user.span(regs[pr], n * 8);
+                            from = user.span(regs[pr], n * 8, size);
                         }
                     } else {
-                        from = user.span(regs[pr], n);
+                        from = user.span(regs[pr], n, size);
                     }
                 }
                 if op == 1000 {
@@ -595,7 +599,7 @@ pub fn turn[&mwl, &cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &c
                         let m = regs[4];
                         var to = 0 - 1;
                         if m >= 0 && m <= 1024 {
-                            to = user.span(regs[3], m);
+                            to = user.span(regs[3], m, size);
                         }
                         if to < 0 {
                             answer = 0 - 14;
@@ -623,16 +627,21 @@ pub fn turn[&mwl, &cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &c
                     }
                 }
             } else {
-                // It did what it may not. Why, as the table says it of every program: 3 when the address is the gap
-                // below its stack; 1 when it is the trap the compiler writes for a failed check (`udf #0xc11f`, an
-                // instruction no processor has: class 0, and that word where it stopped); 4 otherwise. And where it was.
+                // It did what it may not. Why, as the table says it of every program: 2 when the address is past its
+                // heap and below the end every heap is linked with (its heap grew past its block: section 15 of
+                // docs/loaded-programs.md); 3 when it is the rest of the gap below its stack; 1 when it is the trap the
+                // compiler writes for a failed check (`udf #0xc11f`, an instruction no processor has: class 0, and that
+                // word where it stopped); 4 otherwise. And where it was.
                 var cause = 4;
-                let pc = user.span(regs[32], 4);
+                let pc = user.span(regs[32], 4, size);
                 if regs[34] >> 26 & 63 == 0 && pc >= 0 && mmio_read32(progs, memory(at) + pc) == 0xc11f {
                     cause = 1;
                 }
-                if regs[34] >> 26 & 63 == 36 && regs[35] >= user.top() && regs[35] < user.stack_from() {
+                if regs[34] >> 26 & 63 == 36 && regs[35] >= user.top(size) && regs[35] < user.stack_from(size) {
                     cause = 3;
+                    if regs[35] < user.heap_limit() {
+                        cause = 2;
+                    }
                 }
                 mmio_write64(progs, at + 8, cause);
                 mmio_write64(progs, at + 16, regs[32]);

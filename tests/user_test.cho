@@ -145,9 +145,9 @@ fn test_a_part_outside_the_file_or_the_programs_addresses_is_refused() -> [] int
         // below the programs' addresses (the kernel's are there), and past their end
         put64(head, p + 16, user.base() - 4096);
         test.assert_eq(user.part(head, size(), 0, out), user.bad_part());
-        put64(head, p + 16, user.top() - 0x20e8);
+        put64(head, p + 16, user.heap_limit() - 0x20e8);
         test.assert_eq(user.part(head, size(), 0, out), 0);
-        put64(head, p + 16, user.top() - 0x20e8 + 1);
+        put64(head, p + 16, user.heap_limit() - 0x20e8 + 1);
         test.assert_eq(user.part(head, size(), 0, out), user.bad_part());
         // an address or a length of 2^62 and more is no number here
         set(head, real());
@@ -215,33 +215,72 @@ fn test_the_entry_must_be_in_the_code() -> [] int {
 
 // ── what a program says is an address ──
 
+fn mb(n: int) -> [] int {
+    return n * 1048576;
+}
+
+fn test_a_block_for_a_program_file_is_a_power_of_two_from_64_mb_to_1_gb() -> [] int {
+    test.assert(user.fits(mb(64)) && user.fits(mb(128)) && user.fits(mb(256)) && user.fits(mb(1024)));
+    test.assert(!user.fits(mb(32)) && !user.fits(mb(96)) && !user.fits(mb(2048)) && !user.fits(0) && !user.fits(0 - mb(64)));
+    return 0;
+}
+
+fn test_the_heap_is_three_quarters_of_the_block_and_the_stack_ends_the_gigabyte() -> [] int {
+    // 64 MB: the 48 and the 12 there always were; only where the stack is has moved
+    test.assert_eq(user.top(mb(64)), user.base() + mb(48));
+    test.assert_eq(user.stack_to() - user.stack_from(mb(64)), mb(12));
+    test.assert_eq(user.room(mb(64)), mb(60));
+    test.assert_eq(user.stack_to(), user.base() + mb(1024));
+    // 256 MB: 192 of heap, 60 of stack
+    test.assert_eq(user.top(mb(256)), user.base() + mb(192));
+    test.assert_eq(user.room(mb(256)), mb(252));
+    // 1 GB: the heap ends where every heap is linked to end, and 4 MB of nothing are left below the stack
+    test.assert_eq(user.top(mb(1024)), user.heap_limit());
+    test.assert_eq(user.stack_from(mb(1024)) - user.top(mb(1024)), mb(4));
+    test.assert_eq(user.room(mb(1024)), mb(1020));
+    // and a block always has its 4 MB for its words and tables
+    var s = mb(64);
+    while s <= mb(1024) {
+        test.assert_eq(user.room(s), s - mb(4));
+        test.assert(user.stack_from(s) > user.top(s));
+        s = s * 2;
+    }
+    return 0;
+}
+
 fn test_a_span_is_inside_the_programs_memory_or_it_is_nothing() -> [] int {
-    let size = user.top() - user.base();
-    test.assert_eq(user.span(user.base(), 0), 0);
-    test.assert_eq(user.span(user.base(), 16), 0);
-    test.assert_eq(user.span(user.base() + 4096, 16), 4096);
-    test.assert_eq(user.span(user.top() - 16, 16), size - 16);
-    test.assert_eq(user.span(user.top(), 0), size);
-    // the stack is after the 48 MB in the program's memory, though 8 MB further on in its addresses
-    test.assert_eq(user.span(user.stack_from(), 8), size);
-    test.assert_eq(user.span(user.stack_to() - 8, 8), user.room() - 8);
-    test.assert_eq(user.room(), 60 * 1048576);
+    let b = mb(64);
+    let size = user.top(b) - user.base();
+    test.assert_eq(user.span(user.base(), 0, b), 0);
+    test.assert_eq(user.span(user.base(), 16, b), 0);
+    test.assert_eq(user.span(user.base() + 4096, 16, b), 4096);
+    test.assert_eq(user.span(user.top(b) - 16, 16, b), size - 16);
+    test.assert_eq(user.span(user.top(b), 0, b), size);
+    // the stack is after the heap in the program's memory, though far above it in its addresses
+    test.assert_eq(user.span(user.stack_from(b), 8, b), size);
+    test.assert_eq(user.span(user.stack_to() - 8, 8, b), user.room(b) - 8);
     // one byte past either end, between the two, below the start, a kernel's address, nothing, less than nothing
-    test.assert_eq(user.span(user.top() - 16, 17), 0 - 1);
-    test.assert_eq(user.span(user.stack_to() - 8, 9), 0 - 1);
-    test.assert_eq(user.span(user.top() + 4096, 8), 0 - 1);
-    test.assert_eq(user.span(user.stack_from() - 1, 2), 0 - 1);
-    test.assert_eq(user.span(user.base() - 1, 2), 0 - 1);
-    test.assert_eq(user.span(0x80000, 8), 0 - 1);
-    test.assert_eq(user.span(0x400000, 8), 0 - 1);
-    test.assert_eq(user.span(0, 0), 0 - 1);
-    test.assert_eq(user.span(user.base(), 0 - 1), 0 - 1);
+    test.assert_eq(user.span(user.top(b) - 16, 17, b), 0 - 1);
+    test.assert_eq(user.span(user.stack_to() - 8, 9, b), 0 - 1);
+    test.assert_eq(user.span(user.top(b) + 4096, 8, b), 0 - 1);
+    test.assert_eq(user.span(user.stack_from(b) - 1, 2, b), 0 - 1);
+    test.assert_eq(user.span(user.base() - 1, 2, b), 0 - 1);
+    test.assert_eq(user.span(0x80000, 8, b), 0 - 1);
+    test.assert_eq(user.span(0x400000, 8, b), 0 - 1);
+    test.assert_eq(user.span(0, 0, b), 0 - 1);
+    test.assert_eq(user.span(user.base(), 0 - 1, b), 0 - 1);
     // from the heap across the gap into the stack is not one span, though both ends are the program's
-    test.assert_eq(user.span(user.top() - 8, user.stack_from() - user.top() + 16), 0 - 1);
+    test.assert_eq(user.span(user.top(b) - 8, user.stack_from(b) - user.top(b) + 16, b), 0 - 1);
     // a length that would wrap, and addresses that are not ones
-    test.assert_eq(user.span(user.base() + 8, 9223372036854775807), 0 - 1);
-    test.assert_eq(user.span(0 - 8, 16), 0 - 1);
-    test.assert_eq(user.span(9223372036854775807, 1), 0 - 1);
+    test.assert_eq(user.span(user.base() + 8, 9223372036854775807, b), 0 - 1);
+    test.assert_eq(user.span(0 - 8, 16, b), 0 - 1);
+    test.assert_eq(user.span(9223372036854775807, 1, b), 0 - 1);
+    // a larger block's heap reaches what a 64 MB one's does not, and its stack begins lower
+    let big = mb(256);
+    test.assert_eq(user.span(user.base() + mb(100), 16, big), mb(100));
+    test.assert_eq(user.span(user.base() + mb(100), 16, b), 0 - 1);
+    test.assert_eq(user.span(user.stack_from(big), 8, big), mb(192));
+    test.assert_eq(user.span(user.stack_from(big), 8, b), 0 - 1);
     return 0;
 }
 
@@ -265,7 +304,7 @@ fn test_a_small_program_has_one_fine_table_and_each_page_is_what_the_file_says()
         // pages 0 to 2 are code (0x20e8 bytes), page 3 constants, pages 4 to 8 data (0x42e8 bytes), page 9 on the heap
         var i = 0;
         while i < 16 {
-            let e = user.third(head, size(), 0, i, memory, out);
+            let e = user.third(head, size(), 0, i, memory, out, mb(64));
             test.assert_eq(e & 3, 3);
             test.assert_eq(e & 0xfffffffff000, memory + i * 4096);
             test.assert_eq(e >> 6 & 1, 1);
@@ -291,10 +330,10 @@ fn test_no_page_is_written_and_executed_and_none_is_the_kernels_to_execute() -> 
         set(head, real());
         var i = 0;
         while i < 512 {
-            let e = user.third(head, size(), 0, i, 0x42000000, out);
+            let e = user.third(head, size(), 0, i, 0x42000000, out, mb(64));
             test.assert(!(may_write(e) && program_may_execute(e)));
             test.assert_eq(e >> 53 & 1, 1);
-            let s = user.second(i, 0x42000000, 0x45c00000, 1);
+            let s = user.second(i, 0x42000000, 0x45c00000, 1, mb(64));
             if s & 3 == 1 {
                 test.assert(may_write(s) && !program_may_execute(s));
                 test.assert_eq(s >> 53 & 1, 1);
@@ -305,28 +344,34 @@ fn test_no_page_is_written_and_executed_and_none_is_the_kernels_to_execute() -> 
     return 0;
 }
 
-fn test_the_second_level_is_the_fine_tables_then_48_mb_then_nothing_then_the_stack() -> [] int {
+fn test_the_second_level_is_the_fine_tables_then_the_heap_then_nothing_then_the_stack() -> [] int {
     let memory = 0x42000000;
     let tables = 0x45c00000;
+    let b = mb(64);
     // the first 2 MB through the fine table, which is the page after the second-level one
-    test.assert_eq(user.second(0, memory, tables, 1), tables + 4096 | 3);
+    test.assert_eq(user.second(0, memory, tables, 1, b), tables + 4096 | 3);
     // then blocks of 2 MB to the 48th megabyte: entry 1 is the program's third megabyte on
-    test.assert_eq(user.second(1, memory, tables, 1) & 0xffffffe00000, memory + 0x200000);
-    test.assert_eq(user.second(1, memory, tables, 1) & 3, 1);
-    test.assert_eq(user.second(23, memory, tables, 1) & 0xffffffe00000, memory + 46 * 1048576);
-    // 8 MB of nothing
-    test.assert_eq(user.second(24, memory, tables, 1), 0);
-    test.assert_eq(user.second(27, memory, tables, 1), 0);
+    test.assert_eq(user.second(1, memory, tables, 1, b) & 0xffffffe00000, memory + 0x200000);
+    test.assert_eq(user.second(1, memory, tables, 1, b) & 3, 1);
+    test.assert_eq(user.second(23, memory, tables, 1, b) & 0xffffffe00000, memory + mb(46));
+    // nothing, up to the last 12 MB of the gigabyte
+    test.assert_eq(user.second(24, memory, tables, 1, b), 0);
+    test.assert_eq(user.second(505, memory, tables, 1, b), 0);
     // the stack's 12 MB, which in the kernel's memory follow the 48
-    test.assert_eq(user.second(28, memory, tables, 1) & 0xffffffe00000, memory + 48 * 1048576);
-    test.assert_eq(user.second(33, memory, tables, 1) & 0xffffffe00000, memory + 58 * 1048576);
-    test.assert_eq(user.second(34, memory, tables, 1), 0);
-    test.assert_eq(user.second(511, memory, tables, 1), 0);
-    test.assert_eq(user.second(512, memory, tables, 1), 0);
-    test.assert_eq(user.second(0 - 1, memory, tables, 1), 0);
+    test.assert_eq(user.second(506, memory, tables, 1, b) & 0xffffffe00000, memory + mb(48));
+    test.assert_eq(user.second(511, memory, tables, 1, b) & 0xffffffe00000, memory + mb(58));
+    test.assert_eq(user.second(512, memory, tables, 1, b), 0);
+    test.assert_eq(user.second(0 - 1, memory, tables, 1, b), 0);
     // a program of 5 MB has three fine tables
-    test.assert_eq(user.second(2, memory, tables, 3), tables + 3 * 4096 | 3);
-    test.assert_eq(user.second(3, memory, tables, 3) & 3, 1);
+    test.assert_eq(user.second(2, memory, tables, 3, b), tables + 3 * 4096 | 3);
+    test.assert_eq(user.second(3, memory, tables, 3, b) & 3, 1);
+    // a block of 256 MB: 96 entries of heap, then nothing, then 30 of stack
+    let big = mb(256);
+    test.assert_eq(user.second(95, memory, tables, 1, big) & 0xffffffe00000, memory + mb(190));
+    test.assert_eq(user.second(96, memory, tables, 1, big), 0);
+    test.assert_eq(user.second(481, memory, tables, 1, big), 0);
+    test.assert_eq(user.second(482, memory, tables, 1, big) & 0xffffffe00000, memory + mb(192));
+    test.assert_eq(user.second(511, memory, tables, 1, big) & 0xffffffe00000, memory + mb(250));
     return 0;
 }
 
@@ -340,8 +385,8 @@ fn test_a_programs_memory_begins_at_a_whole_2_mb_wherever_its_block_is() -> [] i
         let m = user.placed(at);
         test.assert(m % 0x200000 == 0 && m >= at + 0x100000 && m <= at + 0x300000);
         // so no block's entry has a bit the processor does not read: the address is all of bits 21 and up
-        test.assert_eq(user.second(5, m, m + user.room(), 1) & 0x1ff000, 0);
-        test.assert_eq(user.second(30, m, m + user.room(), 1) & 0x1ff000, 0);
+        test.assert_eq(user.second(5, m, m + user.room(mb(64)), 1, mb(64)) & 0x1ff000, 0);
+        test.assert_eq(user.second(510, m, m + user.room(mb(64)), 1, mb(64)) & 0x1ff000, 0);
         at = at + 0x10000;
     }
     return 0;

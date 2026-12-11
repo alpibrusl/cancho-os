@@ -9,6 +9,8 @@
 #          listed with its turns, running while everything below runs beside it, and ended by `end`;
 #   HELLO  runs at the processor's level for programs, in memory of its own: its lines;
 #   REACH  goes deeper than its stack: ended, and said to be its stack;
+#   HUNGRY asks for memory until there is none: ended for its memory, after about 48 MB of heap in a block of 64 MB and
+#          192 MB in one of 256 MB (`--memory 256M`): a program file's heap is 3/4 of its block (section 15);
 #   KREAD, KWRITE  the kernel's own memory read and written; WCODE its own code written; XDATA its data executed;
 #   PRIV   a register of the kernel's read; MASK interrupts masked: each ended where it tried, as a fault;
 #   KPTR   the kernel asked to print its own memory: answered -14, and nothing printed;
@@ -46,7 +48,7 @@ for t in hash list peek seek; do
         | sed -n -e 's/.*{ "name": "\([a-z_]*\)", "argument": null,.*/\1/p' -e 's/.*{ "name": "\([a-z_]*\)", "argument": \("[^"]*"\),.*/\1 \2/p' > $D/$(echo $t | tr a-z A-Z).ROW
     [ -s $D/$(echo $t | tr a-z A-Z).ROW ] || { echo "loaded.sh: no row could be read for $t" >&2; exit 1; }
 done
-for t in hello loops reach clock random; do
+for t in hello loops reach hungry clock random; do
     "$CANCHO" build tests/loaded/$t.cho --std --target aarch64-none-elf --program --emit obj -o $D/$t.o || exit 1
     ld.lld -T board/program.ld $D/$t.o -o $D/$(echo $t | tr a-z A-Z).ELF || exit 1
 done
@@ -64,7 +66,7 @@ open(sys.argv[1] + '/big.bin', 'wb').write(bytes(random.getrandbits(8) for _ in 
 open(sys.argv[1] + '/note.txt', 'w').write(''.join('line %d of the note\n' % i for i in range(400)))" $D
 mmd -i "$DISK" ::WORK 2> /dev/null
 mcopy -o -i "$DISK" $D/big.bin ::BIG.BIN && mcopy -o -i "$DISK" $D/note.txt ::NOTE.TXT && mcopy -o -i "$DISK" $D/note.txt ::WORK/COPY.TXT || exit 1
-(MACHINE=virt DISK="$DISK" SETTLE=240 ./test.sh 'net up' 'start LOOPS.ELF' 'programs' 'HELLO.ELF' 'REACH.ELF' 'KREAD.ELF' 'KWRITE.ELF' 'WCODE.ELF' \
+(MACHINE=virt DISK="$DISK" SETTLE=240 ./test.sh 'net up' 'start LOOPS.ELF' 'programs' 'HELLO.ELF' 'REACH.ELF' 'HUNGRY.ELF' '--memory 256M HUNGRY.ELF' 'KREAD.ELF' 'KWRITE.ELF' 'WCODE.ELF' \
     'XDATA.ELF' 'PRIV.ELF' 'MASK.ELF' 'start KPTR.ELF' 'BADW.ELF' 'NOELF.ELF' 'NOPE.ELF' 'HELLO.ELF' 'programs' 'said 1' 'end 1' 'programs' 'echo and the kernel went on' \
     | tr -d '\r' > $D/console.txt &)
 # While LOOPS loops, this machine speaks to the kernel's echo port (#114): the answers must come at once.
@@ -140,6 +142,14 @@ c = listed(2, 'LOOPS.ELF')
 held('LOOPS: ended by `end`, and listed as ended by it', objs and objs[-1].get('ok') is True and c.get('state') not in (None, 'running'), [objs, c])
 body, objs = after('REACH.ELF')
 held('REACH: ended, and said to be its stack', body.startswith('going deeper than my stack\n') and objs and objs[-1]['error']['rule'] == 'programs.stack', body)
+def most(body):
+    have = [int(m) for m in re.findall(r'^have (\d+) MB$', body, re.M)]
+    return max(have) if have else 0
+# (each megabyte it asks for, with the allocator's 16 bytes, is a block of 2 MB to it: cancho's `bare.ll`)
+for line, low, high in (('HUNGRY.ELF', 20, 24), ('--memory 256M HUNGRY.ELF', 92, 96)):
+    body, objs = after(line)
+    held('%s: ended for its memory, after %d to %d MB' % (line, low, high),
+         objs and objs[-1].get('error', {}).get('rule') == 'programs.memory' and objs[-1]['error']['why'] == 'memory' and low <= most(body) <= high, body[-400:])
 for name, what in (('KREAD', "reading the kernel's memory"), ('KWRITE', "writing the kernel's memory"), ('WCODE', 'writing its own code'),
                    ('XDATA', 'executing its data'), ('PRIV', "reading a register of the kernel's"), ('MASK', 'masking interrupts')):
     body, objs = after(name + '.ELF')
