@@ -145,8 +145,8 @@ Sections 2 to 5 were written before any code. Where they differ from what follow
   66th). So one top-level table serves the kernel and every program, and running a program is writing one of its 512
   entries and emptying the TLB; `TTBR0_EL1` is never changed, and the kernel never runs on a table in which its own
   memory is something else.
-- **Its memory**: 48 MB for code, constants, data and heap (`board/program.ld` ends the heap there), then 8 MB of no
-  memory, then **12 MB of stack**. In the kernel's memory the two lie one after the other, 60 MB of a 64 MB block
+- **Its memory** (in a block of 64 MB; section 15 makes it follow the block): 48 MB for code, constants, data and heap
+  (`board/program.ld` ends the heap there), then 8 MB of no memory, then **12 MB of stack**. In the kernel's memory the two lie one after the other, 60 MB of a 64 MB block
   (`user.room`). A stack that grows past its end, or a heap that does, meets an address with nothing behind it.
 - **Three parts, said by the link script** (`PHDRS`): code read-and-execute, constants read-only, data read-and-write,
   each from a page of its own. Left to itself the linker put the table of addresses it fills in (`.got`, writable by
@@ -359,3 +359,40 @@ error the bus reports later than the access that caused it. Not the program's: i
 - **What it does not do.** It does not find which access raised it, and it does not stop one: an SError is reported
   too late to say. A kernel that goes on after one trusts that the access it came from was a probe; a write lost to a
   device would be lost the same way it was before.
+
+## 15. A program file's memory follows its block (design, 2026-12-11)
+
+Written before the code. The owner chose it on 2026-12-11 over a smaller cancho-db engine (docs/db.md, section 4):
+cancho-db's server allocates 159 MB when it starts, and a program file's heap ends at 48 MB whatever block
+`start --memory` gives it (sections 9 and 11). A program the kernel runs itself already has 3/4 of its block as heap
+(docs/blocks.md); a program file now does too.
+
+**The layout, for a block of `s` bytes** (a power of two, 64 MB to 1 GB). The program's addresses stay in the one
+gigabyte its second-level table maps, from `base` (0x4000000000):
+
+| what | addresses | size | in the block |
+|---|---|---|---|
+| code, constants, data, heap | `base .. base + 3s/4` | 3s/4 | from `placed(at)` |
+| nothing | up to the stack | 1 GB − s + 4 MB (4 MB at least) | none |
+| the stack | `.. base + 1 GB` | s/4 − 4 MB | after the heap |
+| its tables | none | (1 + parts' 2 MB) pages | after the stack |
+
+For 64 MB that is today's 48 MB and 12 MB; only where the stack is changes (it now ends at the top of the gigabyte, and
+the kernel sets the stack pointer there).
+
+**The link.** `board/program.ld` ends the heap at `base + 768 MB`, the most a block of 1 GB has. The allocator
+(cancho's `bare.ll`) hands out memory up to that symbol; in a smaller block the memory past `base + 3s/4` is not mapped,
+so a heap that grows past its block meets nothing, and the kernel ends the program with why 2, **`memory`**: a fault in
+`base + 3s/4 .. base + 768 MB`. A fault above that, below the stack, is the stack's (why 3), as now. Nothing in the
+compiler changes; a file linked with the old script (48 MB) still runs, with 48 MB.
+
+**What the kernel holds to the block's size:** where the stack is and how many bytes of the block are emptied before a
+program is entered (`user.room(s)`); `user.span`, so that a call's bytes must be in this program's heap or stack; the
+second-level table; and the file's parts, which must end inside the heap: a file whose parts need more than 3s/4 is
+refused (`loaded.memory`) before anything of it is written. A block of more than 1 GB is refused for a program file
+(`loaded.memory`): its addresses would not fit the one table.
+
+*Shown by:* `./loaded.sh` and `./listen.sh` as they are (64 MB, the old link and the new); `./loaded.sh` adds `fail
+memory` as a file (tests/loaded/hungry.cho: it allocates until it cannot) started with `--memory 64M` and with
+`--memory 256M`: both end with `memory`, the second after four times as much; and `./db.sh`, cancho-db's server, with
+`--memory 256M` (docs/db.md, slice 5).
