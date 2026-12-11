@@ -15,7 +15,7 @@ import so101;
 // What a plan is, so that the fit has something to fit:
 //   - it begins where the arm is and ends there, so the next episode can begin where this one ended. The arm may
 //     be outside the box (at rest, with the box a working pose away from the joints' limits): the plan then walks
-//     to the nearest point of the box first, every joint a step at a time, and walks back at its end;
+//     to the nearest point of the box first, one joint at a time (1 to 5), and walks back at its end (5 to 1);
 //   - a request differs from the one before by at most `most_step()` degrees in any joint, which is under the safety
 //     core's `ik.jump` (15 degrees): a plan that jumps is refused cycle after cycle and ends on three refusals;
 //   - most requests move one joint, some two, some none; the sizes are 1 to 12 degrees;
@@ -23,7 +23,8 @@ import so101;
 //   - every request is inside the box or on that walk, and the whole is at most the cycles asked for
 //     (EPISODE.ELF takes 4000).
 //   - at the left arm's mount, every request and the way to it leaves the arm clear of the tower and the tray by the
-//     safety core's own rule (`free`, safety.collision_rule): over the basket (docs/rounds.md, round 6) more than
+//     safety core's own rule (`free`, safety.collision_rule), and so does every pose between it and the two requests
+//     before it, since the joints do not move together (`box_free`): over the basket (docs/rounds.md, round 6) more than
 //     half the box's poses hit one or the other, and the board refuses those. A move that is not clear is drawn
 //     again, up to `most_draws()` times, then the arm is held where it is; the walk back goes through the way in,
 //     and every move keeps that way clear. The way in is the point of the box nearest where the arm began, or the
@@ -68,70 +69,102 @@ fn free[&a](at: &a [int]) -> [] bool {
     return ok;
 }
 
-// The arm is clear at every whole degree of the straight way from `a` to `b` (the arm moves between two requests).
-fn segment_free[&a, &b](a: &a [int], b: &b [int]) -> [] bool {
-    var n = 0;
-    var j = 0;
-    while j < 5 {
-        if b[j] - a[j] > n { n = b[j] - a[j]; }
-        if a[j] - b[j] > n { n = a[j] - b[j]; }
-        j = j + 1;
-    }
+// Every pose an arm can pass through between the requests `a`, `b` and `c` is clear: each joint anywhere between the
+// least and the most of the three, on a grid of two degrees and the ends. The joints do not move together (the
+// elbow is ahead of the wrist; on 2026-12-11 a walk whose every request was clear came 26 mm into the tray in
+// between), and one may still be going to the request before the last.
+fn box_free[&a, &b, &c](a: &a [int], b: &b [int], c: &c [int]) -> [] bool {
     var ok = true;
-    region s {
-        let p = alloc_slice[s](5, 0);
-        var i = 1;
-        while ok && i <= n {
-            j = 0;
-            while j < 5 {
-                p[j] = a[j] + (b[j] - a[j]) * i / n;
-                j = j + 1;
-            }
+    region x {
+        let lo = alloc_slice[x](5, 0);
+        let hi = alloc_slice[x](5, 0);
+        let p = alloc_slice[x](5, 0);
+        var j = 0;
+        while j < 5 {
+            lo[j] = a[j];
+            hi[j] = a[j];
+            if b[j] < lo[j] { lo[j] = b[j]; }
+            if c[j] < lo[j] { lo[j] = c[j]; }
+            if b[j] > hi[j] { hi[j] = b[j]; }
+            if c[j] > hi[j] { hi[j] = c[j]; }
+            p[j] = lo[j];
+            j = j + 1;
+        }
+        var more = true;
+        while ok && more {
             ok = free(p);
-            i = i + 1;
+            var stepped = false;
+            j = 0;
+            while !stepped && j < 5 {
+                if p[j] < hi[j] {
+                    p[j] = p[j] + 2;
+                    if p[j] > hi[j] { p[j] = hi[j]; }
+                    stepped = true;
+                } else {
+                    p[j] = lo[j];
+                    j = j + 1;
+                }
+            }
+            more = stepped;
         }
     }
     return ok;
 }
 
-// One step of `at` toward `goal`, every joint at most most_step() degrees; false when `at` is already there.
-fn toward[&a, &g](at: &!a [int], goal: &g [int]) -> [] bool {
-    var moved = false;
-    var j = 0;
-    while j < 5 {
+// One step of `at` toward `goal`: only the first joint that is not there, in the order 1 to 5 (`back` false, the
+// walk in) or 5 to 1 (`back`, the walk out, the same corners the other way), by most_step() degrees at most; false
+// when `at` is already there. One joint a step: a step has no in-between poses of its own.
+fn toward[&a, &g](at: &!a [int], goal: &g [int], back: bool) -> [] bool {
+    var k = 0;
+    while k < 5 {
+        var j = k;
+        if back { j = 4 - k; }
         var d = goal[j] - at[j];
-        if d > most_step() { d = most_step(); }
-        if d < 0 - most_step() { d = 0 - most_step(); }
         if d != 0 {
+            if d > most_step() { d = most_step(); }
+            if d < 0 - most_step() { d = 0 - most_step(); }
             at[j] = at[j] + d;
-            moved = true;
+            return true;
         }
-        j = j + 1;
+        k = k + 1;
     }
-    return moved;
+    return false;
 }
 
-// The walk from `from` to `goal` in toward()'s steps is clear the whole way.
-fn walk_free[&f, &g](from: &f [int], goal: &g [int]) -> [] bool {
-    var ok = free(from);
+// The walk from `from` (`before` the request before it) to `first` and then to `then`, in toward()'s steps, is
+// clear: every step's box with the two requests before it.
+fn walk_free[&p, &f, &g, &t](before: &p [int], from: &f [int], first: &g [int], then: &t [int], back: bool) -> [] bool {
+    var ok = true;
     region w {
-        let at = alloc_slice[w](5, 0);
+        let prev = alloc_slice[w](5, 0);
         let was = alloc_slice[w](5, 0);
+        let at = alloc_slice[w](5, 0);
         var j = 0;
         while j < 5 {
+            prev[j] = before[j];
+            was[j] = from[j];
             at[j] = from[j];
             j = j + 1;
         }
-        var going = true;
-        while ok && going {
-            j = 0;
-            while j < 5 {
-                was[j] = at[j];
-                j = j + 1;
+        ok = box_free(prev, was, at);
+        var leg = 0;
+        while ok && leg < 2 {
+            var going = true;
+            if leg == 0 {
+                going = toward(at, first, back);
+            } else {
+                going = toward(at, then, back);
             }
-            going = toward(at, goal);
             if going {
-                ok = segment_free(was, at);
+                ok = box_free(prev, was, at);
+                j = 0;
+                while j < 5 {
+                    prev[j] = was[j];
+                    was[j] = at[j];
+                    j = j + 1;
+                }
+            } else {
+                leg = leg + 1;
             }
         }
     }
@@ -271,6 +304,7 @@ fn plan[&i, &g](io: &!i Io, args: &g Args) -> [args, io_write] int {
         let box = alloc_slice[r](10, 0);
         let entry = alloc_slice[r](5, 0);
         let candidate = alloc_slice[r](5, 0);
+        let prior = alloc_slice[r](5, 0);
         let text = alloc_slice[r](200, byte_of(0));
         let seed = whole(arg(args, 1), ok);
         let budget = whole(arg(args, 2), ok);
@@ -318,7 +352,7 @@ fn plan[&i, &g](io: &!i Io, args: &g Args) -> [args, io_write] int {
             if ok[0] == 0 {
                 write_bytes(io, "plan: the way in is five whole degrees inside the box\n");
                 status = 2;
-            } else if !walk_free(start, entry) || !walk_free(entry, start) {
+            } else if !walk_free(start, start, entry, entry, false) || !walk_free(entry, entry, start, start, true) {
                 status = 3;
             }
         }
@@ -326,23 +360,19 @@ fn plan[&i, &g](io: &!i Io, args: &g Args) -> [args, io_write] int {
             write_bytes(io, "plan: the way between where the arm is and the box is not clear of the tower and the tray\n");
         } else if status == 0 {
             state[0] = (seed * 7919 + 104729) % 2147483648;
-            // the way back is kept for: from anywhere in the box to the entry, each joint at most the further of the
-            // box's two sides away, then from the entry to where the arm began, in steps
-            var widest = 0;
-            var out = 0;
+            // the way back is kept for: from anywhere in the box to the entry, then to where the arm began, one joint a
+            // step: each joint's steps from the further of the box's two sides, then from the entry
+            var steps = 1;
             j = 0;
             while j < 5 {
-                if box[j * 2 + 1] - entry[j] > widest {
-                    widest = box[j * 2 + 1] - entry[j];
-                }
-                if entry[j] - box[j * 2] > widest {
-                    widest = entry[j] - box[j * 2];
-                }
-                if entry[j] - start[j] > out { out = entry[j] - start[j]; }
-                if start[j] - entry[j] > out { out = start[j] - entry[j]; }
+                var widest = box[j * 2 + 1] - entry[j];
+                if entry[j] - box[j * 2] > widest { widest = entry[j] - box[j * 2]; }
+                var out = entry[j] - start[j];
+                if out < 0 { out = 0 - out; }
+                steps = steps + (widest + most_step() - 1) / most_step() + (out + most_step() - 1) / most_step();
                 j = j + 1;
             }
-            let back = ((widest + most_step() - 1) / most_step() + (out + most_step() - 1) / most_step() + 1) * 20;
+            let back = steps * 20;
             var at = put(text, 0, "# plan 1 seed ");
             at = put_num(text, at, seed);
             at = put(text, at, " cycles ");
@@ -376,11 +406,30 @@ fn plan[&i, &g](io: &!i Io, args: &g Args) -> [args, io_write] int {
             line(io, pose, 20, text);
             var used = 20;
             var requests = 1;
-            // the walk in, if the arm is outside the box or a way in was given
-            while toward(pose, entry) {
-                line(io, pose, 20, text);
-                used = used + 20;
-                requests = requests + 1;
+            // the walk in, if the arm is outside the box or a way in was given; `prior` is the request before the last
+            j = 0;
+            while j < 5 {
+                prior[j] = pose[j];
+                j = j + 1;
+            }
+            var walking = true;
+            while walking {
+                j = 0;
+                while j < 5 {
+                    candidate[j] = pose[j];
+                    j = j + 1;
+                }
+                walking = toward(pose, entry, false);
+                if walking {
+                    j = 0;
+                    while j < 5 {
+                        prior[j] = candidate[j];
+                        j = j + 1;
+                    }
+                    line(io, pose, 20, text);
+                    used = used + 20;
+                    requests = requests + 1;
+                }
             }
             var going = true;
             while going {
@@ -410,15 +459,16 @@ fn plan[&i, &g](io: &!i Io, args: &g Args) -> [args, io_write] int {
                         if second >= 0 && second != first {
                             candidate[second] = moved(state, box, second, pose[second]);
                         }
-                        kept = segment_free(pose, candidate) && walk_free(candidate, entry);
+                        kept = box_free(prior, pose, candidate) && walk_free(pose, candidate, entry, start, true);
                         draws = draws + 1;
                     }
-                    if kept {
-                        j = 0;
-                        while j < 5 {
+                    j = 0;
+                    while j < 5 {
+                        prior[j] = pose[j];
+                        if kept {
                             pose[j] = candidate[j];
-                            j = j + 1;
                         }
+                        j = j + 1;
                     }
                     line(io, pose, hold, text);
                     used = used + hold;
@@ -427,10 +477,10 @@ fn plan[&i, &g](io: &!i Io, args: &g Args) -> [args, io_write] int {
             }
             // and back to where it began through the entry, no joint more than a step at a time, each step held a
             // second
-            while toward(pose, entry) {
+            while toward(pose, entry, true) {
                 line(io, pose, 20, text);
             }
-            while toward(pose, start) {
+            while toward(pose, start, true) {
                 line(io, pose, 20, text);
             }
             line(io, pose, 20, text);

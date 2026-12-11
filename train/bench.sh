@@ -32,7 +32,17 @@ $SAY "arm power on" > /dev/null
 sleep 3
 $SAY "EPISODE.ELF $name.PLN $name.EP" > /dev/null
 sleep $((cycles / 20 + 8))
-$SAY "arm rest" | grep -a "^episode\|^torque" || true
+$SAY "arm pose" | grep -a "^episode" || true
+# Torque off only where the plan ends (where the arm began, at rest): an episode cut short by refusals may leave the
+# arm over the basket, where torque off would drop it on the tray (docs/rounds.md, round 6).
+end=$(board "arm pose" | awk '/^joint [1-5]:/ { v = $3 / 1000; printf "%d ", (v < 0 ? int(v - 0.5) : int(v + 0.5)) }')
+last=$(grep -v "^#" "$OUT/$name.PLN" | tail -1 | cut -d' ' -f1-5)
+# shellcheck disable=SC2086
+if echo $end $last | awk 'NF == 10 { for (i = 1; i <= 5; i++) { d = $i - $(i + 5); if (d > 3 || d < -3) exit 1 } exit 0 } { exit 1 }'; then
+  $SAY "arm rest" | grep -a "^torque" || true
+else
+  echo "bench.sh: the arm is at $end, not where the plan ends ($last): torque left on; walk it home before turning it off" >&2
+fi
 $SAY "arm power off" > /dev/null
 board "cat TRAIN/EP/$name.EP" | grep "^[0-9][0-9]*	" | cut -f2- > "$OUT/$name.EP"
 want=$(board "sum TRAIN/EP/$name.EP" | tail -1 | cut -c1-64)

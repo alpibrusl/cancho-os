@@ -175,7 +175,20 @@ the rim and is withdrawn.
   clear at every whole degree of the way, by `safety.collision_rule` at the left mount, and their judges hold that with
   a numpy model and a plain-Python one (`tests/armclear.py`) that share no code with safety.cho. From rest no walk into
   the basket's box is clear, so a plan takes a way in (`IN="19 -59 29 97 8" train/bench.sh ...`): rest to ready, 7 mm
-  clear, then the box, and back the same way. Stage 0's plans are the same bytes as before.
+  clear, then the box, and back the same way.
+  **On the arm, 2026-12-11 evening (the owner at the power), D3 was not done.** The camera's walk failed: with the
+  gripper pointing down the sticker faces the basket (none of 8 poses), moved to the gripper's upper face it was seen in
+  10 of 16 under one lamp, then the light changed and its pink paled under what spot can tell from the background;
+  the tower's head camera (on the Pi 5, the head turned by hand) saw it in 9 of 30. Going home, the board refused a
+  step (`collision.tray`): the request itself hit, a walk of four degrees from ready to rest that had been checked
+  the other way only. Looking at it found what the plans missed: **the joints do not move together** (the elbow is
+  ahead of the wrist), so every request clear is not enough. The walk back of a basket plan, every request 2.7 mm
+  clear, has poses in between 26.5 mm in the tray. Now `plan.cho` walks one joint at a time (1 to 5 in, 5 to 1 out,
+  7 mm clear both ways for rest and ready) and keeps a move only if every pose between it and the two requests
+  before it is clear (`box_free`, a grid of two degrees); `poses` checks the box between two steps; the judges check
+  the same corners (the plan.cho of earlier that day fails on both basket plans, the poses of earlier on 6 of 910
+  steps). Stage 0's plans change: their walks are one joint at a time. `bench.sh` turns the torque off only when the
+  arm is where the plan ends: an episode cut short over the basket keeps its torque.
 - **D4. Training from round 5's policy**: `c1_reach_ppo.py --held` on the family, targets half from the zone and half
   from stage 0, two seeds, 400 updates. The new pose shares little with the old, so this may start no closer than
   zero; from zero lost every time it was tried, so it is the second try, not the first.

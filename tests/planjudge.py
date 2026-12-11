@@ -4,9 +4,11 @@
     python3 tests/planjudge.py build/plan
 
 Runs the generator for several seeds, lengths, starts and boxes, and holds every plan to what the generator's
-header says a plan is, the arm's clearance of the tower and the tray included (tests/armclear.py, numpy, at every
-whole degree of the way from one request to the next). Prints one line a check, `ok` or `FAILS`, and exits 1 if any failed.
+header says a plan is, the arm's clearance of the tower and the tray included (tests/armclear.py): every pose the arm
+can pass through while it goes to a request, each joint anywhere between that request and the two before it (the
+joints do not move together), on a grid of four degrees and the ends. Prints one line a check, `ok` or `FAILS`, and exits 1 if any failed.
 """
+import itertools
 import subprocess
 import sys
 from pathlib import Path
@@ -69,16 +71,18 @@ def judge(prog, seed, cycles, start, box, way_in=()):
                 if abs(r[j] - before[j]) > MOST_STEP:
                     why.append("request %d, joint %d: %d from the one before" % (n + 1, j + 1, r[j] - before[j]))
             before = r[:5]
-        before = list(start)
-        least = float("inf")
+        seen = [list(start), list(start)]
         for n, r in enumerate(reqs):
-            steps = max(1, max(abs(r[j] - before[j]) for j in range(5)))
-            for i in range(1, steps + 1):
-                least = min(least, clearance([before[j] + (r[j] - before[j]) * i / steps for j in range(5)]))
+            three = seen[-2:] + [r[:5]]
+            axes = []
+            for j in range(5):
+                lo, hi = min(p[j] for p in three), max(p[j] for p in three)
+                axes.append(sorted(set(list(range(lo, hi, 4)) + [hi])))
+            least = min(clearance(list(p)) for p in itertools.product(*axes))
             if least < -1e-4:
-                why.append("request %d: the arm hits the tower or the tray on the way to it (%.1f mm)" % (n + 1, least * 1000))
+                why.append("request %d: the arm can hit the tower or the tray on the way to it (%.1f mm)" % (n + 1, least * 1000))
                 break
-            before = r[:5]
+            seen.append(r[:5])
         if reqs[0][:5] != list(start) or reqs[-1][:5] != list(start):
             why.append("it does not begin and end where the arm is")
         # the walk in and the walk out are each one run of requests outside the box, at the two ends, getting no further from it
@@ -118,8 +122,7 @@ def main():
     ready = (19, -59, 29, 97, 8)
     for seed in (9, 10):                                          # from rest, in through its ready pose
         judge(prog, seed, 4000, (4, -101, 96, -95, 8), basket, ready)
-    code, out = run(prog, 9, 4000, 4, -101, 96, -95, 8, *basket)  # from rest no straight way into it is clear
-    held("the basket's box from rest with no way in: exit 3, and no plan", code == 3 and not out.startswith(b"# plan"), (code, out[:120]))
+    judge(prog, 11, 4000, (4, -101, 96, -95, 8), basket)       # and from rest straight in, one joint at a time
     code, out = run(prog, 5, 4000, 40, -60, 100, -50, 60, *wide)  # a corner where the arm hits the tray
     held("the arm where it hits the tower or the tray: exit 3, and no plan", code == 3 and not out.startswith(b"# plan"), (code, out[:120]))
     for seed in (8, 9):
