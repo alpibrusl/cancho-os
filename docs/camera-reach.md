@@ -2,7 +2,7 @@
 
 > **Status: designed 2026-12-10; D1 to D4 taken as recommended the same day; C1 built and run on the front camera; C2 built
 > and run on the arm twice; C3 designed, D5 to D8 taken as recommended the same day, and its pieces built (in QEMU and
-> against numpy), not yet run on the arm** (sections 7 to 9).
+> against numpy), not yet run on the arm; 2026-12-11 the camera's height held at the ruler's (D9, built)** (sections 7 to 10).
 > This is stages 1 and 2 of docs/self-training.md, made concrete after round 5 (docs/rounds.md). The
 > policy reaches a point it is *told* to within 1.9 mm on the arm. Here the point comes from a picture, and a picture,
 > not the servos' word, judges where the gripper ended up.
@@ -241,3 +241,35 @@ The pieces, after the decisions, in cancho-robot unless said:
 
 C3 passes with ten targets of ten within 1 cm by the picture (section 3). If the picture and the servos disagree by
 more than the miss, that is C3's finding, not its failure.
+
+## 10. The camera's height held (2026-12-11)
+
+**Seed 10** (D5, with the box narrowed to joint 4 from -100 to -60 and joint 5 from -30 to 40, where a look on the
+arm still saw the sticker): 35 rows of 40, 288 steps. Its own fit has 4.6 pixels on the rows it fitted and 7.0 held,
+from a camera 1.28 m up with f 1655: no camera that is there. Seeds 9 and 10 fitted together (51 rows, 11 held): 4.7
+and 5.2 pixels, the camera 67 cm up, f 568. Seen from above, moving the camera back along its line of sight and
+lengthening f costs almost nothing in pixels; seed 9's 52.5 cm was partly luck. Something must hold the depth.
+
+- **D9. The height from the ruler** (recommended, built): `fitcam --height <micrometres>` holds the camera's centre
+  that high above the arm's base (the plate the ruler read, section 8), and fits six numbers of the pinhole instead of
+  seven: f, the turn, and the centre's two other coordinates (the pinhole is fitted by its centre, `t = -R c`, not by
+  `t`). Without `--height` it is what it was. It prints a line `camera <x> <y> <z> <f>` (micrometres, thousandths of a
+  pixel) either way, so what was held, or found, can be read. The other way is to hold f, from a picture of a ruler at
+  a measured distance: one more thing to measure, and f is not what the ruler gave.
+- **What numpy says on the 51 rows**, the height held at 50.5, 51.5, 52.5, 53.5 and 54.5 cm: 4.74 to 4.80 pixels on
+  the fitted rows and 4.90 to 5.00 held, f from 295 to 355, the centre 29 to 32 cm forward and 4 to 5 cm aside, the
+  sticker's offset (-0.9, -16, -10 to -14) mm in every one. Where a pixel of round 5's box meets a height (27, 30 or
+  34 cm) moves by 1.5 mm in the median and 4.1 mm at most when the ruler is 2 cm off: the ruler's centimetre is
+  a few millimetres of target, inside C3's 1 cm.
+- **What it does not fix**: about 4.8 pixels are left on every fit of these rows, held or not, at whatever height.
+  The lens's distortion and the joints' calibration are the two suspects; neither is measured. It is under a
+  centimetre of target, so C3 is run with it, and the picture and the servos side by side (`miss`) say which.
+- **The judge**: `tests/fitcam_check.py`, on a made-up camera whose height is known: held at its true height, the fit
+  finds the camera (the centre within a millimetre, f within a thousandth of itself); held 2 cm too low, the printed
+  centre is at the height given (where the free fit finds the true one) and the rows are still explained within 3
+  pixels on average (0.18 there: the same trade as on the arm); a `--height` that is not a whole number of 0 or more,
+  or another word, is refused as a shape. Fifteen checks, counted in cancho-robot's CI; a `fitcam` that ignores the
+  word fails them, and so do six other mutants.
+- **On the arm's rows** (`build/calib/910h`, kept off the repository like every calibration): held at 52.5 cm,
+  `fitcam` gives what numpy gave: the centre (30.1, 4.2, 52.5) cm, f 324, 4.76 pixels fitted and 4.95 held, the
+  offset (-0.9, -16.0, -11.3) mm. C3 is run with this fit.

@@ -9,7 +9,7 @@
 # the owner's ruler gives the stand's top down from them, and the ball's radius is added).
 #
 #   ROBOT    a cancho-robot checkout with build/aim and build/miss
-#   CAMERA   the calibration's fit (default $ROBOT/build/calib/10/fit.txt): its `projection` and `offset` lines
+#   CAMERA   the calibration's fit (default $ROBOT/build/calib/910h/fit.txt: seeds 9 and 10, the height held at the ruler's, section 10): its `projection` and `offset` lines
 #   PI5      the machine with the camera and spot (default `pi`); spot and look.sh in its ~/spot
 #   BALL     the ball's colour box for spot (ylo yhi ulo uhi vlo vhi least)
 #   COLOUR   the sticker's (default the pink sticker in lamplight, 2026-12-10)
@@ -27,7 +27,7 @@ set -eu
 cd "$(dirname "$0")/.."
 run=$1; count=$2; height=$3
 ROBOT=${ROBOT:-../cancho-robot}
-CAMERA=${CAMERA:-$ROBOT/build/calib/10/fit.txt}
+CAMERA=${CAMERA:-$ROBOT/build/calib/910h/fit.txt}
 PI5=${PI5:-pi}
 COLOUR=${COLOUR:-100 230 145 175 165 230 50}
 CONSOLE=${CONSOLE:-cancho-os-console/console.log}
