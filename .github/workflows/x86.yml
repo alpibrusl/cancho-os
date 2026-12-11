@@ -1,0 +1,48 @@
+name: x86 in qemu
+# The PC piece (docs/x86.md 3.1): BOOTX64.EFI built on both of cancho's backends and started by UEFI in QEMU (q35,
+# edk2), its log checked by tests/x86/boot.sh. Once a commit, as "boot in qemu" is.
+on:
+  push:
+    branches: [main]
+  pull_request:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  # cancho's bare x86-64 target (`--target x86_64-none-elf`, alpibrusl/cancho#1024), at the commit this was tried with
+  X86_CANCHO_REF: 2cfeb005c5fef86e0880e7fb4f150a3181a11c31
+jobs:
+  uefi:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [llvm, native]
+    steps:
+      - uses: actions/checkout@v4
+      - name: tools
+        run: sudo apt-get update && sudo apt-get install -y clang lld llvm qemu-system-x86 ovmf netcat-openbsd
+      - name: cancho's source, at X86_CANCHO_REF
+        run: |
+          git clone https://github.com/alpibrusl/cancho /tmp/cancho
+          git -C /tmp/cancho fetch -q origin "$X86_CANCHO_REF"
+          git -C /tmp/cancho checkout -q "$X86_CANCHO_REF"
+      - name: cancho as built before from that commit, if it was
+        uses: actions/cache@v4
+        with:
+          path: /tmp/cancho-out
+          key: cancho-out-${{ runner.os }}-ubuntu-24.04-${{ env.X86_CANCHO_REF }}
+      - name: cancho, built from its seed by itself
+        run: |
+          [ -x /tmp/cancho-out/cancho ] || sh /tmp/cancho/scripts/build-standalone.sh --out /tmp/cancho-out --rev "$X86_CANCHO_REF"
+      - name: build
+        run: CANCHO=/tmp/cancho-out/cancho BACKEND=${{ matrix.backend }} board/x86/build.sh
+      - name: started by UEFI
+        run: tests/x86/boot.sh
+      - name: the screen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: x86-screen-${{ matrix.backend }}
+          path: build/x86/screen.ppm
+          if-no-files-found: ignore
