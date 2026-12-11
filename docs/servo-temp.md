@@ -21,6 +21,11 @@ from register 60 of each servo (the STS3215's memory table):
 It only reads: the packet is `feetech.read` (instruction 2), which `board/busbridge.py` passes and `tests/buswrites.py`
 does not count as a write. A servo that does not answer is said as `servo pos` says it.
 
+## On the board
+
+2026-12-11, 21:40, the kernel of this change taken by `try` and kept: the left arm (1 to 6) and the tower (7, 8),
+torque off, half an hour after round 6's run, said 37 to 39 C, 12.3 to 12.4 V, no load.
+
 ## What it is not yet
 
 - Nothing refuses a move because a servo is hot: the board's own temperature has a bound (docs/temperature.md);
