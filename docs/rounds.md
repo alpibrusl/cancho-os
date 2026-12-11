@@ -157,6 +157,13 @@ the rim and is withdrawn.
   (inverse kinematics every cycle) ends 9.1 mm from eight basket targets on average in the simulator; from rest it
   ended 205 mm away. On the arm, REACH.ELF's targets file says `rest 19 -59 29 97 8`, so its hold and its walk back
   between targets are at ready; the arm is walked from rest to ready before it and back after it.
+  **Trained in the simulator, 2026-12-11** (D4 before D3, on round 5's family of models: a first look, to be done
+  again if D3's refit changes the model): from round 5's policy, `--held --zone half`, two seeds of 400 updates.
+  Round 5's policy itself ends 31.7 mm from basket targets, 8% within 1 cm. Seed 1 ends 3.0 mm, 91%; seed 2 4.0 mm,
+  85%; 400 more updates of seed 1 do no better (3.4 mm). Every miss was a target 8 to 10 cm up, every refusal
+  `collision.tray`: the gripper's capsule (6.5 cm) and the margin (1 cm) leave the tips less than a centimetre there.
+  **The zone's floor was raised to 10 cm (the owner, 2026-12-11)**: z 10 to 17 cm. Seed 1's policy on it: 600 targets
+  of 600 within 1 cm, 1.9 mm on average, one cycle refused.
 - **D2. No change to the safety core**: the tray is the basket, the radii stay the estimates. The support and the
   bottle are not in the model; the gripper comes down on them from above, so only its tips meet them.
 - **D3. One walk for both fits**: `poses` over the zone's box, as seeds 9 and 10, giving the camera's rows (seed 11,
@@ -167,7 +174,7 @@ the rim and is withdrawn.
   zero; from zero lost every time it was tried, so it is the second try, not the first.
 - **D5. The judge**: 48 targets in the zone on the arm (eight seeds of six), by the servos' readings. Round 5's policy
   on them is the baseline; round 6's is kept if the gate (t under −2) says closer, and is C3's policy if its mean is
-  under 5 mm with 46 of 48 within 1 cm. Then C3: the bottle on a support that puts its cap 17.5 to 26.5 cm above the
+  under 5 mm with 46 of 48 within 1 cm. Then C3: the bottle on a support that puts its cap 19.5 to 26.5 cm above the
   basket's floor, at 14 to 16 cm out and 2 to 6 cm to the right of the base.
 
 The board is not changed by any of this until D1's box is built and the simulator has judged it.
