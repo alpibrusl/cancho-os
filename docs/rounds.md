@@ -200,6 +200,18 @@ the rim and is withdrawn.
   against 7,728 to 50,068 for the at-once model). Over the basket the wrist's model moves from round 5's
   (d 3, k 3, v 16, b 3, o −3) to (3, 3, 16, 6, +3): the turned-over wrist loads its servo the other way, as D3 expected;
   no new term was needed. The camera's rows (seed 11) are still to take, in daylight.
+  Trained again in the simulator on round 6's family (rounds 1 to 5, the basket's fit, moved a step: `c1_family.py 6`),
+  from the policy trained before it, `--held --zone half`, two seeds of 400 updates. On the basket's fit, 600 targets
+  (three seeds of 200), `--zone basket`:
+
+  | | mean final distance | within 1 cm | refused cycles |
+  |---|---|---|---|
+  | the policy before (trained on round 5's family) | 1.90 mm | 600 / 600 | 22 |
+  | seed 1, 400 updates more | **0.99 mm** | 600 / 600 | **1** |
+  | seed 2 | 1.23 mm | 600 / 600 | 8 |
+
+  The fit it is measured on is in the family it trained on: this says the policy fits the new model, not that it holds
+  on the arm. That is the next run on the arm (seed 1's policy, `stage0/build/rounds/6/train1/policy.pt`).
 - **D4. Training from round 5's policy**: `c1_reach_ppo.py --held` on the family, targets half from the zone and half
   from stage 0, two seeds, 400 updates. The new pose shares little with the old, so this may start no closer than
   zero; from zero lost every time it was tried, so it is the second try, not the first.
