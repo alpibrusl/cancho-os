@@ -212,6 +212,14 @@ the rim and is withdrawn.
 
   The fit it is measured on is in the family it trained on: this says the policy fits the new model, not that it holds
   on the arm. That is the next run on the arm (seed 1's policy, `stage0/build/rounds/6/train1/policy.pt`).
+  **On the arm, the same night (the owner at the power):** the arm walked rest to ready one joint at a time by way of
+  (19, −59, 42, 85, 8); `REACH.ELF B6.TXT T61.TXT` (seed 60000, six basket targets) ended on the first target at cycle
+  148 on three `ik.jump` refusals of joint 2. The policy took the shoulder down to −98 degrees (its reading at the
+  range's end) and, asking it back up 4 degrees a cycle, got more than the core's jump ahead of where the loaded
+  shoulder was. The simulator's shoulder climbs faster than the arm's under the basket's load: episodes 9 and 10 moved
+  it a few degrees a second, never for long. Before 200 walks back to ready had been judged clear in the simulator
+  (2.6 mm least); the arm was walked home joint by joint, the torque off. Next: fit joint 2 on this run's file
+  (`stage0/build/rounds/6/N61.EP`), whose moves are the policy's own, and train again.
 - **D4. Training from round 5's policy**: `c1_reach_ppo.py --held` on the family, targets half from the zone and half
   from stage 0, two seeds, 400 updates. The new pose shares little with the old, so this may start no closer than
   zero; from zero lost every time it was tried, so it is the second try, not the first.
