@@ -1,0 +1,138 @@
+import std.test;
+import keys;
+import lent;
+import lent_cases;
+
+// The bytes the hexadecimal `hex` writes into `out`; how many.
+fn unhex[&h, &o](hex: &h [byte], out: &!o [byte]) -> [] int {
+    var i = 0;
+    while i + 1 < len(hex) && i / 2 < len(out) {
+        out[i / 2] = byte_of(digit(int_of(hex[i])) * 16 + digit(int_of(hex[i + 1])));
+        i = i + 2;
+    }
+    return i / 2;
+}
+
+fn digit(c: int) -> [] int {
+    if c >= 97 {
+        return c - 87;
+    }
+    return c - 48;
+}
+
+// Every case of tests/lent_gen.py: the answer written beside it, and the holder it names.
+fn test_every_case_answers_what_was_written_beside_it() -> [] int {
+    region a {
+        let tk = alloc_slice[a](4096, byte_of(0));
+        let rev = alloc_slice[a](256, byte_of(0));
+        let want = alloc_slice[a](32, byte_of(0));
+        let holder = alloc_slice[a](32, byte_of(0));
+        let gr = alloc_slice[a](keys.grant_room(), 0);
+        let text = lent_cases.keys_text();
+        var wrong = 0;
+        var i = 0;
+        while i < lent_cases.count() {
+            let tn = unhex(lent_cases.token_hex(i), tk);
+            let rn = unhex(lent_cases.revoked_hex(i), rev);
+            unhex(lent_cases.holder_hex(i), want);
+            let got = lent.grants(text, len(text), "", tk[0..tn], lent_cases.now(i), lent_cases.scope(i), rev[0..rn], holder, gr);
+            if got != lent_cases.answer(i) {
+                wrong = wrong + 1;
+            }
+            // a refusal grants nothing, even one found after some grants were read (five grants, a wider fourth)
+            if got < 0 && gr[0] != 0 {
+                wrong = wrong + 1;
+            }
+            if got != lent.malformed() {
+                var b = 0;
+                while b < 32 {
+                    if int_of(holder[b]) != int_of(want[b]) {
+                        wrong = wrong + 1;
+                        b = 32;
+                    }
+                    b = b + 1;
+                }
+            }
+            i = i + 1;
+        }
+        test.assert_eq(wrong, 0);
+    }
+    return 0;
+}
+
+// What the holder is granted is what the board's words say: A4 reads under WORK/IN and nowhere else.
+fn test_a_lent_key_reads_where_it_was_lent_and_not_beside() -> [] int {
+    region a {
+        let tk = alloc_slice[a](4096, byte_of(0));
+        let holder = alloc_slice[a](32, byte_of(0));
+        let gr = alloc_slice[a](keys.grant_room(), 0);
+        let text = lent_cases.keys_text();
+        // case 1: the owner lends A5 read:WORK/* create:WORK/OUT/*, and A5 lends A4 read:WORK/IN/*
+        let tn = unhex(lent_cases.token_hex(1), tk);
+        test.assert_eq(lent.grants(text, len(text), "", tk[0..tn], lent_cases.now(1), lent_cases.scope(1), "", holder, gr), 1);
+        test.assert(keys.covers(gr, 1, "WORK/IN/NOTE.TXT"));
+        test.assert(!keys.covers(gr, 1, "WORK/OUT/R.TXT"));
+        test.assert(!keys.covers(gr, 2, "WORK/IN/NOTE.TXT"));
+        // case 0: A5 itself
+        let on = unhex(lent_cases.token_hex(0), tk);
+        test.assert_eq(lent.grants(text, len(text), "", tk[0..on], lent_cases.now(0), lent_cases.scope(0), "", holder, gr), 2);
+        test.assert(keys.covers(gr, 1, "WORK/OUT/R.TXT"));
+        test.assert(keys.allows(gr, keys.to_create(), "WORK/OUT/R.TXT"));
+        test.assert(!keys.allows(gr, keys.to_replace(), "WORK/OUT/R.TXT"));
+        test.assert(!keys.covers(gr, 2, "WORK/OUT/R.TXT"));
+    }
+    return 0;
+}
+
+// A key of the image is an owner's: a token signed by it is read though no line of KEYS.TXT has that key.
+fn test_an_image_key_is_a_root_and_a_refusal_grants_nothing() -> [] int {
+    region a {
+        let tk = alloc_slice[a](4096, byte_of(0));
+        let owner = alloc_slice[a](32, byte_of(0));
+        let holder = alloc_slice[a](32, byte_of(0));
+        let gr = alloc_slice[a](keys.grant_room(), 0);
+        let text = lent_cases.keys_text();
+        let tn = unhex(lent_cases.token_hex(0), tk);
+        // the owner's key is the first in KEYS.TXT's text; with no file, as the image's
+        var end = 25;
+        while int_of(text[end]) != 10 {
+            end = end + 1;
+        }
+        test.assert_eq(keys.line(text, 25, end, owner), keys.owner());
+        test.assert_eq(lent.grants("", 0, owner, tk[0..tn], lent_cases.now(0), lent_cases.scope(0), "", holder, gr), 2);
+        test.assert_eq(lent.grants("", 0, "", tk[0..tn], lent_cases.now(0), lent_cases.scope(0), "", holder, gr), lent.no_root());
+        test.assert_eq(gr[0], 0);
+        // nothing at all, a byte, a count with no blocks
+        test.assert_eq(lent.grants(text, len(text), "", "", lent_cases.now(0), "x", "", holder, gr), lent.malformed());
+        test.assert_eq(lent.grants(text, len(text), "", tk[0..1], lent_cases.now(0), "x", "", holder, gr), lent.malformed());
+        test.assert(len(lent.why(lent.wider())) > 0);
+    }
+    return 0;
+}
+
+// Without the time, an ended token still admits its holder to a session (the session then asks with the time and is
+// granted nothing); every other refusal stands.
+fn test_without_the_time_only_the_time_is_left_out() -> [] int {
+    region a {
+        let tk = alloc_slice[a](4096, byte_of(0));
+        let rev = alloc_slice[a](256, byte_of(0));
+        let holder = alloc_slice[a](32, byte_of(0));
+        let gr = alloc_slice[a](keys.grant_room(), 0);
+        let text = lent_cases.keys_text();
+        var wrong = 0;
+        var i = 0;
+        while i < lent_cases.count() {
+            let tn = unhex(lent_cases.token_hex(i), tk);
+            let rn = unhex(lent_cases.revoked_hex(i), rev);
+            let timed = lent.grants(text, len(text), "", tk[0..tn], lent_cases.now(i), lent_cases.scope(i), rev[0..rn], holder, gr);
+            let blind = lent.admits(text, len(text), "", tk[0..tn], lent_cases.scope(i), rev[0..rn], holder, gr);
+            let about_time = timed == lent.ended() || timed == lent.too_long();
+            if about_time && blind < 0 || !about_time && blind != timed {
+                wrong = wrong + 1;
+            }
+            i = i + 1;
+        }
+        test.assert_eq(wrong, 0);
+    }
+    return 0;
+}

@@ -5,6 +5,7 @@ module run;
 import base;
 import disk;
 import keys;
+import lendcmd;
 import files;
 import ksys;
 import table;
@@ -1105,6 +1106,7 @@ pub fn regrant[&mc, &mv, &md, &f, &s, &hd, &t, &ps, &x](con: &!mc Mmio("0x900000
         let file = alloc_slice[r](2048, byte_of(0));
         let key = alloc_slice[r](32, byte_of(0));
         let gr = alloc_slice[r](keys.grant_room(), 0);
+        let id = alloc_slice[r](32, byte_of(0));
         let n = files.get(vio, dma, k, "KEYS.TXT", file);
         var slot = 0;
         while slot < table.entries() {
@@ -1130,12 +1132,16 @@ pub fn regrant[&mc, &mv, &md, &f, &s, &hd, &t, &ps, &x](con: &!mc Mmio("0x900000
                     }
                     i = i + 1;
                 }
-                if who < 0 {
+                let lentkey = who < 0 && sshd.lent_place(sx, key) >= 0;
+                if who < 0 && !lentkey {
                     stop(con, vio, dma, cpu, k, h, tcp, progs, slot, 4);
                     stopped = stopped + 1;
                 } else {
                     k[e + 3] = 1;
-                    if k[4177] >> who & 1 == 1 {
+                    if lentkey {
+                        // a key only a token lends: an agent's (docs/lending.md, section 15)
+                        k[e + 3] = 3;
+                    } else if k[4177] >> who & 1 == 1 {
                         k[e + 3] = 2;
                     } else if k[4273] >> who & 1 == 1 {
                         k[e + 3] = 3;
@@ -1145,8 +1151,17 @@ pub fn regrant[&mc, &mv, &md, &f, &s, &hd, &t, &ps, &x](con: &!mc Mmio("0x900000
                         gr[g] = 0;
                         g = g + 1;
                     }
+                    var got = 0;
                     if k[e + 3] == 3 && n > 0 {
-                        keys.grants_for(file, n, key, gr, wall);
+                        got = keys.grants_for(file, n, key, gr, wall);
+                    }
+                    if k[e + 3] == 3 && got == 0 {
+                        // a key KEYS.TXT grants nothing may be lent by a token: what it lends now (docs/lending.md, 16)
+                        var m = n;
+                        if m < 0 {
+                            m = 0;
+                        }
+                        lendcmd.lent_grants(vio, dma, k, sx, file, m, key, wall, gr, id);
                     }
                     // what the run's line lent it (docs/reach.md) is not the key's, and stays; a run whose key now
                     // holds so much that it no longer fits is given nothing

@@ -1,0 +1,530 @@
+edition 14;
+
+module lendcmd;
+
+import base;
+import files;
+import keys;
+import ksys;
+import ledger;
+import lent;
+import sshd;
+import token;
+import ssh_sha256 as sha;
+
+// lendcmd.cho -- keys lent by a token (docs/lending.md, section 14). `lend <hex>` takes a cancho-token token from any
+// session and keeps it in LENT.TXT, a line a token, once `lent.grants` says what it lends; its holder may then log in
+// (`admit`, from `load_keys`) and is granted what the token lends at each line it types (`granted`, from
+// `load_grants`). `lend --no <id>` puts an id into UNLENT.TXT, and every token with that prefix grants nothing more.
+// `lend` alone lists the tokens kept. Only this file writes the two names (files.kept_name).
+
+// How much of LENT.TXT and of UNLENT.TXT is read: a file longer than that is not added to.
+fn most() -> [] int {
+    return 8192;
+}
+
+fn ids_most() -> [] int {
+    return 2080;
+}
+
+// The most bytes a token may have.
+fn token_most() -> [] int {
+    return 2048;
+}
+
+fn same[&r, &w](line: &r [byte], n: int, word: &w [byte]) -> [] bool {
+    if n < len(word) {
+        return false;
+    }
+    var i = 0;
+    while i < len(word) {
+        if int_of(line[i]) != int_of(word[i]) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// Is the line `lend --stdin`: the token is what the client sends, collected by the kernel before the line is run
+// again (as a program's input is, ksys.key), since a line over SSH is 256 bytes at most?
+pub fn stdin[&r](line: &r [byte], n: int) -> [] bool {
+    return n == 12 && same(line, n, "lend --stdin");
+}
+
+// Is the line one of this file's: `lend`, `lend <hex>`, `lend --stdin`, `lend --no <id>`?
+pub fn mine[&r](line: &r [byte], n: int) -> [] bool {
+    return n == 4 && same(line, n, "lend") || n > 5 && same(line, n, "lend ");
+}
+
+fn hexval(c: int) -> [] int {
+    if c >= '0' && c <= '9' {
+        return c - '0';
+    }
+    if c >= 'a' && c <= 'f' {
+        return c - 'a' + 10;
+    }
+    if c >= 'A' && c <= 'F' {
+        return c - 'A' + 10;
+    }
+    return 0 - 1;
+}
+
+// The bytes the hexadecimal `text[from..to]` writes into `out`: how many, or -1 if it is not hexadecimal or does not fit.
+fn unhex[&t, &o](text: &t [byte], from: int, to: int, out: &!o [byte]) -> [] int {
+    if (to - from) % 2 != 0 || (to - from) / 2 > len(out) {
+        return 0 - 1;
+    }
+    var i = from;
+    while i < to {
+        let a = hexval(int_of(text[i]));
+        let b = hexval(int_of(text[i + 1]));
+        if a < 0 || b < 0 {
+            return 0 - 1;
+        }
+        out[(i - from) / 2] = byte_of(a * 16 + b);
+        i = i + 2;
+    }
+    return (to - from) / 2;
+}
+
+fn digit(v: int) -> [] int {
+    if v < 10 {
+        return '0' + v;
+    }
+    return 'a' + v - 10;
+}
+
+// `key:` and the first eight bytes, in hexadecimal, of the SHA-256 of the key's SSH form: how a record line names a
+// key (sshd.cho), and how a token's scope names this board when `key` is its host key. Into `out[0..20]`.
+pub fn key_name[&k, &o](key: &k [byte], out: &!o [byte]) -> [] int {
+    region r {
+        let hs = alloc_slice[r](sha.state_len(), 0);
+        let hd = alloc_slice[r](32, byte_of(0));
+        sha.init(hs);
+        sha.update_u32(hs, 11);
+        sha.update(hs, "ssh-ed25519");
+        sha.update_u32(hs, 32);
+        sha.update(hs, key[0..32]);
+        sha.final(hs, hd);
+        var i = 0;
+        while i < 4 {
+            out[i] = "key:"[i];
+            i = i + 1;
+        }
+        i = 0;
+        while i < 8 {
+            out[4 + i * 2] = byte_of(digit(int_of(hd[i]) / 16));
+            out[5 + i * 2] = byte_of(digit(int_of(hd[i]) % 16));
+            i = i + 1;
+        }
+    }
+    return 20;
+}
+
+// The ids of UNLENT.TXT (`text[0..n]`, 64 hexadecimal digits a line) into `rev`, 32 bytes each: how many bytes.
+fn revoked_ids[&t, &o](text: &t [byte], n: int, rev: &!o [byte]) -> [] int {
+    var m = 0;
+    var from = 0;
+    while from < n {
+        var to = from;
+        while to < n && int_of(text[to]) != 10 {
+            to = to + 1;
+        }
+        if to - from == 64 && m + 32 <= len(rev) && unhex(text, from, to, rev[m..m + 32]) == 32 {
+            m = m + 32;
+        }
+        from = to + 1;
+    }
+    return m;
+}
+
+// The end of the line that starts at `from` in `text[0..n]`.
+fn line_end[&t](text: &t [byte], n: int, from: int) -> [] int {
+    var to = from;
+    while to < n && int_of(text[to]) != 10 {
+        to = to + 1;
+    }
+    return to;
+}
+
+// Has `key` a place in either table of keys that may log in: the eight (the image's and KEYS.TXT's), or the lent ones?
+fn has_place[&s, &x, &y](k: &s [int], sx: &x [byte], key: &y [byte]) -> [] bool {
+    var w = 0;
+    while w < k[4164] {
+        var eq = true;
+        var b = 0;
+        while eq && b < 32 {
+            eq = int_of(sx[352 + w * 32 + b]) == int_of(key[b]);
+            b = b + 1;
+        }
+        if eq {
+            return true;
+        }
+        w = w + 1;
+    }
+    return sshd.lent_place(sx, key) >= 0;
+}
+
+// The keys that may log in, given what LENT.TXT keeps: the holder of each token that `lent.admits` passes is added as
+// an agent's key to the lent keys' own table (docs/lending.md, section 15), the thirty-two at `sshd.lent_key_at`, which
+// `load_keys` empties first. A key that already has a place keeps it. `keys_text[0..kn]` is KEYS.TXT as `load_keys`
+// read it. The time is not asked here (it is not at hand): a holder whose token has ended opens a session and is
+// granted nothing in it.
+pub fn admit[&mv, &md, &s, &x, &t](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], sx: &!x [byte], keys_text: &t [byte], kn: int) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
+    var added = 0;
+    region r {
+        let file = alloc_slice[r](most(), byte_of(0));
+        let ids = alloc_slice[r](ids_most(), byte_of(0));
+        let rev = alloc_slice[r](1024, byte_of(0));
+        let tk = alloc_slice[r](token_most(), byte_of(0));
+        let holder = alloc_slice[r](32, byte_of(0));
+        let gr = alloc_slice[r](keys.grant_room(), 0);
+        let name = alloc_slice[r](20, byte_of(0));
+        key_name(sx[32..64], name);
+        var idn = files.get(vio, dma, k, "UNLENT.TXT", ids);
+        if idn < 0 {
+            idn = 0;
+        }
+        let rn = revoked_ids(ids, idn, rev);
+        var n = files.get(vio, dma, k, "LENT.TXT", file);
+        if n < 0 {
+            n = 0;
+        }
+        var from = 0;
+        while from < n {
+            let to = line_end(file, n, from);
+            let tn = unhex(file, from, to, tk);
+            if tn > 0 && lent.admits(keys_text, kn, sx[352..352 + k[4180] * 32], tk[0..tn], name, rev[0..rn], holder, gr) > 0 {
+                if !has_place(k, sx, holder) && int_of(sx[640]) < sshd.lent_most() {
+                    let at = sshd.lent_key_at(int_of(sx[640]));
+                    var b = 0;
+                    while b < 32 {
+                        sx[at + b] = holder[b];
+                        b = b + 1;
+                    }
+                    sx[640] = byte_of(int_of(sx[640]) + 1);
+                    added = added + 1;
+                }
+            }
+            from = to + 1;
+        }
+    }
+    return added;
+}
+
+// What the key `key` is lent, into `gr`, at the time `now`: what the first token of LENT.TXT whose holder it is grants,
+// or 0 (`lent_grants`); and, when it is lent something, that token's id where the record reads it (`base.lent_at()`).
+pub fn granted[&mv, &md, &s, &x, &t, &q, &g](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], sx: &!x [byte], keys_text: &t [byte], kn: int, key: &q [byte], now: int, gr: &!g [int]) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
+    var count = 0;
+    region r {
+        let id = alloc_slice[r](32, byte_of(0));
+        count = lent_grants(vio, dma, k, sx, keys_text, kn, key, now, gr, id);
+        if count > 0 {
+            // the record names the token (docs/lending.md, section 14): its id's first eight bytes, under this key
+            let la = base.lent_at();
+            k[la] = k[4184];
+            k[la + 1] = k[4185];
+            k[la + 2] = int_of(id[0]) << 24 | int_of(id[1]) << 16 | int_of(id[2]) << 8 | int_of(id[3]);
+            k[la + 3] = int_of(id[4]) << 24 | int_of(id[5]) << 16 | int_of(id[6]) << 8 | int_of(id[7]);
+        }
+    }
+    return count;
+}
+
+// What a kept token lends `key` at `now`, into `gr`, and that token's id into `id`: the first token of LENT.TXT whose
+// holder is `key` and that lends it something. 0 if none does. It changes nothing in `k`, so that `run.regrant` may ask it
+// for a program's key without touching what the session's next line is recorded under (docs/lending.md, section 16).
+pub fn lent_grants[&mv, &md, &s, &x, &t, &q, &g, &d](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], sx: &x [byte], keys_text: &t [byte], kn: int, key: &q [byte], now: int, gr: &!g [int], id: &!d [byte]) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
+    var count = 0;
+    gr[0] = 0;
+    region r {
+        let file = alloc_slice[r](most(), byte_of(0));
+        let ids = alloc_slice[r](ids_most(), byte_of(0));
+        let rev = alloc_slice[r](1024, byte_of(0));
+        let tk = alloc_slice[r](token_most(), byte_of(0));
+        let holder = alloc_slice[r](32, byte_of(0));
+        let name = alloc_slice[r](20, byte_of(0));
+        key_name(sx[32..64], name);
+        var idn = files.get(vio, dma, k, "UNLENT.TXT", ids);
+        if idn < 0 {
+            idn = 0;
+        }
+        let rn = revoked_ids(ids, idn, rev);
+        var n = files.get(vio, dma, k, "LENT.TXT", file);
+        if n < 0 {
+            n = 0;
+        }
+        var from = 0;
+        while count == 0 && from < n {
+            let to = line_end(file, n, from);
+            let tn = unhex(file, from, to, tk);
+            if tn > 0 {
+                let got = lent.grants(keys_text, kn, sx[352..352 + k[4180] * 32], tk[0..tn], now, name, rev[0..rn], holder, gr);
+                var eq = true;
+                var b = 0;
+                while eq && b < 32 {
+                    eq = int_of(key[b]) == int_of(holder[b]);
+                    b = b + 1;
+                }
+                if eq && got > 0 {
+                    count = got;
+                    token.prefix_id(tk[0..tn], token.blocks(tk[0..tn]), id);
+                } else {
+                    gr[0] = 0;
+                }
+            }
+            from = to + 1;
+        }
+    }
+    return count;
+}
+
+fn put_id[&mc, &s, &i](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), k: &!s [int], id: &i [byte]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048")] int {
+    var i = 0;
+    while i < 32 {
+        base.putc(con, k, digit(int_of(id[i]) / 16));
+        base.putc(con, k, digit(int_of(id[i]) % 16));
+        i = i + 1;
+    }
+    return 0;
+}
+
+// `lend`, `lend <hex>`, `lend --no <id>`. 1 if LENT.TXT or UNLENT.TXT was changed (who may log in may have), else 0.
+pub fn command[&mc, &mv, &md, &mg, &s, &r, &x](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), stage: &!mg Mmio("0x820000..0x1020000,0x40820000..0x41020000"), k: &!s [int], line: &r [byte], n: int, sx: &!x [byte]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
+    let session = k[26] != 0 && k[4153] == 1;
+    if session && k[4179] == keys.reader() {
+        base.puts(con, k, "this key may only read: lending needs an owner's or an agent's key\r\n");
+        return 0;
+    }
+    var who = 0;
+    if k[26] != 0 {
+        who = 1;
+    }
+    var changed = 0;
+    region r {
+        let file = alloc_slice[r](most(), byte_of(0));
+        let ids = alloc_slice[r](ids_most(), byte_of(0));
+        let rev = alloc_slice[r](1024, byte_of(0));
+        let kt = alloc_slice[r](2048, byte_of(0));
+        let tk = alloc_slice[r](token_most(), byte_of(0));
+        let holder = alloc_slice[r](32, byte_of(0));
+        let gr = alloc_slice[r](keys.grant_room(), 0);
+        let name = alloc_slice[r](20, byte_of(0));
+        let id = alloc_slice[r](32, byte_of(0));
+        let want = alloc_slice[r](32, byte_of(0));
+        key_name(sx[32..64], name);
+        var idn = files.get(vio, dma, k, "UNLENT.TXT", ids);
+        if idn < 0 {
+            idn = 0;
+        }
+        let rn = revoked_ids(ids, idn, rev);
+        var fn_ = files.get(vio, dma, k, "LENT.TXT", file);
+        if fn_ < 0 {
+            fn_ = 0;
+        }
+        var kn = files.get(vio, dma, k, "KEYS.TXT", kt);
+        if kn < 0 {
+            kn = 0;
+        }
+        let owners = sx[352..352 + k[4180] * 32];
+        var a = 4;
+        while a < n && int_of(line[a]) == ' ' {
+            a = a + 1;
+        }
+        if a >= n {
+            // the list: each token kept, its holder, what it grants now, its id
+            base.puts(con, k, "this board is ");
+            base.puts(con, k, name);
+            base.puts(con, k, "\r\n");
+            var from = 0;
+            while from < fn_ {
+                let to = line_end(file, fn_, from);
+                let tn = unhex(file, from, to, tk);
+                if tn > 0 {
+                    let got = lent.grants(kt, kn, owners, tk[0..tn], k[4276], name, rev[0..rn], holder, gr);
+                    if got != lent.malformed() {
+                        let hn = alloc_slice[r](20, byte_of(0));
+                        key_name(holder, hn);
+                        base.puts(con, k, hn);
+                        token.prefix_id(tk[0..tn], token.blocks(tk[0..tn]), id);
+                        base.puts(con, k, " ");
+                        put_id(con, k, id);
+                        if got > 0 {
+                            base.puts(con, k, " lends ");
+                            base.put_dec(con, k, got);
+                            base.puts(con, k, "\r\n");
+                        } else {
+                            base.puts(con, k, " lends nothing: ");
+                            base.puts(con, k, lent.why(got));
+                            base.puts(con, k, "\r\n");
+                        }
+                    }
+                }
+                from = to + 1;
+            }
+        } else if n - a > 5 && same(line[a..n], n - a, "--no ") {
+            var b = a + 5;
+            while b < n && int_of(line[b]) == ' ' {
+                b = b + 1;
+            }
+            if n - b != 64 || unhex(line, b, n, want) != 32 {
+                base.puts(con, k, "lend --no <id>: the token's id, 64 hexadecimal digits, as `lend` lists it\r\n");
+            } else {
+                // an owner's key or the console; or a key of the chain of a kept token with that id: its root, or
+                // a key one of its blocks names
+                var may = !session || k[4179] == keys.owner();
+                var from = 0;
+                while !may && from < fn_ {
+                    let to = line_end(file, fn_, from);
+                    let tn = unhex(file, from, to, tk);
+                    if tn > 0 && token.decode(tk[0..tn], lent.lo(), lent.hi()) {
+                        let nb = token.blocks(tk[0..tn]);
+                        var p = 1;
+                        while !may && p <= nb {
+                            token.prefix_id(tk[0..tn], p, id);
+                            var eq = true;
+                            var c = 0;
+                            while eq && c < 32 {
+                                eq = int_of(id[c]) == int_of(want[c]);
+                                c = c + 1;
+                            }
+                            if eq {
+                                may = token.chain_ok(tk[0..tn], sx[608..640]);
+                                var j = 0;
+                                while !may && j < p {
+                                    let at = lent.next_key(tk[0..tn], j);
+                                    var same_key = true;
+                                    c = 0;
+                                    while same_key && c < 32 {
+                                        same_key = int_of(tk[at + c]) == int_of(sx[608 + c]);
+                                        c = c + 1;
+                                    }
+                                    may = same_key;
+                                    j = j + 1;
+                                }
+                            }
+                            p = p + 1;
+                        }
+                    }
+                    from = to + 1;
+                }
+                if !may {
+                    base.puts(con, k, "lend --no is an owner's, the console's, or a key of that token's chain\r\n");
+                } else if idn + 65 > ids_most() || k[4258] > 0 {
+                    base.puts(con, k, "UNLENT.TXT is full, or a file is being received: nothing was changed\r\n");
+                } else {
+                    let to = k[14] + 0x820000 + 16;
+                    var m = 0;
+                    while m < idn {
+                        mmio_write8(stage, to + m, int_of(ids[m]));
+                        m = m + 1;
+                    }
+                    var c = b;
+                    while c < n {
+                        var ch = int_of(line[c]);
+                        if ch >= 'A' && ch <= 'F' {
+                            ch = ch + 32;
+                        }
+                        mmio_write8(stage, to + m, ch);
+                        m = m + 1;
+                        c = c + 1;
+                    }
+                    mmio_write8(stage, to + m, 10);
+                    m = m + 1;
+                    let quiet = k[4267];
+                    k[4267] = 1;
+                    let stored = files.store_as(con, vio, dma, stage, k, "UNLENT.TXT", 0, 10, to, m, "", who, "unlend", false);
+                    k[4267] = quiet;
+                    if stored != 0 {
+                        base.puts(con, k, "UNLENT.TXT could not be written: nothing was changed\r\n");
+                    } else {
+                        ledger.note(con, vio, dma, k, who, "unlend", line[b..b + 16]);
+                        base.puts(con, k, "taken back: ");
+                        base.puts(con, k, line[b..b + 16]);
+                        base.puts(con, k, ", and every token made from it\r\n");
+                        changed = 1;
+                    }
+                }
+            }
+        } else {
+            var tn = 0 - 1;
+            if stdin(line, n) {
+                if k[4268] == 2 {
+                    // what the client sent: the token in hexadecimal, its ends of line and spaces left out
+                    let hx = alloc_slice[r](token_most() * 2, byte_of(0));
+                    var m = 0;
+                    var q = 0;
+                    while q < k[4269] && m <= len(hx) {
+                        let ch = mmio_read8(stage, k[14] + 0x820000 + ksys.input_at() + q);
+                        if ch != 10 && ch != 13 && ch != 32 {
+                            if m < len(hx) {
+                                hx[m] = byte_of(ch);
+                            }
+                            m = m + 1;
+                        }
+                        q = q + 1;
+                    }
+                    if m <= len(hx) {
+                        tn = unhex(hx, 0, m, tk);
+                    }
+                }
+            } else {
+                tn = unhex(line, a, n, tk);
+            }
+            if tn <= 0 {
+                base.puts(con, k, "lend <token>, or `lend --stdin` and the token sent: a cancho-token token in hexadecimal, of 2048 bytes at most; `lend --no <id>` takes one back; `lend` lists them\r\n");
+            } else {
+                let got = lent.grants(kt, kn, owners, tk[0..tn], k[4276], name, rev[0..rn], holder, gr);
+                if got <= 0 {
+                    base.puts(con, k, "not lent: ");
+                    base.puts(con, k, lent.why(got));
+                    base.puts(con, k, "\r\n");
+                } else if fn_ + tn * 2 + 1 > most() || k[4258] > 0 {
+                    base.puts(con, k, "LENT.TXT is full, or a file is being received: nothing was changed\r\n");
+                } else {
+                    let to = k[14] + 0x820000 + 16;
+                    var m = 0;
+                    while m < fn_ {
+                        mmio_write8(stage, to + m, int_of(file[m]));
+                        m = m + 1;
+                    }
+                    var c = 0;
+                    while c < tn {
+                        mmio_write8(stage, to + m, digit(int_of(tk[c]) / 16));
+                        mmio_write8(stage, to + m + 1, digit(int_of(tk[c]) % 16));
+                        m = m + 2;
+                        c = c + 1;
+                    }
+                    mmio_write8(stage, to + m, 10);
+                    m = m + 1;
+                    let quiet = k[4267];
+                    k[4267] = 1;
+                    let stored = files.store_as(con, vio, dma, stage, k, "LENT.TXT", 0, 8, to, m, "", who, "lend", false);
+                    k[4267] = quiet;
+                    let hn = alloc_slice[r](20, byte_of(0));
+                    key_name(holder, hn);
+                    if stored != 0 {
+                        base.puts(con, k, "LENT.TXT could not be written: nothing was changed\r\n");
+                    } else {
+                        ledger.note(con, vio, dma, k, who, "lend", hn);
+                        token.prefix_id(tk[0..tn], token.blocks(tk[0..tn]), id);
+                        base.puts(con, k, "lent: ");
+                        base.puts(con, k, hn);
+                        if has_place(k, sx, holder) || int_of(sx[640]) < sshd.lent_most() {
+                            base.puts(con, k, " may log in, and is lent ");
+                        } else {
+                            base.puts(con, k, " is kept, but may not log in until a token is taken back (the 32 lent keys' places are taken); it is lent ");
+                        }
+                        base.put_dec(con, k, got);
+                        base.puts(con, k, "; id ");
+                        put_id(con, k, id);
+                        base.puts(con, k, "\r\n");
+                        changed = 1;
+                    }
+                }
+            }
+        }
+    }
+    return changed;
+}

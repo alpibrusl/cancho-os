@@ -25,7 +25,7 @@ Rules of the road
 - QEMU 8.x has only raspi3b; raspi4b needs QEMU ≥ 9. One kernel8.img serves both: the kernel reads
   MIDR_EL1 (`detect` in kernel.cho). A new board is a new branch there, from its datasheet.
 - Direction and the robot steps are in docs/ROADMAP.md ("Direction"). `src/feetech.cho`, `calibration.cho`,
-  `kinematics.cho`, `so101.cho` and `safety.cho` are vendored from cancho-robot: change them there. Since 0.0.107 the kernel can write to a servo
+  `kinematics.cho`, `so101.cho`, `safety.cho` and `policy.cho` (the trained network, used only by `programs/reach.cho`) are vendored from cancho-robot: change them there. Since 0.0.107 the kernel can write to a servo
   (the owner's decision, 2026-12-05; docs/demo-arm.md): `feetech_write.cho` has one importer, `src/arm.cho`, and there one
   caller, `write_one`, which refuses anything `body_rules.may_write` does not list. The arm's goals are only those
   `safety.approve` wrote; the wheels (9, 10) and the tower (7, 8) are written only by `src/body.cho`'s console commands
@@ -59,8 +59,14 @@ Rules of the road
   its vectors come from Python's `hashlib`, and `tests/checklog.py` is the judge of a real file. Every
   command that changes the disk calls `record_add` after its data is on the disk and before the one
   sector that makes the change take effect, and stops if the line could not be added. The line format is
-  what other tools read: do not change a field without changing `checklog.py` and the doc. `OLD`, `LOG.TXT`
-  and `HOSTKEY.BIN` are names the shell does not change (`kept_name` in files.cho).
+  what other tools read: do not change a field without changing `checklog.py` and the doc. `OLD`, `LOG.TXT`,
+  `HOSTKEY.BIN`, `APPROVED.TXT`, `KNOWN.TXT`, `LENT.TXT` and `UNLENT.TXT` are names the shell does not change
+  (`kept_name` in files.cho); each of the last four has one writer.
+- Keys lent by a token (docs/lending.md, section 14): cancho-token's reader (`TOKEN=` for build.sh, `TOKEN_REF` in
+  CI) and `src/lent.cho`, pure, decide what a token lends; `src/lendcmd.cho` is `lend` and the only writer of
+  `LENT.TXT` and `UNLENT.TXT`. The board reads kinds 16 to 63 only. A token never grants more than the line it
+  starts from: change `lent.grants` with `tests/lent_gen.py`'s cases and `lend.sh` beside it. A lent key's
+  record lines end with `token:<16 hex>` before the chain (`base.lent_at()`); `tests/checklent.py` judges them.
 - The SD card (docs/sdcard.md): `src/sdcard.cho` is standard SDHCI with 32-bit register access only, every
   wait a bounded count, and it is started the first time a disk is wanted, never at boot. QEMU's raspi4b has
   its card on the other controller: `-device sd-card,drive=...,bus=main-system-bus/generic-sdhci/sd-bus`
@@ -85,6 +91,9 @@ Rules of the road
   is the judge, with asyncssh, because OpenSSH on the main job's runner has no hybrid: a change to the exchange is tried with it.
   The `hybrids` job (Ubuntu 26.04, the main job's native kernel) is the other judge: `tests/openssh_pq.py` with OpenSSH 10
   (its default exchange, and new keys inside a session) and `PQ_SERVERS=1 ./tls.sh` with OpenSSL 3.5's s_server.
+  `./audit.sh` (docs/ssh-audit.md, seven checks counted in CI) is ssh-audit against the server and the client: no `[fail]`, no
+  `[warn]` but the two curve25519 exchanges the owner kept, and each side exactly its `tests/audit/` policy: a change to
+  an algorithm list in cancho-ssh changes the policy in the PR that moves `SSH_REF`.
   A real person's public key goes into an image, never into the repository: `AUTHORIZED=` writes
   `build/authorized.cho`, and `build/` is ignored. SSH must refuse to start without a generator.
 - The firmware's mailbox (`fw`, docs/genet.md) can set things as well as answer: the kernel asks four tags
@@ -110,13 +119,15 @@ Rules of the road
   Program 10, `ssh <host>[:<port>] <user> [--key-in] [--] <command>` (`src/sshprog.cho`, docs/ssh-client.md 6.2), logs in
   with a key that is the input's first line (never a word, never a file), or without `--key-in` by the run's certificate
   (`/dev/ssh`, handle kind 13, `src/signer.cho`, docs/ssh-certificates.md 7.2: the run's seed stays in `h`, the kernel signs
-  only a request its five rules allow, `issue`/`ssh-sign` lines; an agent's `--key-in` is refused, `ssh.key-in`), to a host `KNOWN.TXT` lists: `knownhost.prepare`
+  only a request its five rules allow, `issue`/`ssh-sign` lines; an agent's `--key-in` is refused, `ssh.key-in`; 7.3: the rules are
+  `src/signjudge.cho`, pure, with `tests/signer_test.cho`'s hostile requests, and a new rule goes there; the certificate names the line's
+  user alone, under an agent's key only one its grant lends, whose `:<command>` is forced; every refusal of `/dev/ssh` is in the record), to a host `KNOWN.TXT` lists: `knownhost.prepare`
   refuses `--known` and `@` words, puts the listed keys in the splice area and an `@` after the host, so the trusted keys
   come from the file alone. An agent's key only with `ssh:<user>@<host>:<port>` (kind 14, `keys.ssh_allows`, docs/ssh-client.md 6.3),
   judged twice: `prepare` before the line runs, `ksys.may_connect` for program 10 (a `net:` grant lets no login, an `ssh:`
   no other connection); a host `KNOWN.TXT` lists no key for is refused there, `ssh.host-unknown`. Each refusal of
-  `prepare` is an `ssh-refused` line, each run's end an `ssh` line with its status. `./sshrun.sh` is the judge (39 checks,
-  counted in CI): bytes and status as OpenSSH's `ssh` gets them, the seed on neither the card nor a frame.
+  `prepare` is an `ssh-refused` line, each run's end an `ssh` line with its status. `./sshrun.sh` is the judge (44 checks,
+  counted in CI): bytes and status as OpenSSH's `ssh` gets them, the seed on neither the card, a frame nor the console (typed there, it is not shown: `ksys.secret_input`).
 - `tcp_connect` is a name of cancho's prelude, and `where` a keyword: `inet` says `tcp_dial`.
   A command that waits on the network (`http`) sets k[39] so `session` leaves the shell's connection alone.
 - Randomness (docs/random.md): `rng_word` reads the generator, the pool at k[4136..] is what other code takes
@@ -212,7 +223,7 @@ Rules of the road
   for), at once, with a version, under a person's key as under an agent's; elsewhere it is refused. Nothing makes
   an ask for a model's write since 0.0.85 (the code that held one was removed in 0.0.89). A new mechanism is not designed around "wait for a person": bound it, record it, make it
   undoable, and say who that is not a person looks at it. `./writes.sh` is the judge, 25 checks counted in CI;
-  `./agentic.sh`'s baseline is fourteen and none.
+  `./agentic.sh`'s baseline is sixteen and none.
 - What a run did (docs/runs.md, step D of docs/independent.md): every line of the record a program causes carries
   `<program>:<run>` in a twelfth field, the run's number being the number of the first line it caused; `-` when the
   shell acts, and old lines have eleven fields: a reader of the record takes both. `ledger.record_add` writes it from

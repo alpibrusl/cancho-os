@@ -187,6 +187,10 @@ Four things section 8 said, or that the first demonstration showed (docs/demo-in
 - **With no `--in`, the refusal names `--in`.** "error: the key this runs under may not read: HELLO.TXT. If a
   person started this run, it reads only what its line names with --in." The program still cannot tell whose key
   it runs under, so the sentence is the same under an agent's key, where it is true and not needed.
+- **A name the kernel keeps is said to be kept** (after 0.0.118). When the line's reach covers a path and the read is
+  refused all the same (`HOSTKEY.BIN`, `ISSUER.BIN`, `/dev/ssh`), the reach did not refuse it, and no line can lend it:
+  "error: HOSTKEY.BIN is kept by the kernel from every program, whatever a line lends: this run was given it (--in .)
+  and still may not read it. Nobody can widen that." Shown: `./agentic.sh`.
 - **The host key is not noted as read.** A run given everything had a `read HOSTKEY.BIN` line before the
   `refused-read`: the note was made before the refusal that is everyone's. `./agentic.sh` checks there is none.
 

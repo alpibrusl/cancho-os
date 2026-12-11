@@ -83,6 +83,13 @@ pub fn inbound_at() -> [] int {
     return second_at() + 3;
 }
 
+// The fifth to the eighth: the token the session's key was lent by, for the record (docs/lending.md, section 14).
+// k[lent_at()] and the next are the key's digits as k[4184] and k[4185] were when its grants were loaded; the two after,
+// the first eight bytes of the token's id as two 32-bit numbers (both 0: no token).
+pub fn lent_at() -> [] int {
+    return second_at() + 4;
+}
+
 // The second console's registers, or 0 (a state too short to hold the word has none).
 pub fn second[&s](k: &s [int]) -> [] int {
     if len(k) <= second_at() {

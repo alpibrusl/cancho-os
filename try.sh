@@ -103,7 +103,7 @@ done
 # 5 a good kernel that does not come up: no BOOT.TXT, no network. Its own deadline resets it, in the same QEMU
 volume nonet good no; start nonet; upto nonet 'cancho-os booted'
 say "try NEXT.IMG $(cat $D/good.sum)"
-upto nonet 'back on the kept kernel' 1 150; sleep 2; stop; out nonet
+upto nonet 'back on the kept kernel' 1 270; sleep 2; stop; out nonet
 
 # 6 an agent's key asks, and nothing is written until an owner's yes
 volume agent good no; start agent; upto agent 'cancho-os booted'
@@ -147,7 +147,7 @@ for k in ('trap', 'hang'):
          and same(k, 'KERNEL8.IMG', 'this') and acts(k)[-3:] == ['try', 'trying', 'back'] and whole(k), [acts(k), c[-900:]])
 c = r('nonet.out')
 held('a kernel that comes up without the network is not kept: its deadline resets the machine, the kept kernel says so',
-     'on trial:' in c and 'is not up after 60 s' in c and ('back on the kept kernel: the kernel tried, %s, did not come up' % h['good']) in c
+     'on trial:' in c and 'is not up after 180 s' in c and ('back on the kept kernel: the kernel tried, %s, did not come up' % h['good']) in c
      and same('nonet', 'KERNEL8.IMG', 'this') and acts('nonet')[-3:] == ['try', 'trying', 'back'] and whole('nonet'), [acts('nonet'), c[-900:]])
 s = r('agent.ssh')
 held("an agent's `try` is an ask (status 75): nothing written, no restart", s.startswith('asked: 1. `try NEXT.IMG ' + h['good']) and '[exit 75]' in s

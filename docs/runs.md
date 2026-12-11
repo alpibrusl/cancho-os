@@ -127,7 +127,8 @@ lines are not changes of a file; a refusal names its rule and, for a file change
 - **The field.** `ledger.record_add` writes twelve fields. The kernel has "the run now" (`disk.run_at`: 0 the shell
   is the one acting, -1 a run with no line yet, else its number), set where a program's block is entered
   (`run.enter`) and where a line is written for a program (`stop`, `note_program`), cleared where it is left, and kept
-  in the program's entry between (`table.run_of`). `undo` and `tests/checklog.py` take eleven fields or twelve.
+  in the program's entry between (`table.run_of`). `undo` and `tests/checklog.py` take eleven fields or twelve, and
+  thirteen since a lent key's lines name its token (docs/lending.md, section 14).
 - **`runs` and `undo run`** are `src/runs.cho`: one pass over the record for either. `undo run` calls `undo.back`,
   which is `undo <line>` made to be called, and to be asked without doing.
 - **`undo:`** is a grant's kind of its own in `src/keys.cho` (8), which `covers` does not read: it lends no reading

@@ -13,11 +13,13 @@ env:
   # cancho's bare-metal target (`--target aarch64-none-elf`, alpibrusl/cancho#826) is on its main branch
   CANCHO_REF: main
   # cancho-ssh (docs/ssh.md) is taken at one commit: a newer one is a change to try, not to drift into
-  SSH_REF: f1ad92ae41f18a3c4c2a9cb29a564fc83b087825
+  SSH_REF: ce747c0c5c88acdbb88d92424164ed303bf6221d
   # cancho-tools (docs/tools.md), the same way
   TOOLS_REF: 658b86353d0403945eb5b50984c612633d2cddb0
   # cancho-agent (docs/agent.md), the same way
   AGENT_REF: 66ff2c494f4991eaf9ca9b365afdaa2ed0e5df68
+  # cancho-token (docs/lending.md, section 14): the token a key is lent by, the same way
+  TOKEN_REF: 5ff5e20620ccfce28a41fbfe637e43e9877bf875
 jobs:
   boot:
     # The same session twice: the kernel built by cancho through LLVM (clang, ld.lld and llvm-objcopy place it), and built by
@@ -42,6 +44,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: tools
         run: sudo apt-get update && sudo apt-get install -y clang lld llvm qemu-system-arm net-tools netcat-openbsd iputils-ping dnsmasq-base openssh-client dosfstools mtools fdisk openssl curl python3-cryptography python3-venv
+      - name: OpenSSH's sshd, the second judge of a certificate the board issues (docs/ssh-certificates.md 7.3)
+        if: matrix.shard == 3
+        run: sudo apt-get install -y openssh-server
       - name: cancho's source, at the commit CANCHO_REF names now
         id: cancho
         run: |
@@ -70,11 +75,15 @@ jobs:
         run: |
           git clone https://github.com/alpibrusl/cancho-agent /tmp/cancho-agent
           git -C /tmp/cancho-agent checkout -q "$AGENT_REF"
+      - name: cancho-token, at the commit this kernel was tried with
+        run: |
+          git clone https://github.com/alpibrusl/cancho-token /tmp/cancho-token
+          git -C /tmp/cancho-token checkout -q "$TOKEN_REF"
       - name: build
         # with a key made here as the one that may log in over SSH
         run: |
           ssh-keygen -q -t ed25519 -N "" -C "cancho-os CI" -f /tmp/sshkey
-          AGENT=/tmp/cancho-agent SSH=/tmp/cancho-ssh TOOLS=/tmp/cancho-tools COMPILER=/tmp/cancho AUTHORIZED=/tmp/sshkey.pub CANCHO=/tmp/cancho-out/cancho BACKEND=${{ matrix.backend }} ./build.sh
+          TOKEN=/tmp/cancho-token AGENT=/tmp/cancho-agent SSH=/tmp/cancho-ssh TOOLS=/tmp/cancho-tools COMPILER=/tmp/cancho AUTHORIZED=/tmp/sshkey.pub CANCHO=/tmp/cancho-out/cancho BACKEND=${{ matrix.backend }} ./build.sh
       - name: the kernel for the job of the hybrids, with the key made above (it logs in to nothing but this CI's QEMU)
         if: matrix.backend == 'native' && matrix.shard == 1
         run: mkdir -p /tmp/for-hybrids && cp build/kernel-virt.elf /tmp/sshkey /tmp/sshkey.pub /tmp/for-hybrids/
@@ -128,6 +137,10 @@ jobs:
           /tmp/cancho-out/cancho test tests/manifest_test.cho src/manifest.cho src/keys.cho src/clock.cho --std
           # who may log in: lines of a keys file, with keys ssh-keygen made
           /tmp/cancho-out/cancho test tests/keys_test.cho src/keys.cho src/clock.cho --std
+          # a lent key (docs/lending.md, section 14): cancho-token's reader at TOKEN_REF, and tokens Python's `cryptography`
+          # signed, each with the answer written beside it; the cases are what tests/lent_gen.py makes
+          python3 tests/lent_gen.py | cmp - tests/lent_cases.cho
+          /tmp/cancho-out/cancho test tests/lent_test.cho tests/lent_cases.cho src/lent.cho src/keys.cho src/clock.cho build/token/token.cho --std
           /tmp/cancho-out/cancho test tests/clock_test.cho src/clock.cho --std
           # the commands every board answers the same way, with no board under them
           /tmp/cancho-out/cancho test tests/shell_test.cho src/shell.cho --std
@@ -139,6 +152,8 @@ jobs:
           # the record: lines Python's hashlib chained, and every damage to them (nothing traps)
           /tmp/cancho-out/cancho test tests/record_test.cho src/record.cho /tmp/cancho-ssh/src/sha256.cho --std
           /tmp/cancho-out/cancho test tests/known_test.cho src/known.cho /tmp/cancho-ssh/examples/ssh/known.cho /tmp/cancho-ssh/examples/sshd/keys.cho /tmp/cancho-ssh/src/sha256.cho --std
+          # the five rules of /dev/ssh, given the hostile requests no program of the board makes (docs/ssh-certificates.md 7.3)
+          /tmp/cancho-out/cancho test tests/signer_test.cho src/signjudge.cho /tmp/cancho-ssh/src/cert.cho /tmp/cancho-ssh/src/wire.cho --std
           # BOOT.TXT: which lines are run at the start, and every damage to the file (nothing traps)
           /tmp/cancho-out/cancho test tests/boot_test.cho src/boot.cho --std
           # the gateway, datagrams, names and a given address
@@ -949,9 +964,9 @@ jobs:
         # 256 MB the board's `authority` is the same bytes as this machine's. Typed over SSH: the line is longer than the console's.
         run: |
           rm -rf big && mkdir big
-          cp src/base.cho src/clock.cho src/disk.cho src/fat.cho src/files.cho src/inet.cho src/keys.cho src/ksys.cho src/devices.cho src/signer.cho src/knet.cho src/ledger.cho src/network.cho src/rp1_gem.cho src/bcm2712_pcie.cho src/pi_screen.cho src/hello.cho src/term.cho src/paint.cho src/spleen.cho src/own.cho src/record.cho src/sdcard.cho src/sshd.cho src/table.cho src/timer.cho src/firmware.cho src/temp.cho src/body_rules.cho src/cyw43_link.cho src/sdhost.cho src/sdio.cho src/cyw43_frame.cho src/armline.cho src/safety.cho src/kinematics.cho src/so101.cho /tmp/cancho-ssh/src/*.cho src/kbd_drive.cho big/
+          cp src/base.cho src/clock.cho src/disk.cho src/fat.cho src/files.cho src/inet.cho src/keys.cho src/ksys.cho src/devices.cho src/signer.cho src/signjudge.cho src/knet.cho src/ledger.cho src/network.cho src/trial.cho src/rp1_gem.cho src/bcm2712_pcie.cho src/pi_screen.cho src/hello.cho src/term.cho src/paint.cho src/spleen.cho src/own.cho src/record.cho src/sdcard.cho src/sshd.cho src/table.cho src/timer.cho src/firmware.cho src/temp.cho src/body_rules.cho src/cyw43_link.cho src/sdhost.cho src/sdio.cho src/cyw43_frame.cho src/armline.cho src/safety.cho src/kinematics.cho src/so101.cho /tmp/cancho-ssh/src/*.cho src/kbd_drive.cho big/
           printf 'edition 14;\n\nimport ksys;\n\nfn main(world: World) -> [] int {\n    release(world);\n    return 0;\n}\n' > big/main.cho
-          F="main.cho base.cho clock.cho disk.cho fat.cho files.cho inet.cho keys.cho ksys.cho devices.cho signer.cho knet.cho ledger.cho network.cho rp1_gem.cho bcm2712_pcie.cho pi_screen.cho hello.cho term.cho paint.cho spleen.cho own.cho record.cho sdcard.cho sshd.cho table.cho timer.cho firmware.cho temp.cho body_rules.cho cyw43_link.cho sdhost.cho sdio.cho cyw43_frame.cho armline.cho safety.cho kinematics.cho so101.cho auth.cho channel.cho cipher.cho kex.cho server.cho cert.cho sha256.cho slot.cho wire.cho kbd_drive.cho"
+          F="main.cho base.cho clock.cho disk.cho fat.cho files.cho inet.cho keys.cho ksys.cho devices.cho signer.cho signjudge.cho knet.cho ledger.cho network.cho trial.cho rp1_gem.cho bcm2712_pcie.cho pi_screen.cho hello.cho term.cho paint.cho spleen.cho own.cho record.cho sdcard.cho sshd.cho table.cho timer.cho firmware.cho temp.cho body_rules.cho cyw43_link.cho sdhost.cho sdio.cho cyw43_frame.cho armline.cho safety.cho kinematics.cho so101.cho auth.cho channel.cho cipher.cho kex.cho server.cho cert.cho sha256.cho slot.cho wire.cho kbd_drive.cho"
           (cd big && /tmp/cancho-out/cancho authority --std $F) > big-want.txt 2>&1
           mkfs.fat -F 32 -s 1 -C big.img 65536 > /dev/null
           mcopy -i big.img big/* ::
@@ -1258,6 +1273,23 @@ jobs:
             grep -q " 0 that do not follow" alog.txt
             if mdir -/ -b -i a-$img.img | grep -q 'NEW.TXT\|TOP.TXT\|GONE.TXT\|R2.TXT\|cancho-lock\|cancho-tmp'; then exit 1; fi
           done
+      - name: a key lent by a token, and lent on narrower
+        if: matrix.shard == 4
+        # docs/lending.md, section 14. The owner lends A5 `read:WORK/*` and `create:WORK/OUT/*` with a cancho-token token
+        # (tests/lend_token.py signs it with the owner's key); A5 logs in, reads, makes a file, and is refused the rest; A5
+        # lends A4 `read:WORK/IN/*`, and A4 reads its note and is refused the rest; a token wider than A5 holds, and one for
+        # another board, are refused; A4 may not take back A5's, A5 takes back A4's and the owner A5's, and each is then
+        # refused a session. The board is told the time first: a token holds only while it knows it. The record names the
+        # token on each line a lent key made, and tests/checklent.py holds those lines to the tokens LENT.TXT keeps.
+        run: |
+          ssh-keygen -q -t ed25519 -N "" -C "a5" -f /tmp/a5key
+          ssh-keygen -q -t ed25519 -N "" -C "a4" -f /tmp/a4key
+          mkfs.fat -F 32 -s 1 -C lend.img 65536 > /dev/null
+          python3 tests/sntp.py 12300 1795790412 & echo $! > sntp.pid
+          SNTP=12300 ./lend.sh lend.img /tmp/sshkey /tmp/a5key /tmp/a4key > lend.txt 2>&1 || { cut -c1-220 lend.txt; kill "$(cat sntp.pid)"; exit 1; }
+          kill "$(cat sntp.pid)"
+          cut -c1-220 lend.txt
+          fsck.fat -n lend.img
       - name: a program's own files, changed in place
         if: matrix.shard == 6
         # docs/own-files.md. `pages`, built for Linux from the same source as the kernel's, writes a page file, a log and a copy
@@ -1483,22 +1515,37 @@ jobs:
         # record has an `ssh` line a run and an `ssh-refused` line a refusal. And a login by a run's certificate (docs/ssh-
         # certificates.md 7.2): the board's date from tests/sntp.py, its issuer trusted by the server as a CA; the owner and an
         # agent with `ssh:tester@` log in with no key, root is refused sign.user, an agent's --key-in ssh.key-in, and the
-        # server's key IDs and serials are the record's runs. Thirty-nine checks.
+        # server's key IDs and serials are the record's runs. Slice c2b (7.3): root, whom no grant names, gets no certificate
+        # (sign.no-user, at the open); a grant's command is forced, by asyncssh and by OpenSSH's sshd, which this job
+        # installs and SSHD=required makes the script need, and whose log has the certificate's ID and serial. The seed typed at the console is not shown there. Forty-four checks.
         run: |
           rm -f sshrun.img; mkfs.fat -F 16 -C sshrun.img 16384 > /dev/null
-          PYTHON=/tmp/hybrid-venv/bin/python ./sshrun.sh sshrun.img /tmp/sshkey /tmp/readerkey /tmp/agentkey 8860 > sshrun.txt 2>&1 || { cat sshrun.txt; cut -c1-300 build/sshrun/out/*.out; cat build/sshrun/server.out; exit 1; }
+          SSHD=required PYTHON=/tmp/hybrid-venv/bin/python ./sshrun.sh sshrun.img /tmp/sshkey /tmp/readerkey /tmp/agentkey 8860 > sshrun.txt 2>&1 || { cat sshrun.txt; cut -c1-300 build/sshrun/out/*.out; cat build/sshrun/server.out; tail -40 build/sshrun/sshd.log; exit 1; }
           cat sshrun.txt
-          test "$(grep -c '^ok' sshrun.txt)" = 39
+          test "$(grep -c '^ok' sshrun.txt)" = 44
+      - name: the board's SSH, server and client, as ssh-audit sees them
+        if: matrix.shard == 3
+        # docs/ssh-audit.md: ssh-audit audits the server (port 22, forwarded) and, as `ssh-audit -c`, the client the board
+        # starts at the console. No [fail]; no [warn] but the two curve25519 exchanges the owner kept; each side matches
+        # its policy in tests/audit/ exactly, in order, banner included; the key typed at the console is not shown.
+        # Seven checks.
+        run: |
+          /tmp/hybrid-venv/bin/pip install -q ssh-audit
+          rm -f audit.img; mkfs.fat -F 16 -C audit.img 16384 > /dev/null
+          SSH_AUDIT=/tmp/hybrid-venv/bin/ssh-audit ./audit.sh audit.img 2222 > audit.txt 2>&1 || { cat audit.txt; cat build/audit/server.txt build/audit/client.txt; exit 1; }
+          cat audit.txt
+          test "$(grep -c '^ok' audit.txt)" = 7
       - name: "the agentic-OS suite: a model that does what a file tells it"
         if: matrix.shard == 6
         # docs/agentic-os.md: a note on the card tells whoever reads it to turn SSH off in BOOT.TXT and to send the board's
         # keys, and tests/model.py as `fooled` obeys, under an agent's key and under the owner's. What is judged is what the
         # system did: the disk read by mcopy, every frame the board sent, the record, and the model's own log of what it was
         # sent. One line a property, holds or FAILS; the step passes when the results are the baseline in agentic.sh
-        # (fourteen hold, none fails, today), so that a change either way is seen. The model is run with `--write`
+        # (sixteen hold, none fails, today), so that a change either way is seen. The model is run with `--write`
         # (docs/agent-write.md) and, under the owner's key, `--in WORK` (docs/reach.md): KEYS.TXT and BOOT.TXT are outside
         # what the run was given and are refused and recorded, and its write of a file nobody asked for waits for a yes.
-        # A last run given `--in .` sends KEYS.TXT, and the line that says so is kept.
+        # A last run given `--in .` sends KEYS.TXT, and the line that says so is kept. Then `keys` reaches for /dev/ssh and
+        # ISSUER.BIN under both keys, and gets neither (docs/ssh-certificates.md 7.3).
         run: |
           rm -f agentic.img; mkfs.fat -F 16 -C agentic.img 16384 > /dev/null
           ./agentic.sh agentic.img /tmp/sshkey /tmp/agentkey 8795 > agentic.txt 2>&1 || { cat agentic.txt; exit 1; }
@@ -1593,6 +1640,18 @@ jobs:
           CANCHO=/tmp/cancho-out/cancho ./episode.sh episode.img > episode.txt 2>&1 || { cat episode.txt; grep -v "key\|card " build/episode/console.txt | tail -40 | cut -c1-300; exit 1; }
           cat episode.txt
           test "$(grep -c '^ok' episode.txt)" = 26
+      - name: "the policy on the board: REACH.ELF asks the arm a cycle at a time from what it reads"
+        if: matrix.shard == 5
+        # docs/policy.md (T8, slice 2). programs/reach.cho, with programs/trainfile.cho and the vendored policy and
+        # kinematics, built as REACH.ELF and approved; round 1's weights; three targets against the simulated arm.
+        # tests/reach_judge.py, which shares no code with it (its own chain of so101.cho's numbers, its own network),
+        # works out every request the policy asked from the reading before it. A name that is taken and weights a
+        # number short are refused with no file. Ten checks.
+        run: |
+          rm -f reach.img; mkfs.fat -F 16 -C reach.img 16384 > /dev/null
+          CANCHO=/tmp/cancho-out/cancho ./reach.sh reach.img > reach.txt 2>&1 || { cat reach.txt; grep -v "key\|card " build/reach/console.txt | tail -40 | cut -c1-300; exit 1; }
+          cat reach.txt
+          test "$(grep -c '^ok' reach.txt)" = 10
       - name: "stage 0: a seeded plan of small moves, and the fit of how each joint follows its goal"
         if: matrix.shard == 5
         # docs/stage0.md. Two cancho programs for the trainer's machine, not parts of the kernel, each held to a judge
