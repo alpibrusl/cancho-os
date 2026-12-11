@@ -40,7 +40,10 @@ fi
 version=$(grep -ao 'cancho-os [0-9]*\.[0-9]*\.[0-9]*:' build/next.img | head -1)
 marked=$(printf '%s' "$version" | sed 's/[0-9]/9/g')
 [ "$marked" != "$version" ] || { echo "load.sh: this version is all nines, and the test cannot tell the two kernels apart" >&2; exit 1; }
-LC_ALL=C sed "s/$version/$marked/" build/next.img > build/next99.img
+# every place the version's digits are, not only the whole line: LLVM may copy the line from a second, partial copy
+# it keeps of it (sixteen bytes at a time), and that copy must change too
+digits=$(printf '%s' "$version" | sed 's/^cancho-os //; s/:$//')
+LC_ALL=C sed "s/$(printf '%s' "$digits" | sed 's/\./\\./g')/$(printf '%s' "$digits" | sed 's/[0-9]/9/g')/g" build/next.img > build/next99.img
 [ "$(wc -c < build/next.img)" = "$(wc -c < build/next99.img)" ] || { echo "load.sh: the changed image is not the same size" >&2; exit 1; }
 size=$(wc -c < build/next99.img | tr -d ' ')
 sum=$(python3 -c 'import zlib,sys; print("%08x" % zlib.adler32(open(sys.argv[1],"rb").read()))' build/next99.img)

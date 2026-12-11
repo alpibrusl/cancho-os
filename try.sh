@@ -25,7 +25,10 @@ open(sys.argv[2], "wb").write(e[loads[0][2]:loads[0][2] + loads[0][6]])
 PY
 version=$(grep -ao 'cancho-os [0-9]*\.[0-9]*\.[0-9]*:' $D/this.img | head -1)
 marked=$(printf '%s' "$version" | sed 's/[0-9]/9/g')
-LC_ALL=C sed "s/$version/$marked/" $D/this.img > $D/good.img
+# every place the version's digits are, not only the whole line: LLVM may copy the line from a second, partial copy
+# it keeps of it (sixteen bytes at a time), and that copy must change too
+digits=$(printf '%s' "$version" | sed 's/^cancho-os //; s/:$//')
+LC_ALL=C sed "s/$(printf '%s' "$digits" | sed 's/\./\\./g')/$(printf '%s' "$digits" | sed 's/[0-9]/9/g')/g" $D/this.img > $D/good.img
 # one that traps at its first instruction (udf), and one that never ends its first (b .)
 python3 -I -c "import sys; open(sys.argv[1], 'wb').write(bytes(64)); open(sys.argv[2], 'wb').write(b'\x00\x00\x00\x14' * 16)" $D/trap.img $D/hang.img
 sum() { python3 -I -c "import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], 'rb').read()).hexdigest())" "$1"; }
