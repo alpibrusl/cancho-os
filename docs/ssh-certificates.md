@@ -343,7 +343,7 @@ What 7.2 left, made exact against what c2a built:
   exchange was `curve25519-sha256`: that `sshd` has no `mlkem768x25519-sha256` (OpenSSH 9.9 added it), so the check
   takes the name the two agreed.
 
-### 7.4 Slice d: host certificates and `@cert-authority` in `KNOWN.TXT` (as designed, before the code)
+### 7.4 Slice d: host certificates and `@cert-authority` in `KNOWN.TXT` (as designed, before the code; decided 2026-12-11)
 
 Today a host is trusted only by its own key, one `KNOWN.TXT` line per host and port, each written in `known`'s two
 steps. An agent with an `ssh:` grant for a new machine of a fleet is refused `ssh.host-unknown` until a person has
@@ -451,7 +451,7 @@ trusted with nobody asked (4.5). It is the board's client only. The board's own 
   `KNOWN.TXT` gets its own policy file.
 - cancho-ssh's gate, as point 6 of its list.
 
-**What to decide (section 8, questions 6 to 9).**
+**Decided** on 2026-12-11 (section 8, questions 6 to 9): all four as proposed above.
 
 ## 8. What the owner was asked to decide
 
@@ -472,7 +472,10 @@ again when lending.md's step 5 is built); the board signs no key it did not make
 5. **The board as a CA for keys it does not hold** (a `cert` command for an agent on another machine). Proposed:
    **no**. Signing other people's keys is a promise about them; the board signs only keys it made and will wipe.
 
-Asked for slice d (7.4), not yet decided:
+Asked for slice d (7.4); decided on 2026-12-11, all four as proposed: a CA enters `KNOWN.TXT` by asking a host of the
+fleet in two steps; a certificate whose CA no line trusts falls back to its certified key, as OpenSSH; `known --ca`
+writes no `!` but one another tool wrote is read; an accepted certificate is an `ssh-host` line. The questions as they
+were put:
 
 6. **How a CA gets into `KNOWN.TXT`**: `known --ca <patterns> <host>` asking a host of the fleet, in two steps, the
    person comparing the CA's fingerprint (proposed), or the CA's public key typed at the console in one step. Asking
