@@ -81,13 +81,35 @@ As in `demos-two-boards.md` 3.1, unchanged:
 |---|---|---|
 | 1 | `token.append` in cancho-token | Python verifies every token cancho signed; a wider block, a wrong seed and an ended parent are refused; every mutant fails a test |
 | 2 | `token --op append` in cancho-tools; `lend.sh` signs with it instead of Python | `lend.sh` passes unchanged in what it checks, on both backends; the tool's tokens are the bytes Python signs; the wider one, which the tool refuses to make, is still Python's, as a client that does not check |
-| 3 | two kernels on one virtual network (`film-c.sh`, QEMU `virt`), the chain owner → A5 → A4 | the Pi 4's kernel takes A4's token, A4 reads `WORK/IN` and nothing else; A4's token is refused by the other kernel (scope); A4 asking for a wider token is refused |
+| 3 | two kernels side by side (`film-c.sh`, QEMU `virt`, section 5.1), the chain owner → A5 → A4 | the Pi 4's kernel takes A4's token, A4 reads `WORK/IN` and nothing else; A4's token is refused by the other kernel (scope); A4 asking for a wider token is refused |
 | 4 | `ssh:` in a token; A5 carries A4's token through its own board's `ssh` | the token reaches the second kernel only through the first; without `ssh:` in A5's token the carry is `ssh.not-granted` |
 | 5 | the models and the note | A4's three asks refused, each a record line; A4's result written; A5's summary written |
 | 6 | `token --op check`, the judge | every link `holds`; with A5's block widened by hand (signature then wrong) and with a record line changed, `FAILS` |
 | 7 | the real boards, `undo run`, the film | as `demos-two-boards.md` 3.3: every step a `holds`, on the Pi 5 and the Pi 4, filmed |
 
 Slices 1, 3 and 6 can be built at once; 2 needs 1; 4 and 5 need 3.
+
+### 5.1 Slice 3: two kernels, the chain owner → A5 → A4
+
+`film-c.sh` starts two QEMU `virt` machines from one kernel image, each with its own disk: **P5**, for the Pi 5, and
+**P4**, for the Pi 4. Each has its own host key on its disk, so each has its own name (`key:<hex>`, what `lend` says the
+board is). Each has its own user-mode network, with SSH forwarded to the Mac (5522 for P5, 5523 for P4), and the same
+machine telling the time. The two do not reach each other in this slice: nothing in it crosses from one board to the
+other. The link between them is slice 4's, where A5 carries A4's token across it.
+
+1. On both, `WORK/IN/NOTE.TXT` and `DOCS/README.TXT`, written at the console; SSH on; the time told.
+2. The owner's token for A5 (`token --op append`, the owner's key): `read:WORK/*`, `create:WORK/OUT/*`, scope `*`, eight
+   hours. The owner lends it on both boards (`lend --stdin`).
+3. A5's token for A4 (`token --op append --on`, A5's key): `read:WORK/IN/*`, scope P4's name, one hour.
+4. **On P4**, A5 lends it: A4 logs in, reads its note, and is refused `WORK/OUT`, a write, and `DOCS`.
+5. **On P5**, A5 lends the same token: refused, `it is for another board`; A4 is refused a session there.
+6. **Wider**: `token` refuses to make A4's block with `write:WORK/*` in it (`token.wider`); the same block signed by
+   `tests/lend_token.py`, a client that does not check, is refused by P4 (`it lends more than the key that lent it
+   holds`).
+7. Each board's record holds to its tokens (`tests/checklent.py`, as `lend.sh`): P4's names both tokens, P5's only the
+   owner's.
+
+Shown when every step above holds, in CI on both backends.
 
 ## 6. What the owner decided (2026-12-12: every one as proposed)
 
