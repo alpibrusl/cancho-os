@@ -56,6 +56,8 @@ the same software as the model's tool.
 
 ### 3.2 What is missing
 
+*(Since lending's step 5 was merged, much of this is built: [`film-c.md`](film-c.md) says what is, and its slices.)*
+
 - **Passing a key on.** A key that lends a narrower key (docs/independent.md E and F, #110) is not built. Its form is
   the SSH certificates this board already issues (docs/ssh-certificates.md 7.1–7.3): a certificate signed by the
   holder of a key, whose grants are a subset, and whose chain the receiving board checks to a key in its own

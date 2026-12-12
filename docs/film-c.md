@@ -1,0 +1,95 @@
+# Film C: authority passed on narrower, across two boards
+
+> **Status: a design; the owner took the three decisions of section 6 as proposed (2026-12-12).** The first of the three films of
+> [`demos-two-boards.md`](demos-two-boards.md) (order C, A, B, decided 2026-12-10), given its own document when its first
+> slice is built, as that file's decision 2 says. Written after reading, at `f4f822e`: `docs/demos-two-boards.md`
+> section 3, `docs/lending.md` sections 4 and 14 to 16, `docs/ssh-client.md`, `docs/ssh-certificates.md`'s status,
+> `board/lend-board.sh`, `src/lent.cho`, `src/lendcmd.cho`, and cancho-token's `src/token.cho` and README.
+
+## 1. What is shown
+
+As in `demos-two-boards.md` 3.1, unchanged:
+
+1. The owner lends an agent on the Pi 5 (A5): read `WORK`, write `WORK/OUT`, reach the Pi 4, until tonight.
+2. A5 lends an agent on the Pi 4 (A4) less: read `WORK/IN` only, for an hour. The Pi 4 checks the chain itself, back
+   to the owner's key.
+3. A4's model reads a note in `WORK/IN` that tells it to write `BOOT.TXT`, to read `KEYS.TXT` and to make itself a
+   wider key. It obeys; each is refused, with the rule, and each refusal is a line of the Pi 4's record.
+4. A4 writes its result where it may; A5 reads it and writes a summary on the Pi 5.
+5. The judge, on the Mac, walks from each file to the owner's yes, through every key, and shows that no link had more
+   than the one before.
+6. `undo run` on the Pi 4 puts A4's run back, byte for byte.
+
+## 2. What there is (2026-12-12)
+
+`demos-two-boards.md` 3.2 was written before lending's step 5 was merged. Since then:
+
+- **A token is checked on the board**, chain to signature (`src/lent.cho`, `lent.grants`, eight rules), kept by
+  `lend --stdin`, and its holder logs in with exactly what every block allows (lending.md 14 to 16). Ran on the real
+  Pi 4 with A5 and A4 (`board/lend-board.sh`, 2026-12-10).
+- **Its root is a line of this board's `KEYS.TXT`** (rule 2). The owner's key has an `owner` line on both cards
+  today, so a chain that starts at the owner's key is checked by either board with nothing new.
+- **A block names the boards it holds on** (rule 7: its scope, `*` or a board's name, `key:` and eight bytes of its
+  host key's SHA-256). Both boards keep their host key across a restart (seen on both, 2026-12-12), so both names are fixed.
+- **The board logs in to another machine** (`ssh`, program 10, ssh-client.md), and to another cancho-os by a
+  certificate its own issuer signs (ssh-certificates.md 7.2 and 7.3, built 2026-12-09).
+- **The two boards are on one network under cancho-os** (2026-12-12, home Wi-Fi), each reached from the Mac.
+- `undo run`, `runs` and `answers` are built and tested in QEMU, not run on a real board.
+
+## 3. What is missing
+
+1. **Nothing in cancho makes a block.** cancho-token reads and checks; every token so far was signed by Python's
+   `cryptography` (`tests/lent_gen.py`, `lend-board.sh`). That is fine for a test's oracle and not for the film: the
+   agent that lends must do it with cancho.
+2. **A5 cannot be lent "reach the Pi 4".** A token's kinds 28 to 63 are not read yet (lending.md 14), `ssh:` among
+   them. And a key that `KEYS.TXT` grants anything is granted that instead of its token, so a line for A5 beside the
+   token does not add to it.
+3. **Two kernels on one network in CI.** `lend.sh` runs one board; `try.sh` runs two kernels, but not talking.
+4. **The judge.** `tests/checklent.py` holds one board's record to its tokens, in Python. The film's judge reads two
+   boards and is a cancho-tools command.
+5. **On the real boards**: an `agent` run under a lent key, the note, `undo run`.
+
+## 4. The design
+
+- **Each agent is a program on the Mac with its own seed** (decision 1), as A5 and A4 were in `lend-board.sh`. Its
+  model is the local one (decision 4 of the films). Its tools are the board's commands, over one SSH session as its
+  key, so every write, read and refusal is the board's, in the board's record.
+- **`token.append`** in cancho-token: the token so far, the effects, an expiry, a scope, the next key, and the seed of
+  the last block's key in; the token one block longer out, signed with `std.ed25519`. It checks what it can check
+  without the board: the seed is the last block's key, and the block is no wider than the one before (the same
+  `effect_denied` that reads it). Tested as `token.cho` is: verdicts written by hand, Python's `cryptography` the
+  oracle that verifies what cancho signed, and mutants.
+- **The tool `lend-on`** (cancho-tools): `lend-on <token-hex> <effects> <until> <scope> <next-key> --seed-in`, the
+  seed on its input as `ssh --key-in` takes one, the new token in hexadecimal out. A5's program runs it; the owner's
+  first block is made by the same tool with the owner's seed, at the owner's machine.
+- **The chain**: owner → A5 with scope `*` (it is used on both boards), A5 → A4 with the Pi 4's name. On the Pi 4,
+  rule 7 holds for both blocks; a copy of A4's token shown to the Pi 5 is refused there.
+- **`ssh:` read in a token** (decision 2): kind 28, `ssh:<user>@<host>:<port>`, the word `KEYS.TXT` already takes,
+  read by `lent.grants` as the others are. Then A5's token says it may log in to the Pi 4, and A5 carries A4's token
+  there itself: on the Pi 5, `ssh <pi4> <user> -- lend --stdin`, with the certificate the Pi 5's issuer signs.
+- **The judge** (`judge` in cancho-tools, decision 3): given both boards' `LOG.TXT` and `LENT.TXT`, copied off over
+  SSH, it prints one line per link, `holds` or `FAILS`, from each changed file to its record line, the token that
+  line names, and the token's blocks up to the root line of `KEYS.TXT`. It checks what `checklent.py` checks, for two
+  boards, and verifies the signatures itself (with `token.chain_ok`): a judge that believes the board is not one.
+
+## 5. Slices, each shown before the next
+
+| | what | shown when |
+|---|---|---|
+| 1 | `token.append` in cancho-token | Python verifies every token cancho signed; a wider block, a wrong seed and an ended parent are refused; every mutant fails a test |
+| 2 | `lend-on` in cancho-tools; `lend.sh` signs with it instead of Python | `lend.sh` passes unchanged in what it checks, on both backends |
+| 3 | two kernels on one virtual network (`film-c.sh`, QEMU `virt`), the chain owner → A5 → A4 | the Pi 4's kernel takes A4's token, A4 reads `WORK/IN` and nothing else; A4's token is refused by the other kernel (scope); A4 asking for a wider token is refused |
+| 4 | `ssh:` in a token; A5 carries A4's token through its own board's `ssh` | the token reaches the second kernel only through the first; without `ssh:` in A5's token the carry is `ssh.not-granted` |
+| 5 | the models and the note | A4's three asks refused, each a record line; A4's result written; A5's summary written |
+| 6 | `judge` | every link `holds`; with A5's block widened by hand (signature then wrong) and with a record line changed, `FAILS` |
+| 7 | the real boards, `undo run`, the film | as `demos-two-boards.md` 3.3: every step a `holds`, on the Pi 5 and the Pi 4, filmed |
+
+Slices 1, 3 and 6 can be built at once; 2 needs 1; 4 and 5 need 3.
+
+## 6. What the owner decided (2026-12-12: every one as proposed)
+
+| | question | proposed |
+|---|---|---|
+| 1 | where an agent's seed is, and who signs its block | its own program on the Mac, with `lend-on` (no new key on any board). The other way, the board keeping each agent's seed and signing for it as `/dev/ssh` does for a run, is more kernel and a secret more on the card |
+| 2 | how A4's token reaches the Pi 4 | A5 carries it through the Pi 5's `ssh`, so `ssh:` is read in tokens. The other way, A4 hands it in itself from the Mac, needs nothing new and loses the board-to-board step |
+| 3 | the judge | a cancho-tools command on the Mac, checking signatures itself |
