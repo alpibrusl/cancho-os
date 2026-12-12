@@ -1848,7 +1848,39 @@ jobs:
           print("wheels go wrote: ok")
           PY
           MACHINE=virt SSHKEY=/tmp/sshkey SSHCMD='wheels spin 10 10 500' ./test.sh 'net up' 'net ssh on' | tr -d '\r' > body-ssh.txt
-          grep -q "^ssh: the wheels and the tower are moved at the console only$" body-ssh.txt
+          grep -q "^ssh: the wheels, the tower and the gripper are moved at the console only$" body-ssh.txt
+          MACHINE=virt SSHKEY=/tmp/sshkey SSHCMD='gripper close' ./test.sh 'net up' 'net ssh on' | tr -d '\r' > grip-ssh.txt
+          grep -q "^ssh: the wheels, the tower and the gripper are moved at the console only$" grip-ssh.txt
+      - name: "the gripper: refused without its ROBOT.TXT line and past its most, holding on a cap, empty on nothing (docs/gripper.md)"
+        if: matrix.shard == 3
+        # The simulated robot's bus with a cap between the jaws at tick 2500 (test.sh CAP=1, sim/servos.cho). `gripper open
+        # 80` is past ROBOT.TXT's most (50 when not written) and writes nothing; `gripper open` creeps to 50 %; `gripper
+        # close` stops on the cap, sees three cycles of a lag and a load, and holds 30 ticks past it at a 20 % torque limit.
+        # With no cap it shuts: empty. With no `gripper` line, nothing is written but `gripper range`'s torque off. Every
+        # byte on the bus is judged by tests/buswrites.py.
+        shell: bash
+        run: |
+          printf '# this robot\ngripper 2061 3444\n' > grip.txt
+          rm -f grip.img; mkfs.fat -F 16 -C grip.img 16384 > /dev/null; mcopy -i grip.img grip.txt ::ROBOT.TXT
+          CAP=1 XHCI=1 USBSERVO=sim BODY=1 MACHINE=virt DISKRW=grip.img BUSLOG=grip.log SETTLE=30 ./test.sh pci usb 'usb bus 5' gripper 'gripper open 80' 'gripper open' '#wait 10' 'gripper close' '#wait 10' gripper 'gripper rest' | tr -d '\r' > grip-cap.txt; grep -a "^gripper\|^torque off" grip-cap.txt
+          grep -q "^gripper: position 2648 (42 % open), torque 0, " grip-cap.txt
+          grep -q "^gripper.limits: it opens 0 to 50 % (ROBOT.TXT); nothing written$" grip-cap.txt
+          grep -q "^gripper open: there, at 49 % (2752 ticks)" grip-cap.txt
+          grep -q "^gripper close: holding at 31 % (2500 ticks), load 40.0 %$" grip-cap.txt
+          grep -q "^gripper: position 2500 (31 % open), torque 1, " grip-cap.txt
+          grep -q "^torque off on servo 6$" grip-cap.txt
+          python3 tests/buswrites.py grip.log | tee grip.judged | tail -2
+          grep -q "^0 writes outside the list$" grip.judged
+          test "$(grep '^write 6 48 ' grip.judged | sort -u)" = "write 6 48 200"
+          test "$(grep '^write 6 42 ' grip.judged | tail -1)" = "write 6 42 2470"
+          test "$(grep '^write ' grip.judged | grep -vc '^write 6 ')" = 0
+          rm -f grip.img; mkfs.fat -F 16 -C grip.img 16384 > /dev/null; mcopy -i grip.img grip.txt ::ROBOT.TXT
+          XHCI=1 USBSERVO=sim BODY=1 MACHINE=virt DISKRW=grip.img SETTLE=30 ./test.sh pci usb 'usb bus 5' 'gripper open 30' '#wait 10' 'gripper close' '#wait 10' 'gripper rest' | tr -d '\r' > grip-empty.txt
+          grep -q "^gripper close: empty, shut at 0 % (2061 ticks)" grip-empty.txt
+          rm -f grip.img; mkfs.fat -F 16 -C grip.img 16384 > /dev/null
+          XHCI=1 USBSERVO=sim BODY=1 MACHINE=virt DISKRW=grip.img BUSLOG=grip-none.log SETTLE=30 ./test.sh pci usb 'usb bus 5' 'gripper open' 'gripper close' | tr -d '\r' > grip-none.txt
+          test "$(grep -c '^gripper.no-limits: ' grip-none.txt)" = 2
+          test "$(python3 tests/buswrites.py grip-none.log | grep -c '^write ')" = 0
       - name: "the board's temperature and supply, and the bound over which nothing moves (docs/temperature.md)"
         if: matrix.shard == 4
         # QEMU's raspi3b answers the mailbox's tags (25 C, a limit of 99 C, voltages of 0): `temp` prints them; a bound

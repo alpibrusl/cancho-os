@@ -28,8 +28,8 @@ Rules of the road
   `kinematics.cho`, `so101.cho`, `safety.cho` and `policy.cho` (the trained network, used only by `programs/reach.cho`) are vendored from cancho-robot: change them there. Since 0.0.107 the kernel can write to a servo
   (the owner's decision, 2026-12-05; docs/demo-arm.md): `feetech_write.cho` has one importer, `src/arm.cho`, and there one
   caller, `write_one`, which refuses anything `body_rules.may_write` does not list. The arm's goals are only those
-  `safety.approve` wrote; the wheels (9, 10) and the tower (7, 8) are written only by `src/body.cho`'s console commands
-  (docs/wheels-tower.md, the owner's D1, 2026-12-07). Keep it so: no second function that builds a packet that writes, no
+  `safety.approve` wrote; the wheels (9, 10), the tower (7, 8) and the gripper (6) are written only by `src/body.cho`'s console
+  commands (docs/wheels-tower.md, the owner's D1, 2026-12-07; docs/gripper.md, G1, 2026-12-12). Keep it so: no second function that builds a packet that writes, no
   write outside that list, and CI's `tests/buswrites.py` is the judge of the wire.
 - `SERVOS=1 ./test.sh 'servo scan'` attaches `sim/servos.cho` (built for the host by build.sh).
 - The network (docs/network.md): `src/inet.cho` is pure and must stay so (no capability, no trap on any

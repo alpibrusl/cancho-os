@@ -19,6 +19,10 @@ pub fn may_write(id: int, address: int) -> [] bool {
     if id == 9 || id == 10 {
         return common || address == 46;
     }
+    // the gripper, written only by `gripper open|close|rest` (docs/gripper.md, G1)
+    if id == 6 {
+        return common || address == 42;
+    }
     return false;
 }
 
@@ -510,4 +514,139 @@ pub fn go_stop(goal: int, speed: int) -> [] int {
         return goal - slow_coast();
     }
     return goal - coast_steps();
+}
+
+// ---- the gripper (docs/gripper.md) ----------------------------------------------------------------------------
+
+// its torque limit while it opens, closes and holds, in tenths of a percent (G4)
+pub fn grip_torque() -> [] int {
+    return 200;
+}
+
+// a load over this, in tenths of a percent, with the jaws behind their goal, is something between them (G5)
+pub fn grip_load() -> [] int {
+    return 150;
+}
+
+// how many cycles running that must be seen
+pub fn grip_cycles() -> [] int {
+    return 3;
+}
+
+// how far past where the jaws stopped the hold's goal is, in ticks (G6)
+pub fn grip_squeeze() -> [] int {
+    return 30;
+}
+
+// how long a close is given, in milliseconds
+pub fn grip_ms() -> [] int {
+    return 3000;
+}
+
+// how far open it may go when ROBOT.TXT does not say (G3), in percent
+pub fn grip_most() -> [] int {
+    return 50;
+}
+
+// The gripper's line of ROBOT.TXT, `gripper <closed> <open> [<most percent>]`, into `out` (closed, open, most):
+// both ends within a turn and at least 200 ticks apart, the most 1 to 100. False if there is none, or it is not that.
+pub fn gripper_limits[&t, &o](text: &t [byte], n: int, out: &!o [int]) -> [] bool {
+    var at = 0;
+    var found = false;
+    while at < n && at < len(text) {
+        var end = at;
+        while end < n && end < len(text) && int_of(text[end]) != 10 {
+            end = end + 1;
+        }
+        var line_end = end;
+        if line_end > at && int_of(text[line_end - 1]) == 13 {
+            line_end = line_end - 1;
+        }
+        region r {
+            let nums = alloc_slice[r](4, 0);
+            let count = after_gripper(text, at, line_end, nums);
+            if count == 2 {
+                nums[2] = grip_most();
+            }
+            let apart = nums[0] - nums[1] >= 200 || nums[1] - nums[0] >= 200;
+            if (count == 2 || count == 3) && nums[0] <= 4095 && nums[1] <= 4095 && apart && nums[2] >= 1 && nums[2] <= 100 && len(out) >= 3 {
+                out[0] = nums[0];
+                out[1] = nums[1];
+                out[2] = nums[2];
+                found = true;
+            }
+        }
+        at = end + 1;
+    }
+    return found;
+}
+
+// The numbers after `gripper ` in text[from..to], at most len(nums); how many, or -1 if the line is anything else.
+fn after_gripper[&t, &o](text: &t [byte], from: int, to: int, nums: &!o [int]) -> [] int {
+    if to - from < 8 || !same_word(text, from, "gripper") || int_of(text[from + 7]) != 32 {
+        return 0 - 1;
+    }
+    var at = from + 8;
+    var count = 0;
+    while at < to {
+        while at < to && int_of(text[at]) == 32 {
+            at = at + 1;
+        }
+        if at < to {
+            var digits = 0;
+            var v = 0;
+            while at < to && int_of(text[at]) >= 48 && int_of(text[at]) <= 57 && digits < 5 {
+                v = v * 10 + int_of(text[at]) - 48;
+                at = at + 1;
+                digits = digits + 1;
+            }
+            if digits == 0 || count >= len(nums) || at < to && int_of(text[at]) != 32 {
+                return 0 - 1;
+            }
+            nums[count] = v;
+            count = count + 1;
+        }
+    }
+    return count;
+}
+
+// percent open (0 shut) to ticks, and back; `open` may be either side of `closed`
+pub fn ticks_of(percent: int, closed: int, open: int) -> [] int {
+    return closed + (open - closed) * percent / 100;
+}
+
+pub fn percent_of(ticks: int, closed: int, open: int) -> [] int {
+    return (ticks - closed) * 100 / (open - closed);
+}
+
+// One cycle of a close: the cycles running in which the jaws were behind their goal by more than `stall_ticks` and
+// the load (bit 10 its direction) over `grip_load`, counting this one; 0 when this one is not such a cycle.
+pub fn grip_seen(goal: int, present: int, load: int, seen: int) -> [] int {
+    if stalled(goal, present) && load % 1024 > grip_load() {
+        return seen + 1;
+    }
+    return 0;
+}
+
+pub fn grip_holds(seen: int) -> [] bool {
+    return seen >= grip_cycles();
+}
+
+// where the hold's goal goes: `grip_squeeze` ticks past `present`, towards shut
+pub fn hold_goal(present: int, closed: int, open: int) -> [] int {
+    if open > closed {
+        return present - grip_squeeze();
+    }
+    return present + grip_squeeze();
+}
+
+// the jaws within 2 % of shut: nothing between them
+pub fn grip_empty(present: int, closed: int, open: int) -> [] bool {
+    var span = open - closed;
+    var off = present - closed;
+    if span < 0 {
+        span = 0 - span;
+        off = 0 - off;
+    }
+    return off * 50 <= span;
 }

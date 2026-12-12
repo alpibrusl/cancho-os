@@ -14,7 +14,8 @@ edition 5;
 // servo whose torque is on is at its goal at once, held inside its own range (9 to 12) as a real one holds it;
 // one whose torque is off does not move. What was written elsewhere is taken and kept nowhere.
 //
-// Given any argument (`servos body`) the bus is the whole robot's (docs/wheels-tower.md): 7 and 8 as well, the
+// Given a second argument too (`servos body cap`), a bottle's cap stands between the gripper's jaws at tick 2500
+// (docs/gripper.md). Given any argument (`servos body`) the bus is the whole robot's (docs/wheels-tower.md): 7 and 8 as well, the
 // tower's two, at 1464 and 3182, and 9 and 10, two wheels: mode 1 (register 33), a goal speed (46-47) in sign and
 // magnitude with the sign in bit 15, the present speed (58-59) that goal while torque is on, and a position that
 // moves on by a twentieth of the speed at each read of it, as if 50 ms had passed. 63 is the temperature, 31; 62 the voltage, 12.0 V; 60-61 the load, 12.5 % times the id, bit 10 set.
@@ -59,8 +60,16 @@ fn register[&s](st: &s [int], id: int, address: int) -> [] int {
     if address == 59 { return speed_byte(st, id, true); }
     if address == 63 { return 31; }
     // the present load, 60-61: 12.5 % for each id, toward the high side (bit 10)
-    if address == 60 { return (125 * id + 1024) % 256; }
-    if address == 61 { return (125 * id + 1024) / 256; }
+    // with a cap between the gripper's jaws (`servos body cap`), servo 6's load is 0, or 40 % while it presses on it
+    if address == 60 || address == 61 {
+        var load = 125 * id + 1024;
+        if id == 6 && st[81] > 0 {
+            load = 0;
+            if st[81] == 2 { load = 400; }
+        }
+        if address == 60 { return load % 256; }
+        return load / 256;
+    }
     if address == 62 { return 120; }
     if address == 3 {
         return 777 % 256;
@@ -125,6 +134,14 @@ fn store[&s](st: &!s [int], id: int, address: int, v: int) -> [] int {
         }
         if goal > high {
             goal = high;
+        }
+        // the cap: the jaws closing on it stop at its tick, 2500, and press there
+        if id == 6 && st[81] > 0 {
+            st[81] = 1;
+            if goal < cap_tick() && st[6] >= cap_tick() {
+                goal = cap_tick();
+                st[81] = 2;
+            }
         }
         st[id] = goal;
     }
@@ -206,10 +223,14 @@ fn serve[&i, &p, &s](io: &!i Io, st: &!s [int], p: &p [byte], n: int) -> [io_wri
     }
 }
 
-fn run[&i](io: &!i Io, body: bool) -> [io_read, io_write] int {
+fn cap_tick() -> [] int {
+    return 2500;
+}
+
+fn run[&i](io: &!i Io, body: bool, cap: bool) -> [io_read, io_write] int {
     region r {
         let p = alloc_slice[r](256, byte_of(0));
-        let st = alloc_slice[r](81, 0);
+        let st = alloc_slice[r](82, 0);
         var id = 0;
         while id < 16 {
             st[id] = 2048 + 100 * id;
@@ -219,6 +240,9 @@ fn run[&i](io: &!i Io, body: bool) -> [io_read, io_write] int {
         st[8] = 3182;
         if body {
             st[80] = 1;
+        }
+        if cap {
+            st[81] = 1;
         }
         var n = 0;
         var c = getchar(io);
@@ -251,15 +275,17 @@ fn main(world: World) -> [] int {
     release(fs);
     release(heap);
     var body = false;
+    var cap = false;
     borrow args as &g in {
         body = arg_count(g) > 1;
+        cap = arg_count(g) > 2;
     }
     release(args);
     release(net);
     release(clock);
     var status = 0;
     borrow mut io as &!i in {
-        status = run(i, body);
+        status = run(i, body, cap);
     }
     release(io);
     return status;
