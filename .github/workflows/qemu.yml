@@ -1297,6 +1297,21 @@ jobs:
           kill "$(cat sntp.pid)"
           cut -c1-220 lend.txt
           fsck.fat -n lend.img
+      - name: film C, slice 3 -- two kernels, the chain owner, A5, A4
+        if: matrix.shard == 4
+        # docs/film-c.md, section 5.1. Two virt machines from one kernel, P5 and P4, each with its own disk and so its own
+        # name. The owner lends A5 on both; A5 lends A4 for P4 alone: A4 reads its note on P4 and is refused the rest, and
+        # the same token is refused on P5 as for another board. `token` (built in the step above) will not make a wider
+        # block, and P4 refuses the wider token a client that does not check made. Each board's record holds to its tokens.
+        run: |
+          mkfs.fat -F 32 -s 1 -C p5.img 65536 > /dev/null
+          mkfs.fat -F 32 -s 1 -C p4.img 65536 > /dev/null
+          python3 tests/sntp.py 12300 1795790412 & echo $! > sntp.pid
+          TOKEN_TOOL=/tmp/tool-token SNTP=12300 ./film-c.sh p5.img p4.img /tmp/sshkey /tmp/a5key /tmp/a4key > film-c.txt 2>&1 || { cut -c1-220 film-c.txt; kill "$(cat sntp.pid)"; exit 1; }
+          kill "$(cat sntp.pid)"
+          cut -c1-220 film-c.txt
+          fsck.fat -n p5.img
+          fsck.fat -n p4.img
       - name: a program's own files, changed in place
         if: matrix.shard == 6
         # docs/own-files.md. `pages`, built for Linux from the same source as the kernel's, writes a page file, a log and a copy
