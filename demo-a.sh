@@ -4,7 +4,8 @@
 #   SNTP=<port> TOKEN_TOOL=<cancho-tools' token> CANCHO=<compiler> [MODEL="<port> <name>"] [BUILDS=no] \
 #       ./demo-a.sh <P5 disk> <P4 disk> <owner key>
 # The disks are written to: empty FAT32 volumes of 128 MB; `mcopy` and `jq` must be here. The kernel must have been built
-# with AUTHORIZED=<owner key>.pub. SNTP names the port of a machine that says what time it is (tests/sntp.py). With no
+# with AUTHORIZED=<owner key>.pub. SNTP names the port of a machine that says what time it is (tests/sntp.py <port> now:
+# a clock that runs, since a board that restarts does not believe a time before its record's last line). With no
 # MODEL the model is tests/model.py, a script that does what the note says. With BUILDS=no the boards build nothing: the
 # image of the change is put on both cards too, and everything else is the same (two minutes, and not half an hour).
 #

@@ -1346,15 +1346,18 @@ jobs:
           fsck.fat -n c5.img
           fsck.fat -n c4.img
       - name: "film A: an agent changes the kernel, two boards build it, another agent answers, and it is tried"
-        if: matrix.shard == 4 && github.event_name == 'push'
-        # docs/film-a.md. docs/demo/film-a.py with no waiting, the model a script. Each QEMU kernel compiles the whole kernel (as long as
-        # the step "the board builds its own kernel", twice at once), so it runs on main. Both images are this machine's, byte for byte; the
-        # agent's `try` waits for the other agent's yes; the new kernel is kept; a bad one is tried once and the kept one
-        # comes back. demo-a.sh then reads both cards with mcopy and holds the record's chain.
+        if: matrix.shard == 4
+        # docs/film-a.md. docs/demo/film-a.py with no waiting, the model a script. Both boards' images are this machine's, byte for byte;
+        # the agent's `try` waits for the other agent's yes; the new kernel is kept; a bad one is tried once and the kept
+        # one comes back. demo-a.sh then reads both cards with mcopy and holds the record's chain. On main, with this compiler's
+        # native backend, each board compiles the whole kernel itself (as "the board builds its own kernel" does, twice at once);
+        # elsewhere the images are this machine's from the start (BUILDS=no), and the rest is the same.
         run: |
           mkfs.fat -F 32 -s 1 -C a5.img 131072 > /dev/null
           mkfs.fat -F 32 -s 1 -C a4.img 131072 > /dev/null
-          python3 tests/sntp.py 12300 1795790412 & echo $! > sntp.pid
+          python3 tests/sntp.py 12300 now & echo $! > sntp.pid
+          export BUILDS=no
+          if [ "${{ github.event_name }}" = push ] && [ "${{ matrix.backend }}" = native ]; then BUILDS=yes; fi
           TOKEN_TOOL=/tmp/tool-token SNTP=12300 CANCHO=/tmp/cancho-out/cancho ./demo-a.sh a5.img a4.img /tmp/sshkey > demo-a.txt 2>&1 || { cut -c1-300 demo-a.txt; kill "$(cat sntp.pid)"; exit 1; }
           kill "$(cat sntp.pid)"
           grep -E '^(ok|FAILS|film)' demo-a.txt

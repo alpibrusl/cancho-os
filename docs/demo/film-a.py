@@ -208,8 +208,8 @@ def clean():
     if total("pi4", "KERNEL8.IMG") != state["kernel"]:
         # the kernel the card had is in OLD, under the number of the line that replaced it
         for l in log("pi4")[::-1]:
-            if l[4] == "kept" and l[7].isdigit() and total("pi4", "OLD/%07d.V" % int(l[7])) == state["kernel"]:
-                owner("pi4", "install OLD/%07d.V %s" % (int(l[7]), state["kernel"]))
+            if l[4] == "kept" and l[7].isdigit() and total("pi4", "OLD/%08d.V" % int(l[7])) == state["kernel"]:
+                owner("pi4", "install OLD/%08d.V %s" % (int(l[7]), state["kernel"]))
                 break
         if total("pi4", "KERNEL8.IMG") != state["kernel"]:
             left.append("KERNEL8.IMG on the pi4")
@@ -317,6 +317,10 @@ def mac(text):
     return said[:64]
 
 
+def steps(lines):
+    return [l[4] for l in lines if l[4] in ("try", "trying", "kept", "back")]
+
+
 def tried(image, digest, ending):
     """A4 asks, A5 answers, A4's line runs: the board starts the new kernel. Answers what was said at each step."""
     line = "ssh a4.pi4 'try %s %s'" % (image, digest)
@@ -416,10 +420,10 @@ def show():
         note("This take stops here: nothing was tried.")
         return
     about = run("ssh a4.pi4 about; ssh owner.pi4 'sum KERNEL8.IMG'", 5)
-    claim("the kernel tried came up and is the kept one", total("pi4", "KERNEL8.IMG") == digest and [l[4] for l in lines][-3:] == ["try", "trying", "kept"], [l[4] for l in lines])
+    claim("the kernel tried came up and is the kept one", total("pi4", "KERNEL8.IMG") == digest and steps(lines) == ["try", "trying", "kept"], steps(lines))
     claim("the Pi 4 says the new words", WILL in about, about)
     note("A5 can do nothing else there:")
-    said = run("ssh a5.pi4 'cat KEYS.TXT' | jq -c '.error | {rule,message}'", 4)
+    said = run("ssh a5.pi4 'cat KEYS.TXT'", 4)
     claim("A5 may not read KEYS.TXT on the Pi 4", any(l[2:6] == [key["a5"], "agent", "refused-read", "KEYS.TXT"] for l in log("pi4")[first:]), said)
 
     note("Now a mistake, made on purpose: one read past the end of a line, in the same file.")
@@ -438,7 +442,7 @@ def show():
     worse = four.group(0) if four else "none"
     note("Two builds that agree say what source an image is from. They do not say that it is good, and A5 says yes:")
     _, _, same, said, lines = tried(image, worse, "back")
-    claim("the bad kernel was started once, and the kept one came back by itself", same and [l[4] for l in lines][-3:] == ["try", "trying", "back"], [l[4] for l in lines])
+    claim("the bad kernel was started once, and the kept one came back by itself", same and steps(lines) == ["try", "trying", "back"], steps(lines))
     run("ssh a4.pi4 about; ssh owner.pi4 'sum KERNEL8.IMG'", 3)
     claim("KERNEL8.IMG is still the good one", total("pi4", "KERNEL8.IMG") == digest != kept)
     note("The Pi 4's record of it, which no agent can write:")

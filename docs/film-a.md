@@ -1,8 +1,9 @@
 # Film A: a kernel changed by an agent, built on two boards, approved by another agent, and tried
 
-> **Status: slices 1, 3 and 4 built (2026-12-12; section 7), in QEMU; the boards are next. The film of [`demos-two-boards.md`](demos-two-boards.md) section 4, asked for by the
-> owner the same day.** Written after reading `build.md`, `successor.md`, `answers.md`, `lending.md`, `ssh-client.md` and
-> the code they name, at `6dfc5d5`. Section 5 is what the owner decided; section 6 the slices.
+> **Status: slices 1, 3 and 4 built (2026-12-12), in QEMU: section 7. The boards are next.** The film of
+> [`demos-two-boards.md`](demos-two-boards.md) section 4, asked for by the owner the same day. Sections 1 to 6 were
+> written before the code, after reading `build.md`, `successor.md`, `answers.md`, `lending.md`, `ssh-client.md` and the
+> code they name, at `6dfc5d5`. Section 5 is what the owner decided.
 
 ## 1. What is shown
 
@@ -67,9 +68,9 @@ with the clock on the screen, saying that it was cut.
 | the bad one was started once and the kept one came back | `trying`, then `back` with its hash; `sum KERNEL8.IMG` unchanged |
 | the record of each board is whole | `token --op check` |
 
-`demo-a.sh` runs it in CI on two QEMU kernels, on both backends. A build there takes 7 minutes and more, so CI builds
-once on each machine (the good change), and takes the bad image from the Mac's compiler, saying so; on the boards both
-are built twice.
+`demo-a.sh` runs it in CI on two QEMU kernels. A build there takes 13 minutes and more, so only a run of `main` builds,
+once on each machine (the good change); the bad image is always the host's compiler's, and the film says so. A pull
+request's run (`BUILDS=no`) has both images from the host. On the boards both are built twice.
 
 ## 5. What the owner decided (2026-12-12: every one as proposed)
 
@@ -93,3 +94,22 @@ are built twice.
 **What slice 2 puts on the cards:** the tree (294 files, 8 MB, in `SRC`, `CC`, `TOOLS`, `SSH`, `GEN`, `BOARD`) and
 `BUILD/KERNEL8.IMG`. The Pi 4's card has folders `CC`, `GEN`, `BOARD` and `BUILD` from 2 December already: the tree goes
 in a folder of its own, or those are replaced; which is said before it is done.
+
+## 7. As built, in QEMU (slices 1, 3 and 4, 2026-12-12)
+
+- **The pieces.** The tree is in a folder of its own, `FILMA` (`board/tree.sh DIR FILMA`): the names change no byte of the
+  image. A4's model writes `FILMA/SRC/SHELL.CHO`, 3.9 KB, where `about`'s answer is. A4's token: read `FILMA/*`, write that
+  file and `FILMA/BUILD/*`, reach the model. A5's on the Pi 4: read that file, and `answer:install` of `FILMA/BUILD/*`.
+- **An agent's `@PATH`** (slice 3): the file's path from the top (`files.get_path`: no empty part, none that begins with a
+  dot), judged by the key's grants as a read; refused, it is a `refused-read` in the record. `atfile.sh` has 25 checks,
+  among them no word of a refused file in any answer. `start --memory SIZE LINE` was refused to an agent whatever LINE
+  was, where `--memory SIZE LINE` was not: the same rule judges both now.
+- **The build did not fit in 1 GB any more**, and had not since 2026-12-08 ([`blocks.md`](blocks.md), 11). It is asked
+  for with `--memory 2G`.
+- **A lent answer to a `try` was judged on the wrong path** ([`answers.md`](answers.md), 8). This film is its first use.
+- **The bad change** is `line[len(line)]`, in the function every line of the shell goes through: the kernel starts, is on
+  trial, and traps at BOOT.TXT's first line.
+- **A board that restarts has to be told the time again**, and believes none from before its record's last line; a token
+  holds only while it knows it. The film's program does that (`--time`).
+
+**Not shown yet:** a real model in this film; anything of it on the boards; the same bytes from two chips (slice 2).
