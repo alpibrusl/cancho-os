@@ -1802,9 +1802,10 @@ fn kernel_with[&f, &mc, &mp, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &
         k[6] = 1;
         // how far the RAM above the first gigabyte goes, for programs (docs/blocks.md, section 4): a Pi 4's firmware says
         // how much the board has; QEMU's virt is run with 3 GB or more by every script here, and has no firmware to ask
-        // (section 5, decision 2). Never past the Pi 4's peripherals, at 0xfc000000.
+        // (section 5, decision 2). Never past the Pi 4's peripherals, at 0xfc000000. A Pi 5's firmware says it the same way,
+        // and its RAM goes on past the first gigabyte with no peripherals below 4 GB (section 10).
         k[table.top_at()] = 0;
-        if k[1] == 4 {
+        if k[1] == 4 || k[1] == 5 {
             let ram = network.fw_memory(fw, dma, k);
             if ram > 0xfc000000 {
                 k[table.top_at()] = 0xfc000000;

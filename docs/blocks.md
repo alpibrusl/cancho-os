@@ -203,3 +203,13 @@ One board (4 GB, the firmware's revision says so), one session, the image built 
   of that card and are to be measured again on a good one.
 - `ls` of a directory on that card (`list --long`) did not end. Whether that is the kernel's or the failing card's is
   not known yet: tried again on a good card.
+
+## 10. The Pi 5 (2026-12-12)
+
+The high range is a Pi 5's too: its RAM starts at 0 and has no peripherals below 4 GB, and its firmware says how much
+there is in the same word of the revision (bits 20 to 22). So `k[1] == 5` takes the Pi 4's line, with the same end at
+`0xfc000000`: the capability's bound and the map do not change. Before this a program on a Pi 5 had the low range's
+256 MB at most.
+
+On the real Pi 5, with this change on that morning's kernel: cancho-db's server, started with `--memory 512M`, served
+logins and queries over the network. A block of 1 GB, which `build` needs (docs/build.md), has not been tried there yet.
