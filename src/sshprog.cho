@@ -376,7 +376,7 @@ fn sign[&i, &sg, &n, &b](io: &!i Io, signer: &!sg File, ints: &!n [int], bytes: 
 fn usage[&i](io: &!i Io, why: &static [byte]) -> [err_write] int {
     write_err(io, "ssh: ");
     write_err(io, why);
-    write_err(io, "\nusage: ssh <host>[:<port>] <user> [--key-in] [--pq off|offer|require] [--] <command ...>; with --key-in the key is the first line of the input, 64 hexadecimal digits, and without it the run's certificate (/dev/ssh)\n");
+    write_err(io, "\nusage: ssh <host>[:<port>] <user> [--key-in] [--stdin] [--pq off|offer|require] [--] <command ...>; with --key-in the key is the first line of the input, 64 hexadecimal digits, and without it the run's certificate (/dev/ssh); with --stdin the input is the command's\n");
     return 255;
 }
 
@@ -557,11 +557,17 @@ pub fn run[&g, &f, &i, &o](args: &g Args, fs: &f Fs(""), io: &!i Io, up: &o Out(
         var user = a;
         a = a + 1;
         var key_in = false;
+        var stdin = false;
         var pq = ssh.pq_offer();
         var options = true;
         while options && a < argc {
             if is(arg(args, a), "--key-in") && !key_in {
                 key_in = true;
+                a = a + 1;
+            } else if is(arg(args, a), "--stdin") && !stdin {
+                // the input is the command's (docs/film-c.md, 5.2): the kernel collects it for this program only then
+                // (`run.takes_input`), and it is sent as it is without `--key-in`'s first line
+                stdin = true;
                 a = a + 1;
             } else if is(arg(args, a), "--pq") && a + 1 < argc {
                 let p = arg(args, a + 1);

@@ -679,9 +679,12 @@ fn load_keys[&mv, &md, &s, &x](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..
         k[4164] = k[4180];
         k[4182] = 0;
         var n = files.get(vio, dma, k, "KEYS.TXT", file);
+        sx[641] = byte_of(0);
         if n > 0 {
             k[4164] = keys.load(file, n, sx[352..608], roles, k[4180], skipped);
             k[4182] = skipped[0];
+            // and the issuers whose certificates may log in (docs/film-c.md, 5.2)
+            sx[641] = byte_of(keys.issuers(file, n, sx[sshd.issuer_at(0)..sshd.issuer_at(sshd.issuers_most())]));
         }
         var mask = 0;
         var agents = 0;
