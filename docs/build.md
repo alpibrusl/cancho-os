@@ -62,6 +62,7 @@ name a line gives. It is the shell's, for every program, and the compiler sees t
 `cancho $(cat BUILD.ARG)` is the same line. Where the longer line waits is decided with the draft's room (e).
 
 **c. Memory:** nothing new. `--memory 1G build @BUILD.ARG`. If it is not enough, `programs.memory` says so.
+*Since 2026-12-12 it is `--memory 2G`: the source grew past 1 GB ([`blocks.md`](blocks.md), 11).*
 
 **d. The kernel's turn: the compiler reports its progress.** A computation of minutes that asks nothing holds the
 shell: no SSH, no other program, and with `watch on` a reset after 15 s. The kernel does not take the processor back

@@ -324,7 +324,9 @@ fn heap_from() -> [] int {
 
 // Where programs' blocks may be (docs/blocks.md, section 4), from where RAM starts: range 0 the 256 MB below the firmware's
 // memory for the GPU (docs/programs.md, 12c), range 1 the RAM above the first gigabyte, to the top the board was found to
-// have at boot (`table.top_at`; empty when it has none).
+// have at boot (`table.top_at`; empty when it has none). On QEMU's virt machine, whose RAM starts at the first gigabyte,
+// nothing is between the two: range 0 goes to the top and range 1 is empty, so that a block of 2 GB fits in its 3 GB
+// (docs/blocks.md, 11).
 fn range_start[&s](k: &!s [int], r: int) -> [] int {
     if r == 0 {
         return k[14] + 0x2a100000;
@@ -333,10 +335,14 @@ fn range_start[&s](k: &!s [int], r: int) -> [] int {
 }
 
 fn range_end[&s](k: &!s [int], r: int) -> [] int {
+    let high = k[table.top_at()] > table.high_start();
+    if r == 0 && high && k[1] == 1 {
+        return k[14] + k[table.top_at()];
+    }
     if r == 0 {
         return k[14] + 0x3a100000;
     }
-    if k[table.top_at()] > table.high_start() {
+    if high && k[1] != 1 {
         return k[14] + k[table.top_at()];
     }
     return range_start(k, r);
