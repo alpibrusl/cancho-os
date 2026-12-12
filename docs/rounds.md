@@ -286,7 +286,13 @@ arms' mounts: the basket's inside, and the air over the speaker, are solid in it
 in radius (and 1 cm of margin), where the jaws are 3 to 4 cm across and the wrist's block, measured by the owner with a ruler on 2026-12-12, 7 cm
 across: a capsule of 3.5 cm would hold it.
 
-**Proposed** (each a decision of the owner's, in cancho-robot first, where the core is held to its tests):
+**On the arm** (2026-12-12, this branch's kernel loaded from memory, the owner at the power): from rest, joint by
+joint, to 2 cm over the cap, then down in 5 mm steps, offset 6 mm as the night's grasp was from its touch. Every
+step was accepted, down to a request whose tip is at z 23 mm, which the old capsule refused. The arm stopped at
+27.7 mm (loads 12 % at most): the jaws were **closed**, and their tips rested on the cap. The owner had opened them by
+hand for the night's grasp; the kernel does not write servo 6, so nothing opens them. Back at rest, torque off.
+
+, in cancho-robot first, where the core is held to its tests):
 - **R7.1 The basket as a container**: its floor, its walls up to the rim, at their measured places, in place of the
   solid box; the speaker and the bottle as boxes of their own. Measured by touch, as above: the rim nearest the
   bottle, the speaker's top, the cap's top (three touches, five readings each). The wrist block's width is measured: 7 cm.
