@@ -160,3 +160,15 @@ depend on that, and could not show it. `safety.wrist_zero_deg` is now -90 for th
 to some 10 degrees; the right arm's is not measured. It turns the open jaw only. The gripper's tip, some 8 mm off the wrist's
 axis, is still where the URDF's zero puts it for the capsule and for `arm pose`: up to some 11 mm out, sideways. In the model
 that is inside the 3.5 cm the capsule is wide, but it is no measure to aim a grasp by.
+
+**The first grasp (2026-12-12, night).** On the real arm, at the console, each motion on the owner's word: `gripper open 30`,
+the walk from rest, the last 36 mm down round the cap, and `gripper close`: "holding at 5 % (2142), load 18.4 %, at most 60
+ticks behind". The owner's photographs show the cap between the two tips, a little behind its middle, and the closing jaw had
+moved the bottle a few millimetres. It was not lifted (G8). Three things it showed:
+
+- Aim by joints taught by hand, not by the tip's x and y: those had put a jaw over the cap. The elbow stands about 2 degrees
+  short of its goal near the grasp, some 9 mm at the tips, so the goal has to be given 2 degrees past.
+- The jaws bend. Round a cap about 2 cm wide the servo stands where the URDF has the tips 8 mm apart. So 5 % was something
+  held, and 5 % is also where "empty" begins: a thinner thing would be called nothing.
+- The hold is weak. Thirty ticks past (G6), the servo reached its goal (2117) and its load fell to 3.2 %: what holds the cap
+  is the bend of the jaws.
