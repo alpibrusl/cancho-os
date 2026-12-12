@@ -154,7 +154,7 @@ jobs:
           /tmp/cancho-out/cancho test tests/fat_test.cho src/fat.cho --std
           # the record: lines Python's hashlib chained, and every damage to them (nothing traps)
           /tmp/cancho-out/cancho test tests/record_test.cho src/record.cho /tmp/cancho-ssh/src/sha256.cho --std
-          /tmp/cancho-out/cancho test tests/known_test.cho src/known.cho /tmp/cancho-ssh/examples/ssh/known.cho /tmp/cancho-ssh/examples/sshd/keys.cho /tmp/cancho-ssh/src/sha256.cho --std
+          /tmp/cancho-out/cancho test tests/known_test.cho src/known.cho /tmp/cancho-ssh/examples/ssh/known.cho /tmp/cancho-ssh/examples/sshd/keys.cho /tmp/cancho-ssh/src/sha256.cho /tmp/cancho-ssh/src/cert.cho /tmp/cancho-ssh/src/wire.cho --std
           # the five rules of /dev/ssh, given the hostile requests no program of the board makes (docs/ssh-certificates.md 7.3)
           /tmp/cancho-out/cancho test tests/signer_test.cho src/signjudge.cho /tmp/cancho-ssh/src/cert.cho /tmp/cancho-ssh/src/wire.cho --std
           # BOOT.TXT: which lines are run at the start, and every damage to the file (nothing traps)
