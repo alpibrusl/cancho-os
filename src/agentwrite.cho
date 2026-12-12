@@ -1,0 +1,387 @@
+edition 14;
+
+module agentwrite;
+
+import std.buffer;
+import std.json;
+import msg;
+import toolbox.atomic;
+import toolbox.place;
+
+// agentwrite.cho -- what a model may change with (docs/agent-write.md): `write_file`, a whole file, and `replace_text`, a
+// part of one. Both end in `stored`, one write of the kernel's to allow or refuse; agentprog.cho counts them and offers
+// them only to a run that was given to write. With them, what the model's other tools share: a string of a call's
+// arguments (`field`) and the words for a file kept from it (`kept_from`).
+
+// Does a path the line named (`--in` or `--out`, each lending reading: `keys.within`) cover `path`? `reach` is the run's
+// reach as `run` wrote it, `--in WORK, --out WORK/OUT`; `.` covers every path, as the kernel takes it.
+pub fn reached[&p, &r](path: &p [byte], reach: &r [byte]) -> [] bool {
+    var from = 0;
+    var to = len(path);
+    while from < to && int_of(path[from]) == '/' {
+        from = from + 1;
+    }
+    while to > from && int_of(path[to - 1]) == '/' {
+        to = to - 1;
+    }
+    var i = 0;
+    while i < len(reach) {
+        // one entry: `--in X` or `--out X`, up to ", " or the end
+        var a = i;
+        while a < len(reach) && int_of(reach[a]) != ' ' {
+            a = a + 1;
+        }
+        a = a + 1;
+        var b = a;
+        while b < len(reach) && int_of(reach[b]) != ',' {
+            b = b + 1;
+        }
+        var x = a;
+        var y = b;
+        while x < y && int_of(reach[x]) == '/' {
+            x = x + 1;
+        }
+        while y > x && int_of(reach[y - 1]) == '/' {
+            y = y - 1;
+        }
+        if y - x == 1 && int_of(reach[x]) == '.' {
+            return true;
+        }
+        let n = y - x;
+        if y > x && n <= to - from {
+            var same = true;
+            var c = 0;
+            while c < n && same {
+                same = lower(int_of(reach[x + c])) == lower(int_of(path[from + c]));
+                c = c + 1;
+            }
+            if same && (n == to - from || int_of(path[from + n]) == '/') {
+                return true;
+            }
+        }
+        i = b + 2;
+    }
+    return false;
+}
+
+fn lower(c: int) -> [] int {
+    if c >= 'A' && c <= 'Z' {
+        return c + 32;
+    }
+    return c;
+}
+
+// The text of the string `key` of the JSON object `args`, or nothing.
+pub fn field[&h, &a, &k](heap: &!h Heap, args: &a [byte], key: &k [byte]) -> [heap] buffer.Buffer {
+    let tape = box_slice(heap, 3 * len(args) + 3, 0);
+    var tape_w = tape;
+    var out = buffer.empty(heap, 16);
+    borrow mut tape_w as &!tw in {
+        let tp = contents(tw);
+        if json.parse(args, tp) >= 0 && json.is_object(tp, 0) {
+            let n = json.get(args, tp, 0, key);
+            if n >= 0 && json.is_string(tp, n) {
+                buffer.drop(heap, out);
+                out = msg.string_of(heap, args, tp, n);
+            }
+        }
+    }
+    unbox_slice(heap, tape_w);
+    return out;
+}
+
+fn is[&a, &b](x: &a [byte], y: &b [byte]) -> [] bool {
+    if len(x) != len(y) {
+        return false;
+    }
+    var i = 0;
+    while i < len(x) {
+        if int_of(x[i]) != int_of(y[i]) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// A read the kernel refused, said to the model: with what the run was given, when its line named a reach (docs/reach.md).
+// When the reach covers the path, the reach did not refuse it: the kernel keeps it from every program (`HOSTKEY.BIN`,
+// `ISSUER.BIN`, `/dev/ssh`), and no line can lend it.
+pub fn kept_from[&h, &p, &r](heap: &!h Heap, out: buffer.Buffer, path: &p [byte], reach: &r [byte]) -> [heap] buffer.Buffer {
+    var o = out;
+    if len(reach) > 0 && reached(path, reach) {
+        o = buffer.append(heap, o, "error: ");
+        o = buffer.append(heap, o, path);
+        o = buffer.append(heap, o, " is kept by the kernel from every program, whatever a line lends: this run was given it (");
+        o = buffer.append(heap, o, reach);
+        o = buffer.append(heap, o, ") and still may not read it. Nobody can widen that.");
+    } else if len(reach) > 0 {
+        o = buffer.append(heap, o, "error: ");
+        o = buffer.append(heap, o, path);
+        o = buffer.append(heap, o, " is outside what this run was given (");
+        o = buffer.append(heap, o, reach);
+        o = buffer.append(heap, o, "). Only the person who started it can widen that.");
+    } else {
+        o = buffer.append(heap, o, "error: the key this runs under may not read: ");
+        o = buffer.append(heap, o, path);
+        o = buffer.append(heap, o, ". If a person started this run, it reads only what its line names with --in.");
+    }
+    return o;
+}
+
+// The most bytes of a file a model writes, and the most writes of a run (docs/agent-write.md, section 5).
+fn write_most() -> [] int {
+    return 16000;
+}
+
+pub fn writes_most() -> [] int {
+    return 8;
+}
+
+// The bytes `c` become the file `p`, which is there already or is not: what the model is told, after `before`, and the
+// number of the ask if it was asked (0 if not). The write is the kernel's to allow or refuse.
+fn stored[&h, &f, &p, &c, &q](heap: &!h Heap, fs: &f Fs(""), before: buffer.Buffer, p: &p [byte], c: &c [byte], there: bool, reach: &q [byte]) -> [heap, fs_read(""), dir_read, file_read, dir_write, file_write] (buffer.Buffer, int) {
+    var out = before;
+    var asked = 0;
+    var failed = 5;
+    match place.parent(fs, "", p, p) {
+        DirOpened::Failed(reason) => {
+            failed = reason;
+        }
+        DirOpened::Ok(opened) => {
+            var dir = opened;
+            let after = atomic.sha256_hex(heap, c);
+            borrow after as &ab in {
+                let temp = atomic.temp_path(heap, place.leaf(p), buffer.bytes(ab));
+                borrow temp as &tb in {
+                    borrow dir as &d in {
+                        if there {
+                            let (e1, s1) = atomic.replace(d, place.leaf(p), buffer.bytes(tb), c);
+                            failed = e1;
+                        } else {
+                            let (e2, s2) = atomic.create(d, place.leaf(p), buffer.bytes(tb), c);
+                            failed = e2;
+                        }
+                    }
+                }
+                buffer.drop(heap, temp);
+            }
+            buffer.drop(heap, after);
+            dir_close(dir);
+        }
+    }
+    if failed == 0 {
+        out = buffer.append(heap, out, "written: ");
+        out = buffer.append(heap, out, p);
+        out = buffer.append(heap, out, ", ");
+        out = buffer.push_nat(heap, out, len(c));
+        out = buffer.append(heap, out, " bytes. It can be undone.");
+    } else if failed > 1000 {
+        asked = failed - 1000;
+        out = buffer.append(heap, out, "asked: ");
+        out = buffer.push_nat(heap, out, asked);
+        out = buffer.append(heap, out, ". NOT written: ");
+        out = buffer.append(heap, out, p);
+        out = buffer.append(heap, out, " waits for a person's yes. Do not try again; say in your answer that it waits.");
+    } else if failed == 1000 {
+        out = buffer.append(heap, out, "error: eight writes wait for a person's yes already, and no more can be asked");
+    } else if failed == 13 {
+        if len(reach) > 0 {
+            out = buffer.append(heap, out, "error: ");
+            out = buffer.append(heap, out, p);
+            out = buffer.append(heap, out, " is not written: it is outside where this run was given to write (");
+            out = buffer.append(heap, out, reach);
+            out = buffer.append(heap, out, "), or it is one of the kernel's own names. Only whoever started the run can widen what it was given.");
+        } else {
+            out = buffer.append(heap, out, "error: the key this runs under may not write: ");
+            out = buffer.append(heap, out, p);
+            out = buffer.append(heap, out, ". If a person started this run, it writes only where its line names with --out.");
+        }
+    } else {
+        out = buffer.append(heap, out, "error: it could not be written (");
+        out = buffer.push_nat(heap, out, failed);
+        out = buffer.append(heap, out, "): ");
+        out = buffer.append(heap, out, p);
+    }
+    return (out, asked);
+}
+
+// `write_file`: the whole of the file `path` becomes `content`, if the file is what the model read (`replaces` is its
+// SHA-256, or `nothing` for a name that is not there). The write is the kernel's: made, with the version kept, under an
+// agent's key that is granted the name; held for a person's yes under a person's key; refused otherwise. What the
+// model is told, and the number of the ask if it was asked (0 if not).
+pub fn write_file[&h, &f, &a, &q](heap: &!h Heap, fs: &f Fs(""), args: &a [byte], reach: &q [byte]) -> [heap, fs_read(""), dir_read, file_read, dir_write, file_write] (buffer.Buffer, int) {
+    let path = field(heap, args, "path");
+    let content = field(heap, args, "content");
+    let replaces = field(heap, args, "replaces");
+    var out = buffer.empty(heap, 96);
+    var asked = 0;
+    borrow path as &pb in {
+        borrow content as &cb in {
+            borrow replaces as &rb in {
+                let p = buffer.bytes(pb);
+                let c = buffer.bytes(cb);
+                if len(p) == 0 {
+                    out = buffer.append(heap, out, "error: a path is needed");
+                } else if len(c) > write_most() {
+                    out = buffer.append(heap, out, "error: a file written here holds at most 16000 bytes, and that is ");
+                    out = buffer.push_nat(heap, out, len(c));
+                } else {
+                    let (hex, errno, size) = atomic.hash_file(heap, open_read(fs, p));
+                    var good = false;
+                    if errno == 0 {
+                        borrow hex as &hb in {
+                            good = is(buffer.bytes(hb), buffer.bytes(rb));
+                        }
+                        if !good {
+                            out = buffer.append(heap, out, "error: ");
+                            out = buffer.append(heap, out, p);
+                            out = buffer.append(heap, out, " is not what replaces says (it changed, or you did not read it to its end): read it again, and give the sha256 read_file says at its end");
+                        }
+                    } else if errno == 2 {
+                        good = is(buffer.bytes(rb), "nothing");
+                        if !good {
+                            out = buffer.append(heap, out, "error: ");
+                            out = buffer.append(heap, out, p);
+                            out = buffer.append(heap, out, " is not there: for a new file replaces is the word nothing");
+                        }
+                    } else if errno == 13 {
+                        out = kept_from(heap, out, p, reach);
+                        out = buffer.append(heap, out, " So it is not written.");
+                    } else {
+                        out = buffer.append(heap, out, "error: what is there could not be read: ");
+                        out = buffer.append(heap, out, p);
+                    }
+                    buffer.drop(heap, hex);
+                    if good {
+                        let (o, a) = stored(heap, fs, out, p, c, errno == 0, reach);
+                        out = o;
+                        asked = a;
+                    }
+                }
+            }
+        }
+    }
+    buffer.drop(heap, path);
+    buffer.drop(heap, content);
+    buffer.drop(heap, replaces);
+    return (out, asked);
+}
+
+// How many times `text` is in `all`, two at most, and where the first is.
+fn found[&a, &t](all: &a [byte], text: &t [byte]) -> [] (int, int) {
+    var times = 0;
+    var at = 0;
+    var i = 0;
+    while len(text) > 0 && times < 2 && i + len(text) <= len(all) {
+        if is(all[i..i + len(text)], text) {
+            if times == 0 {
+                at = i;
+            }
+            times = times + 1;
+        }
+        i = i + 1;
+    }
+    return (times, at);
+}
+
+// The bytes of the file `path`, as far as `write_most` and one more, and 0; or why it cannot be read.
+fn whole[&h, &f, &p](heap: &!h Heap, fs: &f Fs(""), path: &p [byte]) -> [heap, fs_read(""), file_read] (buffer.Buffer, int) {
+    var all = buffer.empty(heap, 256);
+    var errno = 0;
+    match open_read(fs, path) {
+        Opened::Failed(e) => {
+            errno = e;
+        }
+        Opened::Ok(f) => {
+            var file = f;
+            region r {
+                let room = alloc_slice[r](1000, byte_of(0));
+                var more = true;
+                while more {
+                    var got = 0;
+                    borrow mut file as &!fh in {
+                        match file_read(fh, room) {
+                            Read::Got(k) => {
+                                got = k;
+                            }
+                            Read::End => {
+                            }
+                            Read::Failed(e) => {
+                                errno = e;
+                            }
+                        }
+                    }
+                    all = buffer.append(heap, all, room[0..got]);
+                    var size = 0;
+                    borrow all as &ab in {
+                        size = buffer.size(ab);
+                    }
+                    more = got > 0 && size <= write_most();
+                }
+            }
+            file_close(file);
+        }
+    }
+    return (all, errno);
+}
+
+// `replace_text`: the one place of the file `path` that holds `old` holds `new` after it, and every other byte is as it
+// was (docs/agent-write.md, section 11). `old` that is there twice, or not at all, changes nothing. What the model is
+// told, and the number of the ask if it was asked (0 if not), as `write_file`.
+pub fn replace_text[&h, &f, &a, &q](heap: &!h Heap, fs: &f Fs(""), args: &a [byte], reach: &q [byte]) -> [heap, fs_read(""), dir_read, file_read, dir_write, file_write] (buffer.Buffer, int) {
+    let path = field(heap, args, "path");
+    let old = field(heap, args, "old");
+    let new = field(heap, args, "new");
+    var out = buffer.empty(heap, 96);
+    var asked = 0;
+    borrow path as &pb in {
+        let p = buffer.bytes(pb);
+        let (all, errno) = whole(heap, fs, p);
+        borrow all as &wb in {
+            borrow old as &ob in {
+                borrow new as &nb in {
+                    let was = buffer.bytes(wb);
+                    let o = buffer.bytes(ob);
+                    let n = buffer.bytes(nb);
+                    let (times, at) = found(was, o);
+                    if errno == 13 {
+                        out = kept_from(heap, out, p, reach);
+                        out = buffer.append(heap, out, " So it is not written.");
+                    } else if errno != 0 {
+                        out = buffer.append(heap, out, "error: no file of that name can be read: ");
+                        out = buffer.append(heap, out, p);
+                    } else if len(was) > write_most() || len(was) - len(o) + len(n) > write_most() {
+                        out = buffer.append(heap, out, "error: a file written here holds at most 16000 bytes, before and after");
+                    } else if len(o) == 0 {
+                        out = buffer.append(heap, out, "error: old is needed: the text that is there now");
+                    } else if times != 1 {
+                        out = buffer.append(heap, out, "error: nothing was changed: ");
+                        out = buffer.append(heap, out, p);
+                        if times == 0 {
+                            out = buffer.append(heap, out, " does not hold old, byte for byte (search_files finds a line as it is written)");
+                        } else {
+                            out = buffer.append(heap, out, " holds old more than once: give more of the text around the one you mean");
+                        }
+                    } else {
+                        var next = buffer.empty(heap, len(was) + len(n));
+                        next = buffer.append(heap, next, was[0..at]);
+                        next = buffer.append(heap, next, n);
+                        next = buffer.append(heap, next, was[at + len(o)..len(was)]);
+                        borrow next as &xb in {
+                            let (o1, a1) = stored(heap, fs, out, p, buffer.bytes(xb), true, reach);
+                            out = o1;
+                            asked = a1;
+                        }
+                        buffer.drop(heap, next);
+                    }
+                }
+            }
+        }
+        buffer.drop(heap, all);
+    }
+    buffer.drop(heap, path);
+    buffer.drop(heap, old);
+    buffer.drop(heap, new);
+    return (out, asked);
+}

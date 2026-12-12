@@ -1944,7 +1944,7 @@ jobs:
           rm -f writes.img; mkfs.fat -F 16 -C writes.img 16384 > /dev/null
           ./writes.sh writes.img /tmp/sshkey /tmp/agentkey 8830 > writes.txt 2>&1 || { cat writes.txt | cut -c1-600; exit 1; }
           grep -E '^(ok|FAILS)' writes.txt | cut -c1-220
-          test "$(grep -c '^ok' writes.txt)" = 25
+          test "$(grep -c '^ok' writes.txt)" = 26
           fsck.fat -n writes.img
       - name: "what a run did, and a run put back"
         if: matrix.shard == 3
