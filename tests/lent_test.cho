@@ -84,6 +84,33 @@ fn test_a_lent_key_reads_where_it_was_lent_and_not_beside() -> [] int {
     return 0;
 }
 
+// `ssh:` and `net:` lent in a token are the board's words (docs/film-c.md, 5.2 and 5.3): A5 may log in to the Pi 4 and
+// reach the model; A4, lent the model and not the login, reaches the model only.
+fn test_a_login_and_a_model_are_lent_as_their_words() -> [] int {
+    region a {
+        let tk = alloc_slice[a](4096, byte_of(0));
+        let holder = alloc_slice[a](32, byte_of(0));
+        let gr = alloc_slice[a](keys.grant_room(), 0);
+        let text = lent_cases.keys_text();
+        // case 27, "the owner lends A5 ssh: and net:"
+        let t5n = unhex(lent_cases.token_hex(27), tk);
+        test.assert_eq(lent.grants(text, len(text), "", tk[0..t5n], lent_cases.now(27), lent_cases.scope(27), "", holder, gr), 4);
+        test.assert(keys.ssh_allows(gr, "10.0.0.1", 5523));
+        test.assert(!keys.ssh_allows(gr, "10.0.0.1", 22));
+        test.assert(keys.net_allows(gr, "10.0.0.1", 12400));
+        test.assert(!keys.net_allows(gr, "10.0.0.1", 5523));
+        // case 28, "A5 lends A4 the model, not the login"
+        let t4n = unhex(lent_cases.token_hex(28), tk);
+        test.assert_eq(lent.grants(text, len(text), "", tk[0..t4n], lent_cases.now(28), lent_cases.scope(28), "", holder, gr), 4);
+        test.assert(keys.net_allows(gr, "10.0.0.1", 12400));
+        test.assert(!keys.ssh_allows(gr, "10.0.0.1", 5523));
+        test.assert(keys.allows(gr, keys.to_create(), "WORK/OUT/A4/RESULT.TXT"));
+        test.assert(!keys.allows(gr, keys.to_create(), "WORK/OUT/RESULT.TXT"));
+        test.assert_eq(len(lent.word(30)), 0);
+    }
+    return 0;
+}
+
 // A key of the image is an owner's: a token signed by it is read though no line of KEYS.TXT has that key.
 fn test_an_image_key_is_a_root_and_a_refusal_grants_nothing() -> [] int {
     region a {
