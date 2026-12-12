@@ -258,7 +258,30 @@ speaker inside the basket, the jaws' tips about the basket's rim. Two poses, eac
 Both are clear in the room. The owner: the bottle's place is right; the limits are what is wrong; and grasping it is
 the round's end.
 
-**Why the model refuses them.** `safety.cho` takes the tray as one solid box, ±17.5 by ±22.5 cm, from the floor to the
+**Measured by touch** (2026-12-12, the tip pointing down, five readings each, all alike):
+
+| touch | joints (degrees) | gripper (mm) |
+|---|---|---|
+| the basket's rim, front corner | 8.2 7.1 24.8 68.8 8.7 | 189.0, −22.8, 2.9 |
+| the speaker's top | 41.2 7.0 33.1 69.2 8.4 | 127.1, −78.9, −5.7 |
+| the cap's top (the bottle moved since the night) | 14.8 −12.9 37.7 89.1 8.4 | 121.3, −22.9, 38.4 |
+
+The rim is at the height of the arm's mount, where the model's tray already ends. What refuses the grasp is the
+gripper's capsule: 6.5 cm round a 98 mm segment whose end is the tip, so it reaches 6.5 cm past the tip, below it.
+The judge's clearance (mm, after the 1 cm margin) of each pose under three models:
+
+| pose | today | radius 3.5 cm | radius 3.5 cm, its round end AT the tip |
+|---|---|---|---|
+| tip on the cap (night) | −37.4 | −7.4 | +10.3 |
+| **the grasp** | −55.7 | −25.7 | **+6.4** |
+| tip on the cap (day) | −36.7 | −6.7 | +11.4 |
+| touching the speaker | −80.7 | −50.7 | −18.7 |
+| touching the rim | −72.0 | −42.0 | −8.3 |
+
+The last column clears the three poses that are free and still refuses the two that touch. Lowering the tray to the
+speaker's top (6 mm) changes the grasp to +10.1 and refuses both touches still.
+
+ `safety.cho` takes the tray as one solid box, ±17.5 by ±22.5 cm, from the floor to the
 arms' mounts: the basket's inside, and the air over the speaker, are solid in it. And the gripper's capsule is 6.5 cm
 in radius (and 1 cm of margin), where the jaws are 3 to 4 cm across and the wrist's block, measured by the owner with a ruler on 2026-12-12, 7 cm
 across: a capsule of 3.5 cm would hold it.
