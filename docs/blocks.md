@@ -213,3 +213,26 @@ there is in the same word of the revision (bits 20 to 22). So `k[1] == 5` takes 
 
 On the real Pi 5, with this change on that morning's kernel: cancho-db's server, started with `--memory 512M`, served
 logins and queries over the network. A block of 1 GB, which `build` needs (docs/build.md), has not been tried there yet.
+
+## 11. 2 GB on QEMU's virt machine, for the kernel's own build (2026-12-12)
+
+The kernel's build stopped fitting in a block of 1 GB on 2026-12-08: the source was 196 files when it was measured at
+850 MB (docs/build.md, 7), and is 294. CI's step "the board builds its own kernel" ended with `programs.memory` on every
+run of `main` from then on; it runs only after a merge, and no pull request showed it.
+
+A real Pi 4 places a block of 2 GB at `0x42000000` (section 9). `virt` had 3 GB of RAM and no room for one: its high
+range, `0x82000000 .. 0xfc000000`, is 1,952 MB. But there its low range ends at `0x7a100000`, and nothing is between the
+two: the 32 MB that section 8 keeps free above the first gigabyte are others' addresses on a Pi only. So on `virt` range 0 goes
+to the top and range 1 is empty (`run.range_end`), and the map's line `programs` begins where the first 960 MB end. The
+capability's bound is as it was: its second range already held all of it.
+
+| `virt`, 3 GB | before | now |
+|---|---|---|
+| `mem`'s line | `0x82000000 - 0xfc000000` | `0x7c000000 - 0xfc000000` |
+| `programs`: `all` | 2,315,255,808 | 2,448,424,960 |
+| `largest` with nothing alive | 1 GB | 2 GB, at `0x6a100000` |
+
+After `--memory 2G fail memory` the kernel's `heap` check finds 0 bytes wrong. Nothing changes on a Pi.
+
+Measured: `--memory 2G build @BUILD.ARG` over SSH wrote the image this machine's compiler writes from the same tree, the
+same bytes (6,144,976), in 13 min 30 s of QEMU on a Mac.

@@ -947,15 +947,15 @@ jobs:
         # docs/blocks.md (#57). Programs have the RAM above the first gigabyte too, from k[14] + 0x42000000 to what the board has
         # (virt is given 3 GB; QEMU's raspi4b, 2 GB, is not in this runner's QEMU: docs/blocks.md, section 8), and a block is the size `--memory` asks: placed where no live block is,
         # or refused with the largest that would fit, before the program runs. Two programs each fill their own block, and the
-        # kernel's own heap check finds nothing wrong after. A Pi 3 (1 GB) has only the 256 MB below.
+        # kernel's own heap check finds nothing wrong after. virt's two ranges are one, so that 2 GB fit (section 11). A Pi 3 (1 GB) has only the 256 MB below.
         run: |
           MACHINE=virt ./test.sh mem 'start --memory 1G fail wait' '--memory 512M fail memory' '--memory 512M fail memory' heap 'end 1' programs '--memory 7X fail wait' > blkv.txt; cat blkv.txt
           ! grep -q "memory map refused" blkv.txt
-          grep -q '0x82000000 - 0xfc000000  rw-  programs' blkv.txt
-          grep -q '"memory":{"block":1073741824,"stack":67108864,"at":"0x82000000"}' blkv.txt
+          grep -q '0x7c000000 - 0xfc000000  rw-  programs' blkv.txt
+          grep -q '"memory":{"block":1073741824,"stack":67108864,"at":"0x6a100000"}' blkv.txt
           test "$(grep -c '"rule":"programs.memory".*"block":536870912' blkv.txt)" = 2
           grep -q " 0 bytes wrong" blkv.txt
-          grep -q '"memory":{"all":2315255808,"free":2315255808,"largest":1073741824}' blkv.txt
+          grep -q '"memory":{"all":2448424960,"free":2448424960,"largest":2147483648}' blkv.txt
           grep -q '"rule":"programs.memory-size"' blkv.txt
           ./test.sh mem programs > blk3.txt; cat blk3.txt
           ! grep -q "rw-  programs" blk3.txt
@@ -983,7 +983,7 @@ jobs:
       - name: the board builds its own kernel
         if: matrix.shard == 2 && github.event_name == 'push'
         # docs/build.md, slice 2. The tree board/tree.sh makes from this build (192 files, 6 MB), on a FAT volume; over SSH,
-        # `--memory 1G build @BUILD.ARG --progress` is `cancho build` with the file's words (program 8, cancho's clibuild.cho) and
+        # `--memory 2G build @BUILD.ARG --progress` is `cancho build` with the file's words (program 8, cancho's clibuild.cho) and
         # writes BUILD/KERNEL8.IMG on the volume: the same bytes as this machine's compiler writes from the same tree. Its progress
         # lines are the kernel's turns. Then another system's checker on the volume, and Python's judge on the record.
         run: |
@@ -993,7 +993,7 @@ jobs:
           (cd tree && mcopy -s -i ../tree.img * ::)
           printf 'one two\nthree\n' > few.txt && mcopy -i tree.img few.txt ::FEW.TXT
           # (forty-five minutes at most: it took 14 to 25 here on 2026-12-06, and the cap of 25 cut a run; what the console and the session said is shown if it does not end)
-          MACHINE=virt DISKRW=tree.img SSHKEY=/tmp/sshkey SETTLE=60 SSHIN="echo go\\ntell a @FEW.TXT b\\ntell @NOPE.TXT\\ntell @FEW.TXT @FEW.TXT\\ntell @HOSTKEY.BIN\\n--memory 1G build @BUILD.ARG --progress\\necho end\\nexit\\n" ./test.sh 'net up' 'net ssh on' > tree-raw.txt &
+          MACHINE=virt DISKRW=tree.img SSHKEY=/tmp/sshkey SETTLE=60 SSHIN="echo go\\ntell a @FEW.TXT b\\ntell @NOPE.TXT\\ntell @FEW.TXT @FEW.TXT\\ntell @HOSTKEY.BIN\\n--memory 2G build @BUILD.ARG --progress\\necho end\\nexit\\n" ./test.sh 'net up' 'net ssh on' > tree-raw.txt &
           run=$!; n=0; while kill -0 $run 2> /dev/null && [ $n -lt 540 ]; do sleep 5; n=$((n + 1)); done
           if kill -0 $run 2> /dev/null; then
             echo 'the build did not end; the console is asked what runs, and the session is closed so that what it said is seen:'
