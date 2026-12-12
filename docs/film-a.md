@@ -1,8 +1,8 @@
 # Film A: a kernel changed by an agent, built on two boards, approved by another agent, and tried
 
-> **Status: design (2026-12-12), the film of [`demos-two-boards.md`](demos-two-boards.md) section 4, asked for by the
+> **Status: slices 1, 3 and 4 built (2026-12-12; section 7), in QEMU; the boards are next. The film of [`demos-two-boards.md`](demos-two-boards.md) section 4, asked for by the
 > owner the same day.** Written after reading `build.md`, `successor.md`, `answers.md`, `lending.md`, `ssh-client.md` and
-> the code they name, at `6dfc5d5`. Section 5 is what the owner decides; section 6 the slices.
+> the code they name, at `6dfc5d5`. Section 5 is what the owner decided; section 6 the slices.
 
 ## 1. What is shown
 
@@ -71,7 +71,7 @@ with the clock on the screen, saying that it was cut.
 once on each machine (the good change), and takes the bad image from the Mac's compiler, saying so; on the boards both
 are built twice.
 
-## 5. For the owner to decide
+## 5. What the owner decided (2026-12-12: every one as proposed)
 
 | | question | proposed |
 |---|---|---|
