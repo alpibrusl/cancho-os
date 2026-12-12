@@ -129,3 +129,10 @@ a bottle is to be measured, not assumed.
 With that kernel, on nothing: `gripper open` reached 49 % (2761), at most 43 ticks behind and a load of 11.2 %; `gripper
 close` said "empty" at 2 % (2098), at most 42 behind, 11.2 %, and settled at 2074. So free movement passes the 40 ticks of
 lag by itself: it is the load, 11.2 % against G5's 15 %, that tells something between the jaws from their friction.
+
+**G3, measured.** At 49 % the owner's tape gives some 8 cm between the moving jaw's tip and the fixed jaw's inner face, and
+9.7 cm to the fixed jaw's outside. The URDF's jaw joint, turned by the same ticks, gives 82 mm: the two agree, so the URDF
+says where the open jaw is. It opens to one side only, and passes the capsule's 3.5 cm near 20 % (a gap of 3.6 cm). At the
+pose of the night's grasp (the tip 19 mm over the mounts' plane) the open jaw's tip dips to 1 to 3 mm over that plane
+between 20 and 35 %; the kernel's model does not see it. At 38 mm up it stays 18 mm over. So the open jaw has to be in the
+model before the arm goes down with it open.
