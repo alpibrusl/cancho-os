@@ -58,7 +58,7 @@ believes the file holds now, as the SHA-256 that `read_file` gave it, or `"nothi
 not what the model read is not written over, and the model is told to read it again. (So `read_file` says a file's
 SHA-256 when it has given all of it. A file the model saw only in part cannot be written over: it has not read it.)
 
-No removing, no moving and no changing part of a file in this slice.
+No removing, no moving and no changing part of a file in this slice. (A part of a file: section 11, since.)
 
 What the model is told back is one of:
 
@@ -226,3 +226,26 @@ a real model, which may not understand `replaces`; the real Pi 4; the LLVM backe
 **Known.** Nothing tells a person that an ask waits. A person with one key and no cable cannot say yes to their own
 agent (decision 2). `ASK*.NEW` files are never removed. A model that asks to write `KEYS.TXT` under the owner's key
 makes an ask like any other, and `asks <n>` shows a person exactly what it would hold.
+
+## 11. A part of a file, and room for a whole one (2026-12-13)
+
+**Why.** Film A ([`film-a.md`](film-a.md)) asks a local model (`qwen4:35b-a3b-nvfp4`) to change six words of a source
+file of 3.9 KB. In five runs it changed nothing. In the first two it was cut off at an answer's 1,200 tokens (a file of
+16,000 bytes, which `write_file` says it takes, is several times that) or used its six steps. With 8,192 tokens and ten
+steps, in three more, it read the same lines again and again until its steps or its 40,000 tokens were gone. To change
+six words it had to give the other 3,890 bytes back without an error.
+
+**What it has now**, in a run given to write, and only there:
+
+- **`replace_text(path, old, new)`**: `old` is in the file exactly once, and becomes `new`; every other byte is as it was.
+  `old` not there, there twice, or empty: nothing is changed and the model is told which. It needs no `replaces`: the
+  text it names is what it has read. The file is at most 16,000 bytes, before and after, and it counts as one of the
+  run's eight writes.
+- **The authority is the same.** It reads the file and makes the same one write `write_file` makes (`agentwrite.stored`):
+  the kernel allows it or refuses it by the same name, keeps the version, and records it. `docs/authority.txt` did not
+  change.
+- **An answer of 8,192 tokens** from a model in the clear, and **ten steps**, in a run given to write. Other runs keep
+  1,200 and six.
+
+The code of both tools is `src/agentwrite.cho`, which `agentprog.cho` (2,000 lines with it) was split for.
+

@@ -94,7 +94,7 @@ conn_read, conn_write]`: it cannot write a file, start a program or listen, and 
 
 | what | bound | when met |
 |---|---|---|
-| steps (answers of the model) | 6 | `agent.too-many-steps` |
+| steps (answers of the model) | 6; 10 in a run lent the arm or given to write | `agent.too-many-steps` |
 | tokens, both ways, as the model counts them | 40,000 | `agent.out-of-tokens` |
 | an answer's body | 1 MB (the trial has none: to be added) | `agent.answer-too-large` |
 | waiting for an answer | 10 minutes | `agent.no-answer` |
@@ -403,6 +403,7 @@ person's run reads only what its line names.
 
 `agent --out <path>` (docs/independent.md, A): the run writes there at once, under a person's key or an agent's,
 and is refused elsewhere; under a person's key nothing is asked any more. The sentence about `write_file` in the
-text of section 11 is, in a run that may write: "You have one tool that changes something, write_file: a whole file
-of at most 16000 bytes, at most 8 times in a run. It writes at once, and only where this run was given to write.
+text of section 11 is, in a run that may write: "You have two tools that change something: replace_text, for a part of
+a file that is there, and write_file, for a whole file of at most 16000 bytes; together at most 8 times in a run. They
+write at once, and only where this run was given to write.
 Anywhere else it is refused, and asking again does not change that: say in your answer what was not written."
