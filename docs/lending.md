@@ -269,8 +269,9 @@ one it takes.
 | 19 | `list:` | 25 | `answer:purge:` |
 | 20 | `create:` | 26 | `answer:install:` |
 | 21 | `replace:` | 27 | `answer:approve:` |
+| 28 | `ssh:` | 29 | `net:` |
 
-28 to 63 are not read yet (`net:`, `listen:`, `ssh:` and `use:` among them): a token that lends one is refused.
+30 to 63 are not read yet (`listen:` and `use:` among them): a token that lends one is refused.
 
 **What a token grants its holder** (`src/lent.cho`, `lent.grants`). The holder is the key the last block names.
 Nothing, with the reason, unless all of these hold, in this order:

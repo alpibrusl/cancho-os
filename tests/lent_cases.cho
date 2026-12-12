@@ -6,7 +6,7 @@ pub fn keys_text() -> [] &static [byte] {
 }
 
 pub fn count() -> [] int {
-    return 29;
+    return 32;
 }
 
 pub fn label(i: int) -> [] &static [byte] {
@@ -92,9 +92,18 @@ pub fn label(i: int) -> [] &static [byte] {
         return "a kind the board does not read yet";
     }
     if i == 27 {
-        return "a path the board does not take";
+        return "the owner lends A5 ssh: and net:";
     }
     if i == 28 {
+        return "A5 lends A4 the model, not the login";
+    }
+    if i == 29 {
+        return "A5 lends A4 a model it does not hold";
+    }
+    if i == 30 {
+        return "a path the board does not take";
+    }
+    if i == 31 {
         return "five grants, one more than a key holds";
     }
     return "";
@@ -183,9 +192,18 @@ pub fn token_hex(i: int) -> [] &static [byte] {
         return "00000001000000000000000000000000000000000000000000000000000000000000000000012a0000000128000178000001a21f2a8ce0c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c8838b674d96b8a99b64036abad10bd8891cddf701e09f51377417a41e4205c8765dd2da6271d45e2898a14e8f868d022a9bd660df9d55a6c9ab5a6eb2293d41220a";
     }
     if i == 27 {
-        return "00000001000000000000000000000000000000000000000000000000000000000000000000012a0000000110000b2e2e2f4b4559532e545854000001a21f2a8ce0c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c883288b1aa294fc3d79752458e88d4913b61972c0668851f652fcd16307e9a72ef7139b2e900ea4bb4c547fdfd659a00313cdb3df17d5c63d7bd927c9f05077a708";
+        return "00000001000000000000000000000000000000000000000000000000000000000000000000012a00000004100006574f524b2f2a14000a574f524b2f4f55542f2a1c001463616e63686f4031302e302e302e313a353532331d000e31302e302e302e313a3132343030000001a21f2a8ce0c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c8839abe7b29fb2c288a36f637929f5109e1beeab598d12ae9dc0db6297aaf09be11d288bc032eddcb964e87ede3010611223af2a3f5b4a7c394c82bea10d9660000";
     }
     if i == 28 {
+        return "00000002000000000000000000000000000000000000000000000000000000000000000000012a00000004100006574f524b2f2a14000a574f524b2f4f55542f2a1c001463616e63686f4031302e302e302e313a353532331d000e31302e302e302e313a3132343030000001a21f2a8ce0c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c8839abe7b29fb2c288a36f637929f5109e1beeab598d12ae9dc0db6297aaf09be11d288bc032eddcb964e87ede3010611223af2a3f5b4a7c394c82bea10d9660000000000000000000000000000000000000000000000000000000000000000000000012a00000004100009574f524b2f494e2f2a10000d574f524b2f4f55542f41342f2a14000d574f524b2f4f55542f41342f2a1d000e31302e302e302e313a3132343030000001a21daa0760423560b6a36bcd76e25bedc66cb90dd9f51c099212b586ca250d085dcc523542a080227451386c38502f6b3108ef810b45bc8e7c02cac8a4526d140325ba49d68130cc68e7a375ef6a478c5972d7aad3c964cf6a10d0218cfeceecb712a08b09";
+    }
+    if i == 29 {
+        return "00000002000000000000000000000000000000000000000000000000000000000000000000012a00000004100006574f524b2f2a14000a574f524b2f4f55542f2a1c001463616e63686f4031302e302e302e313a353532331d000e31302e302e302e313a3132343030000001a21f2a8ce0c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c8839abe7b29fb2c288a36f637929f5109e1beeab598d12ae9dc0db6297aaf09be11d288bc032eddcb964e87ede3010611223af2a3f5b4a7c394c82bea10d9660000000000000000000000000000000000000000000000000000000000000000000000012a000000011d000c31302e302e302e313a343433000001a21f2a8ce0423560b6a36bcd76e25bedc66cb90dd9f51c099212b586ca250d085dcc523542e1c58b27d9e3be8df554e0933a585430f1838462a9ddca91810ad6cde4d785df2e762fcce3890bee6e0cfbcb78fdf266bf950e2133de434092d6e7ab87fc250a";
+    }
+    if i == 30 {
+        return "00000001000000000000000000000000000000000000000000000000000000000000000000012a0000000110000b2e2e2f4b4559532e545854000001a21f2a8ce0c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c883288b1aa294fc3d79752458e88d4913b61972c0668851f652fcd16307e9a72ef7139b2e900ea4bb4c547fdfd659a00313cdb3df17d5c63d7bd927c9f05077a708";
+    }
+    if i == 31 {
         return "00000001000000000000000000000000000000000000000000000000000000000000000000012a00000005100003412f2a100003422f2a100003432f2a100003442f2a100003452f2a000001a21f2a8ce0c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c883d853d64ca2ffe6f379be786c40206e6081d4ed1a73ff3d1e5e08113a34ff613ca6ab5db7a3f5afb5878ad13b2848bbaad92aac98bf658f770aa3bc3c0100720b";
     }
     return "";
@@ -279,6 +297,15 @@ pub fn scope(i: int) -> [] &static [byte] {
     if i == 28 {
         return "key:00112233aabbccdd";
     }
+    if i == 29 {
+        return "key:00112233aabbccdd";
+    }
+    if i == 30 {
+        return "key:00112233aabbccdd";
+    }
+    if i == 31 {
+        return "key:00112233aabbccdd";
+    }
     return "";
 }
 
@@ -370,6 +397,15 @@ pub fn revoked_hex(i: int) -> [] &static [byte] {
     if i == 28 {
         return "";
     }
+    if i == 29 {
+        return "";
+    }
+    if i == 30 {
+        return "";
+    }
+    if i == 31 {
+        return "";
+    }
     return "";
 }
 
@@ -459,6 +495,15 @@ pub fn holder_hex(i: int) -> [] &static [byte] {
         return "c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c883";
     }
     if i == 28 {
+        return "423560b6a36bcd76e25bedc66cb90dd9f51c099212b586ca250d085dcc523542";
+    }
+    if i == 29 {
+        return "423560b6a36bcd76e25bedc66cb90dd9f51c099212b586ca250d085dcc523542";
+    }
+    if i == 30 {
+        return "c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c883";
+    }
+    if i == 31 {
         return "c9a1dcbbfe3ddca017e440a6f88dcb9f523e1be531d227b95a4a2cc7e335c883";
     }
     return "";
@@ -552,6 +597,15 @@ pub fn now(i: int) -> [] int {
     if i == 28 {
         return 1795790412;
     }
+    if i == 29 {
+        return 1795790412;
+    }
+    if i == 30 {
+        return 1795790412;
+    }
+    if i == 31 {
+        return 1795790412;
+    }
     return 0;
 }
 
@@ -638,9 +692,18 @@ pub fn answer(i: int) -> [] int {
         return 0 - 9;
     }
     if i == 27 {
-        return 0 - 9;
+        return 4;
     }
     if i == 28 {
+        return 4;
+    }
+    if i == 29 {
+        return 0 - 8;
+    }
+    if i == 30 {
+        return 0 - 9;
+    }
+    if i == 31 {
         return 0 - 9;
     }
     return 0;

@@ -39,6 +39,7 @@ HOUR = 3600 * 1000
 # kinds of docs/lending.md, section 14
 READ, WRITE, OWN, LIST, CREATE, REPLACE, RENAME, UNDO = 16, 17, 18, 19, 20, 21, 22, 23
 APPROVE = 27
+SSH, NET = 28, 29
 
 OWNER = key("owner")       # an owner's line
 WORKER = key("worker")     # an agent's line: read:WORK write:WORK/OUT
@@ -118,6 +119,12 @@ case("the worker lends what it holds", chain(WORKER, (payload([(READ, b"WORK/IN/
 case("the worker lends a place it does not hold", chain(WORKER, (payload([(READ, b"DOCS/*")]), A4)), -8, A4)
 case("the worker lends a yes it does not hold", chain(WORKER, (payload([(APPROVE, b"PROGRAMS/*")]), A4)), -8, A4)
 case("a kind the board does not read yet", chain(OWNER, (payload([(40, b"x")]), A5)), -9, A5)
+# film C, slices 4 and 5 (docs/film-c.md): a login to the Pi 4 and the model's address, lent on as the others are
+CARRY = payload([(READ, b"WORK/*"), (CREATE, b"WORK/OUT/*"), (SSH, b"cancho@10.0.0.1:5523"), (NET, b"10.0.0.1:12400")])
+case("the owner lends A5 ssh: and net:", chain(OWNER, (CARRY, A5)), 4, A5)
+case("A5 lends A4 the model, not the login", chain(OWNER, (CARRY, A5), (payload(
+    [(READ, b"WORK/IN/*"), (READ, b"WORK/OUT/A4/*"), (CREATE, b"WORK/OUT/A4/*"), (NET, b"10.0.0.1:12400")], expiry=MS + HOUR), A4)), 4, A4)
+case("A5 lends A4 a model it does not hold", chain(OWNER, (CARRY, A5), (payload([(NET, b"10.0.0.1:443")]), A4)), -8, A4)
 case("a path the board does not take", chain(OWNER, (payload([(READ, b"../KEYS.TXT")]), A5)), -9, A5)
 case("five grants, one more than a key holds", chain(OWNER, (payload(
     [(READ, b"A/*"), (READ, b"B/*"), (READ, b"C/*"), (READ, b"D/*"), (READ, b"E/*")]), A5)), -9, A5)
