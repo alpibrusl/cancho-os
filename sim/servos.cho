@@ -20,7 +20,7 @@ edition 5;
 // Given any argument (`servos body`) the bus is the whole robot's (docs/wheels-tower.md): 7 and 8 as well, the
 // tower's two, at 1464 and 3182, and 9 and 10, two wheels: mode 1 (register 33), a goal speed (46-47) in sign and
 // magnitude with the sign in bit 15, the present speed (58-59) that goal while torque is on, and a position that
-// moves on by a twentieth of the speed at each read of it, as if 50 ms had passed. 63 is the temperature, 31; 62 the voltage, 12.0 V; 60-61 the load, 12.5 % times the id, bit 10 set.
+// moves on by a twentieth of the speed at each read of it, as if 50 ms had passed. 63 is the temperature, 31; 62 the voltage, 12.0 V; 60-61 the load, 12.5 % times the id, bit 10 set, of 1 to 6.
 //
 // It is a model written from the protocol, not a recording of a servo: it can share a misreading with the
 // driver. What ties it to reality is that its answers must decode with `feetech.decode`, which cancho-robot
@@ -61,9 +61,9 @@ fn register[&s](st: &s [int], id: int, address: int) -> [] int {
     if address == 58 { return speed_byte(st, id, false); }
     if address == 59 { return speed_byte(st, id, true); }
     if address == 63 { return 31; }
-    // the present load, 60-61: 12.5 % for each id, toward the high side (bit 10)
+    // the present load, 60-61: the arm's, 12.5 % for each id, toward the high side (bit 10); the wheels' and the tower's 0
     // with `cap`, servo 6's load is 0.23 % a tick behind its goal, 20 % at most
-    if address == 60 || address == 61 {
+    if (address == 60 || address == 61) && id <= 6 {
         var load = 125 * id + 1024;
         if id == 6 && st[81] > 0 {
             var lag = st[82] - st[6];
