@@ -213,8 +213,11 @@ the one before named, holds on that board, and is no wider than the one before; 
 - On both boards together, every link holds, and `token` exits 0: A4's `RESULT.TXT` on the Pi 4 and A5's
   `FROM-PI4.TXT` and `SUMMARY.TXT` on the Pi 5, each through its token's blocks to the owner.
 - **A5's block widened by hand**: in a copy of the Pi 4's `LENT.TXT`, the owner's block for A5 says `write:` where it
-  said `create:` (the same length, still well formed). The block's signature then fails, and so does every line under
-  a token that holds it; `token` exits 8 (`token.fails`).
+  said `create:` (the same length, still well formed). A token's id is the hash of its bytes, so the record's lines
+  then name a token `LENT.TXT` does not hold, and each FAILS; `token` exits 8 (`token.fails`). **[corrected while
+  building]** The design said the block's signature would fail here; it is never reached, because no line names the
+  widened token. A record that does name it, as a board that lied would write, fails at that block's signature:
+  cancho-tools' own tests show it, since only they can write such a record.
 - **A record line changed**: in a copy of the Pi 4's `LOG.TXT`, A4's `refused-read BOOT.TXT` made `read BOOT.TXT`. The
   record's chain then fails from that line; exit 8.
 - `tests/checklent.py` and `tests/checklog.py` stay, as the tests that judge the judge: on the same files they agree
