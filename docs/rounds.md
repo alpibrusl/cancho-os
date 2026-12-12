@@ -260,13 +260,14 @@ the round's end.
 
 **Why the model refuses them.** `safety.cho` takes the tray as one solid box, ±17.5 by ±22.5 cm, from the floor to the
 arms' mounts: the basket's inside, and the air over the speaker, are solid in it. And the gripper's capsule is 6.5 cm
-in radius (and 1 cm of margin), where the jaws are 3 to 4 cm across and the wrist's block 5 to 6.
+in radius (and 1 cm of margin), where the jaws are 3 to 4 cm across and the wrist's block, measured by the owner with a ruler on 2026-12-12, 7 cm
+across: a capsule of 3.5 cm would hold it.
 
 **Proposed** (each a decision of the owner's, in cancho-robot first, where the core is held to its tests):
 - **R7.1 The basket as a container**: its floor, its walls up to the rim, at their measured places, in place of the
   solid box; the speaker and the bottle as boxes of their own. Measured by touch, as above: the rim nearest the
-  bottle, the speaker's top, the cap's top (three touches, five readings each), and the wrist block's width.
-- **R7.2 The gripper's capsule its real size**, from that width, keeping the 1 cm margin.
+  bottle, the speaker's top, the cap's top (three touches, five readings each). The wrist block's width is measured: 7 cm.
+- **R7.2 The gripper's capsule its real size**: radius 3.5 cm from the 7 cm width, keeping the 1 cm margin (6.5 cm today).
 - **The judge**: both poses above clear in the new model, by `tests/armclear.py` and cancho-robot's numpy check, each
   seen refusing them first (as now); every pose a walk passes through still judged as round 6 does.
 - **R7.3 The jaws**: closing the gripper is a write to servo 6, which the kernel does not make today (`arm.cho`'s
