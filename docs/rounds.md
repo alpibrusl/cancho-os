@@ -114,7 +114,191 @@ simulator is now 1.1 mm from the arm on these runs, and round 4's policy holds 1
 round 4's twelve. What is left is near what the arm can show: a tick is 0.088 degree, and a joint's dead band is 3 to 10
 ticks in the fit.
 
-## What it is not yet
+## Round 6, as designed (2026-12-11): over the basket, from above
+
+Round 5's policy reaches only the air it was trained in: targets drawn from stage 0's box of angles (cancho-robot
+`src/reach.cho`, `least`/`most`/`work_*`), the gripper 6 to 15 cm in front of the base, 31 to 34 cm up, pointing up as
+at rest. C3 (docs/camera-reach.md) found no target can be put there: the gripper pointing up has its own body under
+its tips, where the target would stand. Round 6 trains the gripper to come down on a target from above.
+
+The basket, measured with the tape on 2026-12-11 from the gripper's tips at rest (`arm pose`: x 69.3, y −3.3,
+z 297.0 mm in the arm's base frame, +x forward, +y to the arm's left): the near rim 4 cm behind the tips, the far rim
+10 cm ahead, the left wall 8 cm to the left, the right wall 30 cm to the right, the floor 39 cm below. The arm stands
+in the basket, its base raised about to the rim (two photographs, and the model's 29.7 cm from base to tips against
+the basket's 9.5 cm depth). In the base frame the inside is x 29..169 mm, y −303..+77 mm, floor near z −95 mm, rim
+near z 0. A first reading of the rim as 3 cm below the tips did not fit the model and was taken again.
+
+`safety.cho` already holds this basket: its tray is a solid box up to the mount's height over 35 by 45 cm, which
+contains the measured inside. With the tower and the link radii as they are (lex-robot's estimates, 5 to 6.5 cm), a
+search over a grid of tips 6 to 16 cm out, 10 cm either side and 8 to 32 cm up, keeping the gripper pointing down and
+taking for each point the pose with most room (numpy, the arm's model, safety.cho's geometry), finds one small zone
+clear by more than the margin: **x 14 to 16 cm, y −6 to −2 cm, z 8 to 17 cm**, clear by 13 to 20 mm. The tower bounds
+it (the elbow, behind the base, swings into it), and the gripper cannot point down closer than 10 cm to the base. Its
+poses are within the arm's measured ranges (the wrist up to 100 of its 101.5 degrees), and the straight path in
+angles from rest to each stays 13 mm clear. Radii of 3 to 3.5 cm would give a zone of about 6 by 16 cm; that is a
+change of the safety core the owner did not take.
+
+Decisions for the owner, **taken 2026-12-11: the basket stays solid and the target stands on a support ("Zona
+pequeña").** The first design (a box 22 to 30 cm up, a basket box added to the core) was made on the wrong reading of
+the rim and is withdrawn.
+
+- **D1. The zone**: targets drawn as now (a pose in a box of angles, then where the gripper is) from joint 0 9 to 30,
+  joint 1 −92 to −54, joint 2 0 to 66, joint 3 75 to 100, joint 4 −20 to 40, kept only if the tips are in the zone, the
+  gripper points down (its axis within 40 degrees of vertical) and `safety.approve` passes the pose. What the policy
+  may ask (`least`/`most`, `BOX.TXT`, `aim`'s box) must also hold rest and the way there: joint 0 −3 to 30, joint 1
+  −102 to −54, joint 2 0 to 97, joint 3 −95 to 100, joint 4 −20 to 40. The wrist turns about 185 degrees on the way.
+  **Built 2026-12-11** (cancho-robot branch round6-basket: `reach.in_basket`, `reset_in`, `reach_env --basket|--half`,
+  `tests/basket_check.py`, seven checks against numpy, eleven mutants each failing one; cancho-rl branch
+  round6-basket: `c1_reach_ppo.py --zone`, `c1_reach_plan.py --basket`). The simulator then showed the zone cannot be
+  reached from rest within an episode: the left arm's model turns the wrist about a degree a cycle (12 ticks), and
+  120 cycles do not turn it 190. **Decided (the owner, 2026-12-11): a basket episode begins at a ready pose**,
+  `reach.ready` (19, −59, 29, 97, 8: the tips 15 cm out, 4 cm right, 12 cm up, pointing down), and the way from
+  rest to ready is walked before the episodes, a degree a cycle, not learned. From ready, the scripted policy
+  (inverse kinematics every cycle) ends 9.1 mm from eight basket targets on average in the simulator; from rest it
+  ended 205 mm away. On the arm, REACH.ELF's targets file says `rest 19 -59 29 97 8`, so its hold and its walk back
+  between targets are at ready; the arm is walked from rest to ready before it and back after it.
+  **Trained in the simulator, 2026-12-11** (D4 before D3, on round 5's family of models: a first look, to be done
+  again if D3's refit changes the model): from round 5's policy, `--held --zone half`, two seeds of 400 updates.
+  Round 5's policy itself ends 31.7 mm from basket targets, 8% within 1 cm. Seed 1 ends 3.0 mm, 91%; seed 2 4.0 mm,
+  85%; 400 more updates of seed 1 do no better (3.4 mm). Every miss was a target 8 to 10 cm up, every refusal
+  `collision.tray`: the gripper's capsule (6.5 cm) and the margin (1 cm) leave the tips less than a centimetre there.
+  **The zone's floor was raised to 10 cm (the owner, 2026-12-11)**: z 10 to 17 cm. Seed 1's policy on it: 600 targets
+  of 600 within 1 cm, 1.9 mm on average, one cycle refused.
+- **D2. No change to the safety core**: the tray is the basket, the radii stay the estimates. The support and the
+  bottle are not in the model; the gripper comes down on them from above, so only its tips meet them.
+- **D3. One walk for both fits**: `poses` over the zone's box, as seeds 9 and 10, giving the camera's rows (seed 11,
+  `fitcam --height`) and the simulator's (`train/fit.cho`, gated on a held episode). The wrist turned over loads the
+  servos as stage 0 never did; if the refit does not hold, a term for that load is a decision of its own.
+  **Before it, 2026-12-11:** `poses` (cancho-robot) and `train/plan.cho` drew poses in a box of angles and knew only the
+  workspace bound; over the basket's box their walks put 138 of 956 steps (poses, seeds 9 to 11) into the tower or the
+  tray, and the old plans hit in ten of the judge's cases, some of them stage 0's. Both now keep a move only if the arm is
+  clear at every whole degree of the way, by `safety.collision_rule` at the left mount, and their judges hold that with
+  a numpy model and a plain-Python one (`tests/armclear.py`) that share no code with safety.cho. From rest no walk into
+  the basket's box is clear, so a plan takes a way in (`IN="19 -59 29 97 8" train/bench.sh ...`): rest to ready, 7 mm
+  clear, then the box, and back the same way.
+  **On the arm, 2026-12-11 evening (the owner at the power), D3 was not done.** The camera's walk failed: with the
+  gripper pointing down the sticker faces the basket (none of 8 poses), moved to the gripper's upper face it was seen in
+  10 of 16 under one lamp, then the light changed and its pink paled under what spot can tell from the background;
+  the tower's head camera (on the Pi 5, the head turned by hand) saw it in 9 of 30. Going home, the board refused a
+  step (`collision.tray`): the request itself hit, a walk of four degrees from ready to rest that had been checked
+  the other way only. Looking at it found what the plans missed: **the joints do not move together** (the elbow is
+  ahead of the wrist), so every request clear is not enough. The walk back of a basket plan, every request 2.7 mm
+  clear, has poses in between 26.5 mm in the tray. Now `plan.cho` walks one joint at a time (1 to 5 in, 5 to 1 out,
+  7 mm clear both ways for rest and ready) and keeps a move only if every pose between it and the two requests
+  before it is clear (`box_free`, a grid of two degrees); `poses` checks the box between two steps; the judges check
+  the same corners (the plan.cho of earlier that day fails on both basket plans, the poses of earlier on 6 of 910
+  steps). Stage 0's plans change: their walks are one joint at a time. `bench.sh` turns the torque off only when the
+  arm is where the plan ends: an episode cut short over the basket keeps its torque.
+  The first episode then (seed 9) found a second miss: with the wrist still up, the elbow coming down asked for the
+  gripper 41 mm from the base, under the core's workspace bound (`limit.workspace`), and the episode ended on three
+  refusals at cycle 223, the torque kept, the arm walked home by hand. A request is now also inside the bound
+  (`safety.within_workspace`; the poses between are judged for collisions only, since the core judges the request),
+  and no walk one joint at a time reaches ready from rest inside it: the way in is (19, −59, 42, 85, 8), 8 mm clear.
+  `TRAIN/IN/BOX.TXT` on the board was still stage 0's box and refused the walk; it is now D1's.
+  **The two episodes, seeds 9 and 10, ran whole**: 3,864 and 3,858 cycles, none refused, the arm home and the torque
+  off by itself. `fit` on them, each held out once, passes both ways (held error 1,572 to 6,332 quarter ticks a joint,
+  against 7,728 to 50,068 for the at-once model). Over the basket the wrist's model moves from round 5's
+  (d 3, k 3, v 16, b 3, o −3) to (3, 3, 16, 6, +3): the turned-over wrist loads its servo the other way, as D3 expected;
+  no new term was needed. The camera's rows (seed 11) are still to take, in daylight.
+  Trained again in the simulator on round 6's family (rounds 1 to 5, the basket's fit, moved a step: `c1_family.py 6`),
+  from the policy trained before it, `--held --zone half`, two seeds of 400 updates. On the basket's fit, 600 targets
+  (three seeds of 200), `--zone basket`:
+
+  | | mean final distance | within 1 cm | refused cycles |
+  |---|---|---|---|
+  | the policy before (trained on round 5's family) | 1.90 mm | 600 / 600 | 22 |
+  | seed 1, 400 updates more | **0.99 mm** | 600 / 600 | **1** |
+  | seed 2 | 1.23 mm | 600 / 600 | 8 |
+
+  The fit it is measured on is in the family it trained on: this says the policy fits the new model, not that it holds
+  on the arm. That is the next run on the arm (seed 1's policy, `stage0/build/rounds/6/train1/policy.pt`).
+  **On the arm, the same night (the owner at the power):** the arm walked rest to ready one joint at a time by way of
+  (19, −59, 42, 85, 8); `REACH.ELF B6.TXT T61.TXT` (seed 60000, six basket targets) ended on the first target at cycle
+  148 on three `ik.jump` refusals of joint 2. The policy took the shoulder down to −98 degrees (its reading at the
+  range's end) and, asking it back up 4 degrees a cycle, got more than the core's jump ahead of where the loaded
+  shoulder was. The simulator's shoulder climbs faster than the arm's under the basket's load: episodes 9 and 10 moved
+  it a few degrees a second, never for long. Before 200 walks back to ready had been judged clear in the simulator
+  (2.6 mm least); the arm was walked home joint by joint, the torque off. Next: fit joint 2 on this run's file
+  (`stage0/build/rounds/6/N61.EP`), whose moves are the policy's own, and train again.
+  **Found the same night, and done:** replayed in the simulator, that run's first target was REACHED (1.7 mm on the arm,
+  1.5 in the simulator); the refusals were REACH.ELF's own walk back to ready, 4 degrees a cycle (80 a second), with
+  the loaded shoulder climbing about 44 at most. `servo temp` (docs/servo-temp.md, built for this) read the arm at
+  37 to 41 C and under 7 % of load holding still, so neither heat nor torque. The walk is now 2 degrees a cycle;
+  REACH.ELF rebuilt, approved by the owner's word, and run again on the same 48 targets (eight seeds of six):
+
+  | round 6's policy, on the arm over the basket | mean final distance | within 1 cm | refused cycles | the simulator apart |
+  |---|---|---|---|---|
+  | seed 1, trained on round 6's family | **1.9 mm** | **48 / 48** | 3 of 7,775 | 1.1 mm |
+
+  D5's bar for C3's policy (under 5 mm, 46 of 48) is passed. Round 5's policy was not run on these targets (it ends
+  31.7 mm from basket targets in the simulator), so the gate's paired comparison was not made. The servos read 38 to
+  45 C over the eight runs. Next: C3, the bottle on its support, and the camera's rows (seed 11) in daylight.
+- **D4. Training from round 5's policy**: `c1_reach_ppo.py --held` on the family, targets half from the zone and half
+  from stage 0, two seeds, 400 updates. The new pose shares little with the old, so this may start no closer than
+  zero; from zero lost every time it was tried, so it is the second try, not the first.
+- **D5. The judge**: 48 targets in the zone on the arm (eight seeds of six), by the servos' readings. Round 5's policy
+  on them is the baseline; round 6's is kept if the gate (t under −2) says closer, and is C3's policy if its mean is
+  under 5 mm with 46 of 48 within 1 cm. Then C3: the bottle on a support that puts its cap 19.5 to 26.5 cm above the
+  basket's floor, at 14 to 16 cm out and 2 to 6 cm to the right of the base.
+
+The board is not changed by any of this until D1's box is built and the simulator has judged it.
+
+## Round 7, proposed (2026-12-11, night): the gripper round the bottle
+
+**What the owner showed.** C3 as designed needs the camera's fit over the basket, which the evening's light did not
+give (the front camera's frame at 16 to 77 of brightness; spot found only edge noise). The owner then held the arm, its
+torque off, and read it with `arm pose`: the gripper's jaws round the top of a small ink bottle that stands on a
+speaker inside the basket, the jaws' tips about the basket's rim. Two poses, each read five times the same:
+
+| what | joints (degrees) | gripper in the arm's frame (mm) | the safety core's model |
+|---|---|---|---|
+| the tip on the cap | 11.0 −31.8 52.5 89.6 8.4 | 97.8, −12.6, 37.6 | 37 mm into the tray |
+| the jaws round the cap: **the goal** | 5.5 −31.6 60.0 80.3 8.4 | 96.4, −6.7, 19.2 | 56 mm into the tray |
+
+Both are clear in the room. The owner: the bottle's place is right; the limits are what is wrong; and grasping it is
+the round's end.
+
+**Measured by touch** (2026-12-12, the tip pointing down, five readings each, all alike):
+
+| touch | joints (degrees) | gripper (mm) |
+|---|---|---|
+| the basket's rim, front corner | 8.2 7.1 24.8 68.8 8.7 | 189.0, −22.8, 2.9 |
+| the speaker's top | 41.2 7.0 33.1 69.2 8.4 | 127.1, −78.9, −5.7 |
+| the cap's top (the bottle moved since the night) | 14.8 −12.9 37.7 89.1 8.4 | 121.3, −22.9, 38.4 |
+
+The rim is at the height of the arm's mount, where the model's tray already ends. What refuses the grasp is the
+gripper's capsule: 6.5 cm round a 98 mm segment whose end is the tip, so it reaches 6.5 cm past the tip, below it.
+The judge's clearance (mm, after the 1 cm margin) of each pose under three models:
+
+| pose | today | radius 3.5 cm | radius 3.5 cm, its round end AT the tip |
+|---|---|---|---|
+| tip on the cap (night) | −37.4 | −7.4 | +10.3 |
+| **the grasp** | −55.7 | −25.7 | **+6.4** |
+| tip on the cap (day) | −36.7 | −6.7 | +11.4 |
+| touching the speaker | −80.7 | −50.7 | −18.7 |
+| touching the rim | −72.0 | −42.0 | −8.3 |
+
+The last column clears the three poses that are free and still refuses the two that touch. Lowering the tray to the
+speaker's top (6 mm) changes the grasp to +10.1 and refuses both touches still.
+
+ `safety.cho` takes the tray as one solid box, ±17.5 by ±22.5 cm, from the floor to the
+arms' mounts: the basket's inside, and the air over the speaker, are solid in it. And the gripper's capsule is 6.5 cm
+in radius (and 1 cm of margin), where the jaws are 3 to 4 cm across and the wrist's block, measured by the owner with a ruler on 2026-12-12, 7 cm
+across: a capsule of 3.5 cm would hold it.
+
+**Proposed** (each a decision of the owner's, in cancho-robot first, where the core is held to its tests):
+- **R7.1 The basket as a container**: its floor, its walls up to the rim, at their measured places, in place of the
+  solid box; the speaker and the bottle as boxes of their own. Measured by touch, as above: the rim nearest the
+  bottle, the speaker's top, the cap's top (three touches, five readings each). The wrist block's width is measured: 7 cm.
+- **R7.2 The gripper's capsule its real size**: radius 3.5 cm from the 7 cm width, keeping the 1 cm margin (6.5 cm today).
+- **The judge**: both poses above clear in the new model, by `tests/armclear.py` and cancho-robot's numpy check, each
+  seen refusing them first (as now); every pose a walk passes through still judged as round 6 does.
+- **R7.3 The jaws**: closing the gripper is a write to servo 6, which the kernel does not make today (`arm.cho`'s
+  `write_one` refuses all but `safety.approve`'s 1 to 5). A design of its own: its torque, how a grasp is known to
+  hold, and what stops it.
+- Then the zone lowered to the grasp's height, the policy trained again, and the arm.
+
+
 
 The trainer is torch, a comparison; in cancho it is cancho-rl's C2. The episodes are kept on the trainer's machine,
 not in a repository. A round needs somebody at the arm's power.

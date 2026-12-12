@@ -11,7 +11,9 @@ edition 14;
 // TRAIN/IN/<targets>: a line `rest a1 a2 a3 a4 a5` (whole degrees), a line `spans` and ten ticks (each joint's least
 // and most, as `arm pose` shows its range: the readings are turned to degrees with them), then one line a target, `x y
 // z` in micrometres in the arm's frame, 20 at most. For each target: `rest` asked for `hold()` cycles; then
-// `reach_cycles()` cycles of the policy, from `rest`; then the arm walked back to `rest`, 4 degrees a cycle at most.
+// `reach_cycles()` cycles of the policy, from `rest`; then the arm walked back to `rest`, 2 degrees a cycle at most:
+// the loaded shoulder climbs about 44 degrees a second, and a walk of 4 a cycle (80 a second) got more than the core's
+// jump (15 degrees) ahead of it and ended on `ik.jump` (docs/rounds.md, round 6 on the arm, 2026-12-11).
 //
 // The policy at a cycle (docs/policy.md, D5): the reading of the cycle before, each joint to degrees (`calibration`)
 // and rounded to a thousandth; the gripper from those degrees (`kinematics.forward`), each coordinate truncated to a
@@ -41,9 +43,10 @@ fn reach_cycles() -> [] int {
     return 120;
 }
 
-// Every cycle of 20 targets: the hold, the reach and a walk home of at most 60 cycles each.
+// Every cycle of 20 targets: the hold, the reach and a walk home of at most 100 cycles each (2 degrees a cycle across
+// the widest box, round 6's: the wrist's 195 degrees).
 fn most_cycles() -> [] int {
-    return 4000;
+    return 4800;
 }
 
 fn rounded(x: float) -> [] int {
@@ -357,7 +360,7 @@ fn run[&c, &w, &r, &s, &p, &x, &b, &m, &st](conn: &!c Conn, w: &w [float], rest:
                 k = k + 1;
             }
             marks[i] = st[1];
-            // home: from the last request kept, 4 degrees a cycle at most, as the plans walk
+            // home: from the last request kept, 2 degrees a cycle at most (40 a second, under what the shoulder climbs)
             var far = 0;
             j = 0;
             while j < 5 {
@@ -370,7 +373,7 @@ fn run[&c, &w, &r, &s, &p, &x, &b, &m, &st](conn: &!c Conn, w: &w [float], rest:
                 }
                 j = j + 1;
             }
-            let steps = (far + 3) / 4;
+            let steps = (far + 1) / 2;
             let from = alloc_slice[a](5, 0);
             j = 0;
             while j < 5 {

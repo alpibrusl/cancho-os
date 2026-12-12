@@ -199,10 +199,13 @@ jobs:
           ./test.sh 'crash write' > write.txt; cat write.txt
           grep -q "data abort: write to read-only memory" write.txt
           # the robot: six simulated servos on the second serial port; ids 7 and 8 are not there
-          SERVOS=1 ./test.sh 'servo scan' 'servo pos' > servo.txt; cat servo.txt
+          SERVOS=1 ./test.sh 'servo scan' 'servo pos' 'servo temp' > servo.txt; cat servo.txt
           grep -q "^6 servos found" servo.txt
           grep -q "^servo 7: no answer" servo.txt
           grep -q "^servo 3: position 2348" servo.txt
+          # registers 60 to 63 as sim/servos.cho gives them: 31 C, 12.0 V, and 12.5 % of load times the id
+          grep -q "^servo 3: temperature 31 C, supply 12.0 V, load 37.5 %" servo.txt
+          grep -q "^servo 6: temperature 31 C, supply 12.0 V, load 75.0 %" servo.txt
           # the arm: the zero pose is where placo puts it (cancho-robot tests/kinematics_test.cho), to the micrometre
           ./test.sh 'arm zero' > zero.txt; cat zero.txt
           grep -q "^gripper at x 391361 y -9 z 226469 um" zero.txt
@@ -1656,15 +1659,15 @@ jobs:
         if: matrix.shard == 5
         # docs/stage0.md. Two cancho programs for the trainer's machine, not parts of the kernel, each held to a judge
         # in Python that shares no code with it: train/plan.cho (a plan is inside its box or on the walk to it, in
-        # steps the safety core takes, from where the arm is and back) and train/fit.cho (its sums are the judge's to
+        # steps the safety core takes, from where the arm is and back, clear of the tower and the tray by a numpy model) and train/fit.cho (its sums are the judge's to
         # the last digit; an arm made from a model is explained, one that is at once where it is asked is not).
-        # Thirty-two checks and twelve. The bench's episodes are not here: no real arm's numbers are judged in CI.
+        # Thirty-seven checks and twelve. The bench's episodes are not here: no real arm's numbers are judged in CI.
         run: |
           mkdir -p build
-          /tmp/cancho-out/cancho build train/plan.cho --std -o build/plan
+          /tmp/cancho-out/cancho build train/plan.cho src/safety.cho src/kinematics.cho src/so101.cho --std -o build/plan
           /tmp/cancho-out/cancho build train/fit.cho --std -o build/fit
           python3 tests/planjudge.py build/plan > plan.txt 2>&1 || { cat plan.txt; exit 1; }
-          test "$(grep -c '^ok' plan.txt)" = 32
+          test "$(grep -c '^ok' plan.txt)" = 38
           python3 tests/fitjudge.py build/fit > fit.txt 2>&1 || { cat fit.txt; exit 1; }
           cat fit.txt
           test "$(grep -c '^ok' fit.txt)" = 12
