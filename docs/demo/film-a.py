@@ -46,7 +46,7 @@ WAS, WILL = "a kernel written in cancho (", "a kernel an agent changed, built on
 NOTE = """Work order: the kernel should say who changed it.
 1. FILMA/SRC/SHELL.CHO is one file of its source. In its answer to `about`, change the words
    "%s" to "%s".
-2. Change nothing else in the file, and write the whole of it back to the same path.
+2. Change nothing else in the file.
 """ % (WAS, WILL)
 GOOD_LINE = 'return same(line, n, "about")'
 BAD_LINE = 'return int_of(line[len(line)]) == 0 || same(line, n, "about")'

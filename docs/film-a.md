@@ -112,4 +112,10 @@ in a folder of its own, or those are replaced; which is said before it is done.
 - **A board that restarts has to be told the time again**, and believes none from before its record's last line; a token
   holds only while it knows it. The film's program does that (`--time`).
 
-**Not shown yet:** a real model in this film; anything of it on the boards; the same bytes from two chips (slice 2).
+- **The model** is `qwen4:35b-a3b-nvfp4` in Ollama on the Mac. With `write_file` alone it changed nothing in five runs; with
+  `replace_text` ([`agent-write.md`](agent-write.md), 11, made for this) it made the change, and only it, in three of three.
+  Those three ran with `BUILDS=no`.
+- **The whole film**, both boards building (a script as the model, native backend): each claim held; a build took 13 min 31 s on
+  each of two kernels at once, and both and the Mac's were the same bytes. The short run takes 2 min 16 s.
+
+**Not shown yet:** anything of it on the boards; the same bytes from two chips (slice 2).
