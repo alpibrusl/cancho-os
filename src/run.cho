@@ -137,29 +137,52 @@ pub fn failing[&r](line: &r [byte], n: int) -> [] bool {
 }
 
 // Does the line's program read input? A tool says so in its row; `fetch` (program 4) reads it only when the line asks
-// for the request's headers to come that way (docs/tls.md, "The second slice"), and `agent` (9) only for its key.
+// for the request's headers to come that way (docs/tls.md, "The second slice"), `agent` (9) only for its key, and `ssh`
+// (10) for its key or, with `--stdin`, as the command's input (docs/film-c.md, 5.2). `ssh`'s are its own options: the
+// words before `--`, after which the words are the other machine's command.
 pub fn takes_input[&r](line: &r [byte], n: int) -> [] bool {
     let which = program(line, n);
-    if which == 4 || which == 9 || which == 10 {
+    if which == 10 {
+        let end = options_end(line, n);
+        return has_word(line, end, " --key-in") || has_word(line, end, " --stdin");
+    }
+    if which == 4 || which == 9 {
         // (`agent` reads its key so: docs/agent.md, section 12; `ssh` its user key, docs/ssh-client.md 4.3)
         var word = " --header-in";
-        if which == 9 || which == 10 {
+        if which == 9 {
             word = " --key-in";
         }
-        var i = 0;
-        while i + len(word) <= n {
-            var j = 0;
-            while j < len(word) && int_of(line[i + j]) == int_of(word[j]) {
-                j = j + 1;
-            }
-            if j == len(word) && (i + j == n || int_of(line[i + j]) == ' ') {
-                return true;
-            }
-            i = i + 1;
-        }
-        return false;
+        return has_word(line, n, word);
     }
     return which >= first_tool() && tool_rows.reads_input(which - first_tool());
+}
+
+// Where `ssh`'s own words end in the line `line[0..n]`: at ` -- `, or the line's end.
+fn options_end[&r](line: &r [byte], n: int) -> [] int {
+    var i = 0;
+    while i + 4 <= n {
+        if int_of(line[i]) == ' ' && int_of(line[i + 1]) == '-' && int_of(line[i + 2]) == '-' && int_of(line[i + 3]) == ' ' {
+            return i;
+        }
+        i = i + 1;
+    }
+    return n;
+}
+
+// Is `word` (a space, then the word) in `line[0..n]`, whole: the line ending or a space after it?
+fn has_word[&r](line: &r [byte], n: int, word: &static [byte]) -> [] bool {
+    var i = 0;
+    while i + len(word) <= n {
+        var j = 0;
+        while j < len(word) && int_of(line[i + j]) == int_of(word[j]) {
+            j = j + 1;
+        }
+        if j == len(word) && (i + j == n || int_of(line[i + j]) == ' ') {
+            return true;
+        }
+        i = i + 1;
+    }
+    return false;
 }
 
 // May a key that can only read run this line? The commands that change nothing and reach nowhere.

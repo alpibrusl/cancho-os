@@ -59,6 +59,10 @@ pub fn word(kind: int) -> [] &static [byte] {
     if kind == 27 {
         return "answer:approve:";
     }
+    if kind == 28 {
+        // a login to another machine, `ssh:<user>@<host>:<port>[:<command>]` (docs/film-c.md, 5.2)
+        return "ssh:";
+    }
     return "";
 }
 
