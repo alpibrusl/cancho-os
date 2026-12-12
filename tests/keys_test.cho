@@ -1118,3 +1118,80 @@ fn test_use_arm_is_held_only_where_it_is_written() -> [] int {
     }
     return 0;
 }
+
+// An issuer's line (docs/film-c.md, 5.2): another board's issuer, whose certificates log in with the line's grants. It
+// is no key that logs in: `line` gives it 0 and `load` passes it over; `issuers` reads its key, and `grants_for` its
+// grants.
+fn issuer_file() -> [] &static [byte] {
+    return "owner ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGMWNj3sFySrryCSjZvn0dvpRf0Si+unjANlZd87qhEp a person\nissuer pi5 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ9IxfNjM2SnUvQB+IWaJ0yLTkq0mozBPdgGMSd8GJ0F read:WORK/IN the other board\r\nissuer ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJzKJticikISXfcc z/ broken\nissuer pi5 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJzKJticikISXfccz/mM7nngFA54aE1jFKivDTiOue1T named again\n";
+}
+
+fn test_an_issuers_line_is_no_login_key_and_its_certificates_get_its_grants() -> [] int {
+    region a {
+        let key = alloc_slice[a](32, byte_of(0));
+        let table = alloc_slice[a](32 * 8, byte_of(0));
+        let roles = alloc_slice[a](8, 0);
+        let skipped = alloc_slice[a](1, 0);
+        let issuers = alloc_slice[a](32 * 4, byte_of(0));
+        let gr = alloc_slice[a](keys.grant_room(), 0);
+        let f = issuer_file();
+        // not a key that logs in: `line` gives 0 and `load` takes the owner alone, counting no issuer line as skipped
+        let l = "issuer pi5 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ9IxfNjM2SnUvQB+IWaJ0yLTkq0mozBPdgGMSd8GJ0F read:WORK/IN";
+        test.assert_eq(keys.line(l, 0, len(l), key), 0);
+        test.assert(keys.issuer_line(l, 0, len(l), key));
+        test.assert(is_key(key, 0, second()));
+        test.assert_eq(keys.load(f, len(f), table, roles, 0, skipped), 1);
+        test.assert(is_key(table, 0, first()));
+        // the issuers: the second line's key; the third is no key, the fourth a good key that repeats the name `pi5`
+        test.assert_eq(keys.issuers(f, len(f), issuers), 1);
+        let again = "issuer pi4 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJzKJticikISXfccz/mM7nngFA54aE1jFKivDTiOue1T";
+        test.assert(keys.issuer_line(again, 0, len(again), key));
+        test.assert(is_key(key, 0, third()));
+        test.assert(is_key(issuers, 0, second()));
+        // its grants are a certificate's: `read:WORK/IN`, and the words for people are none
+        test.assert_eq(keys.grants_for(f, len(f), issuers[0..32], gr, 0), 1);
+        test.assert(keys.covers(gr, 1, "WORK/IN/NOTE.TXT"));
+        test.assert(!keys.covers(gr, 2, "WORK/IN/NOTE.TXT"));
+        test.assert(!keys.covers(gr, 1, "WORK/OUT"));
+        // an owner, a reader or an agent is never an issuer
+        let o = "owner ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGMWNj3sFySrryCSjZvn0dvpRf0Si+unjANlZd87qhEp";
+        test.assert(!keys.issuer_line(o, 0, len(o), key));
+        // a table with room for none takes none
+        test.assert_eq(keys.issuers(f, len(f), issuers[0..31]), 0);
+    }
+    return 0;
+}
+
+fn test_no_damage_to_an_issuers_line_makes_it_trap() -> [] int {
+    region a {
+        let key = alloc_slice[a](32, byte_of(0));
+        let issuers = alloc_slice[a](32 * 4, byte_of(0));
+        let l = alloc_slice[a](120, byte_of(0));
+        let good = "issuer pi5 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ9IxfNjM2SnUvQB+IWaJ0yLTkq0mozBPdgGMSd8GJ0F read:WORK/IN";
+        var cut = 0;
+        while cut <= len(good) {
+            var i = 0;
+            while i < cut {
+                l[i] = good[i];
+                i = i + 1;
+            }
+            let whole = keys.issuer_line(l, 0, cut, key);
+            test.assert(!whole || cut >= 91);
+            keys.issuers(l[0..cut], cut, issuers);
+            cut = cut + 1;
+        }
+        var at = 0;
+        while at < len(good) {
+            var i = 0;
+            while i < len(good) {
+                l[i] = good[i];
+                i = i + 1;
+            }
+            l[at] = byte_of(int_of(l[at]) ^ 32);
+            keys.issuer_line(l, 0, len(good), key);
+            keys.issuers(l[0..len(good)], len(good), issuers);
+            at = at + 1;
+        }
+    }
+    return 0;
+}

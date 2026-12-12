@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   CANCHO_REF: main
-  SSH_REF: f1ad92ae41f18a3c4c2a9cb29a564fc83b087825
+  SSH_REF: ea15a1694f1e2a2cc7e77967cc148605f8993c22
   TOOLS_REF: 658b86353d0403945eb5b50984c612633d2cddb0
   AGENT_REF: 66ff2c494f4991eaf9ca9b365afdaa2ed0e5df68
   TOKEN_REF: 6ca6282711b0cbbdd8464b570b2deec0f5eb6ca0

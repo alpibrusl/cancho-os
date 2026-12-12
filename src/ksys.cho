@@ -124,8 +124,9 @@ pub fn key[&mwl, &mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr, 
 }
 
 // Is the input of the program inside only a secret? `fetch`'s is the request's headers (--header-in), `agent`'s and
-// `ssh`'s a key (--key-in): no other way makes them read any (`run.takes_input`). Typed at the console, such input is
-// not shown, only its line ends: a serial line is read by whatever is at its other end, and a log of it is kept.
+// `ssh`'s a key (--key-in), or `ssh`'s the command's input (--stdin), a token as film C sends one, kept as unseen: no
+// other way makes them read any (`run.takes_input`). Typed at the console, such input is not shown, only its line
+// ends: a serial line is read by whatever is at its other end, and a log of it is kept.
 fn secret_input[&s](k: &!s [int]) -> [] bool {
     let slot = k[table.running_at()] - 1;
     if slot < 0 || slot >= table.entries() {

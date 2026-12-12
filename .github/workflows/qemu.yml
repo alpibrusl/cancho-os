@@ -13,7 +13,7 @@ env:
   # cancho's bare-metal target (`--target aarch64-none-elf`, alpibrusl/cancho#826) is on its main branch
   CANCHO_REF: main
   # cancho-ssh (docs/ssh.md) is taken at one commit: a newer one is a change to try, not to drift into
-  SSH_REF: ce747c0c5c88acdbb88d92424164ed303bf6221d
+  SSH_REF: ea15a1694f1e2a2cc7e77967cc148605f8993c22
   # cancho-tools (docs/tools.md), the same way
   TOOLS_REF: 658b86353d0403945eb5b50984c612633d2cddb0
   # cancho-tools' `token` (its docs/token.md), which lend.sh signs with: a later commit than the tools built into the
@@ -1297,12 +1297,16 @@ jobs:
           kill "$(cat sntp.pid)"
           cut -c1-220 lend.txt
           fsck.fat -n lend.img
-      - name: film C, slice 3 -- two kernels, the chain owner, A5, A4
+      - name: film C, slices 3 and 4 -- two kernels, the chain owner, A5, A4, and the carry by certificate
         if: matrix.shard == 4
-        # docs/film-c.md, section 5.1. Two virt machines from one kernel, P5 and P4, each with its own disk and so its own
-        # name. The owner lends A5 on both; A5 lends A4 for P4 alone: A4 reads its note on P4 and is refused the rest, and
-        # the same token is refused on P5 as for another board. `token` (built in the step above) will not make a wider
-        # block, and P4 refuses the wider token a client that does not check made. Each board's record holds to its tokens.
+        # docs/film-c.md, sections 5.1 and 5.2. Two virt machines from one kernel, P5 and P4, each with its own disk and so
+        # its own name. P4's KEYS.TXT trusts P5's issuer, and P5 knows P4's host key (`known`). The owner lends A5 on both,
+        # with `ssh:` for P4; A5 lends A4 for P4 alone and carries the token there with P5's `ssh --stdin`, logged in by a
+        # certificate P5's issuer signed: A4 reads its note on P4 and is refused the rest, and the same token is refused on
+        # P5 as for another board. Without `ssh:` P5's `ssh` refuses before it connects; without the issuer line P4 refuses
+        # the certificate. `token` (built in the step above) will not make a wider block, and P4 refuses the wider token a
+        # client that does not check made, carried the same way. P4's record has the carried lend under P5's issuer's key;
+        # each board's record holds to its tokens.
         run: |
           mkfs.fat -F 32 -s 1 -C p5.img 65536 > /dev/null
           mkfs.fat -F 32 -s 1 -C p4.img 65536 > /dev/null

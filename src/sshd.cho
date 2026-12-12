@@ -3,6 +3,7 @@ edition 14;
 module sshd;
 
 import inet;
+import ssh_cert as cert;
 import ssh_server as ssh;
 import std.ed25519;
 import ssh_sha256 as sha;
@@ -15,7 +16,9 @@ import ssh_sha256 as sha;
 // State, besides the kernel's `k`: `si` and `sb` are cancho-ssh's own; `sx` is this file's:
 //    0..32 the host key's seed   32..64 its public half   64..96 a connection's 32 random bytes
 //    96..352 what was read from the connection and not yet taken   352..608 the keys that may log in (8)
-//    608..640 the key that logged in   640 how many lent keys   648..1672 the keys lent by tokens (32: `lent_key_at`)
+//    608..640 the key that logged in (for a login by a certificate, its issuer's)   640 how many lent keys
+//    641 how many issuers KEYS.TXT trusts   648..1672 the keys lent by tokens (32: `lent_key_at`)
+//    1672..1800 the issuers' keys (4: `issuer_at`, docs/film-c.md 5.2)
 // In `k`: k[29] the connection that has the shell, plus one   k[30] the port (22)   k[4153] 1: the port is SSH's
 //    k[4160] the host key: 0 not made, 1 made and not yet shown, 2 shown   k[4161] k[4162] the unread bytes
 //    k[4163] the session running (cancho-ssh's count; 0: none)   k[4164] how many keys may log in
@@ -38,7 +41,36 @@ pub fn bytes() -> [] int {
 }
 
 pub fn extra() -> [] int {
-    return 1672;
+    return 1800;
+}
+
+// The issuers' own table (docs/film-c.md, 5.2): the place of the `i`th, and how many it holds. `keys.issuers` fills
+// it when KEYS.TXT is read, and sx[641] says how many.
+pub fn issuer_at(i: int) -> [] int {
+    return 1672 + i * 32;
+}
+
+pub fn issuers_most() -> [] int {
+    return 4;
+}
+
+// May the user certificate `blob` log in as `user` at `now` (seconds since 1970, 0 if the board does not know the
+// date)? When an issuer of the table signed it, it is a user's certificate naming `user`, `now` is in its window, and
+// it has no critical option: this board runs no command a certificate forces (docs/film-c.md, 5.2).
+fn by_issuer[&c, &x, &u](blob: &c [byte], sx: &x [byte], user: &u [byte], now: int) -> [] bool {
+    var may = false;
+    if now <= 0 {
+        return false;
+    }
+    region r {
+        let f = alloc_slice[r](cert.facts(), 0);
+        var i = 0;
+        while i < int_of(sx[641]) && i < issuers_most() && !may {
+            may = cert.check(blob, f, sx[issuer_at(i)..issuer_at(i) + 32], cert.user(), user, now) == 0 && f[cert.f_critical_len()] == 0;
+            i = i + 1;
+        }
+    }
+    return may;
 }
 
 // The lent keys' own table (docs/lending.md, section 15): the place of the `i`th, and how many it holds.
@@ -541,14 +573,37 @@ pub fn step[&s, &t, &g, &h, &l, &w, &i, &b, &x](k: &!s [int], tcp: &!t [int], bu
             }
         }
         if ssh.wants(si) == ssh.want_auth() {
-            ssh.auth_decide(si, sb, ssh.key_listed(sx[352..352 + k[4164] * 32], ssh.auth_key(si, sb)) || lent_place(sx, ssh.auth_key(si, sb)) >= 0);
+            // a certificate is judged as one, against the issuers KEYS.TXT trusts, never as the key it certifies
+            var accept = false;
+            if len(ssh.auth_certificate(si, sb)) > 0 {
+                var date = 0;
+                if k[4275] > 0 {
+                    date = k[4275] + now / 1000;
+                }
+                accept = by_issuer(ssh.auth_certificate(si, sb), sx, ssh.user(si, sb), date);
+            } else {
+                accept = ssh.key_listed(sx[352..352 + k[4164] * 32], ssh.auth_key(si, sb)) || lent_place(sx, ssh.auth_key(si, sb)) >= 0;
+            }
+            ssh.auth_decide(si, sb, accept);
             moved = true;
         }
         if ssh.session(si) == ssh.session_none() {
             k[4163] = 0;
         } else if k[4163] != ssh.session_count(si) {
             k[4163] = ssh.session_count(si);
-            // whose session: the key the last request named is the one that logged in
+            // the key itself, for the kernel to find the line that says what it is granted: the key the last request
+            // named, or for a login by a certificate the issuer that signed it (docs/film-c.md, 5.2)
+            let by_certificate = len(ssh.auth_ca(si, sb)) == 32;
+            var kb = 0;
+            while kb < 32 && 608 + kb < len(sx) {
+                if by_certificate {
+                    sx[608 + kb] = ssh.auth_ca(si, sb)[kb];
+                } else {
+                    sx[608 + kb] = ssh.auth_key(si, sb)[kb];
+                }
+                kb = kb + 1;
+            }
+            // whose session
             k[4179] = 1;
             var listed = false;
             var who = 0;
@@ -556,7 +611,7 @@ pub fn step[&s, &t, &g, &h, &l, &w, &i, &b, &x](k: &!s [int], tcp: &!t [int], bu
                 var same = true;
                 var b = 0;
                 while b < 32 && same {
-                    same = int_of(sx[352 + who * 32 + b]) == int_of(ssh.auth_key(si, sb)[b]);
+                    same = int_of(sx[352 + who * 32 + b]) == int_of(sx[608 + b]);
                     b = b + 1;
                 }
                 listed = listed || same;
@@ -568,23 +623,17 @@ pub fn step[&s, &t, &g, &h, &l, &w, &i, &b, &x](k: &!s [int], tcp: &!t [int], bu
                 }
                 who = who + 1;
             }
-            if !listed && lent_place(sx, ssh.auth_key(si, sb)) >= 0 {
-                // a key only a token lends: an agent's (docs/lending.md, section 15)
+            if !listed && lent_place(sx, sx[608..640]) >= 0 || by_certificate {
+                // a key only a token lends, or an issuer's certificate: an agent's (docs/lending.md, section 15)
                 k[4179] = 3;
             }
-            // the key itself, for the kernel to find the line that says what it is granted; and in four words of `k`, for
-            // a program it starts to hold (docs/programs.md, 15b)
-            var kb = 0;
-            while kb < 32 && 608 + kb < len(sx) {
-                sx[608 + kb] = ssh.auth_key(si, sb)[kb];
-                kb = kb + 1;
-            }
+            // and in four words of `k`, for a program it starts to hold (docs/programs.md, 15b)
             kb = 0;
             while kb < 4 {
                 var word = 0;
                 var j = 0;
                 while j < 8 {
-                    word = word << 8 | int_of(ssh.auth_key(si, sb)[kb * 8 + j]);
+                    word = word << 8 | int_of(sx[608 + kb * 8 + j]);
                     j = j + 1;
                 }
                 k[4165 + kb] = word;
@@ -600,7 +649,7 @@ pub fn step[&s, &t, &g, &h, &l, &w, &i, &b, &x](k: &!s [int], tcp: &!t [int], bu
                 sha.update_u32(hs, 32);
                 var q = 0;
                 while q < 32 {
-                    sha.update_byte(hs, int_of(ssh.auth_key(si, sb)[q]));
+                    sha.update_byte(hs, int_of(sx[608 + q]));
                     q = q + 1;
                 }
                 sha.final(hs, hd);
