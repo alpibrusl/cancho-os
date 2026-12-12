@@ -125,3 +125,7 @@ and each move says the furthest it was behind and its largest load.
 
 The same number says G6's hold, 30 ticks past the stop, pushes with about 7 %, less than the friction: whether that keeps
 a bottle is to be measured, not assumed.
+
+With that kernel, on nothing: `gripper open` reached 49 % (2761), at most 43 ticks behind and a load of 11.2 %; `gripper
+close` said "empty" at 2 % (2098), at most 42 behind, 11.2 %, and settled at 2074. So free movement passes the 40 ticks of
+lag by itself: it is the load, 11.2 % against G5's 15 %, that tells something between the jaws from their friction.
