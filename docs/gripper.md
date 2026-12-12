@@ -152,3 +152,11 @@ over the plane, makes it once `gripper close` has shut the jaw, and is refused `
 
 What it does not judge: the bottle itself, the other arm's jaw, and a jaw opened by hand while the arm moves, until the next
 cycle reads it.
+
+**Open: which way the jaw opens (2026-12-12, evening).** The model above takes the wrist's zero to be the URDF's. On the arm,
+over the cap with joint 5 at 8.4 degrees, the model has the moving jaw straight ahead of the fixed one. Two photographs the
+owner took have the two jaws side by side, the moving one towards the tower: about 90 degrees off. LeRobot's calibration puts
+a joint's zero where the person held it, so the URDF's is not this robot's. The gap (8.2 cm against the tape's 8) does not
+depend on it, and could not show it. Until joint 5's zero is measured and in the model, its verdicts on the open jaw are for a
+jaw that points elsewhere, and the arm does not go down by itself with the jaw open. The tip is 8 mm off the wrist's axis, so
+where the model has it is off too, by up to some 11 mm, for the same reason.
