@@ -16,6 +16,9 @@ env:
   SSH_REF: ce747c0c5c88acdbb88d92424164ed303bf6221d
   # cancho-tools (docs/tools.md), the same way
   TOOLS_REF: 658b86353d0403945eb5b50984c612633d2cddb0
+  # cancho-tools' `token` (its docs/token.md), which lend.sh signs with: a later commit than the tools built into the
+  # kernel, which stay at TOOLS_REF until build.sh reads the newer ones
+  TOKEN_TOOL_REF: ab7621da11bf486d33801e3726ce96dd3c6d9a4b
   # cancho-agent (docs/agent.md), the same way
   AGENT_REF: 66ff2c494f4991eaf9ca9b365afdaa2ed0e5df68
   # cancho-token (docs/lending.md, section 14): the token a key is lent by, the same way
@@ -1288,7 +1291,8 @@ jobs:
           python3 tests/sntp.py 12300 1795790412 & echo $! > sntp.pid
           # cancho-tools' `token`, built with the cancho-token this kernel reads tokens with (TOKEN_REF): the honest tokens
           # are its, the wider one tests/lend_token.py's, since `token` refuses to make it
-          (cd /tmp/cancho-tools && /tmp/cancho-out/cancho build contract/*.cho tools/token/token.cho tools/token/keys.cho generated/token/built.cho /tmp/cancho-token/src/token.cho --std -o /tmp/tool-token)
+          git clone -q https://github.com/alpibrusl/cancho-tools /tmp/cancho-tools-token && git -C /tmp/cancho-tools-token checkout -q "$TOKEN_TOOL_REF"
+          (cd /tmp/cancho-tools-token && /tmp/cancho-out/cancho build contract/*.cho tools/token/token.cho tools/token/keys.cho generated/token/built.cho /tmp/cancho-token/src/token.cho --std -o /tmp/tool-token)
           TOKEN_TOOL=/tmp/tool-token SNTP=12300 ./lend.sh lend.img /tmp/sshkey /tmp/a5key /tmp/a4key > lend.txt 2>&1 || { cut -c1-220 lend.txt; kill "$(cat sntp.pid)"; exit 1; }
           kill "$(cat sntp.pid)"
           cut -c1-220 lend.txt
