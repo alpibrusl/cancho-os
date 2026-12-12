@@ -136,3 +136,19 @@ says where the open jaw is. It opens to one side only, and passes the capsule's 
 pose of the night's grasp (the tip 19 mm over the mounts' plane) the open jaw's tip dips to 1 to 3 mm over that plane
 between 20 and 35 %; the kernel's model does not see it. At 38 mm up it stays 18 mm over. So the open jaw has to be in the
 model before the arm goes down with it open.
+
+**G3, built.** The safety core (cancho-robot#53, vendored) takes how far the jaw is open and judges it as a capsule 3 cm wide
+from the URDF's pivot to the jaw's tip: where it is, and each 10 degrees on its way shut, because it may close where the arm
+is. The kernel reads servo 6 in every cycle of an `arm step` and of a program's arm, and for `arm check`: its lowest tick
+(register 9, where the calibration left the jaws shut) and where it is. A servo 6 that does not answer refuses the step; one
+that holds no range reads as wide open. `gripper open` asks the same rule before it writes, with the jaw as far open as it
+will be. `gripper close` asks nothing: the way shut was judged when the arm was let there. So ROBOT.TXT's closed end is the
+low one; the other way round is not a line.
+
+At the poses read on the arm: at rest and over the cap, clear at any opening; at the night's grasp, clear shut and
+`collision.tray` from 20 % up. In QEMU (CI, shard 3): with the jaw 53 degrees open the simulated arm is refused a pose 2 cm
+over the plane, makes it once `gripper close` has shut the jaw, and is refused `gripper open` there. With the opening taken as
+0 that step fails. The differential in cancho-robot builds the jaw apart, from the URDF: 1,500 poses, no difference.
+
+What it does not judge: the bottle itself, the other arm's jaw, and a jaw opened by hand while the arm moves, until the next
+cycle reads it.

@@ -314,8 +314,9 @@ fn test_the_gripper_line_of_robot_txt() -> [] int {
     // closed, open, and the most percent it may open (G3: 50 when not written)
     test.assert_eq(limits_of("# this robot\ngripper 2061 3444\n"), 2061 * 100000000 + 3444 * 10000 + 50);
     test.assert_eq(limits_of("tower 7 1400 1700\ngripper 2061 3444 100\r\n"), 2061 * 100000000 + 3444 * 10000 + 100);
-    // either end may be the closed one
-    test.assert_eq(limits_of("gripper 3444 2061 80"), 3444 * 100000000 + 2061 * 10000 + 80);
+    // shut is the low end, as a calibration leaves it and as the safety core takes the open jaw (arm.read_jaw): the
+    // other way round is not a line
+    test.assert_eq(limits_of("gripper 3444 2061 80"), 0 - 1);
     // none, too close together, out of a turn, a most over 100 or of 0, a word more: not a line
     test.assert_eq(limits_of("tower 7 1400 1700\n"), 0 - 1);
     test.assert_eq(limits_of("gripper 2061 2100\n"), 0 - 1);
@@ -365,5 +366,14 @@ fn test_a_grasp_is_a_lag_and_a_load_three_cycles_running() -> [] int {
     test.assert(!body_rules.grip_stalled(2180, 2092));
     test.assert(body_rules.grip_stalled(2193, 2092));
     test.assert(body_rules.grip_stalled(2092, 2193));
+    return 0;
+}
+
+fn test_the_jaws_degrees_from_shut() -> [] int {
+    // a turn is 4,096 ticks: 713 ticks are 62.7 degrees, the opening the owner's tape was held to
+    test.assert_eq(truncate(body_rules.jaw_degrees(2762, 2049) * 10.0), 626);
+    test.assert_eq(truncate(body_rules.jaw_degrees(2049, 2049) * 10.0), 0);
+    // past shut is shut
+    test.assert_eq(truncate(body_rules.jaw_degrees(2020, 2049) * 10.0), 0);
     return 0;
 }

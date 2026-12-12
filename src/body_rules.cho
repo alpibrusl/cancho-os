@@ -549,7 +549,8 @@ pub fn grip_most() -> [] int {
 }
 
 // The gripper's line of ROBOT.TXT, `gripper <closed> <open> [<most percent>]`, into `out` (closed, open, most):
-// both ends within a turn and at least 200 ticks apart, the most 1 to 100. False if there is none, or it is not that.
+// both ends within a turn, the open one at least 200 ticks the higher (arm.read_jaw takes shut as the low end), the most
+// 1 to 100. False if there is none, or it is not that.
 pub fn gripper_limits[&t, &o](text: &t [byte], n: int, out: &!o [int]) -> [] bool {
     var at = 0;
     var found = false;
@@ -568,7 +569,7 @@ pub fn gripper_limits[&t, &o](text: &t [byte], n: int, out: &!o [int]) -> [] boo
             if count == 2 {
                 nums[2] = grip_most();
             }
-            let apart = nums[0] - nums[1] >= 200 || nums[1] - nums[0] >= 200;
+            let apart = nums[1] - nums[0] >= 200;
             if (count == 2 || count == 3) && nums[0] <= 4095 && nums[1] <= 4095 && apart && nums[2] >= 1 && nums[2] <= 100 && len(out) >= 3 {
                 out[0] = nums[0];
                 out[1] = nums[1];
@@ -608,6 +609,14 @@ fn after_gripper[&t, &o](text: &t [byte], from: int, to: int, nums: &!o [int]) -
         }
     }
     return count;
+}
+
+// How far the jaw is from shut, in degrees: the servo turns the jaw itself, 4,096 ticks a turn.
+pub fn jaw_degrees(ticks: int, shut: int) -> [] float {
+    if ticks <= shut {
+        return 0.0;
+    }
+    return float_of(ticks - shut) * 360.0 / 4096.0;
 }
 
 // percent open (0 shut) to ticks, and back; `open` may be either side of `closed`

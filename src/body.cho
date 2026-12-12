@@ -7,6 +7,7 @@ import base;
 import body_rules;
 import feetech;
 import files;
+import safety;
 import temp;
 import usb_dev;
 
@@ -903,10 +904,30 @@ fn gripper_go[&mwl, &mw, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &
         base.put_dec(con, k, heat);
         return base.puts(con, k, " C; nothing written\r\n");
     }
+    let target = body_rules.ticks_of(pct, closed, open);
+    // the open jaw is asked of the safety core where the arm is now, open as far as it will be (G3); shut is taken 40 ticks
+    // before the line's closed end, so that what is asked is never less than it is
+    if from >= 0 {
+        var widest = target;
+        if g > widest {
+            widest = g;
+        }
+        region r {
+            let at_joint = alloc_slice[r](1, 0);
+            let rule = arm.jaw_rule(cpu, bus, wl, xh, k, body_rules.jaw_degrees(widest, closed - 40), at_joint, con, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox);
+            if rule < 0 {
+                return base.puts(con, k, "gripper open: the arm did not answer, so the open jaw could not be judged; nothing written\r\n");
+            }
+            if rule != safety.rule_ok() {
+                base.puts(con, k, "gripper open: refused: ");
+                base.puts(con, k, safety.rule_name(rule));
+                return base.puts(con, k, ", the open jaw where the arm is; nothing written\r\n");
+            }
+        }
+    }
     if grip_on(cpu, con, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, 6, g) <= 0 {
         return 0;
     }
-    let target = body_rules.ticks_of(pct, closed, open);
     var why = 0;
     var at = g;
     var load = 0;

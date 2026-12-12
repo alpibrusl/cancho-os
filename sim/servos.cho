@@ -85,7 +85,7 @@ fn register[&s](st: &s [int], id: int, address: int) -> [] int {
         return id;
     }
     // 9-10 and 11-12: the lowest and highest tick it may go to, as a calibration leaves them. Here the ranges
-    // of one real SO-101 arm's joints 1 to 4, and the whole turn for the others.
+    // of one real SO-101 arm's joints 1 to 4 and its gripper, and the whole turn for the others.
     if address >= 9 && address <= 12 {
         var low = 0;
         var high = 4095;
@@ -93,6 +93,8 @@ fn register[&s](st: &s [int], id: int, address: int) -> [] int {
         if id == 2 { low = 1056; high = 3116; }
         if id == 3 { low = 885; high = 3057; }
         if id == 4 { low = 2060; high = 3773; }
+        // the gripper's as this robot's calibration has it: shut at the low end
+        if id == 6 { low = 2041; high = 3464; }
         if address == 9 { return low % 256; }
         if address == 10 { return low / 256; }
         if address == 11 { return high % 256; }
