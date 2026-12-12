@@ -19,7 +19,7 @@ env:
   # cancho-agent (docs/agent.md), the same way
   AGENT_REF: 66ff2c494f4991eaf9ca9b365afdaa2ed0e5df68
   # cancho-token (docs/lending.md, section 14): the token a key is lent by, the same way
-  TOKEN_REF: 5ff5e20620ccfce28a41fbfe637e43e9877bf875
+  TOKEN_REF: 6ca6282711b0cbbdd8464b570b2deec0f5eb6ca0
 jobs:
   boot:
     # The same session twice: the kernel built by cancho through LLVM (clang, ld.lld and llvm-objcopy place it), and built by
@@ -1276,7 +1276,7 @@ jobs:
       - name: a key lent by a token, and lent on narrower
         if: matrix.shard == 4
         # docs/lending.md, section 14. The owner lends A5 `read:WORK/*` and `create:WORK/OUT/*` with a cancho-token token
-        # (tests/lend_token.py signs it with the owner's key); A5 logs in, reads, makes a file, and is refused the rest; A5
+        # (cancho-tools' `token` makes it with the owner's key, as an agent would); A5 logs in, reads, makes a file, and is refused the rest; A5
         # lends A4 `read:WORK/IN/*`, and A4 reads its note and is refused the rest; a token wider than A5 holds, and one for
         # another board, are refused; A4 may not take back A5's, A5 takes back A4's and the owner A5's, and each is then
         # refused a session. The board is told the time first: a token holds only while it knows it. The record names the
@@ -1286,7 +1286,10 @@ jobs:
           ssh-keygen -q -t ed25519 -N "" -C "a4" -f /tmp/a4key
           mkfs.fat -F 32 -s 1 -C lend.img 65536 > /dev/null
           python3 tests/sntp.py 12300 1795790412 & echo $! > sntp.pid
-          SNTP=12300 ./lend.sh lend.img /tmp/sshkey /tmp/a5key /tmp/a4key > lend.txt 2>&1 || { cut -c1-220 lend.txt; kill "$(cat sntp.pid)"; exit 1; }
+          # cancho-tools' `token`, built with the cancho-token this kernel reads tokens with (TOKEN_REF): the honest tokens
+          # are its, the wider one tests/lend_token.py's, since `token` refuses to make it
+          (cd /tmp/cancho-tools && /tmp/cancho-out/cancho build contract/*.cho tools/token/token.cho tools/token/keys.cho generated/token/built.cho /tmp/cancho-token/src/token.cho --std -o /tmp/tool-token)
+          TOKEN_TOOL=/tmp/tool-token SNTP=12300 ./lend.sh lend.img /tmp/sshkey /tmp/a5key /tmp/a4key > lend.txt 2>&1 || { cut -c1-220 lend.txt; kill "$(cat sntp.pid)"; exit 1; }
           kill "$(cat sntp.pid)"
           cut -c1-220 lend.txt
           fsck.fat -n lend.img
