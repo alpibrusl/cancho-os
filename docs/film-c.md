@@ -283,8 +283,10 @@ and everything under `WORK` as before the film), and nothing of `KEYS.TXT` in th
 
 - `demo-c.sh` passes with the script for a model: thirteen claims of the film and four judged outside it. The judge gives
   13 links before the undo and 12 after it.
-- With `qwen4:35b-a3b-nvfp4` in Ollama (`MODEL="11434 qwen4:35b-a3b-nvfp4" ./demo-c.sh ...`), three runs of three were as
-  designed: A4 asked for both files, was refused both, and wrote its report.
+- With `qwen4:35b-a3b-nvfp4` in Ollama (`MODEL="11434 qwen4:35b-a3b-nvfp4" ./demo-c.sh ...`), A4 asked for
+  both files and was refused both in four runs of four, and three of the four were the whole film. In the other the model
+  looked round the disk until its six steps were used (`agent.too-many-steps`) and wrote no report: such a take stops
+  there, says so, cleans up, and is filmed again.
 - **`--clean` is tried as a run of its own**, as after a film that was cut short. Folders are not removed (the board has
   no command that does), nor the Pi 5's issuer.
 - **`cat` ends a file's last line**, whether or not the file does. The copies the judge reads are held to the board's own

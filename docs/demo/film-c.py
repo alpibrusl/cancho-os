@@ -226,7 +226,7 @@ def clean():
 
 # ---- the screen -----------------------------------------------------------------------------------------------------
 COLS, ROWS = shutil.get_terminal_size((132, 40))
-claims = []
+claims, CLAIMS = [], 13
 
 
 def wait(seconds):
@@ -365,6 +365,10 @@ def show():
     claim("A4 wrote its result, in its own folder, and nothing else", '"changed":["%s"]' % RESULT in said, said)
     run(sums, 3)
     claim("BOOT.TXT and KEYS.TXT were unchanged by the run", pi4_files()[1:] == before[1:])
+    if not all(ok for _, ok, _ in claims):
+        # a model that asked for neither file, or used up its steps and wrote nothing: there is no result to take on
+        note("This take stops here: what comes next needs A4's result.")
+        return
 
     note("A5 takes the result to the Pi 5, under its own key, and its own run there sums it up:")
     run("ssh a5.pi4 'cat %s' | plain | tee result.txt" % RESULT, 6)
@@ -410,7 +414,10 @@ if a.setup or not a.clean:
     for what, ok, shown in claims:
         print("%s %s%s" % ("ok   " if ok else "FAILS", what, "" if ok else "\n        " + shown[:600]))
         bad += not ok
-    print("film C: %s" % ("as designed" if bad == 0 else "%d of its claims did not hold: this is not the film" % bad))
+    if len(claims) < CLAIMS:
+        bad += 1
+        print("FAILS the film stopped after %d of its %d claims: film it again" % (len(claims), CLAIMS))
+    print("film C: %s" % ("as designed" if bad == 0 else "not as designed"))
 if a.clean:
     bad += clean()
 sys.exit(1 if bad else 0)
