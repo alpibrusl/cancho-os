@@ -1713,6 +1713,17 @@ jobs:
           python3 tests/fitjudge.py build/fit > fit.txt 2>&1 || { cat fit.txt; exit 1; }
           cat fit.txt
           test "$(grep -c '^ok' fit.txt)" = 12
+      - name: "episodes' files as one CSV, a row a cycle"
+        if: matrix.shard == 5
+        # docs/episode.md, section 8. train/ep2csv.cho, for the trainer's machine, held to tests/ep2csvjudge.py, which
+        # shares no code with it: every cell of forty episodes made there, and no row at all from a file that was cut or
+        # is not an episode. Twenty-five checks.
+        run: |
+          mkdir -p build
+          /tmp/cancho-out/cancho build train/ep2csv.cho --std -o build/ep2csv
+          python3 tests/ep2csvjudge.py build/ep2csv > ep2csv.txt 2>&1 || { cat ep2csv.txt; exit 1; }
+          cat ep2csv.txt
+          test "$(grep -c '^ok' ep2csv.txt)" = 25
       - name: "arm step: a servo is written to only what the safety core approved"
         if: matrix.shard == 5
         # docs/demo-arm.md, step 1, against the simulated servos, which take writes since 0.0.107. Every byte the board

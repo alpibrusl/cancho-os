@@ -20,10 +20,11 @@ of the at-once model's.
 |---|---|---|
 | `train/plan.cho` | `plan <seed> <cycles> <where the arm is> <the box>`: a plan file for `EPISODE.ELF` | `tests/planjudge.py`, 32 checks |
 | `train/fit.cho` | `fit <the episode held out> <episodes to fit on>`: a line a joint, then `pass` or `not` | `tests/fitjudge.py`, 12 checks |
+| `train/ep2csv.cho` | `ep2csv <episodes>`: one CSV, a row a cycle, for any tool that reads CSV (docs/episode.md, section 8) | `tests/ep2csvjudge.py`, 25 checks |
 | `train/bench.sh` | one episode on a real board: the plan made, put, run, the file brought back | the card's own hash of the file |
 
-Both programs are cancho, for the trainer's machine, and are not parts of the kernel. Each judge is Python and shares
-no code with what it judges. CI builds both and runs both judges; it has no real arm's numbers.
+The three programs are cancho, for the trainer's machine, and are not parts of the kernel. Each judge is Python and
+shares no code with what it judges. CI builds them and runs their judges; it has no real arm's numbers.
 
 **A plan** begins where the arm is and ends there. A request differs from the one before by at most 12 degrees in any
 joint; most move one joint, some two, some none, by 1 to 12 degrees; each is held 4 to 40 cycles, at least half of
