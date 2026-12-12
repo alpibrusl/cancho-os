@@ -355,8 +355,15 @@ fn test_a_grasp_is_a_lag_and_a_load_three_cycles_running() -> [] int {
     // the hold: 30 ticks past where the jaws stopped, towards shut (G6), either way round
     test.assert_eq(body_rules.hold_goal(2500, 2061, 3444), 2470);
     test.assert_eq(body_rules.hold_goal(3000, 3444, 2061), 3030);
-    // empty: within 2 % of shut
-    test.assert(body_rules.grip_empty(2080, 2061, 3444));
-    test.assert(!body_rules.grip_empty(2100, 2061, 3444));
+    // empty: within 5 % of shut, either way round; the real jaws' friction leaves them some 45 ticks short
+    test.assert(body_rules.grip_empty(2121, 2061, 3444));
+    test.assert(!body_rules.grip_empty(2140, 2061, 3444));
+    test.assert(body_rules.grip_empty(3384, 3444, 2061));
+    test.assert(!body_rules.grip_empty(3360, 3444, 2061));
+    // an open's stall: the board's first, 43 ticks behind at a 10 % load, is only friction; 20 % is reached near 86
+    test.assert(!body_rules.grip_stalled(2135, 2092));
+    test.assert(!body_rules.grip_stalled(2180, 2092));
+    test.assert(body_rules.grip_stalled(2193, 2092));
+    test.assert(body_rules.grip_stalled(2092, 2193));
     return 0;
 }

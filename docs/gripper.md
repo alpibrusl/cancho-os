@@ -43,7 +43,7 @@ widest the owner measured (G2), the calibrated ticks turned into it as LeRobot's
 Closing on nothing reaches 0 %. Closing on a cap stops short of it: the servo, limited to G4's torque, cannot push
 further, falls behind its goal and its load rises. So, each cycle of `gripper close`:
 
-- the jaws reach 0 % (within 2 %): **`empty`** (nothing held), the goal left at 0;
+- the jaws come within 5 % of shut (2 % until section 11): **`empty`** (nothing held), the goal left at 0;
 - the position lags the goal by more than 40 ticks (the tower's stall test) **and** the load is over G5's threshold
   for three cycles running: **`holding at <pct>`**, and the goal is set to the present position less G6's squeeze, so
   the servo holds with a bounded push instead of driving at the stall;
@@ -105,10 +105,23 @@ That the bottle will not slip, its weight, or that the jaws are round the cap an
 
 - `body_rules`: `may_write` lists id 6 (40, 41, 42, 48); `gripper_limits` reads ROBOT.TXT's line (the most 50 when it
   is not written); `ticks_of`, `percent_of`, `grip_seen`/`grip_holds` (three cycles of a lag over 40 ticks and a load
-  over 15 %), `hold_goal` (30 ticks), `grip_empty` (2 %). `tests/body_rules_test.cho`, which failed before them.
+  over 15 %), `hold_goal` (30 ticks), `grip_empty` (5 %), `grip_stalled` (100 ticks). `tests/body_rules_test.cho`, which failed before them.
 - `body.cho`: `gripper`, `gripper open [<pct>]`, `gripper close`, `gripper rest`, `gripper range`. Every write is
   `arm.write_one`'s. Over SSH they are refused with the wheels and the tower.
-- `sim/servos.cho`: `servos body cap` puts a cap at tick 2500; jaws closing on it stop there with a 40 % load.
-- CI (shard 3): with the cap, `gripper open 80` refused, `gripper open` to 49 % (2752), `gripper close` "holding at 31 %
-  (2500 ticks), load 40.0 %", the last goal 2470, the torque limit written only as 200; with no cap, "empty, shut at
-  0 %"; with no line, nothing written. `tests/buswrites.py` lists id 6 and finds nothing outside the list.
+- `sim/servos.cho`: `servos body cap` puts a cap at tick 2500 and gives the jaws friction: they move only while over 60
+  ticks behind the goal, and the load is 0.23 % a tick behind. `servos body cap none` is the friction alone.
+- CI (shard 3): with the cap, `gripper open 80` refused, `gripper open` to 45 %, `gripper close` "holding at 31 % (2500
+  ticks), load 20.0 %", the last goal 2470, the torque limit written only as 200; with no cap, "empty, shut at 4 %"; with no
+  line, nothing written. `tests/buswrites.py` lists id 6 and finds nothing outside the list.
+
+## 11. On the arm (2026-12-12)
+
+By hand, torque off, the jaws go from 2049 (shut) to 3483 (open): `gripper 2069 3463` in ROBOT.TXT. The first `gripper
+open` stopped at 2092: 43 ticks behind its goal, a load of 10.0 %, "stalled". It was not: the servo's push grows with how
+far behind it is, so the 20 % limit (G4) is reached near 86 ticks, and the tower's 40 stopped it at half of that, on the
+gears' friction. The simulator had moved at once and could not show it; with friction it did, and showed the next one too:
+a close on nothing ends some 45 ticks short, outside 2 % of shut. So an open stalls past 100 ticks, empty is within 5 %,
+and each move says the furthest it was behind and its largest load.
+
+The same number says G6's hold, 30 ticks past the stop, pushes with about 7 %, less than the friction: whether that keeps
+a bottle is to be measured, not assumed.

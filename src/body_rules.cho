@@ -640,7 +640,13 @@ pub fn hold_goal(present: int, closed: int, open: int) -> [] int {
     return present + grip_squeeze();
 }
 
-// the jaws within 2 % of shut: nothing between them
+// An open's stall. The servo pushes about 0.23 % a tick behind its goal (43 ticks, 10 %, on the board, 2026-12-12), so
+// the torque limit is reached near 86: only past that has it pushed as hard as it may and not moved.
+pub fn grip_stalled(goal: int, present: int) -> [] bool {
+    return goal - present > 100 || present - goal > 100;
+}
+
+// the jaws within 5 % of shut: nothing between them (their friction leaves them short of the goal)
 pub fn grip_empty(present: int, closed: int, open: int) -> [] bool {
     var span = open - closed;
     var off = present - closed;
@@ -648,5 +654,5 @@ pub fn grip_empty(present: int, closed: int, open: int) -> [] bool {
         span = 0 - span;
         off = 0 - off;
     }
-    return off * 50 <= span;
+    return off * 20 <= span;
 }
