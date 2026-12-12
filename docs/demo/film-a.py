@@ -3,7 +3,7 @@
 
     python3 docs/demo/film-a.py [--setup] [--clean] [--fast] [--board] --dir <work folder> --owner <key file>
         --token <cancho-tools' token> --cancho <compiler> --tree <folder with FILMA in it> --time "<address> [port]"
-        --pi5 <user@address:port> --pi4 <user@address:port> --model "<address> <port> <name>" [--known <file>] [--bad <path>]
+        --pi5 <user@address:port> --pi4 <user@address:port> --model "<address> <port> <name>" [--known <file>] [--good <path>] [--bad <path>]
 
 Every command on the screen is the command run, in the work folder, and what follows it is what it printed; only the
 typing and the grey lines are the script's. Both cards must hold the tree `board/tree.sh <folder> FILMA` made, which is
@@ -14,7 +14,8 @@ the one named with --tree, and KERNEL8.IMG on the Pi 4's card must be a kernel t
   --plan    says what would be put on the cards, and does nothing
   --fast    no typing and no pages (CI, ./demo-a.sh)
   --board   the first page says these are real boards, and not QEMU's
-  --bad     the image of the bad change is at this path on both cards already, and is not built there
+  --good    the image of A4's change is at this path on both cards already, and is not built there (CI's short run)
+  --bad     the same for the image of the bad change
 
 At the end it says which of the film's claims held. Exit 0 if all did, 1 if one did not, 2 for bad usage.
 """
@@ -34,6 +35,7 @@ for f in ("setup", "clean", "fast", "board"):
 for f in ("dir", "owner", "token", "cancho", "tree", "time", "pi5", "pi4", "model"):
     p.add_argument("--" + f, required=True)
 p.add_argument("--known")
+p.add_argument("--good")
 p.add_argument("--bad")
 a = p.parse_args()
 D = os.path.abspath(a.dir)
@@ -300,7 +302,11 @@ def builds():
     if len(took) < 2:
         die("a build did not end in an hour and a half")
     note("The Pi 4 took %d min %02d s and the Pi 5 %d min %02d s." % (divmod(int(took["pi4"]), 60) + divmod(int(took["pi5"]), 60)))
-    return [re.match(r"[0-9a-f]{64}", run("ssh %s 'sum %s'" % (w, IMAGE), 2)) for w in ("a4.pi4", "a5.pi5")]
+    return sums(IMAGE)
+
+
+def sums(image):
+    return [re.match(r"[0-9a-f]{64}", run("ssh %s 'sum %s'" % (w, image), 2)) for w in ("a4.pi4", "a5.pi5")]
 
 
 def mac(text):
@@ -327,6 +333,8 @@ def tried(image, digest, ending):
     yes = run("ssh a5.pi4 '%s %s'" % ("yes" if same else "no", number.group(1)), 2)
     before = len(log("pi4"))
     said = run(line, 2)
+    if "TRY8.IMG is " not in said:
+        return asked, own, False, yes + said, []
     note("The Pi 4 restarts, and its kept kernel starts the new one, once. (The wait is cut here.)")
     end = time.time() + 600
     while time.time() < end:
@@ -366,7 +374,7 @@ def show():
     note("A5 may build the same on the Pi 5. On the Pi 4 it may read that one file, and answer who asks to install from one folder (26).")
     run(to % ("a5", until) + "'16:FILMA/*' '17:%s' '17:FILMA/BUILD/*'" % SRC + end % "a5", 1)
     lend("the Pi 5 took the owner's token for A5", "a5", "pi5", state)
-    run(to % ("a5", until) + "'16:%s' '26:FILMA/BUILD'" % SRC + end % "a5-answers", 1)
+    run(to % ("a5", until) + "'16:%s' '26:FILMA/BUILD/*'" % SRC + end % "a5-answers", 1)
     lend("the Pi 4 took the owner's token for A5's answers", "a5-answers", "pi4", state)
 
     note("The work order:")
@@ -383,14 +391,17 @@ def show():
         note("This take stops here: what comes next needs that change.")
         return
 
-    note("A5 reads that file with its own key, puts it in the Pi 5's copy of the source, and both build:")
+    note("A5 reads that file with its own key, puts it in the Pi 5's copy of the source:")
     run("ssh a5.pi5 'write --if-sha256 %s --stdin %s' < changed.cho | jq -c '.data | {path,changed,bytes}'" % (sha(state["source"]), SRC), 2)
     claim("the Pi 5 has the same file", total("pi5", SRC) == sha(changed))
-    four, five = builds()
+    if a.good:
+        note("(A short run: the image of that source was built by the Mac's compiler before it, and is on both cards.)")
+    first_image = a.good or IMAGE
+    four, five = sums(a.good) if a.good else builds()
     digest = four.group(0) if four else "none"
     note("And this Mac, from the same source:")
     third = mac(changed)
-    claim("the Pi 4, the Pi 5 and the Mac built the same bytes", four and five and digest == five.group(0) == third, (digest, third))
+    claim("the image on the Pi 4, the one on the Pi 5 and the Mac's build are the same bytes", four and five and digest == five.group(0) == third, (digest, third))
 
     if not claims[-1][1]:
         note("This take stops here: what comes next needs that image.")
@@ -398,9 +409,12 @@ def show():
 
     note("A4 asks its board to try that kernel. It cannot decide it, nor say yes to itself:")
     kept = total("pi4", "KERNEL8.IMG")
-    asked, own, same, said, lines = tried(IMAGE, digest, "kept")
+    asked, own, same, said, lines = tried(first_image, digest, "kept")
     claim("A4's `try` was an ask, and A4 could not answer it", "asked:" in asked and "this key is an agent's" in own, own)
-    claim("A5 said yes to the hash its own board built", same and "TRY8.IMG is " + IMAGE in said, said)
+    claim("A5 said yes to the hash its own board built", same and "TRY8.IMG is " + first_image in said, said)
+    if not claims[-1][1]:
+        note("This take stops here: nothing was tried.")
+        return
     about = run("ssh a4.pi4 about; ssh owner.pi4 'sum KERNEL8.IMG'", 5)
     claim("the kernel tried came up and is the kept one", total("pi4", "KERNEL8.IMG") == digest and [l[4] for l in lines][-3:] == ["try", "trying", "kept"], [l[4] for l in lines])
     claim("the Pi 4 says the new words", WILL in about, about)

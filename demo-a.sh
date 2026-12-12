@@ -1,10 +1,12 @@
 #!/bin/sh
 # Film A (docs/film-a.md), run on two QEMU kernels and judged: an agent changes the kernel, both boards build it, another
 # agent says yes to the bytes, the board tries it and keeps it; then a bad one, from which it comes back by itself.
-#   SNTP=<port> TOKEN_TOOL=<cancho-tools' token> CANCHO=<compiler> [MODEL="<port> <name>"] ./demo-a.sh <P5 disk> <P4 disk> <owner key>
+#   SNTP=<port> TOKEN_TOOL=<cancho-tools' token> CANCHO=<compiler> [MODEL="<port> <name>"] [BUILDS=no] \
+#       ./demo-a.sh <P5 disk> <P4 disk> <owner key>
 # The disks are written to: empty FAT32 volumes of 128 MB; `mcopy` and `jq` must be here. The kernel must have been built
 # with AUTHORIZED=<owner key>.pub. SNTP names the port of a machine that says what time it is (tests/sntp.py). With no
-# MODEL the model is tests/model.py, a script that does what the note says.
+# MODEL the model is tests/model.py, a script that does what the note says. With BUILDS=no the boards build nothing: the
+# image of the change is put on both cards too, and everything else is the same (two minutes, and not half an hour).
 #
 # It runs docs/demo/film-a.py, the program the film is made with, and then its --clean. The bad kernel's image is built here
 # and not on the boards: a build there takes minutes, and the good one has shown it. What the film cannot say of itself
@@ -41,11 +43,18 @@ calls.append(["write_file", {"path": "FILMA/SRC/SHELL.CHO", "content": text.repl
 json.dump([[c] for c in calls], open(sys.argv[3], "w"))
 PY
 image $D/bad.img || exit 1
+python3 -I -c 'import json, sys; open(sys.argv[2], "w", newline="").write(json.load(open(sys.argv[1]))[-1][0][1]["content"])' $D/plans/a4.json $D/tree/FILMA/SRC/SHELL.CHO
+image $D/good.img || exit 1
 cp $D/shell.cho $D/tree/FILMA/SRC/SHELL.CHO
 printf 'net up\nnet time 10.0.0.1 %s\nnet ssh on\n' "${SNTP:-12300}" > $D/boot.txt
 for disk in "$P5DISK" "$P4DISK"; do
     mcopy -s -i "$disk" $D/tree/FILMA :: && mcopy -i "$disk" $D/bad.img ::FILMA/BUILD/BAD.IMG && mcopy -i "$disk" $D/boot.txt ::BOOT.TXT || exit 1
 done
+good=
+if [ "${BUILDS:-yes}" = no ]; then
+    for disk in "$P5DISK" "$P4DISK"; do mcopy -i "$disk" $D/good.img ::FILMA/BUILD/GOOD.IMG || exit 1; done
+    good="--good FILMA/BUILD/GOOD.IMG"
+fi
 mcopy -i "$P4DISK" $D/this.img ::KERNEL8.IMG || exit 1
 # what a card holds: its boot files' bytes, and the name of every file of the tree
 files() {
@@ -77,7 +86,7 @@ start p4 "$P4DISK" 5523
 exec 4> $D/p5.in 5> $D/p4.in
 sleep 8
 set -- python3 docs/demo/film-a.py --dir $D/film --owner "$OWNER" --token "$TOKEN_TOOL" --cancho "$CANCHO" --tree $D/tree \
-    --time "10.0.0.1 ${SNTP:-12300}" --pi5 cancho@127.0.0.1:5522 --pi4 cancho@127.0.0.1:5523 --bad FILMA/BUILD/BAD.IMG "$@"
+    --time "10.0.0.1 ${SNTP:-12300}" --pi5 cancho@127.0.0.1:5522 --pi4 cancho@127.0.0.1:5523 --bad FILMA/BUILD/BAD.IMG $good "$@"
 # the cleaning as a run of its own, as it would be after a film that was cut short
 "$@" --setup --fast > $D/session.raw 2>&1
 s=$?
@@ -93,7 +102,7 @@ ok=0
 held() { if [ "$2" = 0 ]; then echo "ok    $1"; else echo "FAILS $1"; ok=1; fi; }
 held "the film: every claim it makes" $s
 held "its cleaning" $c
-cmp $D/kept.img $D/film/mac/FILMA/BUILD/KERNEL8.IMG
+cmp $D/kept.img $D/good.img
 held "the KERNEL8.IMG the board kept, read by mcopy, is this machine's build of the changed source, byte for byte" $?
 grep -q 'back on the kept kernel' $D/p4.console
 held "the Pi 4's console said that the kept kernel was back" $?

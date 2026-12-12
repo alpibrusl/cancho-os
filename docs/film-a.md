@@ -28,7 +28,7 @@
 | the tree and the words of the build | `board/tree.sh` | CI; 294 files, 8 MB today |
 | `try PATH SHA256`, and the way back | `successor.md` 8, `try.sh` | CI; on the real Pi 4 in part (section 9 there) |
 | an agent's `try` is an ask | `asks.cho`: the same kind as `install` | CI |
-| the yes to it, lent | `answer:install:<path>` (`answers.md`) | CI; covers a `try` |
+| the yes to it, lent | `answer:install:<path>` (`answers.md`) | CI for `undo` and `purge`; for a `try` it was read wrong (section 7) |
 | tokens, the Pi 5's ssh, `undo run`, the judge | `film-c.md` | the two real boards, 2026-12-12 |
 
 ## 3. What is missing
