@@ -3,7 +3,7 @@
 #   ./answers.sh <disk image> <owner key> <agent key> <a second key>
 # The image is written to; it must be a FAT volume, and `mcopy` must be here. The kernel must have been built with
 # AUTHORIZED=<owner key>.pub. KEYS.TXT has three lines: the agent's key, granted WORK; the second key, an agent's lent
-# `answer:purge:WORK`; and the program GUARD.ELF (tests/loaded/guard.cho, built here), lent `read:WORK` and
+# `answer:purge:WORK answer:install:WORK`; and the program GUARD.ELF (tests/loaded/guard.cho, built here), lent `read:WORK` and
 # `answer:undo:WORK`. The owner removes files; the agent asks to put them back, and to give versions up.
 # Judged by mtools (what the disk holds), by the record as another implementation reads it, and by what each key was told.
 # Exit 0 if all of it held.
@@ -52,7 +52,7 @@ version() { sed -n 's/^removed; what it held is OLD\/0*\([0-9]*\)\.V.*/\1/p' $D/
 
 say 'write --create --stdin KEYS.TXT'
 say "agent ssh-ed25519 $akey read:WORK write:WORK the worker"
-say "agent ssh-ed25519 $skey answer:purge:WORK a key that answers"
+say "agent ssh-ed25519 $skey answer:purge:WORK answer:install:WORK a key that answers"
 say "program GUARD.ELF read:WORK answer:undo:WORK a program that answers"
 printf '\004' >&3; sleep 1
 say 'net ssh on' 4
@@ -116,6 +116,11 @@ run "$SECOND" own-yes "yes $po"
 lp=$(gone p WORK/P.TXT)
 run "$OWNER" unapprove 'approve --no GUARD.ELF'
 run "$AGENT" p-unapproved "undo $lp"
+# `try` is answered by what `install` is lent for, about the path the line names: not one that ends as it does
+zeros=0000000000000000000000000000000000000000000000000000000000000000
+run "$AGENT" try-in "try WORK/N.IMG $zeros"
+run "$AGENT" try-out "try HOMEWORK/N.IMG $zeros"
+run "$SECOND" asks-try 'asks'
 run "$OWNER" record 'record'
 say 'echo and the kernel went on'
 exec 3>&-
@@ -189,6 +194,8 @@ held('its yes is taken, and the asker\'s line then runs: the version is given up
 held('it cannot answer its own ask', 'not by the key that asked' in out('own-yes') and status('own-yes') == 1, [out('own-ask'), out('own-yes')])
 held('the yes to the program taken back, it is not asked again',
      'was not asked' in out('p-unapproved') and status('p-unapproved') == 75 and disk('P') is None, out('p-unapproved'))
+held('an agent\'s `try` of a file under WORK is shown to the key lent `answer:install:WORK`, and one under HOMEWORK is not',
+     status('try-in') == 75 and status('try-out') == 75 and ' agent: try WORK/N.IMG ' in out('asks-try') and 'HOMEWORK' not in out('asks-try'), [out('try-in'), out('try-out'), out('asks-try')])
 by_program = [l for l in log if l[4] in ('yes', 'no') and l[2] == 'kernel']
 held('the record has each answer of the program, by the kernel, with the program\'s name: two yes and two no',
      [l[4] for l in by_program] == ['yes', 'no', 'no', 'yes'] and all(l[6] == 'GUARD.ELF' and l[5].startswith('ask-') for l in by_program), by_program)

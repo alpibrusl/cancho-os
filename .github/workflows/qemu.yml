@@ -1970,7 +1970,7 @@ jobs:
           rm -f answers.img; mkfs.fat -F 16 -C answers.img 16384 > /dev/null
           CANCHO=/tmp/cancho-out/cancho ./answers.sh answers.img /tmp/sshkey /tmp/agentkey /tmp/secondkey > answers.txt 2>&1 || { cat answers.txt | cut -c1-900; exit 1; }
           grep -E '^(ok|FAILS)' answers.txt | cut -c1-220
-          test "$(grep -c '^ok' answers.txt)" = 20
+          test "$(grep -c '^ok' answers.txt)" = 21
           fsck.fat -n answers.img
       - name: a program's whole answer over SSH
         if: matrix.shard == 5
