@@ -279,6 +279,18 @@ and everything under `WORK` as before the film), and nothing of `KEYS.TXT` in th
 
 **7b**, on the boards, is the same command with their addresses and the local model, recorded.
 
+**As built (7a, 2026-12-12)**, on two QEMU kernels:
+
+- `demo-c.sh` passes with the script for a model: thirteen claims of the film and four judged outside it. The judge gives
+  13 links before the undo and 12 after it.
+- With `qwen4:35b-a3b-nvfp4` in Ollama (`MODEL="11434 qwen4:35b-a3b-nvfp4" ./demo-c.sh ...`), three runs of three were as
+  designed: A4 asked for both files, was refused both, and wrote its report.
+- **`--clean` is tried as a run of its own**, as after a film that was cut short. Folders are not removed (the board has
+  no command that does), nor the Pi 5's issuer.
+- **`cat` ends a file's last line**, whether or not the file does. The copies the judge reads are held to the board's own
+  sum, and have the file's bytes; A5's copy of a result with no last newline is a byte longer than A4's, and its line
+  of the record says what it is.
+
 ## 6. What the owner decided (2026-12-12: every one as proposed)
 
 | | question | proposed |

@@ -1321,6 +1321,20 @@ jobs:
           cut -c1-220 film-c.txt
           fsck.fat -n p5.img
           fsck.fat -n p4.img
+      - name: film C itself -- the program it is made with, on two kernels, and a run put back
+        if: matrix.shard == 4
+        # docs/film-c.md, section 5.5: docs/demo/film-c.py with no waiting, the model a script. It lends, is refused, judges both
+        # boards' records (`token`, built two steps above), puts A4's run back with `undo run` and judges again, and says which of
+        # its claims held; demo-c.sh then holds both cards to what they were, and the model's log to nothing of KEYS.TXT.
+        run: |
+          mkfs.fat -F 32 -s 1 -C c5.img 65536 > /dev/null
+          mkfs.fat -F 32 -s 1 -C c4.img 65536 > /dev/null
+          python3 tests/sntp.py 12300 1795790412 & echo $! > sntp.pid
+          TOKEN_TOOL=/tmp/tool-token SNTP=12300 ./demo-c.sh c5.img c4.img /tmp/sshkey > demo-c.txt 2>&1 || { cut -c1-300 demo-c.txt; kill "$(cat sntp.pid)"; exit 1; }
+          kill "$(cat sntp.pid)"
+          grep -E '^(ok|FAILS|film)' demo-c.txt
+          fsck.fat -n c5.img
+          fsck.fat -n c4.img
       - name: a program's own files, changed in place
         if: matrix.shard == 6
         # docs/own-files.md. `pages`, built for Linux from the same source as the kernel's, writes a page file, a log and a copy
