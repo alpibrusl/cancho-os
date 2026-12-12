@@ -86,7 +86,7 @@ As in `demos-two-boards.md` 3.1, unchanged:
 | 3 | two kernels side by side (`film-c.sh`, QEMU `virt`, section 5.1), the chain owner → A5 → A4 | the Pi 4's kernel takes A4's token, A4 reads `WORK/IN` and nothing else; A4's token is refused by the other kernel (scope); A4 asking for a wider token is refused |
 | 4 | `ssh:` in a token; A5 carries A4's token through its own board's `ssh`, by a certificate the Pi 4 trusts (section 5.2) | the token reaches the second kernel only through the first; without `ssh:` in A5's token the carry is `ssh.not-granted` |
 | 5 | the models and the note (section 5.3) | A4's three asks refused, each a record line; A4's result written; A5's summary written |
-| 6 | `token --op check`, the judge (section 5.4) | every link `holds`; with A5's block widened by hand (signature then wrong) and with a record line changed, `FAILS` |
+| 6 | `token --op check`, the judge (section 5.4) | every link `holds` (13 on the two QEMU boards); with A5's block widened by hand (A4's line then names no token the card keeps) and with a record line changed, exit 8 |
 | 7 | the real boards, `undo run`, the film | as `demos-two-boards.md` 3.3: every step a `holds`, on the Pi 5 and the Pi 4, filmed |
 
 Slices 1, 3 and 6 can be built at once; 2 needs 1; 4 and 5 need 3.
