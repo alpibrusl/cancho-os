@@ -170,4 +170,7 @@ up, and the program is away when it first calls the kernel. So "one turn" became
 - **A model as supervisor** (a key with `answer:`, run by a model's loop) is what section 2 allows and was shown only
   with a key typed by a script.
 - `install` with a lent answer was not run: the grant is read by the same code as the other two and has a unit test.
+  *Run since (2026-12-12), and wrong for `try`, which the same grant answers: the path was read from the line's eighth
+  byte, after `install `, so an ask to `try HOMEWORK/N.IMG` was taken to be about `WORK/N.IMG`, and the one it was lent was not
+  shown. It is read after the word now; `answers.sh` has both.*
 - Not on a real board; the LLVM backend by CI only.
