@@ -164,11 +164,18 @@ that is inside the 3.5 cm the capsule is wide, but it is no measure to aim a gra
 **The first grasp (2026-12-12, night).** On the real arm, at the console, each motion on the owner's word: `gripper open 30`,
 the walk from rest, the last 36 mm down round the cap, and `gripper close`: "holding at 5 % (2142), load 18.4 %, at most 60
 ticks behind". The owner's photographs show the cap between the two tips, a little behind its middle, and the closing jaw had
-moved the bottle a few millimetres. It was not lifted (G8). Three things it showed:
+moved the bottle a few millimetres. Then, the owner having changed G8 on the spot, the arm went 9 mm straight up in two
+steps: the owner saw the bottle in the air, and the servo's place and load did not change, so it says nothing of a lift. It
+was set down, let go, and the arm walked home. Once. What it showed:
 
 - Aim by joints taught by hand, not by the tip's x and y: those had put a jaw over the cap. The elbow stands about 2 degrees
-  short of its goal near the grasp, some 9 mm at the tips, so the goal has to be given 2 degrees past.
+  short of its goal near the grasp, some 9 mm at the tips, so the goal has to be given 2 degrees past; but not on the way
+  down again, where it arrives: the same goals that lifted the bottle would have let it go 3 mm over the speaker.
 - The jaws bend. Round a cap about 2 cm wide the servo stands where the URDF has the tips 8 mm apart. So 5 % was something
   held, and 5 % is also where "empty" begins: a thinner thing would be called nothing.
 - The hold is weak. Thirty ticks past (G6), the servo reached its goal (2117) and its load fell to 3.2 %: what holds the cap
   is the bend of the jaws.
+- A step that asks the elbow for less than its friction, while another joint has far to go, is cut at 300 ms and the same line
+  again does not finish it. Asking the elbow for where it stands does.
+- The board refused a way home (`collision.tower`) that the walk's own check had passed: that check used the URDF's mount,
+  13.3 cm from the tower, and the kernel the 12.3 cm measured on the robot.
