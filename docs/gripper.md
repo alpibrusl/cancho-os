@@ -132,9 +132,8 @@ lag by itself: it is the load, 11.2 % against G5's 15 %, that tells something be
 
 **G3, measured.** At 49 % the owner's tape gives some 8 cm between the moving jaw's tip and the fixed jaw's inner face, and
 9.7 cm to the fixed jaw's outside. The URDF's jaw joint, turned by the same ticks, gives 82 mm: the two agree, so the URDF
-says where the open jaw is. It opens to one side only, and passes the capsule's 3.5 cm near 20 % (a gap of 3.6 cm). At the
-pose of the night's grasp (the tip 19 mm over the mounts' plane) the open jaw's tip dips to 1 to 3 mm over that plane
-between 20 and 35 %; the kernel's model does not see it. At 38 mm up it stays 18 mm over. So the open jaw has to be in the
+says where the open jaw is. It opens to one side only, and passes the capsule's 3.5 cm near 20 % (a gap of 3.6 cm).
+So the open jaw has to be in the
 model before the arm goes down with it open.
 
 **G3, built.** The safety core (cancho-robot#53, vendored) takes how far the jaw is open and judges it as a capsule 3 cm wide
@@ -145,18 +144,19 @@ that holds no range reads as wide open. `gripper open` asks the same rule before
 will be. `gripper close` asks nothing: the way shut was judged when the arm was let there. So ROBOT.TXT's closed end is the
 low one; the other way round is not a line.
 
-At the poses read on the arm: at rest and over the cap, clear at any opening; at the night's grasp, clear shut and
+At the poses read on the arm, all with joint 5 near 8 degrees, the jaw opens sideways and is clear at any opening: at rest,
+over the cap and round it. With the wrist turned a quarter it opens the way the gripper leans, and at the night's grasp it is
 `collision.tray` from 20 % up. In QEMU (CI, shard 3): with the jaw 53 degrees open the simulated arm is refused a pose 2 cm
-over the plane, makes it once `gripper close` has shut the jaw, and is refused `gripper open` there. With the opening taken as
-0 that step fails. The differential in cancho-robot builds the jaw apart, from the URDF: 1,500 poses, no difference.
+over the plane with the wrist so turned, makes it once `gripper close` has shut the jaw, and is refused `gripper open` there. With the opening taken as
+0, or the wrist's zero as the URDF's, that step fails. The differential in cancho-robot builds the jaw apart, from the URDF: 1,500 poses, no difference.
 
 What it does not judge: the bottle itself, the other arm's jaw, and a jaw opened by hand while the arm moves, until the next
 cycle reads it.
 
-**Open: which way the jaw opens (2026-12-12, evening).** The model above takes the wrist's zero to be the URDF's. On the arm,
-over the cap with joint 5 at 8.4 degrees, the model has the moving jaw straight ahead of the fixed one. Two photographs the
-owner took have the two jaws side by side, the moving one towards the tower: about 90 degrees off. LeRobot's calibration puts
-a joint's zero where the person held it, so the URDF's is not this robot's. The gap (8.2 cm against the tape's 8) does not
-depend on it, and could not show it. Until joint 5's zero is measured and in the model, its verdicts on the open jaw are for a
-jaw that points elsewhere, and the arm does not go down by itself with the jaw open. The tip is 8 mm off the wrist's axis, so
-where the model has it is off too, by up to some 11 mm, for the same reason.
+**Which way the jaw opens (2026-12-12, evening).** The model first took the wrist's zero to be the URDF's and had the moving
+jaw ahead of the fixed one. The owner's photographs, at rest from above and twice over the bottle, have it beside, towards the
+tower: LeRobot's calibration puts a joint's zero where the person held it. The gap (8.2 cm against the tape's 8) does not
+depend on that, and could not show it. `safety.wrist_zero_deg` is now -90 for the left arm, read off the photographs and good
+to some 10 degrees; the right arm's is not measured. It turns the open jaw only. The gripper's tip, some 8 mm off the wrist's
+axis, is still where the URDF's zero puts it for the capsule and for `arm pose`: up to some 11 mm out, sideways. In the model
+that is inside the 3.5 cm the capsule is wide, but it is no measure to aim a grasp by.

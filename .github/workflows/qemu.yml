@@ -1883,15 +1883,16 @@ jobs:
           test "$(python3 tests/buswrites.py grip-none.log | grep -c '^write ')" = 0
       - name: "the open jaw: a step it would hit in is refused, and so is opening it there (docs/gripper.md, G3)"
         if: matrix.shard == 3
-        # The simulated gripper starts 53 degrees open. The arm is walked to a pose whose tip is 2 cm over the mounts' plane:
+        # The simulated gripper starts 53 degrees open. The arm is walked to a pose whose tip is 2 cm over the mounts' plane,
+        # the wrist turned so that the jaw opens the way the gripper leans (joint 5 at 98; at 8 it opens sideways and is clear):
         # refused with the jaw open, though the shut gripper is clear there; made once `gripper close` has shut it; and
         # there `gripper open` is refused, and nothing is written to servo 6 after its close.
         shell: bash
         run: |
           printf 'gripper 2061 3444\n' > grip.txt
           rm -f grip.img; mkfs.fat -F 16 -C grip.img 16384 > /dev/null; mcopy -i grip.img grip.txt ::ROBOT.TXT
-          walk=(); for q in '1 4 36 -12 35' '4 -6 38 17 26' '7 -16 41 46 17' '10 -26 44 75 8'; do walk+=("arm step $q" '#wait 15' "arm step $q" '#wait 15'); done
-          low='10 -16 44 75 8'
+          walk=(); for q in '1 4 36 -12 57' '4 -6 38 17 71' '7 -16 41 46 84' '10 -26 44 75 98'; do walk+=("arm step $q" '#wait 15' "arm step $q" '#wait 15'); done
+          low='10 -16 44 75 98'
           XHCI=1 USBSERVO=sim BODY=1 MACHINE=virt DISKRW=grip.img BUSLOG=jaw.log SETTLE=30 ./test.sh pci usb 'usb bus 5' "${walk[@]}" 'echo now open' "arm check $low" "arm step $low" '#wait 15' 'gripper close' '#wait 15' 'echo now shut' "arm step $low" '#wait 15' "arm step $low" '#wait 15' 'gripper open' '#wait 15' 'echo the end' | tr -d '\r' > jaw.txt
           sed -n '/^now open$/,$p' jaw.txt
           test "$(sed -n '/^now open$/,/^now shut$/p' jaw.txt | grep -c '^refused: collision.tray$')" = 2
