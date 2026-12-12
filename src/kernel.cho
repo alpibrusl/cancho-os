@@ -1559,8 +1559,8 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                 } else if k[31] > 11 && same(cmd, 11, "temp bound ") {
                     base.puts(con, k, "the bound is lowered at the console only\r\n");
                 } else if body.mine(cmd, k[31]) {
-                    // the wheels and the tower are moved from the console only (docs/wheels-tower.md, D1)
-                    base.puts(con, k, "the wheels and the tower are moved at the console only\r\n");
+                    // the wheels, the tower and the gripper are moved from the console only (docs/wheels-tower.md D1, docs/gripper.md G1)
+                    base.puts(con, k, "the wheels, the tower and the gripper are moved at the console only\r\n");
                 } else if network.net_command(cpu, con, bus, wl, vio, dma, k, ns, frame, reply, wire, tcp, bufs, inbox, rng, fw, rline, cmd, k[31], pm) == 0 {
                     if k[31] > 9 && same(cmd, 9, "arm step ") || same(cmd, k[31], "arm hold") {
                         // the board asked now, for the step to read (docs/temperature.md, 4)

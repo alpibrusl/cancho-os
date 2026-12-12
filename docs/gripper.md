@@ -1,7 +1,8 @@
-# The gripper: servo 6, opened and closed by the kernel (proposed, round 7)
+# The gripper: servo 6, opened and closed by the kernel (round 7)
 
-Nothing here is built. It is the design the owner asked for on 2026-12-12, after round 7 brought the arm down onto
-the bottle's cap with the jaws closed (docs/rounds.md, round 7). Each decision in section 8 is the owner's.
+The design the owner asked for on 2026-12-12, after round 7 brought the arm down onto the bottle's cap with the jaws
+closed (docs/rounds.md, round 7). The owner took section 8's recommendations the same day. Built and run in QEMU
+(section 10); not yet on the board (section 7).
 
 ## 1. What is asked
 
@@ -34,7 +35,8 @@ widest the owner measured (G2), the calibrated ticks turned into it as LeRobot's
 - **`gripper open [<pct>]`**: torque limit set first (G4), then the goal moved towards `pct` (default 100) a few
   percent at a time, as the tower is (15 ticks every 50 ms), the position read each cycle.
 - **`gripper close`**: the same towards 0, and the one command that may end in a **grasp** (section 4).
-- **`gripper rest`**: torque off. `arm rest` does it too, so the arm is never left holding with no one asking.
+- **`gripper rest`**: torque off. `arm rest` does not (its writes are the arm's five): type both.
+- **`gripper range`**: G2, below.
 
 ## 4. How a grasp is known
 
@@ -55,8 +57,9 @@ will not slip.
 - **Heat**: servo 6 over the bound `temp bound` sets (docs/temperature.md) refuses `gripper open|close` and turns its
   torque off, as for the arm.
 - **The torque limit** is written before every goal, every time: a squeeze is never more than G4.
-- **The deadman** does not apply to a hold: holding is static. Instead a hold has a time bound (G7), after which the
-  goal is set to where the jaws are and the limit lowered to the hold's.
+- **The deadman** does not apply to a hold: holding is static. G7's time bound is **not built**: the kernel has no
+  loop that comes back to a hold. Until it is, a hold is bounded by G4's limit and G6's 30 ticks, and ended by
+  `gripper rest`.
 - **The arm moving while holding** (G8): the capsule does not include the bottle.
 
 ## 6. Where it goes in the code
@@ -97,3 +100,15 @@ will not slip.
 
 That the bottle will not slip, its weight, or that the jaws are round the cap and not on its edge: the camera's fit
 (C2) is what could see that, and it is not done.
+
+## 10. As built (2026-12-12, in QEMU)
+
+- `body_rules`: `may_write` lists id 6 (40, 41, 42, 48); `gripper_limits` reads ROBOT.TXT's line (the most 50 when it
+  is not written); `ticks_of`, `percent_of`, `grip_seen`/`grip_holds` (three cycles of a lag over 40 ticks and a load
+  over 15 %), `hold_goal` (30 ticks), `grip_empty` (2 %). `tests/body_rules_test.cho`, which failed before them.
+- `body.cho`: `gripper`, `gripper open [<pct>]`, `gripper close`, `gripper rest`, `gripper range`. Every write is
+  `arm.write_one`'s. Over SSH they are refused with the wheels and the tower.
+- `sim/servos.cho`: `servos body cap` puts a cap at tick 2500; jaws closing on it stop there with a 40 % load.
+- CI (shard 3): with the cap, `gripper open 80` refused, `gripper open` to 49 % (2752), `gripper close` "holding at 31 %
+  (2500 ticks), load 40.0 %", the last goal 2470, the torque limit written only as 200; with no cap, "empty, shut at
+  0 %"; with no line, nothing written. `tests/buswrites.py` lists id 6 and finds nothing outside the list.

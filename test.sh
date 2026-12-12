@@ -79,7 +79,7 @@ qemu-system-aarch64 -M $MACHINE -kernel $KERNEL -serial stdio $BUS ${SD:+-drive 
 QEMU=$!
 exec 3> build/uart.in
 PEER=
-if [ "${USBSERVO:-}" = sim ]; then python3 tests/usb/peer.py sim build/servo.sock "./build/servos${BODY:+ body}" ${BUSLOG:-} & PEER=$!
+if [ "${USBSERVO:-}" = sim ]; then python3 tests/usb/peer.py sim build/servo.sock "./build/servos${BODY:+ body}${CAP:+ cap}" ${BUSLOG:-} & PEER=$!
 elif [ -n "${USBSERVO:-}" ]; then python3 tests/usb/peer.py servo build/servo.sock $([ "$USBSERVO" = bad ] && echo bad) & PEER=$!; fi
 sleep 2
 first=1

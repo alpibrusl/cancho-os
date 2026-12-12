@@ -10,13 +10,13 @@ import files;
 import temp;
 import usb_dev;
 
-// body.cho -- the robot's wheels (servos 9 and 10) and tower (7 and 8), as the console's commands move them
+// body.cho -- the robot's wheels (servos 9 and 10), tower (7 and 8) and gripper (6, docs/gripper.md), as the console's commands move them
 // (docs/wheels-tower.md). Every packet that writes is `arm.write_one`'s, which holds the list of what may be
 // written (`body_rules.may_write`); every decision is `body_rules`'s. Typed at the console only: the kernel's SSH
 // path answers these words with a refusal (D1).
 
 pub fn mine[&l](line: &l [byte], n: int) -> [] bool {
-    return word(line, n, "wheels") || word(line, n, "tower");
+    return word(line, n, "wheels") || word(line, n, "tower") || word(line, n, "gripper");
 }
 
 // `line[0..n]` is `w`, or starts with `w` and a space.
@@ -188,7 +188,22 @@ pub fn command[&mwl, &mw, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, 
     if n > 11 && word(line, n, "tower look") {
         return tower_look(cpu, con, fw, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, line, 11, n);
     }
-    return base.puts(con, k, "wheels | wheels spin <left> <right> <ms> | wheels go <cm> | wheels stop | tower | tower hold | tower look <t7> <t8> | tower rest | tower range\r\n");
+    if is(line, n, "gripper") {
+        return gripper_say(cpu, con, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox);
+    }
+    if is(line, n, "gripper rest") {
+        return gripper_rest(cpu, con, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox);
+    }
+    if is(line, n, "gripper range") {
+        return gripper_range(cpu, con, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox);
+    }
+    if word(line, n, "gripper open") {
+        return gripper_go(cpu, con, fw, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, line, 12, n);
+    }
+    if is(line, n, "gripper close") {
+        return gripper_go(cpu, con, fw, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, line, 0 - 1, n);
+    }
+    return base.puts(con, k, "wheels | wheels spin <left> <right> <ms> | wheels go <cm> | wheels stop | tower | tower hold | tower look <t7> <t8> | tower rest | tower range | gripper | gripper open [<pct>] | gripper close | gripper rest | gripper range\r\n");
 }
 
 // ---- the wheels ----------------------------------------------------------------------------------------------
@@ -741,4 +756,230 @@ fn tower_look[&mwl, &mw, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &
     base.puts(con, k, ", 8 at ");
     arm.put_int(con, k, at8);
     return base.puts(con, k, "\r\n");
+}
+
+
+// ---- the gripper (docs/gripper.md) -----------------------------------------------------------------------------
+
+// ROBOT.TXT's `gripper <closed> <open> [<most>]` into `lim`; false when there is none.
+fn grip_limits[&nv, &nd, &s, &o](vio: &!nv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!nd Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], lim: &!o [int]) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] bool {
+    var ok = false;
+    region r {
+        let text = alloc_slice[r](2048, byte_of(0));
+        let size = files.get(vio, dma, k, "ROBOT.TXT", text);
+        ok = size >= 0 && body_rules.gripper_limits(text, size, lim);
+    }
+    return ok;
+}
+
+fn gripper_say[&mwl, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &nt, &ng, &nh](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c"), xh: &!mxh Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), k: &!s [int], vio: &!nv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!nd Mmio("0x810000..0x820000,0x40810000..0x40820000"), ns: &!nn [int], nframe: &!na [byte], nreply: &!nb [byte], nwire: &!nw [byte], ntcp: &!nt [int], nbufs: &!ng [byte], ninbox: &!nh [byte]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
+    let at = read(cpu, con, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, 6, 56, 2);
+    if at < 0 {
+        return say_error(con, k, 6, at);
+    }
+    base.puts(con, k, "gripper: position ");
+    base.put_dec(con, k, at);
+    region r {
+        let lim = alloc_slice[r](3, 0);
+        if grip_limits(vio, dma, k, lim) {
+            base.puts(con, k, " (");
+            arm.put_int(con, k, body_rules.percent_of(at, lim[0], lim[1]));
+            base.puts(con, k, " % open)");
+        }
+    }
+    base.puts(con, k, ", torque ");
+    arm.put_int(con, k, read(cpu, con, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, 6, 40, 1));
+    base.puts(con, k, ", ");
+    arm.put_int(con, k, read(cpu, con, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, 6, 63, 1));
+    base.puts(con, k, " C");
+    power_say(cpu, con, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, 6);
+    return base.puts(con, k, "\r\n");
+}
+
+fn gripper_rest[&mwl, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &nt, &ng, &nh](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c"), xh: &!mxh Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), k: &!s [int], vio: &!nv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!nd Mmio("0x810000..0x820000,0x40810000..0x40820000"), ns: &!nn [int], nframe: &!na [byte], nreply: &!nb [byte], nwire: &!nw [byte], ntcp: &!nt [int], nbufs: &!ng [byte], ninbox: &!nh [byte]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
+    let got = write(cpu, con, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, 6, 40, 0, 1);
+    if got <= 0 {
+        return say_error(con, k, 6, got);
+    }
+    return base.puts(con, k, "torque off on servo 6\r\n");
+}
+
+// G2: torque off, then the lowest and highest position every 50 ms for 30 s (or until a key) while a person opens
+// and closes the jaws by hand, from shut. The end nearer where it began is the closed one; 20 ticks in from each.
+fn gripper_range[&mwl, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &nt, &ng, &nh](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c"), xh: &!mxh Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), k: &!s [int], vio: &!nv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!nd Mmio("0x810000..0x820000,0x40810000..0x40820000"), ns: &!nn [int], nframe: &!na [byte], nreply: &!nb [byte], nwire: &!nw [byte], ntcp: &!nt [int], nbufs: &!ng [byte], ninbox: &!nh [byte]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
+    gripper_rest(cpu, con, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox);
+    if read(cpu, con, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, 6, 40, 1) != 0 {
+        return base.puts(con, k, "the gripper's torque is not off; nothing measured\r\n");
+    }
+    base.puts(con, k, "from shut, open and close the jaws by hand, for 30 s (a key ends it)\r\n");
+    let first = read(cpu, con, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, 6, 56, 2);
+    if first < 0 {
+        return say_error(con, k, 6, first);
+    }
+    var low = first;
+    var high = first;
+    let start = base.uptime_ms(cpu);
+    var next = start;
+    while base.uptime_ms(cpu) - start < 30000 && !key(con, k) {
+        let at = read(cpu, con, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, 6, 56, 2);
+        if at >= 0 && at < low { low = at; }
+        if at > high { high = at; }
+        next = next + body_rules.cycle_ms();
+        wait_until(cpu, next);
+    }
+    base.puts(con, k, "servo 6 went from ");
+    base.put_dec(con, k, low);
+    base.puts(con, k, " to ");
+    base.put_dec(con, k, high);
+    if high - low < 240 {
+        return base.puts(con, k, ": it did not move enough for a range\r\n");
+    }
+    base.puts(con, k, "; 20 in from each end, closed first, for ROBOT.TXT: gripper ");
+    if first - low <= high - first {
+        base.put_dec(con, k, low + 20);
+        base.puts(con, k, " ");
+        base.put_dec(con, k, high - 20);
+    } else {
+        base.put_dec(con, k, high - 20);
+        base.puts(con, k, " ");
+        base.put_dec(con, k, low + 20);
+    }
+    return base.puts(con, k, "\r\n");
+}
+
+// Acceleration, the gripper's torque limit (G4), a goal at `goal`, then torque on.
+fn grip_on[&mwl, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &nt, &ng, &nh](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c"), xh: &!mxh Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), k: &!s [int], vio: &!nv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!nd Mmio("0x810000..0x820000,0x40810000..0x40820000"), ns: &!nn [int], nframe: &!na [byte], nreply: &!nb [byte], nwire: &!nw [byte], ntcp: &!nt [int], nbufs: &!ng [byte], ninbox: &!nh [byte], id: int, goal: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
+    var got = write(cpu, con, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, id, 41, 20, 1);
+    if got > 0 { got = write(cpu, con, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, id, 48, body_rules.grip_torque(), 2); }
+    if got > 0 { got = write(cpu, con, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, id, 42, goal, 2); }
+    if got > 0 { got = write(cpu, con, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, id, 40, 1, 1); }
+    if got <= 0 { say_error(con, k, id, got); }
+    return got;
+}
+
+// `gripper open [<pct>]` (from >= 0: the words after it) and `gripper close` (from < 0). Both move the goal 15 ticks a
+// cycle; an open ends on a stall, as the tower's does; a close ends holding (body_rules.grip_seen, three cycles of a
+// lag and a load), empty (within 2 % of shut), or with no grasp after 3 s, the goal then where the jaws are.
+fn gripper_go[&mwl, &mw, &mxh, &f, &mc, &mu, &s, &nv, &nd, &nn, &na, &nb, &nw, &nt, &ng, &nh, &l](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), fw: &!mw Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4,0x107c013880..0x107c0138a4"), bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c"), xh: &!mxh Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), k: &!s [int], vio: &!nv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!nd Mmio("0x810000..0x820000,0x40810000..0x40820000"), ns: &!nn [int], nframe: &!na [byte], nreply: &!nb [byte], nwire: &!nw [byte], ntcp: &!nt [int], nbufs: &!ng [byte], ninbox: &!nh [byte], line: &l [byte], from: int, n: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4,0x107c013880..0x107c0138a4"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
+    var closed = 0;
+    var open = 0;
+    var most = 0;
+    var pct = 0;
+    region r {
+        let lim = alloc_slice[r](3, 0);
+        if !grip_limits(vio, dma, k, lim) {
+            return base.puts(con, k, "gripper.no-limits: no `gripper <closed> <open> [<most %>]` line in ROBOT.TXT (`gripper range` first); nothing written\r\n");
+        }
+        closed = lim[0];
+        open = lim[1];
+        most = lim[2];
+        if from >= 0 {
+            pct = most;
+            let v = alloc_slice[r](1, 0);
+            let got = numbers(line, from, n, v);
+            if got < 0 {
+                return base.puts(con, k, "gripper open [<percent>]\r\n");
+            }
+            if got == 1 {
+                pct = v[0];
+            }
+        }
+    }
+    if pct < 0 || pct > most {
+        base.puts(con, k, "gripper.limits: it opens 0 to ");
+        base.put_dec(con, k, most);
+        return base.puts(con, k, " % (ROBOT.TXT); nothing written\r\n");
+    }
+    if temp.refuse(con, fw, dma, k, base.uptime_ms(cpu)) {
+        return 0;
+    }
+    let heat = read(cpu, con, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, 6, 63, 1);
+    var g = read(cpu, con, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, 6, 56, 2);
+    if heat < 0 || g < 0 {
+        return base.puts(con, k, "the gripper did not answer; nothing written\r\n");
+    }
+    if heat >= body_rules.too_hot() {
+        base.puts(con, k, "gripper.hot: servo 6 at ");
+        base.put_dec(con, k, heat);
+        return base.puts(con, k, " C; nothing written\r\n");
+    }
+    if grip_on(cpu, con, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, 6, g) <= 0 {
+        return 0;
+    }
+    let target = body_rules.ticks_of(pct, closed, open);
+    var why = 0;
+    var at = g;
+    var load = 0;
+    var seen = 0;
+    let start = base.uptime_ms(cpu);
+    var next = start;
+    var asked = start;
+    var settle = 0;
+    // a close goes on reading once its goal is shut, until it holds, is empty or its time is over; an open is given
+    // 10 cycles to come within 5 ticks of its goal
+    while why == 0 && (g != target || from < 0 && !body_rules.grip_empty(at, closed, open) && base.uptime_ms(cpu) - start < body_rules.grip_ms() || from >= 0 && settle < 10 && (at - g > 5 || g - at > 5)) {
+        if g != target {
+            g = body_rules.next_goal(g, target);
+            if write(cpu, con, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, 6, 42, g, 2) <= 0 {
+                why = 3;
+            }
+        } else {
+            settle = settle + 1;
+        }
+        next = next + body_rules.cycle_ms();
+        wait_until(cpu, next);
+        at = read(cpu, con, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, 6, 56, 2);
+        load = read(cpu, con, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, 6, 60, 2);
+        if why == 0 && (at < 0 || load < 0) {
+            why = 3;
+        } else if why == 0 && from < 0 {
+            seen = body_rules.grip_seen(g, at, load, seen);
+            if body_rules.grip_holds(seen) { why = 5; }
+        } else if why == 0 && body_rules.stalled(g, at) {
+            why = 2;
+        }
+        if why == 0 && key(con, k) {
+            why = 1;
+        }
+        if why == 0 && base.uptime_ms(cpu) - asked >= 1000 {
+            asked = base.uptime_ms(cpu);
+            temp.refresh(fw, dma, k, asked);
+            if temp.hot(k) { why = 4; }
+        }
+    }
+    if from < 0 {
+        base.puts(con, k, "gripper close: ");
+    } else {
+        base.puts(con, k, "gripper open: ");
+    }
+    if why == 3 {
+        return base.puts(con, k, "the gripper did not answer\r\n");
+    }
+    if why == 5 {
+        let hold = body_rules.hold_goal(at, closed, open);
+        if write(cpu, con, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, 6, 42, hold, 2) <= 0 {
+            return base.puts(con, k, "holding, but its hold's goal was not written\r\n");
+        }
+        base.puts(con, k, "holding at ");
+    } else if from < 0 && why == 0 && body_rules.grip_empty(at, closed, open) {
+        base.puts(con, k, "empty, shut at ");
+    } else {
+        // anything else ends where the jaws are, the goal written there
+        if at >= 0 {
+            write(cpu, con, bus, wl, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, 6, 42, at, 2);
+        }
+        if why == 1 { base.puts(con, k, "stopped by a key at "); }
+        if why == 2 { base.puts(con, k, "stalled, more than 40 ticks behind its goal, at "); }
+        if why == 4 { base.puts(con, k, "the board went over its bound; held at "); }
+        if why == 0 && from < 0 { base.puts(con, k, "no grasp in 3 s; held at "); }
+        if why == 0 && from >= 0 { base.puts(con, k, "there, at "); }
+    }
+    arm.put_int(con, k, body_rules.percent_of(at, closed, open));
+    base.puts(con, k, " % (");
+    base.put_dec(con, k, at);
+    base.puts(con, k, " ticks), load ");
+    base.put_dec(con, k, load % 1024 / 10);
+    base.puts(con, k, ".");
+    base.put_dec(con, k, load % 1024 % 10);
+    return base.puts(con, k, " %\r\n");
 }
