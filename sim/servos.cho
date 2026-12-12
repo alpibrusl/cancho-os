@@ -14,9 +14,10 @@ edition 5;
 // servo whose torque is on is at its goal at once, held inside its own range (9 to 12) as a real one holds it;
 // one whose torque is off does not move. What was written elsewhere is taken and kept nowhere.
 //
-// Given a second argument too (`servos body cap`), a bottle's cap stands between the gripper's jaws at tick 2500
-// and the jaws have friction; a third (`servos body cap none`) leaves the friction and takes the cap away
-// (docs/gripper.md). Given any argument (`servos body`) the bus is the whole robot's (docs/wheels-tower.md): 7 and 8 as well, the
+// Given `cap <what>` after it, the gripper's jaws move as the real ones did (`jaws`, docs/gripper.md), with between
+// them, closing: `1` a bottle's cap, met at tick 2500 and giving to 2450; `thin` something met at 2125 that gives to
+// 2110; `slips` the cap, which gets away 40 ticks on; `none` nothing.
+// Given any argument (`servos body`) the bus is the whole robot's (docs/wheels-tower.md): 7 and 8 as well, the
 // tower's two, at 1464 and 3182, and 9 and 10, two wheels: mode 1 (register 33), a goal speed (46-47) in sign and
 // magnitude with the sign in bit 15, the present speed (58-59) that goal while torque is on, and a position that
 // moves on by a twentieth of the speed at each read of it, as if 50 ms had passed. 63 is the temperature, 31; 62 the voltage, 12.0 V; 60-61 the load, 12.5 % times the id, bit 10 set.
@@ -61,7 +62,7 @@ fn register[&s](st: &s [int], id: int, address: int) -> [] int {
     if address == 59 { return speed_byte(st, id, true); }
     if address == 63 { return 31; }
     // the present load, 60-61: 12.5 % for each id, toward the high side (bit 10)
-    // with the gripper's friction (`servos body cap`), servo 6's load is 0.23 % a tick behind its goal, 20 % at most
+    // with `cap`, servo 6's load is 0.23 % a tick behind its goal, 20 % at most
     if address == 60 || address == 61 {
         var load = 125 * id + 1024;
         if id == 6 && st[81] > 0 {
@@ -141,24 +142,48 @@ fn store[&s](st: &!s [int], id: int, address: int, v: int) -> [] int {
         if goal > high {
             goal = high;
         }
-        // the gripper's friction, as the real one showed on 2026-12-12: the servo pushes in proportion to how far behind
-        // its goal it is, and the jaws move only while that is over 60 ticks. Closing, the cap stops them at its tick.
         if id == 6 && st[81] > 0 {
+            // the jaws go there by themselves, a part of the way each time they are read (`jaws`)
             st[82] = goal;
-            var to = st[6];
-            if goal > st[6] + 60 {
-                to = goal - 60;
-            }
-            if goal < st[6] - 60 {
-                to = goal + 60;
-            }
-            if st[81] == 1 && to < cap_tick() && st[6] >= cap_tick() {
-                to = cap_tick();
-            }
-            goal = to;
+            return 0;
         }
         st[id] = goal;
     }
+    return 0;
+}
+
+// The gripper as the real one showed it on 2026-12-12: it follows its goal some 43 ticks behind while that moves 15 a
+// cycle, and comes to rest 5 short. Its push is its lag, 0.23 % a tick. What stands between the jaws (first met at
+// st[81], closing) gives 3 ticks a read, because they bend, down to st[83]; past that it does not, or, when st[83] is 0,
+// it is let go: 40 ticks on there is nothing there.
+fn jaws[&s](st: &!s [int]) -> [] int {
+    if st[81] == 0 || st[82] == 0 || st[16 + 6] == 0 {
+        return 0;
+    }
+    let lag = st[82] - st[6];
+    if lag <= 5 && lag >= 0 - 5 {
+        return 0;
+    }
+    var to = st[6] + lag * 26 / 100;
+    if to == st[6] {
+        to = st[6] + lag / 6;
+    }
+    let met = st[81];
+    if met > 1 && to < met && st[6] > met {
+        to = met;
+    } else if met > 1 && to < st[6] && st[6] <= met {
+        if st[83] == 0 && st[6] < met - 40 {
+            st[81] = 1;
+        } else {
+            if to < st[6] - 3 {
+                to = st[6] - 3;
+            }
+            if to < st[83] {
+                to = st[83];
+            }
+        }
+    }
+    st[6] = to;
     return 0;
 }
 
@@ -166,6 +191,9 @@ fn store[&s](st: &!s [int], id: int, address: int, v: int) -> [] int {
 fn answer[&i, &s](io: &!i Io, st: &!s [int], id: int, address: int, count: int) -> [io_write] int {
     if wheel(id) && address <= 56 && address + count > 56 && st[16 + id] == 1 {
         st[id] = (st[id] + st[48 + id] / 20 + 4096 * 16) % 4096;
+    }
+    if id == 6 && address <= 56 && address + count > 56 {
+        jaws(st);
     }
     var sum = id + count + 2;
     putchar(io, 255);
@@ -237,14 +265,24 @@ fn serve[&i, &p, &s](io: &!i Io, st: &!s [int], p: &p [byte], n: int) -> [io_wri
     }
 }
 
-fn cap_tick() -> [] int {
-    return 2500;
+fn word_is[&t](text: &t [byte], word: &static [byte]) -> [] bool {
+    if len(text) != len(word) {
+        return false;
+    }
+    var i = 0;
+    while i < len(word) {
+        if int_of(text[i]) != int_of(word[i]) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
 }
 
-fn run[&i](io: &!i Io, body: bool, cap: int) -> [io_read, io_write] int {
+fn run[&i](io: &!i Io, body: bool, met: int, firm: int) -> [io_read, io_write] int {
     region r {
         let p = alloc_slice[r](256, byte_of(0));
-        let st = alloc_slice[r](83, 0);
+        let st = alloc_slice[r](84, 0);
         var id = 0;
         while id < 16 {
             st[id] = 2048 + 100 * id;
@@ -255,7 +293,8 @@ fn run[&i](io: &!i Io, body: bool, cap: int) -> [io_read, io_write] int {
         if body {
             st[80] = 1;
         }
-        st[81] = cap;
+        st[81] = met;
+        st[83] = firm;
         var n = 0;
         var c = getchar(io);
         while c >= 0 {
@@ -287,14 +326,23 @@ fn main(world: World) -> [] int {
     release(fs);
     release(heap);
     var body = false;
-    var cap = 0;
+    var met = 0;
+    var firm = 0;
     borrow args as &g in {
         body = arg_count(g) > 1;
-        if arg_count(g) > 2 {
-            cap = 1;
-        }
         if arg_count(g) > 3 {
-            cap = 2;
+            met = 1;
+            if word_is(arg(g, 3), "1") {
+                met = 2500;
+                firm = 2450;
+            }
+            if word_is(arg(g, 3), "thin") {
+                met = 2125;
+                firm = 2110;
+            }
+            if word_is(arg(g, 3), "slips") {
+                met = 2500;
+            }
         }
     }
     release(args);
@@ -302,7 +350,7 @@ fn main(world: World) -> [] int {
     release(clock);
     var status = 0;
     borrow mut io as &!i in {
-        status = run(i, body, cap);
+        status = run(i, body, met, firm);
     }
     release(io);
     return status;

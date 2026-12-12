@@ -356,16 +356,52 @@ fn test_a_grasp_is_a_lag_and_a_load_three_cycles_running() -> [] int {
     // the hold: 30 ticks past where the jaws stopped, towards shut (G6), either way round
     test.assert_eq(body_rules.hold_goal(2500, 2061, 3444), 2470);
     test.assert_eq(body_rules.hold_goal(3000, 3444, 2061), 3030);
-    // empty: within 5 % of shut, either way round; the real jaws' friction leaves them some 45 ticks short
-    test.assert(body_rules.grip_empty(2121, 2061, 3444));
-    test.assert(!body_rules.grip_empty(2140, 2061, 3444));
-    test.assert(body_rules.grip_empty(3384, 3444, 2061));
-    test.assert(!body_rules.grip_empty(3360, 3444, 2061));
+    // and never past the line's closed end
+    test.assert_eq(body_rules.hold_goal(2080, 2061, 3444), 2061);
+    test.assert_eq(body_rules.hold_goal(3430, 3444, 2061), 3444);
     // an open's stall: the board's first, 43 ticks behind at a 10 % load, is only friction; 20 % is reached near 86
     test.assert(!body_rules.grip_stalled(2135, 2092));
     test.assert(!body_rules.grip_stalled(2180, 2092));
     test.assert(body_rules.grip_stalled(2193, 2092));
     test.assert(body_rules.grip_stalled(2092, 2193));
+    return 0;
+}
+
+fn test_the_hold_is_thirty_past_where_the_jaws_came_to_rest() -> [] int {
+    // the first grasp on the arm (2026-12-12): contact at 2142, the goal 2112, and the jaws went on to 2117: 5 ticks of
+    // push. So the goal goes 30 past 2117, and is done when the jaws rest 30 behind it.
+    test.assert_eq(body_rules.hold_next(2112, 2117, 2069, 3463), 2087);
+    test.assert_eq(body_rules.hold_next(2087, 2117, 2069, 3463), 2087);
+    test.assert_eq(body_rules.hold_next(2087, 2115, 2069, 3463), 2087);
+    test.assert_eq(body_rules.hold_next(2087, 2110, 2069, 3463), 2080);
+    // at the closed end there is no further to go
+    test.assert_eq(body_rules.hold_next(2069, 2080, 2069, 3463), 2069);
+    // the other way round
+    test.assert_eq(body_rules.hold_next(3000, 2995, 3444, 2061), 3025);
+    test.assert_eq(body_rules.hold_next(3025, 2995, 3444, 2061), 3025);
+    // it went on more than 100 past the contact: what was met is not between the jaws any more
+    test.assert(!body_rules.grip_gave(2142, 2117));
+    test.assert(!body_rules.grip_gave(2500, 2400));
+    test.assert(body_rules.grip_gave(2500, 2399));
+    test.assert(body_rules.grip_gave(2399, 2500));
+    return 0;
+}
+
+fn test_empty_is_said_of_jaws_at_rest_and_shut() -> [] int {
+    // cycles the jaws have been still, one more within a tick of where they were
+    test.assert_eq(body_rules.grip_still(2117, 2117, 4), 5);
+    test.assert_eq(body_rules.grip_still(2117, 2116, 4), 5);
+    test.assert_eq(body_rules.grip_still(2117, 2115, 4), 0);
+    test.assert_eq(body_rules.grip_still(2115, 2117, 4), 0);
+    // (present, largest load of the close, closed, open): on nothing the real jaws came to rest at 2074, 11.2 %
+    test.assert(body_rules.grip_empty(2074, 112, 2069, 3463));
+    test.assert(body_rules.grip_empty(2096, 112, 2069, 3463));
+    // 2117 is where the cap's grasp stood: not empty, though within the 5 % that once was
+    test.assert(!body_rules.grip_empty(2117, 112, 2069, 3463));
+    // shut, but it had met something on the way
+    test.assert(!body_rules.grip_empty(2074, 184, 2069, 3463));
+    test.assert(body_rules.grip_empty(3440, 112, 3444, 2061));
+    test.assert(!body_rules.grip_empty(3400, 112, 3444, 2061));
     return 0;
 }
 

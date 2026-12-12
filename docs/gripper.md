@@ -43,13 +43,16 @@ widest the owner measured (G2), the calibrated ticks turned into it as LeRobot's
 Closing on nothing reaches 0 %. Closing on a cap stops short of it: the servo, limited to G4's torque, cannot push
 further, falls behind its goal and its load rises. So, each cycle of `gripper close`:
 
-- the jaws come within 5 % of shut (2 % until section 11): **`empty`** (nothing held), the goal left at 0;
 - the position lags the goal by more than 40 ticks (the tower's stall test) **and** the load is over G5's threshold
-  for three cycles running: **`holding at <pct>`**, and the goal is set to the present position less G6's squeeze, so
-  the servo holds with a bounded push instead of driving at the stall;
-- neither within 3 s: **`no grasp`**, the goal set to where it is, torque left on.
+  for three cycles running: it has **met something**. The goal goes G6's squeeze past where the jaws are, and again each
+  time they come to rest less than that behind it, because they bend and what they hold moves. At rest with the whole
+  squeeze on (or the goal at shut): **`holding at <pct>`**;
+- they go on more than 100 ticks past where they met it: **`it gave way, not held`**;
+- at rest (10 cycles within a tick) within 2 % of shut, no load over G5's on the way: **`empty`**, the goal left at 0;
+- at rest anywhere else, or still moving 5 s after meeting something: **`not sure whether it holds something`**, the goal
+  set to where it is, torque left on.
 
-The kernel never says it holds what it cannot measure: `holding` is the servo's lag and load, not that the bottle
+The kernel never says it holds what it cannot measure: `holding` is the servo's lag and load at rest, not that the bottle
 will not slip.
 
 ## 5. What stops it
@@ -104,15 +107,16 @@ That the bottle will not slip, its weight, or that the jaws are round the cap an
 ## 10. As built (2026-12-12, in QEMU)
 
 - `body_rules`: `may_write` lists id 6 (40, 41, 42, 48); `gripper_limits` reads ROBOT.TXT's line (the most 50 when it
-  is not written); `ticks_of`, `percent_of`, `grip_seen`/`grip_holds` (three cycles of a lag over 40 ticks and a load
-  over 15 %), `hold_goal` (30 ticks), `grip_empty` (5 %), `grip_stalled` (100 ticks). `tests/body_rules_test.cho`, which failed before them.
+  is not written); `ticks_of`, `percent_of`, `grip_seen`/`grip_holds`, `hold_goal`, `hold_next`, `grip_gave`, `grip_still`,
+  `grip_empty`, `grip_stalled` (100 ticks): section 4's, pure. `tests/body_rules_test.cho` has the arm's readings.
 - `body.cho`: `gripper`, `gripper open [<pct>]`, `gripper close`, `gripper rest`, `gripper range`. Every write is
   `arm.write_one`'s. Over SSH they are refused with the wheels and the tower.
-- `sim/servos.cho`: `servos body cap` puts a cap at tick 2500 and gives the jaws friction: they move only while over 60
-  ticks behind the goal, and the load is 0.23 % a tick behind. `servos body cap none` is the friction alone.
-- CI (shard 3): with the cap, `gripper open 80` refused, `gripper open` to 45 %, `gripper close` "holding at 31 % (2500
-  ticks), load 20.0 %", the last goal 2470, the torque limit written only as 200; with no cap, "empty, shut at 4 %"; with no
-  line, nothing written. `tests/buswrites.py` lists id 6 and finds nothing outside the list.
+- `sim/servos.cho`: with `cap <what>` the jaws follow their goal 43 ticks behind and rest 5 short, as the arm's do, the load
+  0.23 % a tick behind; between them a cap that gives 50 ticks (`1`), one that slips out, something thin, or nothing.
+- CI (shard 3): on the cap "holding at 28 % (2450 ticks), load 6.9 %", the last goal 2420, the torque limit written only as
+  200; on the one that slips "it gave way, not held"; on nothing "empty, shut at 0 %"; on the thin one "not sure"; with no
+  line, nothing written. `tests/buswrites.py` lists id 6 and finds nothing outside the list. The close as it was before the
+  first grasp said "holding" of the cap that slipped, and its load on the other was what was left of a squeeze set too soon.
 
 ## 11. On the arm (2026-12-12)
 
@@ -120,8 +124,7 @@ By hand, torque off, the jaws go from 2049 (shut) to 3483 (open): `gripper 2069 
 open` stopped at 2092: 43 ticks behind its goal, a load of 10.0 %, "stalled". It was not: the servo's push grows with how
 far behind it is, so the 20 % limit (G4) is reached near 86 ticks, and the tower's 40 stopped it at half of that, on the
 gears' friction. The simulator had moved at once and could not show it; with friction it did, and showed the next one too:
-a close on nothing ends some 45 ticks short, outside 2 % of shut. So an open stalls past 100 ticks, empty is within 5 %,
-and each move says the furthest it was behind and its largest load.
+a close on nothing was some 45 ticks short when its goal was shut. So an open stalls past 100 ticks, and each move says the furthest it was behind and its largest load.
 
 The same number says G6's hold, 30 ticks past the stop, pushes with about 7 %, less than the friction: whether that keeps
 a bottle is to be measured, not assumed.
@@ -172,9 +175,11 @@ was set down, let go, and the arm walked home. Once. What it showed:
   short of its goal near the grasp, some 9 mm at the tips, so the goal has to be given 2 degrees past; but not on the way
   down again, where it arrives: the same goals that lifted the bottle would have let it go 3 mm over the speaker.
 - The jaws bend. Round a cap about 2 cm wide the servo stands where the URDF has the tips 8 mm apart. So 5 % was something
-  held, and 5 % is also where "empty" begins: a thinner thing would be called nothing.
+  held, and 5 % was also where "empty" began: a thinner thing would have been called nothing. Since then empty is asked
+  only of jaws at rest, within 2 %.
 - The hold is weak. Thirty ticks past (G6), the servo reached its goal (2117) and its load fell to 3.2 %: what holds the cap
-  is the bend of the jaws.
+  is the bend of the jaws. The goal was set while the jaws still moved. Since then it is set again once they rest (section
+  4): the same 30 ticks, some 7 % of push, in QEMU. Not tried on the arm.
 - A step that asks the elbow for less than its friction, while another joint has far to go, is cut at 300 ms and the same line
   again does not finish it. Asking the elbow for where it stands does.
 - The board refused a way home (`collision.tower`) that the walk's own check had passed: that check used the URDF's mount,

@@ -538,9 +538,9 @@ pub fn grip_squeeze() -> [] int {
     return 30;
 }
 
-// how long a close is given, in milliseconds
+// how long a close that has met something is given to come to rest, in milliseconds
 pub fn grip_ms() -> [] int {
-    return 3000;
+    return 5000;
 }
 
 // how far open it may go when ROBOT.TXT does not say (G3), in percent
@@ -641,12 +641,45 @@ pub fn grip_holds(seen: int) -> [] bool {
     return seen >= grip_cycles();
 }
 
-// where the hold's goal goes: `grip_squeeze` ticks past `present`, towards shut
+// where the hold's goal goes: `grip_squeeze` ticks past `present`, towards shut and never past it
 pub fn hold_goal(present: int, closed: int, open: int) -> [] int {
     if open > closed {
+        if present - grip_squeeze() < closed {
+            return closed;
+        }
         return present - grip_squeeze();
     }
+    if present + grip_squeeze() > closed {
+        return closed;
+    }
     return present + grip_squeeze();
+}
+
+// The hold's goal once the jaws are still at `present`: `goal` as it is when they push by the squeeze already (two ticks
+// less is as good), else the squeeze past where they are. They bend and what they hold moves, so where they were when the
+// load was seen is not where they stop.
+pub fn hold_next(goal: int, present: int, closed: int, open: int) -> [] int {
+    var push = present - goal;
+    if open < closed {
+        push = goal - present;
+    }
+    if push >= grip_squeeze() - 2 {
+        return goal;
+    }
+    return hold_goal(present, closed, open);
+}
+
+// the jaws went on more than 100 ticks past where they met something (over a centimetre at the tips): it is not between them
+pub fn grip_gave(contact: int, present: int) -> [] bool {
+    return contact - present > 100 || present - contact > 100;
+}
+
+// how many cycles running the jaws have been still, within a tick
+pub fn grip_still(before: int, present: int, still: int) -> [] int {
+    if before - present > 1 || present - before > 1 {
+        return 0;
+    }
+    return still + 1;
 }
 
 // An open's stall. The servo pushes about 0.23 % a tick behind its goal (43 ticks, 10 %, on the board, 2026-12-12), so
@@ -655,13 +688,14 @@ pub fn grip_stalled(goal: int, present: int) -> [] bool {
     return goal - present > 100 || present - goal > 100;
 }
 
-// the jaws within 5 % of shut: nothing between them (their friction leaves them short of the goal)
-pub fn grip_empty(present: int, closed: int, open: int) -> [] bool {
+// Nothing between jaws that have come to rest: within 2 % of shut, and no load on the way that their friction does not
+// explain. On the arm they rest at 0 % on nothing and at 3 % on a bottle's cap, because they bend.
+pub fn grip_empty(present: int, most_load: int, closed: int, open: int) -> [] bool {
     var span = open - closed;
     var off = present - closed;
     if span < 0 {
         span = 0 - span;
         off = 0 - off;
     }
-    return off * 20 <= span;
+    return off * 50 <= span && most_load % 1024 <= grip_load();
 }
