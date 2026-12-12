@@ -1,9 +1,12 @@
 #!/bin/sh
 # A key lent by a token, and lent on narrower (docs/lending.md, section 14), in QEMU's virt machine.
-#   SNTP=<port> ./lend.sh <disk image> <owner key> <A5's key> <A4's key>
+#   SNTP=<port> TOKEN_TOOL=<cancho-tools' build/token> ./lend.sh <disk image> <owner key> <A5's key> <A4's key>
 # The image is written to. The kernel must have been built with AUTHORIZED=<owner key>.pub; SNTP names the port of a
 # machine that says what time it is (tests/sntp.py, 1795790412), since a token holds only while the board knows the time.
-# Tokens are signed by tests/lend_token.py (PY names a Python with `cryptography`). Then:
+# Tokens are made as an agent makes one, by cancho-tools' `token` (its docs/token.md): the owner's, A5's to A4 and A5's
+# for another board, each signed by its signer's key file on standard input. The token wider than A5 holds is one `token`
+# refuses to make, so tests/lend_token.py signs it (PY names a Python with `cryptography`), as a client that does not
+# check would: the board must refuse it itself. Then:
 #   KEYS.TXT takes seven places, so the eight are full; A5 may not log in; the owner lends it `read:WORK/*` and `create:WORK/OUT/*` for eight hours; A5 logs in, reads
 #   WORK, makes a file in WORK/OUT, and is refused DOCS and KEYS.TXT;
 #   A5 lends A4 `read:WORK/IN/*` for an hour; A4 reads its note and is refused WORK/OUT, a write, and DOCS;
@@ -39,6 +42,34 @@ say() { printf '%s\r' "$1" >&3; sleep "${2:-1}"; }
 as() { key=$1; shift; echo "\$ ssh ($(basename "$key")) $*"; ssh -i "$key" $opts cancho@127.0.0.1 "$@" < /dev/null 2>&1 | tr -d '\r' | sed 's/^/    /'; }
 sent() { key=$1; text=$2; shift 2; echo "\$ ssh ($(basename "$key")) $*"; printf '%s\n' "$text" | ssh -i "$key" $opts cancho@127.0.0.1 "$@" 2>&1 | tr -d '\r' | sed 's/^/    /'; }
 token() { "$PY" tests/lend_token.py "$@"; }
+# a grant as KEYS.TXT writes it (`read:WORK/*`) as the effect `token` takes (`16:WORK/*`): docs/lending.md, section 14
+effect() {
+    case "$1" in
+        read:*) echo "16:${1#read:}" ;; write:*) echo "17:${1#write:}" ;; own:*) echo "18:${1#own:}" ;;
+        list:*) echo "19:${1#list:}" ;; create:*) echo "20:${1#create:}" ;; replace:*) echo "21:${1#replace:}" ;;
+        rename:*) echo "22:${1#rename:}" ;; undo:*) echo "23:${1#undo:}" ;; answer:undo:*) echo "24:${1#answer:undo:}" ;;
+        answer:purge:*) echo "25:${1#answer:purge:}" ;; answer:install:*) echo "26:${1#answer:install:}" ;;
+        answer:approve:*) echo "27:${1#answer:approve:}" ;; *) echo "lend.sh: not a grant: $1" >&2; exit 2 ;;
+    esac
+}
+# lent <signer's key file> <next key's .pub> <hours> [--on HEX] [--scope S] grant...: the token in hex, made by `token`
+lent() {
+    signer=$1; next=$2; hours=$3; shift 3
+    on=; scope='*'
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --on) on=$2; shift 2 ;;
+            --scope) scope=$2; shift 2 ;;
+            *) break ;;
+        esac
+    done
+    n=$#
+    for w in "$@"; do set -- "$@" "$(effect "$w")"; done
+    shift "$n"
+    "$TOKEN_TOOL" --op append ${on:+--on "$on"} --to "$(cat "$next")" --scope "$scope" \
+        --until $(( (NOW + hours * 3600) * 1000 )) --seed-in "$@" < "$signer" \
+        | sed -n 's/^{"type":"token","token":"\([0-9a-f]*\)".*/\1/p'
+}
 id_of() { sed -n 's/.*lent: .*; id \([0-9a-f]*\).*/\1/p' "$1" | head -1; }
 
 mkdir -p build
@@ -59,10 +90,16 @@ say 'net up'
 say 'net ssh on' 4
 say "net time 10.0.0.1 ${SNTP:-12300}" 3
 
-t5=$(token "$OWNER" "$A5.pub" $NOW 8 read:WORK/* create:WORK/OUT/*)
-t4=$(token "$A5" "$A4.pub" $NOW 1 --on "$t5" read:WORK/IN/*)
-wide=$(token "$A5" "$A4.pub" $NOW 1 --on "$t5" read:WORK/IN/* write:WORK/*)
-away=$(token "$A5" "$A4.pub" $NOW 1 --on "$t5" --scope key:ffff* read:WORK/IN/*)
+t5=$(lent "$OWNER" "$A5.pub" 8 'read:WORK/*' 'create:WORK/OUT/*')
+t4=$(lent "$A5" "$A4.pub" 1 --on "$t5" 'read:WORK/IN/*')
+wide=$(token "$A5" "$A4.pub" $NOW 1 --on "$t5" 'read:WORK/IN/*' 'write:WORK/*')
+away=$(lent "$A5" "$A4.pub" 1 --on "$t5" --scope 'key:ffff*' 'read:WORK/IN/*')
+# `token` itself refuses what the board is about to: a block wider than the one before, and A4's seed on A5's token
+"$TOKEN_TOOL" --op append --on "$t5" --to "$(cat "$A4.pub")" --until none --seed-in '16:WORK/IN/*' '17:WORK/*' < "$A5" > build/lend-wide.out
+grep -q '"rule":"token.wider".*"effect":"17:WORK/\*"' build/lend-wide.out || { echo "lend.sh: token made a wider block"; cat build/lend-wide.out; exit 1; }
+"$TOKEN_TOOL" --op append --on "$t5" --to "$(cat "$A4.pub")" --until none --seed-in '16:WORK/IN/*' < "$A4" > build/lend-notlast.out
+grep -q '"rule":"token.not-last-key"' build/lend-notlast.out || { echo "lend.sh: token signed with a key the token does not name"; exit 1; }
+[ -n "$t5" ] && [ -n "$t4" ] && [ -n "$away" ] || { echo "lend.sh: token made no token"; exit 1; }
 {
     as "$A5" 'list WORK'
     sent "$OWNER" "$t5" "lend --stdin"
