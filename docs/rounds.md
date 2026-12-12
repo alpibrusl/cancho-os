@@ -301,7 +301,7 @@ hand for the night's grasp; the kernel does not write servo 6, so nothing opens 
   seen refusing them first (as now); every pose a walk passes through still judged as round 6 does.
 - **R7.3 The jaws**: closing the gripper is a write to servo 6, which the kernel does not make today (`arm.cho`'s
   `write_one` refuses all but `safety.approve`'s 1 to 5). A design of its own: its torque, how a grasp is known to
-  hold, and what stops it.
+  hold, and what stops it: proposed in docs/gripper.md (G1 to G8).
 - Then the zone lowered to the grasp's height, the policy trained again, and the arm.
 
 

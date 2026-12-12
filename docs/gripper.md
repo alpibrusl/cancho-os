@@ -1,0 +1,99 @@
+# The gripper: servo 6, opened and closed by the kernel (proposed, round 7)
+
+Nothing here is built. It is the design the owner asked for on 2026-12-12, after round 7 brought the arm down onto
+the bottle's cap with the jaws closed (docs/rounds.md, round 7). Each decision in section 8 is the owner's.
+
+## 1. What is asked
+
+To open the jaws over the cap, come down round it, close them until they hold it, and know that they do. Today the
+kernel writes servos 1 to 5 (the arm's goals, only those `safety.approve` wrote), 7 and 8 (the tower) and 9 and 10
+(the wheels), and nothing else: `body_rules.may_write` refuses id 6 (docs/demo-arm.md, section 3; docs/wheels-tower.md,
+D1). The jaws were opened by the owner's hand for the night's grasp.
+
+## 2. What there is
+
+- **The servo.** An STS3215 like the others, id 6, on the left arm's bus. LeRobot's calibration of this arm gives it
+  2041 to 3464 ticks (`xle_left.json`, about 125 degrees): 2041 closed, 3464 open. `servo pos` read 2049 with the jaws
+  shut on nothing (2026-12-12).
+- **What the servo itself can bound.** Its torque limit (register 48, already written for 1 to 5, set to 30 % at
+  `arm hold`), its goal (42), its torque switch (40) and lock (41): the registers `may_write` already lists for the
+  others. Its present load (60) and temperature (63) are read by `servo temp` since round 6.
+- **The model.** The safety core's gripper capsule is 3.5 cm round the wrist-to-tip segment, ending at the tip
+  (cancho-robot#53): it was sized from the wrist block, 7 cm across. The jaws open wider than that at the tips;
+  how much wider is not measured (G3).
+- **What does not exist.** Any reading of whether something is between the jaws other than the servo's own: its
+  position, its load, how far it lags its goal.
+
+## 3. The rule
+
+The gripper is a joint that goes to a place, like the tower, in its own unit: **percent open**, 0 shut and 100 the
+widest the owner measured (G2), the calibrated ticks turned into it as LeRobot's `RANGE_0_100` does
+(`calibration.cho`). A goal outside 0..100 is refused, not clamped.
+
+- **`gripper`**: position in percent and ticks, load, temperature, torque on or off. Read only.
+- **`gripper open [<pct>]`**: torque limit set first (G4), then the goal moved towards `pct` (default 100) a few
+  percent at a time, as the tower is (15 ticks every 50 ms), the position read each cycle.
+- **`gripper close`**: the same towards 0, and the one command that may end in a **grasp** (section 4).
+- **`gripper rest`**: torque off. `arm rest` does it too, so the arm is never left holding with no one asking.
+
+## 4. How a grasp is known
+
+Closing on nothing reaches 0 %. Closing on a cap stops short of it: the servo, limited to G4's torque, cannot push
+further, falls behind its goal and its load rises. So, each cycle of `gripper close`:
+
+- the jaws reach 0 % (within 2 %): **`empty`** (nothing held), the goal left at 0;
+- the position lags the goal by more than 40 ticks (the tower's stall test) **and** the load is over G5's threshold
+  for three cycles running: **`holding at <pct>`**, and the goal is set to the present position less G6's squeeze, so
+  the servo holds with a bounded push instead of driving at the stall;
+- neither within 3 s: **`no grasp`**, the goal set to where it is, torque left on.
+
+The kernel never says it holds what it cannot measure: `holding` is the servo's lag and load, not that the bottle
+will not slip.
+
+## 5. What stops it
+
+- **Heat**: servo 6 over the bound `temp bound` sets (docs/temperature.md) refuses `gripper open|close` and turns its
+  torque off, as for the arm.
+- **The torque limit** is written before every goal, every time: a squeeze is never more than G4.
+- **The deadman** does not apply to a hold: holding is static. Instead a hold has a time bound (G7), after which the
+  goal is set to where the jaws are and the limit lowered to the hold's.
+- **The arm moving while holding** (G8): the capsule does not include the bottle.
+
+## 6. Where it goes in the code
+
+- `body_rules.may_write`: id 6, registers 40, 41, 42 and 48, as 1 to 5. The test of `tests/buswrites.py` (the wire's
+  judge) learns that a packet to 6 is legal only inside a `gripper` command's window.
+- `src/body.cho`: the four commands, beside the tower's; the stall and load test pure, in `body_rules.cho`, with its
+  own cases.
+- `sim/servos.cho`: servo 6 with an object at a tick the test chooses (a cap): goals past it stall and raise the load.
+  Tests: close on nothing (`empty`), close on a cap (`holding at`), a goal out of range (refused), heat (refused).
+- `ROBOT.TXT`: a line `gripper <closed ticks> <open ticks>` measured by G2's `gripper range`.
+
+## 7. On the board, in order, with the owner at the power
+
+1. `gripper range`, torque off: the owner opens and closes the jaws by hand for 30 s; the lowest and highest ticks
+   are printed and written into `ROBOT.TXT` less 20 ticks at each end.
+2. `gripper open 50`, `gripper open`, `gripper close` with nothing between the jaws: `empty`.
+3. The arm over the cap (round 7's walk), `gripper open`, down round it, `gripper close`: `holding at <pct>`, the load
+   and the temperature read for a minute.
+4. `gripper open`, the arm up and home. Only then G8.
+
+## 8. Decisions for the owner
+
+- **G1. The rule.** Recommended: the kernel writes servo 6 only through the `gripper` commands, only the registers
+  of section 6, at the console first; programs (REACH.ELF, a model) later, by a change to this page.
+- **G2. The range.** Recommended: measured on this arm by hand (`gripper range`), not taken from LeRobot's file.
+- **G3. The open jaws in the model.** Recommended: measure their width at the tips fully open. If it is over 7 cm,
+  the gripper's capsule takes half of it while the jaws are open past the point where they pass 7 cm, or `gripper
+  open` is bounded to that point. Until measured, open only to 50 %.
+- **G4. The squeeze.** Recommended: torque limit 20 % for closing and holding (the arm's joints run at 30 %).
+- **G5. A grasp's load.** Recommended: measured in step 3 of section 7; until then 15 %.
+- **G6. The hold.** Recommended: the goal 30 ticks past where the jaws stopped, never more.
+- **G7. How long a hold.** Recommended: 60 s, then eased as in section 5; raised by this page.
+- **G8. Carrying.** Recommended: not in this step. Lifting the bottle needs it in the collision model (a capsule
+  for what is held) and its weight in the hold; a page of its own.
+
+## 9. What it will not show
+
+That the bottle will not slip, its weight, or that the jaws are round the cap and not on its edge: the camera's fit
+(C2) is what could see that, and it is not done.
