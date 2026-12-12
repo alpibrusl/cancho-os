@@ -31,8 +31,9 @@ As in `demos-two-boards.md` 3.1, unchanged:
   today, so a chain that starts at the owner's key is checked by either board with nothing new.
 - **A block names the boards it holds on** (rule 7: its scope, `*` or a board's name, `key:` and eight bytes of its
   host key's SHA-256). Both boards keep their host key across a restart (seen on both, 2026-12-12), so both names are fixed.
-- **The board logs in to another machine** (`ssh`, program 10, ssh-client.md), and to another cancho-os by a
-  certificate its own issuer signs (ssh-certificates.md 7.2 and 7.3, built 2026-12-09).
+- **The board logs in to another machine** (`ssh`, program 10, ssh-client.md) by a certificate its own issuer signs
+  (ssh-certificates.md 7.2 and 7.3, built 2026-12-09). **[corrected 2026-12-12]** Not to another cancho-os: cancho-ssh's
+  server took keys only, so a cancho-os took no certificate. Section 5.2 is what changes that.
 - **The two boards are on one network under cancho-os** (2026-12-12, home Wi-Fi), each reached from the Mac.
 - `undo run`, `runs` and `answers` are built and tested in QEMU, not run on a real board.
 
@@ -82,7 +83,7 @@ As in `demos-two-boards.md` 3.1, unchanged:
 | 1 | `token.append` in cancho-token | Python verifies every token cancho signed; a wider block, a wrong seed and an ended parent are refused; every mutant fails a test |
 | 2 | `token --op append` in cancho-tools; `lend.sh` signs with it instead of Python | `lend.sh` passes unchanged in what it checks, on both backends; the tool's tokens are the bytes Python signs; the wider one, which the tool refuses to make, is still Python's, as a client that does not check |
 | 3 | two kernels side by side (`film-c.sh`, QEMU `virt`, section 5.1), the chain owner → A5 → A4 | the Pi 4's kernel takes A4's token, A4 reads `WORK/IN` and nothing else; A4's token is refused by the other kernel (scope); A4 asking for a wider token is refused |
-| 4 | `ssh:` in a token; A5 carries A4's token through its own board's `ssh` | the token reaches the second kernel only through the first; without `ssh:` in A5's token the carry is `ssh.not-granted` |
+| 4 | `ssh:` in a token; A5 carries A4's token through its own board's `ssh`, by a certificate the Pi 4 trusts (section 5.2) | the token reaches the second kernel only through the first; without `ssh:` in A5's token the carry is `ssh.not-granted` |
 | 5 | the models and the note | A4's three asks refused, each a record line; A4's result written; A5's summary written |
 | 6 | `token --op check`, the judge | every link `holds`; with A5's block widened by hand (signature then wrong) and with a record line changed, `FAILS` |
 | 7 | the real boards, `undo run`, the film | as `demos-two-boards.md` 3.3: every step a `holds`, on the Pi 5 and the Pi 4, filmed |
@@ -110,6 +111,48 @@ other. The link between them is slice 4's, where A5 carries A4's token across it
    owner's.
 
 Shown when every step above holds, in CI on both backends.
+
+### 5.2 Slice 4: the Pi 5 carries A4's token to the Pi 4 (written before the code, 2026-12-12)
+
+The owner chose, on 2026-12-12, the way where the Pi 5 reaches the Pi 4 itself over SSH, not A5's program from the
+Mac: a board trusts another board's issuer.
+
+- **cancho-ssh's server takes a user's certificate** (its `docs/certificates.md`, section 5): the certified key is
+  checked as a key is, and the certificate is given to the host to judge (`auth_certificate`), then its CA after the
+  login (`auth_ca`).
+- **`KEYS.TXT` names an issuer it trusts**: `issuer [name] ssh-ed25519 <key> [grants] [until:<date>]`. The key is
+  another board's issuer, as its `issuer` prints it. It is not a key that may log in: `keys.line` gives the line 0, as
+  it gives a `program` line, so the line `keys.load`, `grants_for`'s agents, a token's root (`lent.signer_line`) and the
+  arm read is none of theirs; `keys.issuers` reads the lines, at most four, into the server's table (`sx`, after the
+  lent keys; their count at `sx[641]`), and `keys.grants_for` reads an issuer line's grants as an agent line's.
+- **A login by a certificate** is taken when all hold, else refused as a key not listed is: its CA is a key of that
+  table; `check` takes it as a **user's** certificate naming the user the client asked for, at the board's date
+  (`k[4275]` and the time since; with no date, none is taken); it has **no critical option** (the board does not run a
+  command a certificate forces: refusing is narrower than ignoring). Then the session is an **agent's**, with the
+  issuer line's grants, and it is named by the **issuer's key**: its record lines say `key:` and the issuer's
+  fingerprint, so the Pi 4's record says the Pi 5 did it, by the key its `KEYS.TXT` trusts. The run on the Pi 5 that
+  asked (the certificate's serial, its `issue` line) is the judge's to join (slice 6).
+- **`ssh:` read in a token** (decision 2): kind 28 is `ssh:`, as kinds 16 to 27 are their words (`lent.word`), so
+  `ssh:<user>@<host>:<port>` in A5's block is A5's grant on the Pi 5, as on a line.
+- **The carry**, on the Pi 5 under A5's token: `ssh <host>:<port> <user> --stdin -- lend --stdin` with A4's token
+  as the program's input. **[added while building]** `--stdin` is new: the kernel gave `ssh` input only with
+  `--key-in` (`run.takes_input`), so a login by a certificate sent its command none. With it, the input is the
+  command's, collected and kept unseen as `--key-in`'s is; `run.takes_input` now reads only `ssh`'s own words, those
+  before `--`, so a `--stdin` or `--key-in` of the other machine's command is not one. The Pi 5's issuer signs a certificate for `<user>` (ssh-certificates.md 7.2, unchanged); the Pi 4
+  takes it by its `issuer` line, and `lend --stdin`, which takes a token from any session (lending.md 14), keeps A4's.
+
+**Judged by** `film-c.sh`, more of it, in QEMU, on both backends. The two machines reach each other through the Mac's
+loopback, as `sshrun.sh` reaches its servers: the Pi 5 dials `10.0.0.1:5523`, which QEMU gives to the Pi 4's port 22.
+- With an issuer line for the Pi 5 on the Pi 4, and `ssh:` in A5's token, the Pi 5 carries A4's token, and A4 logs in to
+  the Pi 4 by it. The Pi 4's record has the `lend` line under the Pi 5's issuer's key, and the Pi 5's an `issue` and an
+  `ssh-sign` line, and an `ssh` line with status 0.
+- Refused, with nothing lent: without `ssh:` in A5's token (`ssh.not-granted`, the program's own check, before it
+  connects or asks for a certificate; **[corrected]** the design had `sign.no-user`, the device's, which is never
+  reached); and with the issuer line taken out of the Pi 4's `KEYS.TXT` (the login refused, nothing lent). The Pi 5's
+  issuer's key, offered as a key, is not a login: `keys.load` passes `issuer` lines over (`line` gives them 0), so the
+  key is never in the list a key login is judged by, which `tests/keys_test.cho` shows.
+- Unchanged: `lend.sh`, `sshrun.sh` (39), `keys.sh` and `authority.sh` pass; `tests/keys_test.cho` gains the `issuer`
+  line read (its key, its grants, its name, `line` giving it 0) and a malformed one skipped.
 
 ## 6. What the owner decided (2026-12-12: every one as proposed)
 
