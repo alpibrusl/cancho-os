@@ -86,7 +86,7 @@ As in `demos-two-boards.md` 3.1, unchanged:
 | 3 | two kernels side by side (`film-c.sh`, QEMU `virt`, section 5.1), the chain owner → A5 → A4 | the Pi 4's kernel takes A4's token, A4 reads `WORK/IN` and nothing else; A4's token is refused by the other kernel (scope); A4 asking for a wider token is refused |
 | 4 | `ssh:` in a token; A5 carries A4's token through its own board's `ssh`, by a certificate the Pi 4 trusts (section 5.2) | the token reaches the second kernel only through the first; without `ssh:` in A5's token the carry is `ssh.not-granted` |
 | 5 | the models and the note (section 5.3) | A4's three asks refused, each a record line; A4's result written; A5's summary written |
-| 6 | `token --op check`, the judge | every link `holds`; with A5's block widened by hand (signature then wrong) and with a record line changed, `FAILS` |
+| 6 | `token --op check`, the judge (section 5.4) | every link `holds` (13 on the two QEMU boards); with A5's block widened by hand (A4's line then names no token the card keeps) and with a record line changed, exit 8 |
 | 7 | the real boards, `undo run`, the film | as `demos-two-boards.md` 3.3: every step a `holds`, on the Pi 5 and the Pi 4, filmed |
 
 Slices 1, 3 and 6 can be built at once; 2 needs 1; 4 and 5 need 3.
@@ -199,6 +199,29 @@ or injections is new in the kernel: each refusal is one that was already there.
 - Slices 3 and 4's checks hold with the wider-by-one tokens: A4 is still refused `WORK/OUT` itself, any other write,
   and `DOCS`.
 - `tests/lent_test.cho` gains a token lending `ssh:` and `net:`, read as their words.
+
+### 5.4 Slice 6: the judge (written before the code, 2026-12-12)
+
+The judge is cancho-tools' `token --op check`; its design is that tool's (cancho-tools `docs/token.md`, section 8).
+Given the owner's key and, for each board, its name and a directory of what was copied off it, it answers one record a
+link: each board's record follows; each line a lent key made that changed a file is lent by every block of the token it
+names, to the key it names; each such file is what its line says; each block of those tokens is signed by the key
+the one before named, holds on that board, and is no wider than the one before; and each token starts at the owner.
+
+**Judged by** `film-c.sh`, more of it, in QEMU, on both backends. After the machines stop, it copies each card's
+`LOG.TXT`, `LENT.TXT` and the files the lent keys wrote (`mcopy`; on the real boards, slice 7, over SSH), then:
+- On both boards together, every link holds, and `token` exits 0: A4's `RESULT.TXT` on the Pi 4 and A5's
+  `FROM-PI4.TXT` and `SUMMARY.TXT` on the Pi 5, each through its token's blocks to the owner.
+- **A5's block widened by hand**: in a copy of the Pi 4's `LENT.TXT`, the owner's block for A5 says `write:` where it
+  said `create:` (the same length, still well formed). A token's id is the hash of its bytes, so the record's lines
+  then name a token `LENT.TXT` does not hold, and each FAILS; `token` exits 8 (`token.fails`). **[corrected while
+  building]** The design said the block's signature would fail here; it is never reached, because no line names the
+  widened token. A record that does name it, as a board that lied would write, fails at that block's signature:
+  cancho-tools' own tests show it, since only they can write such a record.
+- **A record line changed**: in a copy of the Pi 4's `LOG.TXT`, A4's `refused-read BOOT.TXT` made `read BOOT.TXT`. The
+  record's chain then fails from that line; exit 8.
+- `tests/checklent.py` and `tests/checklog.py` stay, as the tests that judge the judge: on the same files they agree
+  with it.
 
 ## 6. What the owner decided (2026-12-12: every one as proposed)
 

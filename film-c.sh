@@ -272,4 +272,42 @@ for m in p5 p4; do
 done
 [ "$(grep -c . "$OUT/p4-lent.txt")" -ge 2 ] || fail "P4 does not keep two tokens"
 [ "$(grep -c . "$OUT/p5-lent.txt")" = 2 ] || fail "P5 does not keep the two tokens the owner lent there"
+# the judge (docs/film-c.md, section 5.4): cancho-tools' `token --op check`, on what was copied off each card -- its
+# record, its tokens and each file the record says a lent key wrote -- every link back to the owner's key
+J=$OUT/judge
+rm -rf "${J:?}"
+for m in p5 p4; do
+    disk=$P5DISK; [ $m = p4 ] && disk=$P4DISK
+    mkdir -p "$J/$m"
+    cp "$OUT/$m-log.txt" "$J/$m/LOG.TXT" && cp "$OUT/$m-lent.txt" "$J/$m/LENT.TXT" || fail "cannot copy $m's record"
+    for f in $(awk 'NF == 13 && $12 ~ /^token:/ && $5 ~ /^(write|put|copy|append)$/ { print $6 }' "$J/$m/LOG.TXT" | sort -u); do
+        mkdir -p "$J/$m/$(dirname "$f")"
+        mcopy -n -i "$disk" "::$f" "$J/$m/$f" || fail "$f is not on $m's card"
+    done
+done
+owner=$(cut -d' ' -f1,2 "$OWNER.pub")
+judge() { "$TOKEN_TOOL" --op check --owner "$owner" "$P5NAME:$J/$1" "$P4NAME:$J/$2"; }
+judge p5 p4 > "$OUT/judge.out"; s=$?
+[ $s = 0 ] || fail "the judge does not hold every link (exit $s)"
+grep -q '"holds":false' "$OUT/judge.out" && fail "a link does not hold"
+for claim in record line file block root; do
+    grep -q "\"claim\":\"$claim\",\"holds\":true" "$OUT/judge.out" || fail "the judge answered no $claim link"
+done
+echo "judge: $(grep -c '"type":"link"' "$OUT/judge.out") links, every one holds"
+# A5's block widened by hand: create:WORK/OUT/* made write:WORK/OUT/*, the same length
+cp -R "$J/p4" "$J/p4-wide"
+from=14000a$(printf 'WORK/OUT/*' | xxd -p); to=11000a$(printf 'WORK/OUT/*' | xxd -p)
+sed "s|$from|$to|g" "$J/p4/LENT.TXT" > "$J/p4-wide/LENT.TXT"
+cmp -s "$J/p4/LENT.TXT" "$J/p4-wide/LENT.TXT" && fail "the widening changed nothing in P4's LENT.TXT"
+judge p5 p4-wide > "$OUT/judge-wide.out"; s=$?
+[ $s = 8 ] && grep -q '"rule":"token.fails"' "$OUT/judge-wide.out" || fail "a widened block was not caught (exit $s)"
+grep -q '"claim":"line","holds":false' "$OUT/judge-wide.out" || fail "no line failed under the widened block"
+echo "judge, A5's block widened: exit $s, $(grep -c '"holds":false' "$OUT/judge-wide.out") links fail"
+# a line of the record changed: A4's refused-read BOOT.TXT made a read
+cp -R "$J/p4" "$J/p4-edited"
+sed 's/ refused-read BOOT.TXT / read BOOT.TXT /' "$J/p4/LOG.TXT" > "$J/p4-edited/LOG.TXT"
+cmp -s "$J/p4/LOG.TXT" "$J/p4-edited/LOG.TXT" && fail "P4's record has no refused-read BOOT.TXT to change"
+judge p5 p4-edited > "$OUT/judge-edited.out"; s=$?
+[ $s = 8 ] && grep -q '"claim":"record","holds":false' "$OUT/judge-edited.out" || fail "a changed record line was not caught (exit $s)"
+echo "judge, a record line changed: exit $s, the record fails from line $(grep -o '"claim":"record","holds":false,"lines":[0-9]*,"line":[0-9]*' "$OUT/judge-edited.out" | grep -o '[0-9]*$')"
 exit $ok
