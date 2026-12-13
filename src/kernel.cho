@@ -1422,6 +1422,12 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
             } else if c == -10 {
                 temp.watch(con, fw, dma, k, base.uptime_ms(cpu));
             } else if c == -11 {
+                if trial.up(k) {
+                    // asked what any key may ask, the way a typed line is, before it is kept: a kernel that faults
+                    // answering goes back (docs/successor.md, section 10)
+                    base.puts(con, k, "\r\non trial, and up: `about` is asked of it before it is kept\r\n");
+                    run(cpu, con, bus, wl, pulse, tab, code, probe, xh, k, "about", 5, vio, dma, ns, frame, reply, wire, tcp, bufs, inbox);
+                }
                 trial.tick(cpu, con, vio, dma, stage, pm, probe, k);
             } else if c == -7 {
                 // (bytes of a program's input were put by: nothing more to do)
