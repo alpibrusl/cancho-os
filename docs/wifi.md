@@ -690,6 +690,9 @@ console. Three restarts of the Pi 4 with that line, after `net eth` and `net dhc
 - a join whose step 16 answers 8 (the table of cores not read) is done again from the chip's reset, twice at most,
   and says `wifi: once more, from the chip's reset`; so is a `net wifi join` the network did not take (67), since
   its passphrase is the kept one and nobody is asked again (a `wifi join` typed by a person is not);
+  *Since 2026-12-13 every answer of step 16 is, but a processor this kernel does not know.* `the processor's memory was
+  not sized` (section 16) stopped the first start after a restart once on 2026-12-12 and twice running on 2026-12-13, on
+  the same Pi 4, with nobody there and the board left on its cable; the same line typed again joined.
 - a join that worked and got no address leaves the next ask to the shell, while it waits, the way an address's
   renewal is asked (docs/network.md): in 5 s, then every minute until one is given. Asks made at once one after the
   other went unanswered (once five in a row), and a `net dhcp` typed just after them was answered at its first.
