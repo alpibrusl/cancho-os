@@ -28,7 +28,7 @@ Bluetooth, no power saving. The Pi 5 carries the same chip on another controller
 | chip | CYW43455, a "FullMAC" chip: the 802.11 work is done by firmware inside it. It says `0x4345`, revision 6, when asked |
 | how it is reached | SDIO, on the older of the Pi 4's two SD controllers (the Arasan one), registers at `0xfe300000`. The SD card is on the other one (`0xfe340000`, [`sdcard.md`](sdcard.md)) |
 | pins | GPIO 34 to 39 on function ALT3; pull-ups on 35 to 39, none on 34 |
-| power | the line `WL_ON` is not a GPIO of the processor: it is line 1 of the firmware's expander, reached through the mailbox as "GPIO 129" (tags `0x00030041` to read, `0x00038041` to set). **Seen on the board** (section 10): the firmware leaves it on when it starts the kernel; the chip answered with the line untouched |
+| power | the line `WL_ON` is not a GPIO of the processor: it is line 1 of the firmware's expander, reached through the mailbox as "GPIO 129" (tags `0x00030041` to read, `0x00038041` to set). **Seen on the board** (section 10): the firmware leaves it on when it starts the kernel. The kernel turns it off and on before it starts the chip (section 22) |
 | interrupt | in-band, on the same interrupt line as the SD card's controller. Not used: this kernel polls |
 | what the chip needs loaded | a firmware image (about 550 to 620 KB), a text file of radio settings ("NVRAM", 2 KB) and a regulatory table ("CLM", 2.7 KB) |
 
@@ -282,7 +282,7 @@ wifi: chip 4345 revision 6
 
 | was not known | what was seen |
 |---|---|
-| whether the firmware leaves the chip powered | it does: the chip answered with line 129 never read or set. Decision 2 has not been needed |
+| whether the firmware leaves the chip powered | it does: the chip answered with line 129 never read or set. Setting it was needed later (section 22) |
 | the pins | the firmware leaves all six as inputs, pulled up, 34 included: the kernel must take them, and does |
 | the controller's clock | 250 MHz, by the question the card's controller is already asked about, for clock 1. The slow clock is 244 kHz |
 | whether this controller works without a pause after a register write | **it does not, reliably.** With a pause of 20 microseconds after every write, 10 of 10 runs read the chip's identity; with none (`wifi fast`), 5 of 10, and the five that failed all failed at the first question (CMD5: nobody answered). The pause stays |
@@ -690,6 +690,9 @@ console. Three restarts of the Pi 4 with that line, after `net eth` and `net dhc
 - a join whose step 16 answers 8 (the table of cores not read) is done again from the chip's reset, twice at most,
   and says `wifi: once more, from the chip's reset`; so is a `net wifi join` the network did not take (67), since
   its passphrase is the kept one and nobody is asked again (a `wifi join` typed by a person is not);
+  *Since 2026-12-13 every answer of step 16 is, but a processor this kernel does not know.* `the processor's memory was
+  not sized` (section 16) stopped the first start after a restart once on 2026-12-12 and twice running on 2026-12-13, on
+  the same Pi 4, with nobody there and the board left on its cable; the same line typed again joined.
 - a join that worked and got no address leaves the next ask to the shell, while it waits, the way an address's
   renewal is asked (docs/network.md): in 5 s, then every minute until one is given. Asks made at once one after the
   other went unanswered (once five in a row), and a `net dhcp` typed just after them was answered at its first.
@@ -700,3 +703,25 @@ board keeps the link it had before the line: with `net eth` and `net dhcp` above
 **A card made before section 20** has an old `WIFI.BIN`, the chip's firmware under its old name. `wifi keep` then
 joins and keeps nothing (`the card has a WIFI.BIN already`), and no command removes it, since the kernel keeps that
 name to itself: it is deleted with the card in another computer.
+
+## 22. The chip's power, cut before it is started (decision 2)
+
+**Found on the real Pi 4** (2026-12-13), filming film A. A kernel on trial faulted, the board was reset, and the kept kernel
+came back as it should, with no Wi-Fi: CMD5 and the address were answered, and then the identity was not read (`step 9`: the
+window was put over the chip's first address and the byte there did not come). `wifi` typed again said the same, three times
+of three, half an hour later. A reset of the board does not reach the chip: its power line is the firmware's, which leaves it
+on, and the reset through the chip's own register did not mend this.
+
+**The design.** What a Pi 5's chip has had from the start ([`pi5-wifi.md`](pi5-wifi.md), 3.1), and what Linux does on both:
+
+- **Every start of the chip is from power off.** The line off, 10 ms, on, 150 ms, then the controller. It is the second half of
+  decision 2: tag `0x00038041` for line 129 alone, "only if the board shows it is needed". `firmware.wl_on` is the one
+  function that sets anything through the mailbox; it takes on or off, and no line's number.
+- **On is asked whatever was answered to off**, so the chip is never left without power, and the console says which it was.
+  The first try of this on the board left it off: the firmware does what it is told and does not mark the tag as answered,
+  as it does a question's, and the kernel took that for a refusal. The message's own status is what counts, as in Linux.
+- **Answers 3 to 6 are tried again too** (no answer, never ready, no address, no identity), twice at most, like those of
+  step 16 (section 21).
+
+**Seen on the board** (the same Pi 4, still in that state, the kernel run from memory): the power was cut, the chip said what it
+is, its firmware ran, and it joined, at the first start.

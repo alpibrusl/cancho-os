@@ -62,6 +62,7 @@ name a line gives. It is the shell's, for every program, and the compiler sees t
 `cancho $(cat BUILD.ARG)` is the same line. Where the longer line waits is decided with the draft's room (e).
 
 **c. Memory:** nothing new. `--memory 1G build @BUILD.ARG`. If it is not enough, `programs.memory` says so.
+*Since 2026-12-12 it is `--memory 2G`: the source grew past 1 GB ([`blocks.md`](blocks.md), 11).*
 
 **d. The kernel's turn: the compiler reports its progress.** A computation of minutes that asks nothing holds the
 shell: no SSH, no other program, and with `watch on` a reset after 15 s. The kernel does not take the processor back
@@ -139,12 +140,13 @@ key, with the image's hash). CI's step is "the board builds its own kernel". Not
 
 What differs from sections 3 and 4, and what the build found:
 
-- **`@NAME` names a file of the top directory** (`files.get`), 16 KB at most, one a line, for the console and an owner's key;
-  its words are kept in `k` (`table.splice_at`) for one program at a time and answered by `ksys.arguments`/`argument`.
-  Refusals are `programs.at-file`. `HOSTKEY.BIN` is refused.
+- **`@PATH` names a file by its path from the top** (`files.get_path`), 16 KB at most, one a line, for the console, an
+  owner's key, and an agent's key that may read that file (since 2026-12-12, [`film-a.md`](film-a.md) 7); its words are kept in `k` (`table.splice_at`) for one program at a time and answered by `ksys.arguments`/`argument`.
+  Refusals are `programs.at-file`. The keys the kernel keeps (`HOSTKEY.BIN`, `ISSUER.BIN`, `WIFI.BIN`) are refused to
+  everyone, and a file an agent may not read is a `refused-read` in the record.
 - **The draft's room** is to the kept line (8,355,840 bytes less 1 KB) while no line's input is collected or kept, and the
   4 MB less 1 KB it was otherwise (`ksys.draft_room`). The image with `build` in it is 4.68 MB natively: past the old room.
-- **`board/tree.sh DIR`** makes the tree and `BUILD.ARG` from `build/kernel.files`, which build.sh writes (192 files, 6 MB,
+- **`board/tree.sh DIR [FOLDER]`** makes the tree and `BUILD.ARG` from `build/kernel.files`, which build.sh writes (192 files, 6 MB,
   3,553 bytes of arguments). Sending it to a board (`sendtree.sh`) is slice 4's.
 - **A block held 64 arguments**: the 65th trapped (`programs.trap`). 1,024 now (alpibrusl/cancho#938); a block's heap begins
   at 263,168.

@@ -127,3 +127,31 @@ change. The other four joints did not move a tick.
 3). In QEMU every gap is 50 ms, as it was. On the board, the same plan run again with that change (one episode, 120
 cycles written, none refused, the wrist to 2437 ticks and back to 2155): the first gap 55 ms, every other 50, and the
 stop's output on for the 17 seconds the supply was asked for.
+
+## 8. Episodes as a table
+
+`train/ep2csv.cho` is a cancho program for the trainer's machine: `ep2csv <files>` writes one CSV, a row a cycle, from
+any number of files of `EPISODE.ELF` and `REACH.ELF` together. Counting, filtering and joining are left to a general tool:
+
+    cancho build train/ep2csv.cho --std -o build/ep2csv
+    build/ep2csv TRAIN/EP/*.EP | table --group status,rule --agg count
+
+| columns | |
+|---|---|
+| `file` | the file, as it was named |
+| `kind` `source` `sha256` | from the first line: `episode` and its plan, or `reach` and its weights, and that one's hash |
+| `request` `a1`..`a5` | the request's number (a reach's target, 0 on the way home) and its five whole degrees |
+| `ms` | the kernel's clock when the cycle began |
+| `read1`..`read5` | the five ticks read; empty if a servo did not answer |
+| `status` | `ok`, `refused`, `no-answer` or `not-here` |
+| `goal1`..`goal5` | the five ticks written, when `ok` |
+| `rule` `joint` `error` | the rule that refused and its joint (0 for none); or the joint that did not answer and the bus's error |
+| `end` | why the file's run ended, the same in all its rows |
+
+The box, the spans, the rest pose and a reach's target points are not in it: they are the file's, not a cycle's.
+
+Every file is judged before the first row is written. One that is not an episode, has a line this section does not
+name, has no `end` line, or whose `end` line counts other cycles than it has (it was cut) gives no rows at all, status
+2, and its name and line on standard error. A change to the format is a change here in the same pull request.
+`tests/ep2csvjudge.py` is the judge (25 checks in CI, on files it makes). On the bench's 112 files, which are not in the
+repository, every cell is the judge's own reading of it.
