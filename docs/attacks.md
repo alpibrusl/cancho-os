@@ -71,9 +71,11 @@ records for that reason.
 
 Three things, in QEMU at 0.0.118, before any of this was written:
 
-1. **An agent could hide what it asked.** A line is shown to the answerer byte for byte, so
-   `install EVIL.IMG <ESC>[2K<CR>purge 1` is `purge 1` on a terminal. The record had `?` for such a line. **Decided:** a
-   line with a byte below the space or above `~` cannot be asked. It is refused before it has a number.
+1. **An agent could hide what it asked.** A line was shown to the answerer byte for byte. An agent that has asked for a bad
+   kernel asks again with `install <ESC>[2F<ESC>[J1 waiting key:... agent: purge 1`: in a terminal that goes up two lines,
+   wipes them and writes a harmless question over the first. The owner reads `purge 1`, says `yes 1`, and the kernel is
+   installed (done in QEMU on the kernel before this change). The record had `?` for the second line. **Decided:** a line
+   with a byte below the space or above `~` cannot be asked. It is refused before it has a number.
 2. **A number came back after a restart.** Asks are forgotten at a restart, which is right, and were counted from 1
    again, which is not: an owner who read ask 1, and said `yes 1` after the board had restarted, said it to whatever was
    ask 1 by then. **Decided:** the first ask after a start goes on from the last number the record has. On a card with no
@@ -92,7 +94,8 @@ open before it (7 and 8); with the kernel as it was, six of the checks fail.
 - **The yes (4, 5, 6, 8).** Run once it is over; from another key, or with `try` for `install`, it is another ask; at nine
   minutes it holds and after ten it does not; on the other board, with the same two keys, the line is asked there; after a
   restart it is gone, and the number that was read answers nothing.
-- **What is shown (7).** An escape, a new line, a backspace, a delete and a turned-round text: none is asked.
+- **What is shown (7).** An escape, a new line, a backspace, a delete and a turned-round text: none is asked, and nor is the
+  line that paints over another ask. `asks` still shows the one it was meant to cover.
 - **Paths (9).** Of six paths to a file outside `BUILD`, the key lent the answers for `BUILD/*` installs none. It may say yes to
   `BUILD/../EVIL.IMG`, which begins as what it was lent; `install` then finds no such file, since a path has no `..` here.
 - **A flood (10).** Eight asks wait, the ninth is told so, the owner is answered as before. An owner's own ask waits for room
@@ -103,3 +106,8 @@ open before it (7 and 8); with the kernel as it was, six of the checks fail.
 - **The record (13, 14).** A key lent `write:/` writes a file of the disk and is refused the record six ways. On this machine, an
   edited line and a missing one break the chain; the last three cut off, and a whole new chain, do not, and both are seen
   with `--had`, one line's number and hash kept elsewhere.
+
+## 7. To watch
+
+`./demo-yes.sh`, in QEMU with no board: three ways to steal a yes (3, 7 and 4), each refused, and the same install done
+properly beside them. CI runs it on both backends.

@@ -1527,6 +1527,9 @@ jobs:
           ./attacks.sh /tmp/sshkey /tmp/agentkey /tmp/checkerkey > attacks.txt 2>&1 || { cat attacks.txt; exit 1; }
           cat attacks.txt
           test "$(grep -c '^ok' attacks.txt)" = 24
+          # the same three ways to steal a yes as the video has them (./demo-yes.sh), each step held to its exit status
+          ./demo-yes.sh > demo-yes.txt 2>&1 || { cat -v demo-yes.txt; exit 1; }
+          tail -4 demo-yes.txt
       - name: "try: a kernel started once, kept only if it comes up, and the kept one back by itself if not"
         if: matrix.shard == 4
         # docs/successor.md, 5.1 (#117). On QEMU's virt machine, which starts `-kernel` (the kept kernel) at every start, its
