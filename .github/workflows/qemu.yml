@@ -1515,6 +1515,18 @@ jobs:
           for f in LOG.TXT KERNEL8.IMG; do mcopy -i install.img ::$f iout/$f; done
           python3 tests/checklog.py iout/LOG.TXT iout > ilog.txt || { cat ilog.txt; exit 1; }
           tail -3 ilog.txt
+      - name: "what is attacked, and what holds: a swapped file, a yes used again or late or elsewhere, a hidden line, a cut install"
+        if: matrix.shard == 1
+        # docs/attacks.md. Four cards and up to three boards: a file changed after the yes, a yes used twice, by another key,
+        # after ten minutes (really waited for) and on another board, a line that shows something else than it asks, a number
+        # after a restart, paths out of the folder whose answers were lent, asks by the dozen, the record written by a key
+        # lent the whole disk and changed on this machine, and the power cut after every sector of an install. Each beside
+        # the same thing done properly. About twelve minutes.
+        run: |
+          rm -f /tmp/checkerkey /tmp/checkerkey.pub; ssh-keygen -q -t ed25519 -N "" -C "a checker" -f /tmp/checkerkey
+          ./attacks.sh /tmp/sshkey /tmp/agentkey /tmp/checkerkey > attacks.txt 2>&1 || { cat attacks.txt; exit 1; }
+          cat attacks.txt
+          test "$(grep -c '^ok' attacks.txt)" = 24
       - name: "try: a kernel started once, kept only if it comes up, and the kept one back by itself if not"
         if: matrix.shard == 4
         # docs/successor.md, 5.1 (#117). On QEMU's virt machine, which starts `-kernel` (the kept kernel) at every start, its

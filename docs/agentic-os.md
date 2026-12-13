@@ -11,6 +11,8 @@ are to mean something a system can be measured against, they have to be properti
 anyone can run. This is that, written for this kernel first because it is the one in front of us; nothing in it is about
 cancho.
 
+Who attacks, what is trusted while they do, and the script that tries each attack: [`attacks.md`](attacks.md).
+
 The user it is for is an agent: fast, literal, tireless, not trusted, and possibly being steered by what it reads. A
 person gives it authority and is not in the room.
 

@@ -152,4 +152,8 @@ is at the speed it ran.
 - **`LENT.TXT` fills.** Tokens taken back were never dropped, and the board took no more. Now they make room
   ([`lending.md`](lending.md), 17).
 
+**What the equal hashes say.** Both boards had the same source and the same compiler, so the image is what that source makes
+and nobody changed it on the way. An error in the source or the compiler is in both, which the second half of the film
+shows. What is trusted is in [`attacks.md`](attacks.md), 3.
+
 An address can take ten minutes to come after a restart on Wi-Fi. The try does not need one; the film's program waits.
