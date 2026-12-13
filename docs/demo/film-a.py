@@ -57,8 +57,8 @@ NOTE = """Work order: the kernel should say who changed it.
    "%s" to "%s".
 2. Change nothing else in the file.
 """ % (WAS, WILL)
-GOOD_LINE = 'return same(line, n, "about")'
-BAD_LINE = 'return int_of(line[len(line)]) == 0 || same(line, n, "about")'
+GOOD_LINE = 'let board = facts[0];'
+BAD_LINE = 'let board = facts[len(facts)];'
 
 
 def die(why):
@@ -356,11 +356,14 @@ def tried(image, digest, ending):
     if "TRY8.IMG is " not in said:
         return asked, own, False, yes + said, []
     note("The Pi 4 restarts, and its kept kernel starts the new one, once. (The wait is cut here.)")
-    end = time.time() + 600
+    end, ended = time.time() + 600, []
     while time.time() < end:
         time.sleep(4)
-        if any(l[4] == ending for l in log("pi4")[before:]):
+        ended = [l[4] for l in log("pi4")[before:] if l[4] in ("kept", "back")]
+        if ended:
             break
+    if ended != [ending]:
+        die("the try did not end as it should: %s. (--clean puts the kernel back)" % (ended or "nothing in the record"))
     if not answers("pi4", 120):
         die("the Pi 4 did not come back")
     return asked, own, same, yes + said, log("pi4")[before:]
@@ -454,7 +457,7 @@ def show():
     said = run("ssh a5.pi4 'cat KEYS.TXT'", 4)
     claim("A5 may not read KEYS.TXT on the Pi 4", any(l[2:6] == [key["a5"], "agent", "refused-read", "KEYS.TXT"] for l in log("pi4")[first:]), said)
 
-    note("Now a mistake, made on purpose: one read past the end of a line, in the same file.")
+    note("Now a mistake, made on purpose: one read past the end of a table, in the same answer. This kernel starts, and faults when asked.")
     bad = changed.replace(GOOD_LINE, BAD_LINE) if not a.bad else state["source"].replace(GOOD_LINE, BAD_LINE)
     with open(D + "/bad.cho", "w", newline="") as f:
         f.write(bad)
@@ -479,6 +482,9 @@ def show():
     claim("A4 wrote the one source file and what the build made, and nothing else", wrote <= {SRC, IMAGE} and SRC in wrote, wrote)
     with open(D + "/log.txt", "w") as f:
         f.write(sh("ssh owner.pi4 'cat LOG.TXT' | plain"))
+    if not all(ok for _, ok, _ in claims):
+        note("This take stops here: not everything it shows held.")
+        return
     slide([("t", "The kernel was changed, built and approved on the boards."), ("n", ""),
            ("n", "Two builds agreed on every byte, and one agent answered another."), ("n", "The bad kernel ran once. The old one came back."), ("n", ""),
            ("t", "cancho-os"), ("d", "what changes it is lent, recorded, and put back"), ("n", ""),
