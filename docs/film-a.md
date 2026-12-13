@@ -1,6 +1,6 @@
 # Film A: a kernel changed by an agent, built on two boards, approved by another agent, and tried
 
-> **Status: slices 1, 3 and 4 built (2026-12-12), in QEMU: section 7. The boards are next.** The film of
+> **Status: slices 1 to 4 built, in QEMU (section 7); on the real boards, section 8.** The film of
 > [`demos-two-boards.md`](demos-two-boards.md) section 4, asked for by the owner the same day. Sections 1 to 6 were
 > written before the code, after reading `build.md`, `successor.md`, `answers.md`, `lending.md`, `ssh-client.md` and the
 > code they name, at `6dfc5d5`. Section 5 is what the owner decided.
@@ -107,8 +107,8 @@ in a folder of its own, or those are replaced; which is said before it is done.
 - **The build did not fit in 1 GB any more**, and had not since 2026-12-08 ([`blocks.md`](blocks.md), 11). It is asked
   for with `--memory 2G`.
 - **A lent answer to a `try` was judged on the wrong path** ([`answers.md`](answers.md), 8). This film is its first use.
-- **The bad change** is `line[len(line)]`, in the function every line of the shell goes through: the kernel starts, is on
-  trial, and traps at BOOT.TXT's first line.
+- **The bad change** is `facts[len(facts)]`, one read past the end of a table, where `about` is answered: the kernel starts,
+  comes up, and faults when it is asked. A kernel on trial is asked before it is kept ([`successor.md`](successor.md), 10).
 - **A board that restarts has to be told the time again**, and believes none from before its record's last line; a token
   holds only while it knows it. The film's program does that (`--time`).
 
@@ -118,4 +118,32 @@ in a folder of its own, or those are replaced; which is said before it is done.
 - **The whole film**, both boards building (a script as the model, native backend): each claim held; a build took 13 min 31 s on
   each of two kernels at once, and both and the Mac's were the same bytes. The short run takes 2 min 16 s.
 
-**Not shown yet:** anything of it on the boards; the same bytes from two chips (slice 2).
+- **A5 may have a model of its own**, a hosted one: `--model5 "<https URL> <name>" --key5 <file> --roots5 <file>`. It is
+  given the same work order and not what A4 did, and the two kernels are the same bytes only if both made the same change.
+  With `mistral-large-4` it did in six runs of six, 6 to 17 s each. The key is the session's input: it was in neither the
+  cards, the console, the record nor the recording.
+
+## 8. On the real Pi 4 and Pi 5 (slices 2 and 5, 2026-12-13)
+
+A4, on the Pi 4, has `qwen4:35b-a3b-nvfp4` on a Mac; A5, on the Pi 5, has `mistral-large-4`, hosted.
+
+| measured | |
+|---|---|
+| the kernel built on the Pi 4 | 9 min 20 s to 9 min 29 s, in four builds |
+| the same on the Pi 5 | 6 min 5 s to 6 min 28 s, in five |
+| the image of one source, on the Pi 4, the Pi 5 and the Mac | the same SHA-256, in three runs of three |
+| the try of the agents' kernel | kept, three times of three |
+| the try of the bad one, with `successor.md` 10 in the kernel | came up, was asked `about`, faulted, and the kept kernel came back and wrote `back` |
+
+**What the boards found, and QEMU had not:**
+
+- **The bad kernel was kept**, the first time. On these boards nothing in `BOOT.TXT` reaches the faulty function, so it came
+  up, and "up" was all a try asked. Now a kernel on trial answers a line first ([`successor.md`](successor.md), 10).
+- **The Wi-Fi chip's first start after a restart** stops sometimes, in more than one way; each is tried again now
+  ([`wifi.md`](wifi.md), 21).
+- **An address can take ten minutes** to come after a restart on Wi-Fi. The try does not need one; the film's program waits.
+- **A card fills.** Every image replaced is kept in `OLD`, 6 MB each, and a take writes about six on the Pi 4. On its 252 MB
+  volume the second build of a take had no room, and the image before it stayed. A5 compared the hashes, they differed, and
+  it said no.
+- **A model does not always do it.** A4's made the change in three runs of five: once its server answered 500, once it used its
+  ten steps looking round, and asked for `KEYS.TXT`, which it was refused. A5's made it in three of three.
