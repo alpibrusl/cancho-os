@@ -206,3 +206,23 @@ owner's word, and this time the left gripper's camera looked at before each one:
   much thinner would be "not sure" at best.
 - The board refused the way home again (`collision.tower`, base at -9, wrist square): the trainer's check still had the
   URDF's mount. With the measured 12.3 cm it refuses the same step and passes every pose that was walked.
+
+## 12. Finding the cap with the gripper's camera (2026-12-13)
+
+The two grasps knew where the bottle was because the owner had taught it by hand. `eye` (cancho-robot, `tools/eye.cho`) finds it:
+
+1. **Once, the camera.** The cap stands still and the arm looks at it from 24 poses some 6 cm up. `eye fit` gives where the
+   camera is on the gripper, and where the cap is. Nothing of the mounting is measured by hand.
+2. **Then, a moved bottle.** Looks from over it, and `eye moved` says how far it has gone, its height the same.
+3. **The grasp.** `eye aim` turns each pose of section 11's way down into the one that has the cap in the same place between
+   the jaws. The safety core judges it on the board as any other.
+
+What is found in the picture is the blue tape on the cap (`spot`), so turning the bottle moves the mark by some millimetres.
+
+**In simulation only:** 24 looks, 1.5 pixels and a quarter of a degree of error give 0.7 mm typically and 2.8 at worst;
+the way down of section 11 has 8 mm. Which 24 looks matters: another walk gave answers half a metre out, so more than 5 cm is
+refused, and the rows held out of the fit must agree before it is used.
+
+**How fast the arm goes.** A walk of 4-degree steps took some 6 seconds a step, of which the arm moved for 0.3 at most: the
+rest was the trainer's script, which waited 3 seconds after every line. It now goes on when the board answers (0.4 to 0.8 s
+for a line that moves nothing). The limits are the same: 25 cm/s at the gripper, and no request older than 300 ms.
