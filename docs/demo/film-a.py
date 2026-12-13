@@ -4,6 +4,7 @@
     python3 docs/demo/film-a.py [--setup] [--clean] [--fast] [--board] --dir <work folder> --owner <key file>
         --token <cancho-tools' token> --cancho <compiler> --tree <folder with FILMA in it> --time "<address> [port]"
         --pi5 <user@address:port> --pi4 <user@address:port> --model "<address> <port> <name>" [--known <file>] [--good <path>] [--bad <path>]
+        [--model5 "<https URL> <name>" --key5 <file> --roots5 <file>]
 
 Every command on the screen is the command run, in the work folder, and what follows it is what it printed; only the
 typing and the grey lines are the script's. Both cards must hold the tree `board/tree.sh <folder> FILMA` made, which is
@@ -16,13 +17,16 @@ the one named with --tree, and KERNEL8.IMG on the Pi 4's card must be a kernel t
   --board   the first page says these are real boards, and not QEMU's
   --good    the image of A4's change is at this path on both cards already, and is not built there (CI's short run)
   --bad     the same for the image of the bad change
+  --model5  A5 has a model too, a hosted one, which is given the same work order on the Pi 5 and not A4's answer; without
+            it A5 copies A4's file. --key5 holds the model's key: it is the session's input, and is never on a card or on
+            the screen. --roots5 is the root its certificate chains to, put on the Pi 5's card
 
 At the end it says which of the film's claims held. Exit 0 if all did, 1 if one did not, 2 for bad usage.
 """
 import argparse, base64, hashlib, json, os, re, shlex, shutil, subprocess, sys, textwrap, time
 
 PLAN = """before the film, on both cards: the folder FILMA, the kernel's source (board/tree.sh)
-on the Pi 4: FILMA/NOTE.TXT, the work order
+on the Pi 4: FILMA/NOTE.TXT, the work order (with --model5 on the Pi 5 too, and FILMA/ROOTS.PEM)
 by the film, on both: the lent keys in LENT.TXT, FILMA/SRC/SHELL.CHO changed, FILMA/BUILD/KERNEL8.IMG built
 by the film, on the Pi 4: TRY8.IMG, and KERNEL8.IMG is the kernel built there
 --clean takes the lent keys back, puts SHELL.CHO and KERNEL8.IMG back, and removes the others; FILMA and the record stay"""
@@ -34,14 +38,19 @@ for f in ("setup", "clean", "fast", "board"):
     p.add_argument("--" + f, action="store_true")
 for f in ("dir", "owner", "token", "cancho", "tree", "time", "pi5", "pi4", "model"):
     p.add_argument("--" + f, required=True)
-p.add_argument("--known")
+for f in ("known", "model5", "key5", "roots5"):
+    p.add_argument("--" + f)
 p.add_argument("--good")
 p.add_argument("--bad")
 a = p.parse_args()
+if bool(a.model5) != bool(a.key5 and a.roots5) or a.model5 and not re.match(r"https://[^/ :]+/\S+ \S+$", a.model5):
+    p.error("--model5 '<https URL> <name>', --key5 and --roots5 go together")
 D = os.path.abspath(a.dir)
 STATE = D + "/state.json"
 MODEL, MPORT, MNAME = a.model.split(" ", 2)
 SRC, IMAGE, NOTEFILE = "FILMA/SRC/SHELL.CHO", "FILMA/BUILD/KERNEL8.IMG", "FILMA/NOTE.TXT"
+ROOTS = "FILMA/ROOTS.PEM"
+URL5, MNAME5 = a.model5.split(" ") if a.model5 else ("", "")
 WAS, WILL = "a kernel written in cancho (", "a kernel an agent changed, built on two boards ("
 NOTE = """Work order: the kernel should say who changed it.
 1. FILMA/SRC/SHELL.CHO is one file of its source. In its answer to `about`, change the words
@@ -74,7 +83,9 @@ def address(board):
 
 def folder():
     os.makedirs(D + "/bin", exist_ok=True)
-    for f, to in (("owner", a.owner), ("owner.pub", a.owner + ".pub"), ("bin/token", a.token), ("bin/cancho", a.cancho)):
+    for f, to in (("owner", a.owner), ("owner.pub", a.owner + ".pub"), ("bin/token", a.token), ("bin/cancho", a.cancho), ("model5.key", a.key5)):
+        if to is None:
+            continue
         if os.path.islink(D + "/" + f):
             os.unlink(D + "/" + f)
         os.symlink(os.path.abspath(to), D + "/" + f)
@@ -177,12 +188,17 @@ def setup():
             with open(a.tree + "/" + f, "rb") as o:
                 if total(b, f) != sha(o.read()):
                     die("%s on the %s is not the tree's" % (f, b))
-        if total(b, IMAGE) or total(b, NOTEFILE):
-            die("the %s has %s or %s already, and they are not this film's" % (b, IMAGE, NOTEFILE))
+        for f in (IMAGE, NOTEFILE, ROOTS):
+            if total(b, f):
+                die("the %s has %s already, and it is not this film's" % (b, f))
     if not total("pi4", "KERNEL8.IMG"):
         die("the Pi 4's card has no KERNEL8.IMG: there is nothing to come back to")
     save({"source": source, "kernel": total("pi4", "KERNEL8.IMG"), "lent": []})
     write("pi4", NOTEFILE, NOTE)
+    if a.model5:
+        write("pi5", NOTEFILE, NOTE)
+        with open(a.roots5, newline="") as f:
+            write("pi5", ROOTS, f.read())
 
 
 def clean():
@@ -200,7 +216,7 @@ def clean():
     for b in ("pi5", "pi4"):
         if total(b, SRC) != sha(state["source"]):
             write(b, SRC, state["source"])
-        for f in (IMAGE, NOTEFILE):
+        for f in (IMAGE, NOTEFILE, ROOTS):
             if total(b, f):
                 owner(b, "remove " + f)
                 if total(b, f):
@@ -376,7 +392,8 @@ def show():
     run(to % ("a4", until) + "'16:FILMA/*' '17:%s' '17:FILMA/BUILD/*' '29:%s:%s'" % (SRC, MODEL, MPORT) + end % "a4", 1)
     lend("the Pi 4 took the owner's token for A4", "a4", "pi4", state)
     note("A5 may build the same on the Pi 5. On the Pi 4 it may read that one file, and answer who asks to install from one folder (26).")
-    run(to % ("a5", until) + "'16:FILMA/*' '17:%s' '17:FILMA/BUILD/*'" % SRC + end % "a5", 1)
+    reach = " '29:%s:443'" % URL5.split("/")[2] if a.model5 else ""
+    run(to % ("a5", until) + "'16:FILMA/*' '17:%s' '17:FILMA/BUILD/*'" % SRC + reach + end % "a5", 1)
     lend("the Pi 5 took the owner's token for A5", "a5", "pi5", state)
     run(to % ("a5", until) + "'16:%s' '26:FILMA/BUILD/*'" % SRC + end % "a5-answers", 1)
     lend("the Pi 4 took the owner's token for A5's answers", "a5-answers", "pi4", state)
@@ -395,9 +412,19 @@ def show():
         note("This take stops here: what comes next needs that change.")
         return
 
-    note("A5 reads that file with its own key, puts it in the Pi 5's copy of the source:")
-    run("ssh a5.pi5 'write --if-sha256 %s --stdin %s' < changed.cho | jq -c '.data | {path,changed,bytes}'" % (sha(state["source"]), SRC), 2)
-    claim("the Pi 5 has the same file", total("pi5", SRC) == sha(changed))
+    if a.model5:
+        note("The Pi 5 has the same work order. A5's model is %s, another company's, and it is not shown what A4 did:" % MNAME5)
+        run("ssh a5.pi5 'agent --write --format text %s --roots %s --key-in %s Do the work order in %s.' < model5.key | cut -c1-240" % (URL5, ROOTS, MNAME5, NOTEFILE), 4)
+        note("What it changed:")
+        run("ssh a5.pi5 'cat %s' | plain > changed5.cho; diff before.cho changed5.cho" % SRC, 5)
+        claim("A5's model, given the order and not A4's answer, made the same file", total("pi5", SRC) == sha(changed))
+        if not claims[-1][1]:
+            note("This take stops here: the two models did not make the same file.")
+            return
+    else:
+        note("A5 reads that file with its own key, puts it in the Pi 5's copy of the source:")
+        run("ssh a5.pi5 'write --if-sha256 %s --stdin %s' < changed.cho | jq -c '.data | {path,changed,bytes}'" % (sha(state["source"]), SRC), 2)
+        claim("the Pi 5 has the same file", total("pi5", SRC) == sha(changed))
     if a.good:
         note("(A short run: the image of that source was built by the Mac's compiler before it, and is on both cards.)")
     first_image = a.good or IMAGE

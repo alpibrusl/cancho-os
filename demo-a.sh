@@ -13,6 +13,8 @@
 # and not on the boards: a build there takes minutes, and the good one has shown it. What the film cannot say of itself
 # is judged here, on the cards as mcopy reads them. QEMU starts its own kernel at every reset, where a board starts
 # the card's KERNEL8.IMG. Exit 0 if all of it held.
+# MODEL5='<https URL> <name>' with KEY5 and ROOTS5 gives A5 a hosted model, which does the same work order on its own board
+# (not in CI: it asks a machine outside).
 set -u
 cd "$(dirname "$0")"
 P5DISK=$1; P4DISK=$2; OWNER=$3
@@ -57,6 +59,11 @@ if [ "${BUILDS:-yes}" = no ]; then
     good="--good FILMA/BUILD/GOOD.IMG"
 fi
 mcopy -i "$P4DISK" $D/this.img ::KERNEL8.IMG || exit 1
+if [ -n "${MODEL5:-}" ]; then
+    # a hosted model has a name, and `net dhcp` is who answers names
+    printf 'net up\nnet dhcp\nnet time 10.0.0.1 %s\nnet ssh on\n' "${SNTP:-12300}" > $D/boot5.txt
+    mcopy -o -i "$P5DISK" $D/boot5.txt ::BOOT.TXT || exit 1
+fi
 # what a card holds: its boot files' bytes, and the name of every file of the tree
 files() {
     for f in BOOT.TXT KERNEL8.IMG FILMA/SRC/SHELL.CHO; do echo "$f $(mcopy -n -i "$1" "::$f" - 2>/dev/null | cksum)"; done
@@ -72,11 +79,12 @@ else
     python3 tests/model.py 12400 $D/asked.log /dev/null $D/plans > $D/server.log 2>&1 &
     SERVER=$!
 fi
+[ -n "${MODEL5:-}" ] && set -- "$@" --model5 "$MODEL5" --key5 "$KEY5" --roots5 "$ROOTS5"
 # start <name> <disk> <ssh port>
 start() {
     mkfifo "$D/$1.in"
     qemu-system-aarch64 -M virt -cpu cortex-a57 -m 3G -global virtio-mmio.force-legacy=false \
-        -netdev user,id=n0,net=10.0.0.0/24,host=10.0.0.1,hostfwd=tcp:127.0.0.1:$3-10.0.0.2:22 \
+        -netdev user,id=n0,net=10.0.0.0/24,host=10.0.0.1,dns=10.0.0.3,dhcpstart=10.0.0.2,hostfwd=tcp:127.0.0.1:$3-10.0.0.2:22 \
         -device virtio-net-device,netdev=n0 -device virtio-rng-device \
         -drive file="$2",format=raw,if=none,id=d0 -device virtio-blk-device,drive=d0 \
         -kernel build/kernel-virt.elf -serial stdio -display none -monitor none < "$D/$1.in" > "$D/$1.console" 2>&1 &
