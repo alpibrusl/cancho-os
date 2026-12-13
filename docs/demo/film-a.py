@@ -156,7 +156,7 @@ def answers(board, seconds):
         said = owner(board, "now")
         if re.search(r'"unix_ms":\d', said):
             return True
-        if '"ok":' in said:
+        if '"uptime_ms":' in said:
             owner(board, "net time " + a.time)
         time.sleep(3)
     return False
@@ -384,7 +384,8 @@ def show():
            ("d", "recorded on a Raspberry Pi 5 and a Raspberry Pi 4, over SSH" if a.board else "two kernels, called Pi 5 and Pi 4 here, recorded in QEMU")], 5)
     slide([("t", "An agent changes the operating system it runs on."), ("n", ""),
            ("n", "Two boards build the change. Another agent says yes to the bytes."), ("n", "If the new kernel does not come up, the old one comes back."), ("n", ""),
-           ("d", "A4, an agent on the Pi 4        A5, an agent on the Pi 5")], 8)
+           ("d", "A4, an agent on the Pi 4: %s, on a Mac        A5, an agent on the Pi 5: %s, hosted" % (MNAME, MNAME5) if a.model5 else
+            "A4, an agent on the Pi 4        A5, an agent on the Pi 5")], 8)
 
     note("The owner lends A4, for eight hours: read the kernel's source, write one file of it, write what a build makes, reach the model.")
     to = "token --op append --to \"$(cat %s.pub)\" --scope '*' --until %d --seed-in "
