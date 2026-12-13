@@ -20,7 +20,7 @@ of the at-once model's.
 |---|---|---|
 | `train/plan.cho` | `plan <seed> <cycles> <where the arm is> <the box>`: a plan file for `EPISODE.ELF` | `tests/planjudge.py`, 32 checks |
 | `train/fit.cho` | `fit <the episode held out> <episodes to fit on>`: a line a joint, then `pass` or `not` | `tests/fitjudge.py`, 12 checks |
-| `train/ep2csv.cho` | `ep2csv <episodes>`: one CSV, a row a cycle, for any tool that reads CSV (docs/episode.md, section 8) | `tests/ep2csvjudge.py`, 25 checks |
+| `train/ep2csv.cho` | `ep2csv <episodes>`: one CSV, a row a cycle, for any tool that reads CSV (docs/episode.md, section 8) | `tests/ep2csvjudge.py`, 27 checks |
 | `train/bench.sh` | one episode on a real board: the plan made, put, run, the file brought back | the card's own hash of the file |
 
 The three programs are cancho, for the trainer's machine, and are not parts of the kernel. Each judge is Python and

@@ -164,6 +164,10 @@ def main():
             held(what + ": status 2, no row, not even of the good file before it, and where it is", code == 2 and out == "" and told, (code, out[:80], err))
         code, out, err = run(prog, [os.path.join(d, "NONE.EP")])
         held("a file that is not there: status 2 and no row", code == 2 and out == "" and "could not be read" in err, (code, out, err))
+        up = os.path.join(d, "..", os.path.basename(d), os.path.basename(files[0]))
+        for what, path in (("a path through ..", up), ("two dots inside a name", keep("A..EP", open(files[0]).read()))):
+            code, out, err = run(prog, [files[0], path])
+            held(what + ": status 2, no row, and a line that says so", code == 2 and out == "" and err.startswith("ep2csv: " + path) and "two dots" in err, (code, out[:80], err))
         code, out, err = run(prog, [])
         held("no file named: status 2 and how it is used", code == 2 and out == "" and err.startswith("ep2csv <"), (code, out, err))
         # an output that takes no byte, as a full disk does not

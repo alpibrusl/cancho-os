@@ -153,5 +153,5 @@ The box, the spans, the rest pose and a reach's target points are not in it: the
 Every file is judged before the first row is written. One that is not an episode, has a line this section does not
 name, has no `end` line, or whose `end` line counts other cycles than it has (it was cut) gives no rows at all, status
 2, and its name and line on standard error. A change to the format is a change here in the same pull request.
-`tests/ep2csvjudge.py` is the judge (25 checks in CI, on files it makes). On the bench's 112 files, which are not in the
+`tests/ep2csvjudge.py` is the judge (27 checks in CI, on files it makes). On the bench's 112 files, which are not in the
 repository, every cell is the judge's own reading of it.

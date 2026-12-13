@@ -42,6 +42,19 @@ fn put[&o](out: &!o [byte], at: int, text: &static [byte]) -> [] int {
     return at + i;
 }
 
+// Whether two dots are together in the path, a name's own (`a..b`) or not: a program that opens such a path is stopped,
+// without a word.
+fn dotted[&p](path: &p [byte]) -> [] bool {
+    var i = 1;
+    while i < len(path) {
+        if path[i - 1] == byte_of('.') && path[i] == byte_of('.') {
+            return true;
+        }
+        i = i + 1;
+    }
+    return false;
+}
+
 fn slurp[&f, &p, &o](fs: &f Fs(""), path: &p [byte], into: &!o [byte]) -> [fs_read(""), file_read] int {
     var got = 0 - 1;
     match open_read(fs, path) {
@@ -386,6 +399,8 @@ fn convert[&i, &g, &f, &tx](io: &!i Io, args: &g Args, fs: &f Fs(""), text: &!tx
                 let name = arg(args, a);
                 if len(name) > most_name() {
                     status = complain(io, name, 0, "a name of over 1,000 bytes");
+                } else if dotted(name) {
+                    status = complain(io, name, 0, "a path with two dots together is not opened; name the file without them");
                 } else {
                     let n = slurp(fs, name, text);
                     if n == 0 - 2 {
