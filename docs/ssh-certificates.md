@@ -178,7 +178,7 @@ Each is a change there, with its own gate, judged against OpenSSH:
 | b | the client without a seed, presenting a certificate, `publickey-hostbound` | cancho-ssh | its gate: OpenSSH's `sshd` with `TrustedUserCAKeys` |
 | c1 | `ISSUER.BIN` and `issuer` (7.1) | cancho-os | `ssh-keygen` reads what `issuer` prints; the shell and the tools refuse the file |
 | c2 | run keys and certificates, `ksys.login_sign` and its five rules, the record | cancho-os | `./sshout.sh` against OpenSSH's `sshd`; the hostile program; the secret searched for |
-| d | host certificates and `@cert-authority` in `KNOWN.TXT` | both | an `sshd` with a `HostCertificate` |
+| d | host certificates and `@cert-authority` in `KNOWN.TXT` (designed: 7.4) | both | an `sshd` with a `HostCertificate` |
 | e | the real Pi 4 | cancho-os | docs/pi4.md, one board, one session |
 
 Program 10 itself is ssh-client.md's slices b to d; this design changes its slice c (an agent's login is a run's
@@ -343,6 +343,116 @@ What 7.2 left, made exact against what c2a built:
   exchange was `curve25519-sha256`: that `sshd` has no `mlkem768x25519-sha256` (OpenSSH 9.9 added it), so the check
   takes the name the two agreed.
 
+### 7.4 Slice d: host certificates and `@cert-authority` in `KNOWN.TXT` (as designed, before the code; decided 2026-12-11)
+
+Today a host is trusted only by its own key, one `KNOWN.TXT` line per host and port, each written in `known`'s two
+steps. An agent with an `ssh:` grant for a new machine of a fleet is refused `ssh.host-unknown` until a person has
+run `known` for that machine. Slice d lets one line trust a fleet: `@cert-authority <patterns> ssh-ed25519 <key>`,
+OpenSSH's own form, so that a host presenting a certificate signed by that CA, for its own name, inside its window, is
+trusted with nobody asked (4.5). It is the board's client only. The board's own server presenting a host certificate
+(5.6) is left for later (section 9).
+
+**What OpenSSH does, which this follows** **[read: OpenSSH's `sshconnect.c`, `hostfile.c`, `PROTOCOL.certkeys`,
+`sshd(8)` "SSH_KNOWN_HOSTS FILE FORMAT"; to be confirmed against `ssh` and `sshd` in the tests]**:
+
+- The client offers `ssh-ed25519-cert-v01@openssh.com` before `ssh-ed25519` in its host key algorithms when it has a
+  CA for the host. A server with a `HostCertificate` then sends the certificate as its host key (K_S in the exchange
+  hash is the whole certificate blob) and signs the exchange with the certified key, under the plain name `ssh-ed25519`.
+- The `@cert-authority` line's patterns are matched against the name `known_hosts` uses for the host: `host`, or
+  `[host]:port` when the port is not 22. The patterns are OpenSSH's: comma-separated, `*` and `?`, and `!` to exclude.
+- The certificate must be a host certificate (type 2), signed by a CA a matching line lists, with the host as typed
+  (without the port) among its principals, and the client's date inside its window. An unknown critical option
+  refuses it (host certificates define none).
+- `@revoked <patterns> ssh-ed25519 <key>` refuses that key wherever it appears: as the host's own key, as the key a
+  certificate certifies, or as the CA that signed it.
+- A certificate whose CA no line trusts is not refused outright. OpenSSH then judges the certified key as a plain key,
+  against the host's plain lines.
+
+**What changes in cancho-ssh** (its own PR, then `SSH_REF`):
+
+1. `ssh_client.start...` takes whether to offer certificates (`hostcerts`, false by default). When true, the
+   KEXINIT's host key algorithms are `ssh-ed25519-cert-v01@openssh.com,ssh-ed25519`. False keeps every byte of today
+   (the recordings of `tests/recorded.cho` do not change).
+2. `kex_client` accepts either host key blob. A certificate is read by `ssh_cert.read` (it never traps on any bytes),
+   must certify an Ed25519 key, and that key verifies the exchange signature. Its blob, at most
+   `slot.host_certificate_cap()` (1,024 bytes), is kept for the host's question and is what the exchange hash takes. A
+   certificate that does not parse is `wire.decode()`, as a malformed key is today.
+3. At `want_host_key` the host is given `host_key(ints, bytes)` (still the 32 bytes that signed: for a certificate,
+   the certified key) and, new, `host_certificate(ints, bytes)` (the blob, or empty for a plain key). Judging the
+   certificate is the host's: the client checks only that it is well formed and that its key signed. `ssh_cert.check`
+   (with `ssh_cert.host()`) is what a host calls to judge it, and the board's kernel calls it too.
+4. A re-key must offer the same certified key, and a certificate with the same blob **[choice]**. A server that renews
+   its certificate in the middle of a session is refused. OpenSSH compares only the key.
+5. `examples/ssh`'s `ssh_known` reads `@cert-authority` and `@revoked` (OpenSSH's patterns, `|1|` hashed names still
+   counted and not matched), so `examples/ssh` on Linux trusts by a CA the way the board will.
+6. Its gate judges it against OpenSSH's `sshd` with a `HostCertificate` (accepted; a user certificate as host
+   certificate, another CA, a principal that is not the host, a window passed, `@revoked` on each of the three keys:
+   refused) and against asyncssh's server with `server_host_certs`. The certificates are made by `ssh-keygen -s -h`.
+
+**What changes on the board:**
+
+1. **`known.cho`** (pure) gains `cas_for(text, host, port, list)` (the CA keys of every `@cert-authority` line whose
+   patterns match the host's name) and `revoked(text, key)`. `keys_for` leaves out a revoked key, and
+   `@cert-authority` and `@revoked` lines, as before, are not a host's own keys. Tests as `known_test` has them:
+   files made by `ssh-keygen` and read by `ssh-keygen -F`, patterns against OpenSSH's own matching (`ssh -G` with
+   `KnownHostsCommand` off, or `ssh-keygen -F` on the same file), and every byte changed or cut, with nothing
+   trapping.
+2. **`knownhost.prepare`** passes `--ca <64 hex>` words after the `--known` words, one for each CA the file trusts
+   for the host, revoked ones left out, and `--revoked <64 hex>` words for each `@revoked` key. A host with no
+   plain key and no CA is still `ssh.host-unknown`. A line that names `--ca` or `--revoked` itself is refused
+   `ssh.known`, as one that names `--known` is: the trusted keys come from the file alone. Under an agent's key a CA
+   counts as `KNOWN.TXT` knowing the host. That is the point: a fleet reached with no person asked.
+3. **`sshprog`** starts the client with `hostcerts` when it was given a `--ca` word. At `want_host_key`:
+   - a plain key: accepted only if it is listed and not revoked, as today;
+   - a certificate: accepted if `ssh_cert.check(blob, ..., ca, host(), host as typed, now)` passes for one of the
+     `--ca` keys, `now` is the board's date (`clock_unix_ms`), and neither the CA nor the certified key is revoked.
+     Otherwise it is judged as its certified key would be as a plain key (OpenSSH's fallback);
+   - with the date unknown, no certificate is accepted (4.6): the refusal says the date is unknown, and a plain
+     line still works;
+   - each refusal says why on the program's errors, by the tag `ssh_cert.tag` gives (`not-named`, `expired`,
+     `not-yet`, `other-ca`, `wrong-kind`) or `revoked`, and the run ends with status 255, as a key not listed does.
+4. **The signer** (`signjudge`, 7.3): a `publickey-hostbound` request binds the host key the server sent. For a
+   certificate host key OpenSSH binds the certificate blob **[to measure]**. `signjudge.judge` then takes a bound
+   key that is a certificate when its certified key is the key that signed the exchange and the program's judgment
+   accepted it. The kernel gives the signer the accepted CA keys as it gives the known keys. A new hostile request
+   joins `tests/signer_test.cho`: a certificate whose CA is not one of the run's.
+5. **`known --ca <patterns> <host>[:<port>]`**, in `known`'s two steps (6.1). The first asks a host of the fleet for
+   its key with certificates offered, and prints the CA's fingerprint, the certificate's principals, serial and
+   window. The second, `known --ca <patterns> <host>[:<port>] SHA256:...`, asks again and writes `@cert-authority
+   <patterns> ssh-ed25519 <CA key>` only if the CA that signed what was offered then has that fingerprint. The
+   patterns are `*`, `?`, letters, digits, `.-_`, and `[...]:port`, comma-separated, with no `!` **[choice]**: a
+   line the shell writes trusts, it does not carve out. A `!` written by another tool is still read. `known --no`
+   takes away a CA line by its patterns.
+6. **`known --revoke <host>[:<port>] SHA256:...`** asks the host. If the key it offers, or the key its
+   certificate certifies, or that certificate's CA, has that fingerprint, it writes `@revoked * ssh-ed25519 <key>`.
+   Two steps as the others: the first prints the three fingerprints.
+7. **The record.** `known` already writes a record line for each change of `KNOWN.TXT`, with the line's words. An
+   accepted certificate adds a line at the run's end: `ssh-host <host word> <serial> <CA fingerprint>`. A
+   certificate refused adds `ssh-refused <host word> host.<tag>`, as the signer's refusals are. `tests/checklog.py`
+   and docs/ssh-client.md 4.5 change with it.
+
+**How it is judged (before the code):**
+
+- `tests/known_test.cho`: `cas_for`, `revoked` and the patterns against `ssh-keygen -F` on the same files, and the
+  no-trap sweep.
+- `./sshout.sh`, more of it: `known --ca` in its two steps against asyncssh's server with a host certificate (the
+  first prints the CA's fingerprint, a second step with another fingerprint writes nothing, the right one writes the
+  line), and `known --revoke` the same way. As in slice b, the logs show no `USERAUTH_REQUEST`.
+- `./sshrun.sh`, more of it. A host certificate from `ssh-keygen -s -h`, served by asyncssh and by OpenSSH's `sshd`
+  (CI), under an `@cert-authority` line and no line for the host:
+  - the owner logs in, and so does an agent whose `ssh:` grant names the host;
+  - refused, with no `USERAUTH_REQUEST` in the server's log: a principal that is not the host, a window passed,
+    another CA, a user certificate, the date unknown (the board not told it), and `@revoked` on the CA and on the
+    certified key;
+  - the record has `ssh-host` and `ssh-refused ... host.<tag>` lines;
+  - `curve25519-sha256` and the hybrid both carry a certificate.
+- `./audit.sh`: the client's policy gains the certificate algorithm only for a run that offers it. The policy's
+  host keys list stays `ssh-ed25519` for the audited run (no `--ca`), and a second client audit with a CA in
+  `KNOWN.TXT` gets its own policy file.
+- cancho-ssh's gate, as point 6 of its list.
+
+**Decided** on 2026-12-11 (section 8, questions 6 to 9): all four as proposed above.
+
 ## 8. What the owner was asked to decide
 
 Decided on 2026-12-07: all five as proposed. A key per run under the board's CA; `--key-in` stays for the console
@@ -362,8 +472,27 @@ again when lending.md's step 5 is built); the board signs no key it did not make
 5. **The board as a CA for keys it does not hold** (a `cert` command for an agent on another machine). Proposed:
    **no**. Signing other people's keys is a promise about them; the board signs only keys it made and will wipe.
 
+Asked for slice d (7.4); decided on 2026-12-11, all four as proposed: a CA enters `KNOWN.TXT` by asking a host of the
+fleet in two steps; a certificate whose CA no line trusts falls back to its certified key, as OpenSSH; `known --ca`
+writes no `!` but one another tool wrote is read; an accepted certificate is an `ssh-host` line. The questions as they
+were put:
+
+6. **How a CA gets into `KNOWN.TXT`**: `known --ca <patterns> <host>` asking a host of the fleet, in two steps, the
+   person comparing the CA's fingerprint (proposed), or the CA's public key typed at the console in one step. Asking
+   keeps `KNOWN.TXT`'s rule (the second step names what was offered then) and needs no key to be typed.
+7. **OpenSSH's fallback**: a certificate whose CA is not trusted, judged as its certified key against the host's plain
+   lines (proposed, as OpenSSH), or refused. Refusing would break a host that gained a certificate after its key was
+   listed.
+8. **`!` in the patterns `known --ca` writes**: not written (proposed; a line the shell writes only trusts) but read when
+   another tool wrote it, or written too.
+9. **A record line for an accepted host certificate** (`ssh-host <host> <serial> <CA fingerprint>`, proposed), or
+   nothing beyond the run's `ssh` line as for a plain key. A CA trusts machines nobody named one by one, so which
+   certificate let a run in is worth a line.
+
 ## 9. Left out
 
+- **The board's own server presenting a host certificate** (5.6): after slice d. A client of the board still trusts
+  its key by a plain line until then.
 - **Forwarding the signer** (OpenSSH's agent forwarding): never. A server the board logs in to cannot ask the board to
   sign anything.
 - **Revocation lists** (KRL): a certificate that lasts an hour is revoked by waiting; `@revoked` is read for hosts only.

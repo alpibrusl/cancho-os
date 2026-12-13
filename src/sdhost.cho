@@ -91,7 +91,7 @@ pub fn pins_take[&mw](wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000
 
 // A Pi 5's chip powered from its reset: GPIO 28 (WL_ON, bank 0 of the GPIO block at 0x107d508500) an output, low for
 // 10 ms, then high, and the 150 ms Linux waits after it (its `wl-on-reg`). Whether it was on before is returned (1 or
-// 0), for the console. A Pi 4's chip is powered by its firmware: nothing is done, and 1 returned.
+// 0), for the console. A Pi 4's line is its firmware's (firmware.wl_on): nothing is done here, and 1 returned.
 pub fn power[&f, &mw](cpu: &!f Cpu, wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c"), hc: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c")] int {
     if hc != 0x1001100000 {
         return 1;
@@ -107,7 +107,7 @@ pub fn power[&f, &mw](cpu: &!f Cpu, wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe20
 }
 
 // `us` microseconds, by the counter.
-fn pause[&f](cpu: &!f Cpu, us: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0")] int {
+pub fn pause[&f](cpu: &!f Cpu, us: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0")] int {
     let t = base.now_us(cpu);
     var n = 0;
     while base.now_us(cpu) - t < us && n < 100000000 {
