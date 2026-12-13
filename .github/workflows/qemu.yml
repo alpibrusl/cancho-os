@@ -338,6 +338,15 @@ jobs:
           grep -q '"path":"T.TXT","changed":true,"created":true,"bytes":15' v-broken.txt
           grep -Eq "^15[[:space:]]+[0-9]+[[:space:]]+T.TXT$" v-broken.txt
           if grep -Eq "^[0-9]+[[:space:]]+[0-9]+[[:space:]]+S.TXT$" v-broken.txt; then exit 1; fi
+      - name: "a full card: purge still gives a version back"
+        if: matrix.shard == 4
+        # docs/sdcard.md, "A full card". A FAT32 volume filled by mcopy to its last cluster: a change whose line needs a cluster
+        # is refused and leaves nothing in OLD; `purge` pays for its own line with the version's first cluster; the next change
+        # is taken. Judged by the record's checker, mtools and fsck.fat. Eight checks.
+        run: |
+          ./fullcard.sh full.img > fullcard.txt 2>&1 || { cat fullcard.txt; cat build/fullcard/full.txt build/fullcard/fsck.txt; exit 1; }
+          cat fullcard.txt
+          test "$(grep -c '^ok' fullcard.txt)" = 8
       - name: an SD card
         if: matrix.shard == 2
         # docs/sdcard.md. The same volumes as a Pi 3's card (this runner's QEMU has no Pi 4): read, then
