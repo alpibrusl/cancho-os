@@ -1,0 +1,463 @@
+edition 14;
+
+// ep2csv.cho -- episodes' files (docs/episode.md, docs/policy.md) as one CSV, a row a cycle (docs/episode.md, section 8).
+//
+//     ep2csv <an episode's file> [more of them] > cycles.csv
+//
+// An ordinary cancho program for the trainer's machine: it reads the files it is named and writes to standard output. What
+// the rows are for, a count or a mean or a join, is a general tool's work; only this file and the programs that write
+// the format know its words.
+//
+// Every file is read and judged before the first row is written, so a file that is not an episode, or was cut on its
+// way here, gives no rows at all: status 2, and a line on standard error with the file, its line and why. Status 1 is
+// rows that could not all be written. tests/ep2csvjudge.py shares no code with this and is its judge.
+
+fn most_bytes() -> [] int {
+    return 1048576;
+}
+
+fn most_words() -> [] int {
+    return 24;
+}
+
+// The longest name of a file and the longest line: with them a row always fits `row_room()`.
+fn most_name() -> [] int {
+    return 1000;
+}
+
+fn most_line() -> [] int {
+    return 400;
+}
+
+fn row_room() -> [] int {
+    return 4096;
+}
+
+fn put[&o](out: &!o [byte], at: int, text: &static [byte]) -> [] int {
+    var i = 0;
+    while i < len(text) && at + i < len(out) {
+        out[at + i] = text[i];
+        i = i + 1;
+    }
+    return at + i;
+}
+
+fn slurp[&f, &p, &o](fs: &f Fs(""), path: &p [byte], into: &!o [byte]) -> [fs_read(""), file_read] int {
+    var got = 0 - 1;
+    match open_read(fs, path) {
+        Opened::Failed(reason) => {
+        }
+        Opened::Ok(opened) => {
+            var file = opened;
+            got = 0;
+            borrow mut file as &!handle in {
+                var going = true;
+                while going {
+                    if got >= len(into) {
+                        got = 0 - 2;
+                        going = false;
+                    } else {
+                        match file_read(handle, into[got..len(into)]) {
+                            Read::Got(n) => {
+                                if n <= 0 {
+                                    going = false;
+                                } else {
+                                    got = got + n;
+                                }
+                            }
+                            Read::End => {
+                                going = false;
+                            }
+                            Read::Failed(e) => {
+                                got = 0 - 1;
+                                going = false;
+                            }
+                        }
+                    }
+                }
+            }
+            file_close(file);
+        }
+    }
+    return got;
+}
+
+// A cell: quoted, its quotes doubled, when it has a comma, a quote or the end of a line in it.
+fn put_cell[&o, &b](out: &!o [byte], at: int, cell: &b [byte]) -> [] int {
+    var quoted = false;
+    var i = 0;
+    while i < len(cell) {
+        let c = int_of(cell[i]);
+        if c == 44 || c == 34 || c == 10 || c == 13 {
+            quoted = true;
+        }
+        i = i + 1;
+    }
+    var a = at;
+    if quoted {
+        a = put(out, a, "\"");
+    }
+    i = 0;
+    while i < len(cell) && a < len(out) {
+        if int_of(cell[i]) == 34 {
+            a = put(out, a, "\"");
+        }
+        if a < len(out) {
+            out[a] = cell[i];
+            a = a + 1;
+        }
+        i = i + 1;
+    }
+    if quoted {
+        a = put(out, a, "\"");
+    }
+    return a;
+}
+
+// The words of text[from..end], one space between each: where word `i` begins in w[i * 2] and ends in w[i * 2 + 1]. How
+// many; -1 if there are two spaces together, one at an end, or too many words.
+fn words_of[&t, &w](text: &t [byte], from: int, end: int, w: &!w [int]) -> [] int {
+    var count = 0;
+    var first = from;
+    var i = from;
+    while i <= end {
+        if i == end || int_of(text[i]) == 32 {
+            if i == first || count >= most_words() {
+                return 0 - 1;
+            }
+            w[count * 2] = first;
+            w[count * 2 + 1] = i;
+            count = count + 1;
+            first = i + 1;
+        }
+        i = i + 1;
+    }
+    return count;
+}
+
+fn is[&t, &w](text: &t [byte], w: &w [int], i: int, want: &static [byte]) -> [] bool {
+    let from = w[i * 2];
+    if w[i * 2 + 1] - from != len(want) {
+        return false;
+    }
+    var j = 0;
+    while j < len(want) {
+        if text[from + j] != want[j] {
+            return false;
+        }
+        j = j + 1;
+    }
+    return true;
+}
+
+// Words from..to are whole numbers of at most twelve digits.
+fn whole[&t, &w](text: &t [byte], w: &w [int], from: int, to: int) -> [] bool {
+    var i = from;
+    while i < to {
+        var at = w[i * 2];
+        if int_of(text[at]) == 45 {
+            at = at + 1;
+        }
+        if at >= w[i * 2 + 1] || w[i * 2 + 1] - at > 12 {
+            return false;
+        }
+        while at < w[i * 2 + 1] {
+            let c = int_of(text[at]);
+            if c < 48 || c > 57 {
+                return false;
+            }
+            at = at + 1;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn number[&t, &w](text: &t [byte], w: &w [int], i: int) -> [] int {
+    var at = w[i * 2];
+    var v = 0;
+    while at < w[i * 2 + 1] {
+        v = v * 10 + int_of(text[at]) - 48;
+        at = at + 1;
+    }
+    return v;
+}
+
+// What a cycle's line is, from its words: 1 goals written, 2 refused, 3 a servo did not answer, 4 the arm is not here,
+// 0 none of them.
+fn cycle_kind[&t, &w](text: &t [byte], w: &w [int], n: int) -> [] int {
+    if n < 9 || !whole(text, w, 0, 6) || !is(text, w, 6, "cycle") || !whole(text, w, 7, 8) {
+        return 0;
+    }
+    if n == 9 && is(text, w, 8, "not-here") {
+        return 4;
+    }
+    if n == 11 && is(text, w, 8, "no-answer") && whole(text, w, 9, 11) {
+        return 3;
+    }
+    if n < 16 || !whole(text, w, 8, 13) {
+        return 0;
+    }
+    if n == 19 && is(text, w, 13, "ok") && whole(text, w, 14, 19) {
+        return 1;
+    }
+    if n == 16 && is(text, w, 13, "refused") && whole(text, w, 15, 16) {
+        return 2;
+    }
+    return 0;
+}
+
+fn put_words[&o, &t, &w](out: &!o [byte], at: int, text: &t [byte], w: &w [int], from: int, to: int) -> [] int {
+    var a = at;
+    var i = from;
+    while i < to {
+        a = put(out, a, ",");
+        a = put_cell(out, a, text[w[i * 2]..w[i * 2 + 1]]);
+        i = i + 1;
+    }
+    return a;
+}
+
+// A cycle's row. `h` is the first line's words, `e` the last line's.
+fn row[&o, &m, &t, &h, &w, &e](out: &!o [byte], name: &m [byte], text: &t [byte], h: &h [int], w: &w [int], e: &e [int], kind: int) -> [] int {
+    var a = put_cell(out, 0, name);
+    a = put_words(out, a, text, h, 0, 1);
+    a = put_words(out, a, text, h, 3, 4);
+    a = put_words(out, a, text, h, 5, 6);
+    a = put_words(out, a, text, w, 0, 6);
+    a = put_words(out, a, text, w, 7, 8);
+    if kind == 1 {
+        a = put_words(out, a, text, w, 8, 19);
+        a = put(out, a, ",,,");
+    } else if kind == 2 {
+        a = put_words(out, a, text, w, 8, 14);
+        a = put(out, a, ",,,,,");
+        a = put_words(out, a, text, w, 14, 16);
+        a = put(out, a, ",");
+    } else {
+        a = put(out, a, ",,,,,");
+        a = put_words(out, a, text, w, 8, 9);
+        a = put(out, a, ",,,,,,");
+        if kind == 3 {
+            a = put_words(out, a, text, w, 9, 11);
+        } else {
+            a = put(out, a, ",,");
+        }
+    }
+    a = put_words(out, a, text, e, 1, 2);
+    return put(out, a, "\n");
+}
+
+// Where the line that begins at `from` ends.
+fn line_end[&t](text: &t [byte], n: int, from: int) -> [] int {
+    var end = from;
+    while end < n && int_of(text[end]) != 10 {
+        end = end + 1;
+    }
+    return end;
+}
+
+fn why_text(why: int) -> [] &static [byte] {
+    if why == 1 {
+        return "the first line is not an episode's (`episode 1 ...` or `reach 1 ...`)";
+    }
+    if why == 2 {
+        return "the last line is not the `end` line: the file was cut, or is not an episode";
+    }
+    if why == 3 {
+        return "not a line of an episode's file";
+    }
+    return "the `end` line's counts are not those of the cycles above it";
+}
+
+// One file. With `emit` false it is only judged; with it true its rows are written. 0, or why not, and then bad[0] is
+// the line.
+fn file_of[&i, &m, &t, &b](io: &!i Io, emit: bool, name: &m [byte], text: &t [byte], n: int, bad: &!b [int]) -> [io_write] int {
+    var why = 0;
+    region r {
+        let h = alloc_slice[r](most_words() * 2, 0);
+        let w = alloc_slice[r](most_words() * 2, 0);
+        let e = alloc_slice[r](most_words() * 2, 0);
+        let out = alloc_slice[r](row_room(), byte_of(0));
+        // [0] cycles, [1] goals written, [2] refused
+        let sum = alloc_slice[r](3, 0);
+        // the last line, first: its reason is in every row
+        var last = n - 1;
+        while last > 0 && int_of(text[last - 1]) != 10 {
+            last = last - 1;
+        }
+        var end = line_end(text, n, 0);
+        bad[0] = 1;
+        var words = 0 - 1;
+        if end <= most_line() {
+            words = words_of(text, 0, end, h);
+        }
+        if words < 6 || !(is(text, h, 0, "episode") || is(text, h, 0, "reach")) || !is(text, h, 1, "1") || !is(text, h, 4, "sha256") {
+            why = 1;
+        }
+        if why == 0 {
+            words = 0 - 1;
+            if int_of(text[n - 1]) == 10 && n - last <= most_line() {
+                words = words_of(text, last, n - 1, e);
+            }
+            if words != 8 || !is(text, e, 0, "end") || !is(text, e, 2, "cycles") || !is(text, e, 4, "written") || !is(text, e, 6, "refused") || !whole(text, e, 3, 4) || !whole(text, e, 5, 6) || !whole(text, e, 7, 8) {
+                why = 2;
+                var i = 0;
+                while i < last {
+                    if int_of(text[i]) == 10 {
+                        bad[0] = bad[0] + 1;
+                    }
+                    i = i + 1;
+                }
+            }
+        }
+        var at = end + 1;
+        while why == 0 && at < last {
+            bad[0] = bad[0] + 1;
+            end = line_end(text, n, at);
+            words = 0 - 1;
+            if end - at <= most_line() {
+                words = words_of(text, at, end, w);
+            }
+            if words < 1 {
+                why = 3;
+            } else if !(is(text, w, 0, "box") || is(text, w, 0, "spans") || is(text, w, 0, "rest") || is(text, w, 0, "target")) {
+                let kind = cycle_kind(text, w, words);
+                if kind == 0 {
+                    why = 3;
+                } else {
+                    sum[0] = sum[0] + 1;
+                    if kind <= 2 {
+                        sum[kind] = sum[kind] + 1;
+                    }
+                    if emit {
+                        write_bytes(io, out[0..row(out, name, text, h, w, e, kind)]);
+                    }
+                }
+            }
+            at = end + 1;
+        }
+        if why == 0 && (number(text, e, 3) != sum[0] || number(text, e, 5) != sum[1] || number(text, e, 7) != sum[2]) {
+            bad[0] = bad[0] + 1;
+            why = 4;
+        }
+    }
+    return why;
+}
+
+fn complain[&i, &m](io: &!i Io, name: &m [byte], line: int, text: &static [byte]) -> [err_write] int {
+    write_err(io, "ep2csv: ");
+    write_err(io, name);
+    if line > 0 {
+        region r {
+            let digits = alloc_slice[r](20, byte_of(0));
+            var at = 20;
+            var x = line;
+            while x > 0 {
+                at = at - 1;
+                digits[at] = byte_of(48 + x % 10);
+                x = x / 10;
+            }
+            write_err(io, ", line ");
+            write_err(io, digits[at..20]);
+        }
+    }
+    write_err(io, ": ");
+    write_err(io, text);
+    write_err(io, "\n");
+    return 2;
+}
+
+fn convert[&i, &g, &f, &tx](io: &!i Io, args: &g Args, fs: &f Fs(""), text: &!tx [byte]) -> [io_write, err_write, args, fs_read(""), file_read] int {
+    if arg_count(args) < 2 {
+        write_err(io, "ep2csv <an episode's file> [more of them] > cycles.csv\n");
+        return 2;
+    }
+    var status = 0;
+    region r {
+        let bad = alloc_slice[r](1, 0);
+        var pass = 0;
+        while pass < 2 && status == 0 {
+            if pass == 1 {
+                write_bytes(io, "file,kind,source,sha256,request,a1,a2,a3,a4,a5,ms,read1,read2,read3,read4,read5,status,goal1,goal2,goal3,goal4,goal5,rule,joint,error,end\n");
+            }
+            var a = 1;
+            while a < arg_count(args) && status == 0 {
+                let name = arg(args, a);
+                if len(name) > most_name() {
+                    status = complain(io, name, 0, "a name of over 1,000 bytes");
+                } else {
+                    let n = slurp(fs, name, text);
+                    if n == 0 - 2 {
+                        status = complain(io, name, 0, "over 1 MB, which no episode is");
+                    } else if n < 0 {
+                        status = complain(io, name, 0, "could not be read");
+                    } else if n == 0 {
+                        status = complain(io, name, 0, "empty");
+                    } else {
+                        let why = file_of(io, pass == 1, name, text[0..n], n, bad);
+                        if why != 0 {
+                            status = complain(io, name, bad[0], why_text(why));
+                        }
+                    }
+                }
+                a = a + 1;
+            }
+            pass = pass + 1;
+        }
+    }
+    if status == 0 {
+        match flush_out(io) {
+            Done::Ok(n) => {
+            }
+            Done::Failed(e) => {
+                write_err(io, "ep2csv: the rows could not all be written\n");
+                status = 1;
+            }
+        }
+    }
+    return status;
+}
+
+fn with_room[&h, &i, &g, &f](heap: &!h Heap, io: &!i Io, args: &g Args, fs: &f Fs("")) -> [heap, io_write, err_write, args, fs_read(""), file_read] int {
+    var status = 2;
+    var text = box_slice(heap, most_bytes(), byte_of(0));
+    borrow mut text as &!tx in {
+        status = convert(io, args, fs, contents(tx));
+    }
+    unbox_slice(heap, text);
+    return status;
+}
+
+fn main(world: World) -> [] int {
+    let Split { io, ffi, fs, heap, args, out, ports, clock, signals, exec, tty, camera, mic, speaker, mmio, cpu } = split(world);
+    release(signals);
+    release(ffi);
+    release(out);
+    release(ports);
+    release(clock);
+    release(exec);
+    release(tty);
+    release(camera);
+    release(mic);
+    release(speaker);
+    release(mmio);
+    release(cpu);
+    var status = 2;
+    var o = io;
+    var h = heap;
+    borrow mut o as &!ow in {
+        borrow args as &g in {
+            borrow fs as &f in {
+                borrow mut h as &!hw in {
+                    status = with_room(hw, ow, g, f);
+                }
+            }
+        }
+    }
+    release(o);
+    release(h);
+    release(args);
+    release(fs);
+    return status;
+}

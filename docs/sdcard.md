@@ -130,6 +130,29 @@ lines follow. In QEMU a window is slower than single reads (83 against 46 us a s
 card's: the CI's steps on a Pi 3's card (read, write over a file, copy, remove, read back; `fsck.fat` and `mcopy` the
 judges) go through the windows.
 
+## A full card
+
+**Found (2026-12-13)** on the bench Pi 4, whose volume of 252 MB held 22 kernels in `OLD`. Every change adds its line to the
+record first, and a line sometimes needs a cluster. With none free, `purge`, the one command that gives clusters back, was
+refused too: `the record could not be added to: nothing was changed`.
+
+**The design.** The line still comes first. When it does not fit and the table has no free cluster, `purge` gives back the
+first cluster of the version it was told to give up, and adds its line there; then the rest goes as before. Nothing else
+may do this: only `purge` was told to give something up, and only of that version.
+
+- The version's entry is pointed past the cluster before the table frees it, so a power cut between the two loses a
+  cluster and crosses no file.
+- A cut after it, or a line that still does not fit, leaves the version in `OLD` without its first bytes, and the second is
+  said. The record has no `purge` line then, and the same `purge` is typed again.
+- A version of one cluster cannot pay for its line: `nothing was changed`, and a larger one is given up first.
+- **A refused change leaves no version.** The version's name in `OLD` was made before the line, and stayed when the line
+  did not fit: two names for the same clusters, and a `purge` of the one would have freed the file's. The name is taken
+  away again now.
+- The size in the line is the whole version's, and the clusters said to be given back count the first one.
+
+**Shown by** CI ("a full card"): a volume filled until a change is refused, then `purge`, the change taken, `fsck.fat` and the
+record's checker.
+
 ## What was not done
 
 - **No command writes a kernel to the card.** The kernel the board boots from was put there by another machine.

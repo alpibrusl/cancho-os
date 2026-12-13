@@ -10,7 +10,11 @@ import clock;
 //     reader ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI...
 //     agent ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI... read:/ write:WORK/OUT a name
 //
-// the role, then the key as `ssh-keygen` writes it. A line may say who the key is, in one word before the key
+//     issuer pi5 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI... read:WORK/IN
+//
+// the role, then the key as `ssh-keygen` writes it. An `issuer` line is not a key that logs in: its key is another
+// board's issuer, whose user certificates may (docs/film-c.md, 5.2), with the line's grants. `line` gives it 0, so
+// that nothing that reads keys takes it for one; `issuers` and `grants_for` read it. A line may say who the key is, in one word before the key
 // (docs/principals.md): `agent builder ssh-ed25519 AAAA... read:WORK`. Pure, like `inet` and `fat`: it is given the file's
 // bytes, never traps on any of them, and reads no disk. A line that is not a key is counted and skipped; so
 // are an empty line and one that begins with `#`.
@@ -110,7 +114,7 @@ fn past_role[&t](text: &t [byte], from: int, to: int) -> [] int {
     if is(text, at, to, "owner ") || is(text, at, to, "agent ") {
         return at + 6;
     }
-    if is(text, at, to, "reader ") {
+    if is(text, at, to, "reader ") || is(text, at, to, "issuer ") {
         return at + 7;
     }
     return 0 - 1;
@@ -171,7 +175,8 @@ pub fn repeated[&t](text: &t [byte], from: int, to: int) -> [] bool {
             while b < from && int_of(text[b]) != 10 {
                 b = b + 1;
             }
-            if line(text, a, b, key) > 0 && name(text, a, b, theirs) == nl {
+            // a name is one line's in the whole file, an issuer's as much as a key's
+            if (line(text, a, b, key) > 0 || issuer_line(text, a, b, key)) && name(text, a, b, theirs) == nl {
                 var same = true;
                 var i = 0;
                 while i < nl {
@@ -243,58 +248,106 @@ pub fn line[&t, &k](text: &t [byte], from: int, to: int, key: &!k [byte]) -> [] 
     } else if is(text, at, to, "agent ") {
         role = agent();
         at = at + 6;
-    } else if is(text, at, to, "program ") {
-        // a program lent an answer (docs/answers.md): not a key, and not a line that could not be read
+    } else if is(text, at, to, "program ") || is(text, at, to, "issuer ") {
+        // a program lent an answer (docs/answers.md), or an issuer trusted: not a key that logs in, and not a line
+        // that could not be read
         return 0;
     } else {
         return -1;
     }
+    if !key_after(text, at, to, key) {
+        return -1;
+    }
+    return role;
+}
+
+// Is the line `text[from..to]` an `issuer` line (docs/film-c.md, 5.2) whose key is well written? Its 32 bytes in `key`.
+pub fn issuer_line[&t, &k](text: &t [byte], from: int, to: int, key: &!k [byte]) -> [] bool {
+    if from < 0 || to > len(text) || from > to || len(key) < 32 {
+        return false;
+    }
+    var at = from;
+    while at < to && (int_of(text[at]) == 32 || int_of(text[at]) == 9) {
+        at = at + 1;
+    }
+    return is(text, at, to, "issuer ") && key_after(text, at + 7, to, key);
+}
+
+// The issuers' keys of the file `text[0..n]` into `table`, 32 bytes each, end to end, as many as it holds: how many.
+// A line whose name an earlier line has is passed over, as `load` passes over a key's.
+pub fn issuers[&t, &b](text: &t [byte], n: int, table: &!b [byte]) -> [] int {
+    var count = 0;
+    if n < 0 || n > len(text) {
+        return 0;
+    }
+    var from = 0;
+    while from < n {
+        var to = from;
+        while to < n && int_of(text[to]) != 10 {
+            to = to + 1;
+        }
+        var end = to;
+        if end > from && int_of(text[end - 1]) == 13 {
+            end = end - 1;
+        }
+        if (count + 1) * 32 <= len(table) && issuer_line(text, from, end, table[count * 32..count * 32 + 32]) && !repeated(text, from, end) {
+            count = count + 1;
+        }
+        from = to + 1;
+    }
+    return count;
+}
+
+// After a role: an optional name, then `ssh-ed25519 ` and an Ed25519 key's 68 characters of base64, ending the line or
+// a word. True with its 32 bytes in `key`.
+fn key_after[&t, &k](text: &t [byte], from: int, to: int, key: &!k [byte]) -> [] bool {
+    var at = from;
     let nl = name_len(text, at, to);
     if nl < 0 {
-        return -1;
+        return false;
     }
     if nl > 0 {
         at = at + nl + 1;
     }
     if !is(text, at, to, "ssh-ed25519 ") {
-        return -1;
+        return false;
     }
     at = at + 12;
     // an ed25519 key is 51 bytes: 68 characters of base64, none of them padding
     if at + 68 > to {
-        return -1;
+        return false;
     }
     var i = 0;
     while i < 68 {
         if six(int_of(text[at + i])) < 0 {
-            return -1;
+            return false;
         }
         i = i + 1;
     }
     if at + 68 < to && int_of(text[at + 68]) != 32 && int_of(text[at + 68]) != 9 && int_of(text[at + 68]) != 13 {
-        return -1;
+        return false;
     }
     // "ssh-ed25519" after its length, 11, then the key after its length, 32
     let kind = "ssh-ed25519";
     if decoded(text, at, 0) != 0 || decoded(text, at, 1) != 0 || decoded(text, at, 2) != 0 || decoded(text, at, 3) != 11 {
-        return -1;
+        return false;
     }
     i = 0;
     while i < 11 {
         if decoded(text, at, 4 + i) != int_of(kind[i]) {
-            return -1;
+            return false;
         }
         i = i + 1;
     }
     if decoded(text, at, 15) != 0 || decoded(text, at, 16) != 0 || decoded(text, at, 17) != 0 || decoded(text, at, 18) != 32 {
-        return -1;
+        return false;
     }
     i = 0;
     while i < 32 {
         key[i] = byte_of(decoded(text, at, 19 + i));
         i = i + 1;
     }
-    return role;
+    return true;
 }
 
 // Every key of the file `text[0..n]`, added to `table` (32 bytes each, end to end) after the `have` it
@@ -756,7 +809,8 @@ pub fn grants_for[&t, &k, &g](text: &t [byte], n: int, key: &k [byte], gr: &!g [
             if end > from && int_of(text[end - 1]) == 13 {
                 end = end - 1;
             }
-            if line(text, from, end, found) == agent() && !repeated(text, from, end) {
+            // an agent's line, or an issuer's, whose certificates log in with its grants (docs/film-c.md, 5.2)
+            if (line(text, from, end, found) == agent() || issuer_line(text, from, end, found)) && !repeated(text, from, end) {
                 var same = true;
                 var b = 0;
                 while b < 32 {

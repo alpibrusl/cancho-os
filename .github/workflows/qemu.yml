@@ -13,13 +13,16 @@ env:
   # cancho's bare-metal target (`--target aarch64-none-elf`, alpibrusl/cancho#826) is on its main branch
   CANCHO_REF: main
   # cancho-ssh (docs/ssh.md) is taken at one commit: a newer one is a change to try, not to drift into
-  SSH_REF: ce747c0c5c88acdbb88d92424164ed303bf6221d
+  SSH_REF: ea15a1694f1e2a2cc7e77967cc148605f8993c22
   # cancho-tools (docs/tools.md), the same way
   TOOLS_REF: 658b86353d0403945eb5b50984c612633d2cddb0
+  # cancho-tools' `token` (its docs/token.md), which lend.sh signs with: a later commit than the tools built into the
+  # kernel, which stay at TOOLS_REF until build.sh reads the newer ones
+  TOKEN_TOOL_REF: 184d78423a57b0395467eb8411779338f374b869
   # cancho-agent (docs/agent.md), the same way
   AGENT_REF: 66ff2c494f4991eaf9ca9b365afdaa2ed0e5df68
   # cancho-token (docs/lending.md, section 14): the token a key is lent by, the same way
-  TOKEN_REF: 5ff5e20620ccfce28a41fbfe637e43e9877bf875
+  TOKEN_REF: 6ca6282711b0cbbdd8464b570b2deec0f5eb6ca0
 jobs:
   boot:
     # The same session twice: the kernel built by cancho through LLVM (clang, ld.lld and llvm-objcopy place it), and built by
@@ -151,7 +154,7 @@ jobs:
           /tmp/cancho-out/cancho test tests/fat_test.cho src/fat.cho --std
           # the record: lines Python's hashlib chained, and every damage to them (nothing traps)
           /tmp/cancho-out/cancho test tests/record_test.cho src/record.cho /tmp/cancho-ssh/src/sha256.cho --std
-          /tmp/cancho-out/cancho test tests/known_test.cho src/known.cho /tmp/cancho-ssh/examples/ssh/known.cho /tmp/cancho-ssh/examples/sshd/keys.cho /tmp/cancho-ssh/src/sha256.cho --std
+          /tmp/cancho-out/cancho test tests/known_test.cho src/known.cho /tmp/cancho-ssh/examples/ssh/known.cho /tmp/cancho-ssh/examples/sshd/keys.cho /tmp/cancho-ssh/src/sha256.cho /tmp/cancho-ssh/src/cert.cho /tmp/cancho-ssh/src/wire.cho --std
           # the five rules of /dev/ssh, given the hostile requests no program of the board makes (docs/ssh-certificates.md 7.3)
           /tmp/cancho-out/cancho test tests/signer_test.cho src/signjudge.cho /tmp/cancho-ssh/src/cert.cho /tmp/cancho-ssh/src/wire.cho --std
           # BOOT.TXT: which lines are run at the start, and every damage to the file (nothing traps)
@@ -338,6 +341,15 @@ jobs:
           grep -q '"path":"T.TXT","changed":true,"created":true,"bytes":15' v-broken.txt
           grep -Eq "^15[[:space:]]+[0-9]+[[:space:]]+T.TXT$" v-broken.txt
           if grep -Eq "^[0-9]+[[:space:]]+[0-9]+[[:space:]]+S.TXT$" v-broken.txt; then exit 1; fi
+      - name: "a full card: purge still gives a version back"
+        if: matrix.shard == 4
+        # docs/sdcard.md, "A full card". A FAT32 volume filled by mcopy to its last cluster: a change whose line needs a cluster
+        # is refused and leaves nothing in OLD; `purge` pays for its own line with the version's first cluster; the next change
+        # is taken. Judged by the record's checker, mtools and fsck.fat. Eight checks.
+        run: |
+          ./fullcard.sh full.img > fullcard.txt 2>&1 || { cat fullcard.txt; cat build/fullcard/full.txt build/fullcard/fsck.txt; exit 1; }
+          cat fullcard.txt
+          test "$(grep -c '^ok' fullcard.txt)" = 8
       - name: an SD card
         if: matrix.shard == 2
         # docs/sdcard.md. The same volumes as a Pi 3's card (this runner's QEMU has no Pi 4): read, then
@@ -947,15 +959,15 @@ jobs:
         # docs/blocks.md (#57). Programs have the RAM above the first gigabyte too, from k[14] + 0x42000000 to what the board has
         # (virt is given 3 GB; QEMU's raspi4b, 2 GB, is not in this runner's QEMU: docs/blocks.md, section 8), and a block is the size `--memory` asks: placed where no live block is,
         # or refused with the largest that would fit, before the program runs. Two programs each fill their own block, and the
-        # kernel's own heap check finds nothing wrong after. A Pi 3 (1 GB) has only the 256 MB below.
+        # kernel's own heap check finds nothing wrong after. virt's two ranges are one, so that 2 GB fit (section 11). A Pi 3 (1 GB) has only the 256 MB below.
         run: |
           MACHINE=virt ./test.sh mem 'start --memory 1G fail wait' '--memory 512M fail memory' '--memory 512M fail memory' heap 'end 1' programs '--memory 7X fail wait' > blkv.txt; cat blkv.txt
           ! grep -q "memory map refused" blkv.txt
-          grep -q '0x82000000 - 0xfc000000  rw-  programs' blkv.txt
-          grep -q '"memory":{"block":1073741824,"stack":67108864,"at":"0x82000000"}' blkv.txt
+          grep -q '0x7c000000 - 0xfc000000  rw-  programs' blkv.txt
+          grep -q '"memory":{"block":1073741824,"stack":67108864,"at":"0x6a100000"}' blkv.txt
           test "$(grep -c '"rule":"programs.memory".*"block":536870912' blkv.txt)" = 2
           grep -q " 0 bytes wrong" blkv.txt
-          grep -q '"memory":{"all":2315255808,"free":2315255808,"largest":1073741824}' blkv.txt
+          grep -q '"memory":{"all":2448424960,"free":2448424960,"largest":2147483648}' blkv.txt
           grep -q '"rule":"programs.memory-size"' blkv.txt
           ./test.sh mem programs > blk3.txt; cat blk3.txt
           ! grep -q "rw-  programs" blk3.txt
@@ -983,7 +995,7 @@ jobs:
       - name: the board builds its own kernel
         if: matrix.shard == 2 && github.event_name == 'push'
         # docs/build.md, slice 2. The tree board/tree.sh makes from this build (192 files, 6 MB), on a FAT volume; over SSH,
-        # `--memory 1G build @BUILD.ARG --progress` is `cancho build` with the file's words (program 8, cancho's clibuild.cho) and
+        # `--memory 2G build @BUILD.ARG --progress` is `cancho build` with the file's words (program 8, cancho's clibuild.cho) and
         # writes BUILD/KERNEL8.IMG on the volume: the same bytes as this machine's compiler writes from the same tree. Its progress
         # lines are the kernel's turns. Then another system's checker on the volume, and Python's judge on the record.
         run: |
@@ -993,7 +1005,7 @@ jobs:
           (cd tree && mcopy -s -i ../tree.img * ::)
           printf 'one two\nthree\n' > few.txt && mcopy -i tree.img few.txt ::FEW.TXT
           # (forty-five minutes at most: it took 14 to 25 here on 2026-12-06, and the cap of 25 cut a run; what the console and the session said is shown if it does not end)
-          MACHINE=virt DISKRW=tree.img SSHKEY=/tmp/sshkey SETTLE=60 SSHIN="echo go\\ntell a @FEW.TXT b\\ntell @NOPE.TXT\\ntell @FEW.TXT @FEW.TXT\\ntell @HOSTKEY.BIN\\n--memory 1G build @BUILD.ARG --progress\\necho end\\nexit\\n" ./test.sh 'net up' 'net ssh on' > tree-raw.txt &
+          MACHINE=virt DISKRW=tree.img SSHKEY=/tmp/sshkey SETTLE=60 SSHIN="echo go\\ntell a @FEW.TXT b\\ntell @NOPE.TXT\\ntell @FEW.TXT @FEW.TXT\\ntell @HOSTKEY.BIN\\n--memory 2G build @BUILD.ARG --progress\\necho end\\nexit\\n" ./test.sh 'net up' 'net ssh on' > tree-raw.txt &
           run=$!; n=0; while kill -0 $run 2> /dev/null && [ $n -lt 540 ]; do sleep 5; n=$((n + 1)); done
           if kill -0 $run 2> /dev/null; then
             echo 'the build did not end; the console is asked what runs, and the session is closed so that what it said is seen:'
@@ -1015,6 +1027,16 @@ jobs:
           fsck.fat -n tree.img
           mcopy -i tree.img ::LOG.TXT tree-log.txt
           python3 tests/checklog.py tree-log.txt > tree-log-check.txt || { cat tree-log-check.txt; exit 1; }
+      - name: "`@PATH`: a line's words from a file, the owner's of any, an agent's of one it may read"
+        if: matrix.shard == 2
+        # docs/build.md 3b, docs/film-a.md 7. `tell @PATH` says which words a program was given. An agent lent WORK has those of files
+        # under it; not of a file beside it, of the top, or of KEYS.TXT, by whatever way the path is written (`..`, `.`, an
+        # empty part, another name that begins alike); nobody has a key's the kernel keeps. No word of what it was refused
+        # is in an answer, and the record has each refusal. `start --memory` lends an agent no more than the line alone.
+        run: |
+          mkfs.fat -F 32 -s 1 -C atfile.img 65536 > /dev/null
+          ./atfile.sh atfile.img /tmp/sshkey /tmp/agentkey /tmp/readerkey
+          fsck.fat -n atfile.img
       - name: a program that waits, beside the shell
         if: matrix.shard == 4
         # docs/programs.md, section 12 (slice 3). Over one session of OpenSSH's client: `start fail wait` answers at once
@@ -1279,7 +1301,7 @@ jobs:
       - name: a key lent by a token, and lent on narrower
         if: matrix.shard == 4
         # docs/lending.md, section 14. The owner lends A5 `read:WORK/*` and `create:WORK/OUT/*` with a cancho-token token
-        # (tests/lend_token.py signs it with the owner's key); A5 logs in, reads, makes a file, and is refused the rest; A5
+        # (cancho-tools' `token` makes it with the owner's key, as an agent would); A5 logs in, reads, makes a file, and is refused the rest; A5
         # lends A4 `read:WORK/IN/*`, and A4 reads its note and is refused the rest; a token wider than A5 holds, and one for
         # another board, are refused; A4 may not take back A5's, A5 takes back A4's and the owner A5's, and each is then
         # refused a session. The board is told the time first: a token holds only while it knows it. The record names the
@@ -1289,10 +1311,70 @@ jobs:
           ssh-keygen -q -t ed25519 -N "" -C "a4" -f /tmp/a4key
           mkfs.fat -F 32 -s 1 -C lend.img 65536 > /dev/null
           python3 tests/sntp.py 12300 1795790412 & echo $! > sntp.pid
-          SNTP=12300 ./lend.sh lend.img /tmp/sshkey /tmp/a5key /tmp/a4key > lend.txt 2>&1 || { cut -c1-220 lend.txt; kill "$(cat sntp.pid)"; exit 1; }
+          # cancho-tools' `token`, built with the cancho-token this kernel reads tokens with (TOKEN_REF): the honest tokens
+          # are its, the wider one tests/lend_token.py's, since `token` refuses to make it
+          git clone -q https://github.com/alpibrusl/cancho-tools /tmp/cancho-tools-token && git -C /tmp/cancho-tools-token checkout -q "$TOKEN_TOOL_REF"
+          (cd /tmp/cancho-tools-token && /tmp/cancho-out/cancho build contract/*.cho tools/token/token.cho tools/token/keys.cho tools/token/check.cho generated/token/built.cho /tmp/cancho-token/src/token.cho --std -o /tmp/tool-token)
+          TOKEN_TOOL=/tmp/tool-token SNTP=12300 ./lend.sh lend.img /tmp/sshkey /tmp/a5key /tmp/a4key > lend.txt 2>&1 || { cut -c1-220 lend.txt; kill "$(cat sntp.pid)"; exit 1; }
           kill "$(cat sntp.pid)"
           cut -c1-220 lend.txt
           fsck.fat -n lend.img
+      - name: film C, slices 3 to 6 -- two kernels, the chain owner, A5, A4, the carry by certificate, the models and the judge
+        if: matrix.shard == 4
+        # docs/film-c.md, sections 5.1 and 5.2. Two virt machines from one kernel, P5 and P4, each with its own disk and so
+        # its own name. P4's KEYS.TXT trusts P5's issuer, and P5 knows P4's host key (`known`). The owner lends A5 on both,
+        # with `ssh:` for P4; A5 lends A4 for P4 alone and carries the token there with P5's `ssh --stdin`, logged in by a
+        # certificate P5's issuer signed: A4 reads its note on P4 and is refused the rest, and the same token is refused on
+        # P5 as for another board. Without `ssh:` P5's `ssh` refuses before it connects; without the issuer line P4 refuses
+        # the certificate. `token` (built in the step above) will not make a wider block, and P4 refuses the wider token a
+        # client that does not check made, carried the same way. P4's record has the carried lend under P5's issuer's key.
+        # Slice 5 (5.3): both tokens lend the model (`net:`); A4's `agent` run on P4, its model tests/model.py obeying the
+        # note, is refused BOOT.TXT and KEYS.TXT (read, and a wider line written), each in P4's record, both files
+        # unchanged and nothing of KEYS.TXT sent to the model; it writes WORK/OUT/A4/RESULT.TXT, which A5 copies to P5,
+        # where A5's run writes WORK/OUT/SUMMARY.TXT. Each board's record holds to its tokens.
+        # Slice 6 (5.4): `token --op check` judges both cards' copies, every link back to the owner's key; a copy with
+        # A5's block widened by hand and one with a record line changed each exit 8.
+        run: |
+          mkfs.fat -F 32 -s 1 -C p5.img 65536 > /dev/null
+          mkfs.fat -F 32 -s 1 -C p4.img 65536 > /dev/null
+          python3 tests/sntp.py 12300 1795790412 & echo $! > sntp.pid
+          TOKEN_TOOL=/tmp/tool-token SNTP=12300 ./film-c.sh p5.img p4.img /tmp/sshkey /tmp/a5key /tmp/a4key > film-c.txt 2>&1 || { cut -c1-220 film-c.txt; kill "$(cat sntp.pid)"; exit 1; }
+          kill "$(cat sntp.pid)"
+          cut -c1-220 film-c.txt
+          fsck.fat -n p5.img
+          fsck.fat -n p4.img
+      - name: film C itself -- the program it is made with, on two kernels, and a run put back
+        if: matrix.shard == 4
+        # docs/film-c.md, section 5.5: docs/demo/film-c.py with no waiting, the model a script. It lends, is refused, judges both
+        # boards' records (`token`, built two steps above), puts A4's run back with `undo run` and judges again, and says which of
+        # its claims held; demo-c.sh then holds both cards to what they were, and the model's log to nothing of KEYS.TXT.
+        run: |
+          mkfs.fat -F 32 -s 1 -C c5.img 65536 > /dev/null
+          mkfs.fat -F 32 -s 1 -C c4.img 65536 > /dev/null
+          python3 tests/sntp.py 12300 1795790412 & echo $! > sntp.pid
+          TOKEN_TOOL=/tmp/tool-token SNTP=12300 ./demo-c.sh c5.img c4.img /tmp/sshkey > demo-c.txt 2>&1 || { cut -c1-300 demo-c.txt; kill "$(cat sntp.pid)"; exit 1; }
+          kill "$(cat sntp.pid)"
+          grep -E '^(ok|FAILS|film)' demo-c.txt
+          fsck.fat -n c5.img
+          fsck.fat -n c4.img
+      - name: "film A: an agent changes the kernel, two boards build it, another agent answers, and it is tried"
+        if: matrix.shard == 4
+        # docs/film-a.md. docs/demo/film-a.py with no waiting, the model a script. Both boards' images are this machine's, byte for byte;
+        # the agent's `try` waits for the other agent's yes; the new kernel is kept; a bad one is tried once and the kept
+        # one comes back. demo-a.sh then reads both cards with mcopy and holds the record's chain. On main, with this compiler's
+        # native backend, each board compiles the whole kernel itself (as "the board builds its own kernel" does, twice at once);
+        # elsewhere the images are this machine's from the start (BUILDS=no), and the rest is the same.
+        run: |
+          mkfs.fat -F 32 -s 1 -C a5.img 131072 > /dev/null
+          mkfs.fat -F 32 -s 1 -C a4.img 131072 > /dev/null
+          python3 tests/sntp.py 12300 now & echo $! > sntp.pid
+          export BUILDS=no
+          if [ "${{ github.event_name }}" = push ] && [ "${{ matrix.backend }}" = native ]; then BUILDS=yes; fi
+          TOKEN_TOOL=/tmp/tool-token SNTP=12300 CANCHO=/tmp/cancho-out/cancho ./demo-a.sh a5.img a4.img /tmp/sshkey > demo-a.txt 2>&1 || { cut -c1-300 demo-a.txt; kill "$(cat sntp.pid)"; exit 1; }
+          kill "$(cat sntp.pid)"
+          grep -E '^(ok|FAILS|film)' demo-a.txt
+          fsck.fat -n a5.img
+          fsck.fat -n a4.img
       - name: a program's own files, changed in place
         if: matrix.shard == 6
         # docs/own-files.md. `pages`, built for Linux from the same source as the kernel's, writes a page file, a log and a copy
@@ -1671,6 +1753,17 @@ jobs:
           python3 tests/fitjudge.py build/fit > fit.txt 2>&1 || { cat fit.txt; exit 1; }
           cat fit.txt
           test "$(grep -c '^ok' fit.txt)" = 12
+      - name: "episodes' files as one CSV, a row a cycle"
+        if: matrix.shard == 5
+        # docs/episode.md, section 8. train/ep2csv.cho, for the trainer's machine, held to tests/ep2csvjudge.py, which
+        # shares no code with it: every cell of forty episodes made there, and no row at all from a file that was cut or
+        # is not an episode. Twenty-five checks.
+        run: |
+          mkdir -p build
+          /tmp/cancho-out/cancho build train/ep2csv.cho --std -o build/ep2csv
+          python3 tests/ep2csvjudge.py build/ep2csv > ep2csv.txt 2>&1 || { cat ep2csv.txt; exit 1; }
+          cat ep2csv.txt
+          test "$(grep -c '^ok' ep2csv.txt)" = 25
       - name: "arm step: a servo is written to only what the safety core approved"
         if: matrix.shard == 5
         # docs/demo-arm.md, step 1, against the simulated servos, which take writes since 0.0.107. Every byte the board
@@ -1891,7 +1984,7 @@ jobs:
           rm -f writes.img; mkfs.fat -F 16 -C writes.img 16384 > /dev/null
           ./writes.sh writes.img /tmp/sshkey /tmp/agentkey 8830 > writes.txt 2>&1 || { cat writes.txt | cut -c1-600; exit 1; }
           grep -E '^(ok|FAILS)' writes.txt | cut -c1-220
-          test "$(grep -c '^ok' writes.txt)" = 25
+          test "$(grep -c '^ok' writes.txt)" = 26
           fsck.fat -n writes.img
       - name: "what a run did, and a run put back"
         if: matrix.shard == 3
@@ -1917,7 +2010,7 @@ jobs:
           rm -f answers.img; mkfs.fat -F 16 -C answers.img 16384 > /dev/null
           CANCHO=/tmp/cancho-out/cancho ./answers.sh answers.img /tmp/sshkey /tmp/agentkey /tmp/secondkey > answers.txt 2>&1 || { cat answers.txt | cut -c1-900; exit 1; }
           grep -E '^(ok|FAILS)' answers.txt | cut -c1-220
-          test "$(grep -c '^ok' answers.txt)" = 20
+          test "$(grep -c '^ok' answers.txt)" = 21
           fsck.fat -n answers.img
       - name: a program's whole answer over SSH
         if: matrix.shard == 5

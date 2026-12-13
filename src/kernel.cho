@@ -453,7 +453,12 @@ fn memory_map[&mc, &mt, &mx, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000
     bad = bad + range(con, tab, k, apply, "heap", k[14] + 0x10a0000, k[14] + 0x3c000000, 2);
     // the RAM above the first gigabyte, where programs' blocks may also be (docs/blocks.md): only what the board has
     if k[table.top_at()] > table.high_start() {
-        bad = bad + range(con, tab, k, apply, "programs", k[14] + table.high_start(), k[14] + k[table.top_at()], 2);
+        var from = table.high_start();
+        if k[1] == 1 {
+            // on QEMU's virt machine programs' memory is one range, with no gap after the first 960 MB (docs/blocks.md, 11)
+            from = 0x3c000000;
+        }
+        bad = bad + range(con, tab, k, apply, "programs", k[14] + from, k[14] + k[table.top_at()], 2);
     }
     bad = bad + range(con, tab, k, apply, "peripherals", k[7], k[8], 3);
     if k[1] == 5 {
@@ -681,9 +686,12 @@ fn load_keys[&mv, &md, &s, &x](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..
         k[4164] = k[4180];
         k[4182] = 0;
         var n = files.get(vio, dma, k, "KEYS.TXT", file);
+        sx[641] = byte_of(0);
         if n > 0 {
             k[4164] = keys.load(file, n, sx[352..608], roles, k[4180], skipped);
             k[4182] = skipped[0];
+            // and the issuers whose certificates may log in (docs/film-c.md, 5.2)
+            sx[641] = byte_of(keys.issuers(file, n, sx[sshd.issuer_at(0)..sshd.issuer_at(sshd.issuers_most())]));
         }
         var mask = 0;
         var agents = 0;
@@ -1416,6 +1424,12 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
             } else if c == -10 {
                 temp.watch(con, fw, dma, k, base.uptime_ms(cpu));
             } else if c == -11 {
+                if trial.up(k) {
+                    // asked what any key may ask, the way a typed line is, before it is kept: a kernel that faults
+                    // answering goes back (docs/successor.md, section 10)
+                    base.puts(con, k, "\r\non trial, and up: `about` is asked of it before it is kept\r\n");
+                    run(cpu, con, bus, wl, pulse, tab, code, probe, xh, k, "about", 5, vio, dma, ns, frame, reply, wire, tcp, bufs, inbox);
+                }
                 trial.tick(cpu, con, vio, dma, stage, pm, probe, k);
             } else if c == -7 {
                 // (bytes of a program's input were put by: nothing more to do)
@@ -1650,13 +1664,15 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                     // trial keeps it fed before each (docs/successor.md, section 9)
                     trial.alive(cpu, pm, k);
                     var up = cyw43.report(cpu, con, wl, fw, vio, dma, heap, rng, k, line, n);
-                    // a Pi 4's chip, the first time after a restart: the table of cores is not read (step 16's 2, answered
-                    // as 8), and the same line typed again works; so it is done again, from the chip's reset, twice at most (docs/wifi.md 21)
+                    // a Pi 4's chip, the first time after a restart: step 16 stops (the table of cores not read, answered
+                    // as 8; its memory not sized, as 11), and the same line typed again works; so any of the step's
+                    // answers but 9, a processor this kernel does not know, is done again, from the chip's reset, twice at most (docs/wifi.md 21);
+                    // and so is a chip that did not answer, took no address or did not say what it is (3 to 6: section 22)
                     // A join with the kept passphrase that the network did not take (67: event 0's status 2, the
                     // network too slow, seen once just after a restart) is done again too: nobody is asked anything
                     let kept = n > 14 && same(line, 14, "net wifi join ");
                     var again = 0;
-                    while again < 2 && (up == 8 || kept && up == 67) {
+                    while again < 2 && (up >= 3 && up <= 12 && up != 9 || kept && up == 67) {
                         base.puts(con, k, "wifi: once more, from the chip's reset\r\n");
                         trial.alive(cpu, pm, k);
                         up = cyw43.report(cpu, con, wl, fw, vio, dma, heap, rng, k, line, n);
@@ -1801,9 +1817,10 @@ fn kernel_with[&f, &mc, &mp, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &
         k[6] = 1;
         // how far the RAM above the first gigabyte goes, for programs (docs/blocks.md, section 4): a Pi 4's firmware says
         // how much the board has; QEMU's virt is run with 3 GB or more by every script here, and has no firmware to ask
-        // (section 5, decision 2). Never past the Pi 4's peripherals, at 0xfc000000.
+        // (section 5, decision 2). Never past the Pi 4's peripherals, at 0xfc000000. A Pi 5's firmware says it the same way,
+        // and its RAM goes on past the first gigabyte with no peripherals below 4 GB (section 10).
         k[table.top_at()] = 0;
-        if k[1] == 4 {
+        if k[1] == 4 || k[1] == 5 {
             let ram = network.fw_memory(fw, dma, k);
             if ram > 0xfc000000 {
                 k[table.top_at()] = 0xfc000000;

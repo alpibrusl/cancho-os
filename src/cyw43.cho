@@ -1353,12 +1353,25 @@ pub fn report[&f, &mc, &mw, &mf, &md, &s, &r, &mv, &hp, &mr](cpu: &!f Cpu, con: 
         base.puts(con, k, " (the controller's are 0003ffff, 00000554)\r\n");
     }
     sdhost.pins_take(wl, hc);
-    // a Pi 5's chip is powered by the kernel, from its reset (docs/pi5-wifi.md, 3.1); a Pi 4's by its firmware
+    // the chip is powered from its reset: a Pi 5's by a line of the processor (docs/pi5-wifi.md, 3.1), a Pi 4's by one its
+    // firmware sets. A chip the last kernel left in the middle of something answered its own reset and no more, until its
+    // power was cut (docs/wifi.md, 22); a firmware that does not answer leaves it as it is
     if k[1] == 5 {
         if sdhost.power(cpu, wl, hc) == 1 {
             base.puts(con, k, "wifi: the chip was powered; it is started again from its reset\r\n");
         } else {
             base.puts(con, k, "wifi: the chip was not powered; it is now\r\n");
+        }
+    } else {
+        // on is asked whatever was answered to off: the chip is never left without power
+        let cut = firmware.wl_on(fw, dma, k, 0);
+        sdhost.pause(cpu, 10000);
+        let on = firmware.wl_on(fw, dma, k, 1);
+        sdhost.pause(cpu, 150000);
+        if cut == 0 && on == 0 {
+            base.puts(con, k, "wifi: the chip's power was cut, and is on again\r\n");
+        } else {
+            base.puts(con, k, "wifi: the firmware did not say it cut the chip's power and gave it back\r\n");
         }
     }
     // the controller's own clock: on a Pi 4 the firmware knows it (the question the card's controller is asked about,

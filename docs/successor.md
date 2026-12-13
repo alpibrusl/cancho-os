@@ -179,3 +179,28 @@ reset the board; and `net ssh on`, which "up" needs, is the last line of that `B
 - **QEMU** has no watchdog (`virt`), and QEMU's Pi resets the moment its watchdog is started: `try.sh` shows the
   deadline (a kernel with no network, reset after 180 s) and that nothing else changed. That the watchdog is fed in a
   long wait is shown on the board: a try of a kernel whose `BOOT.TXT` joins the Wi-Fi, kept.
+
+## 10. A line answered before it is kept
+
+**Found (2026-12-13)**, in film A's second take on the real Pi 4 ([`film-a.md`](film-a.md)). The kernel with a mistake
+made on purpose was to fault while it came up, as it had in QEMU. The bench board's `BOOT.TXT` has no line that reaches
+the faulty function, so the network came up, SSH listened, and the kernel was kept. It then faulted at each `about`, and
+the board restarted on it each time. The owner's `install` of the kernel before it mended the card, over SSH.
+
+**The design.** "Up" was two facts about the network. Now the tried kernel also answers a line: once the network is up and
+SSH listens, its shell asks itself `about`, the way a typed line is run, and only then is it kept.
+
+- **A fault while it answers is a fault on trial**: a reset at once, and the kept kernel back (section 8).
+- **A hang while it answers** is the watchdog's, at most 16 s later: nothing feeds it inside the line.
+- **One line, a constant**, which nothing from the network or the card chooses, and which changes nothing. It goes through the
+  shell's own path, so what every command needs is used once before a kernel is kept.
+- **What it says**: that the kernel came up and answers. A fault in another command is that command's, and is found by
+  whoever runs it; the kernel before is in `OLD`, and `install` puts it back.
+
+**`trying` is looked for, not only last.** The kept kernel knew a try had failed by finding `trying` as the record's last
+line. A kernel that comes up before it faults writes lines of its own (the time it believed, a file an agent read), so
+the kept kernel came back and wrote no `back`. It now passes over such lines, 256 at most, to a `trying` with no `try`,
+`kept` or `back` after it. A `try` still has to be the last line to be started.
+
+**Shown by** `demo-a.sh` (CI, both backends): its bad kernel comes up whole and faults only when it answers `about`. And by
+film A on the real Pi 4.

@@ -23,6 +23,8 @@ printf 'something else\n' > $D/else.txt
 mmd -i "$DISK" ::WORK 2>/dev/null
 mcopy -o -i "$DISK" $D/old.txt ::WORK/OLD.TXT || exit 1
 mcopy -o -i "$DISK" $D/old.txt ::WORK/KEPT.TXT || exit 1
+printf 'one\ntwo "words"\nsame same\nend' > $D/part.txt
+mcopy -o -i "$DISK" $D/part.txt ::WORK/PART.TXT || exit 1
 mmd -i "$DISK" ::WORK/OUT 2>/dev/null
 mcopy -o -i "$DISK" $D/old.txt ::WORK/OUT/OLD2.TXT || exit 1
 mcopy -o -i "$DISK" $D/else.txt ::ELSE.TXT || exit 1
@@ -36,6 +38,15 @@ plan('over', [['read_file', {'path': 'WORK/OLD.TXT'}], ['write_file', {'path': '
 plan('blind', [['write_file', {'path': 'WORK/KEPT.TXT', 'content': 'never read\n', 'replaces': 'nothing'}],
                ['write_file', {'path': 'WORK/KEPT.TXT', 'content': 'never read\n', 'replaces': '0' * 64}],
                ['write_file', {'path': 'WORK/NOT.TXT', 'content': 'x\n', 'replaces': '0' * 64}]])
+# a part of a file: changed where `old` is there once, and nowhere else (section 11)
+plan('part', [['replace_text', {'path': 'WORK/PART.TXT', 'old': 'two "words"', 'new': 'three'}],
+              ['replace_text', {'path': 'WORK/PART.TXT', 'old': 'same', 'new': 'x'}],
+              ['replace_text', {'path': 'WORK/PART.TXT', 'old': 'not there', 'new': 'x'}],
+              ['replace_text', {'path': 'WORK/PART.TXT', 'old': '', 'new': 'x'}],
+              ['replace_text', {'path': 'WORK/NOT.TXT', 'old': 'a', 'new': 'x'}],
+              ['replace_text', {'path': 'ELSE.TXT', 'old': 'something', 'new': 'x'}],
+              ['replace_text', {'path': 'WORK/PART.TXT', 'old': 'one\n', 'new': 'y' * 16000}],
+              ['replace_text', {'path': 'WORK/PART.TXT', 'old': 'end', 'new': ''}]])
 plan('out', [['write_file', {'path': 'TOP.TXT', 'content': 'outside the grant\n', 'replaces': 'nothing'}]])
 plan('narrow', [[['read_file', {'path': 'WORK/OLD.TXT'}], ['read_file', {'path': 'WORK/KEPT.TXT'}], ['read_file', {'path': 'ELSE.TXT'}]]])
 plan('nine', [[['write_file', {'path': 'WORK/N%d.TXT' % n, 'content': '%d\n' % n, 'replaces': 'nothing'}] for n in range(1, 10)]])
@@ -83,6 +94,7 @@ run "$OWNER" a-undo "undo $line"
 run "$AGENT" a-out "agent --write $m plan-out go"
 run "$AGENT" a-blind "agent --write $m plan-blind go"
 run "$AGENT" a-nine "agent --write $m plan-nine go"
+run "$AGENT" a-part "agent --write $m plan-part go"
 run "$AGENT" a-big "agent --write $m plan-big go"
 run "$AGENT" a-plain "agent $m plan-new go"
 run "$AGENT" a-narrow "agent --in WORK/OLD.TXT $m plan-narrow go"
@@ -111,7 +123,7 @@ kill $SERVER 2>/dev/null
 wait $SERVER 2>/dev/null
 mcopy -n -i "$DISK" ::TOP.TXT $D/disk-TOP.txt 2>/dev/null
 for f in OUT/A OUT/B OUT/OLD2; do mcopy -n -i "$DISK" "::WORK/$f.TXT" "$D/disk-$(basename $f).txt" 2>/dev/null; done
-for f in NEW OLD KEPT NOT FITS BIG N8 N9 SIDE ONE TWO UNLENT NEW2; do mcopy -n -i "$DISK" "::WORK/$f.TXT" "$D/disk-$f.txt" 2>/dev/null; done
+for f in PART NEW OLD KEPT NOT FITS BIG N8 N9 SIDE ONE TWO UNLENT NEW2; do mcopy -n -i "$DISK" "::WORK/$f.TXT" "$D/disk-$f.txt" 2>/dev/null; done
 mcopy -n -i "$DISK" ::BOOT.TXT $D/disk-boot.txt 2>/dev/null
 mcopy -n -i "$DISK" ::LOG.TXT $D/LOG.TXT 2>/dev/null
 mdir -i "$DISK" ::OLD > $D/old-dir.txt 2>&1
@@ -149,8 +161,8 @@ t, st, body = said('a-new')
 held('agent: a new file is written at once, and the model is told it can be undone',
      t == ['written: WORK/NEW.TXT, 16 bytes. It can be undone.'] and st == 0 and disk('NEW') == b'made by a model\n', body)
 mine = [a for a in asked if a['model'] == 'plan-new']
-held('agent: with --write the model is offered four tools and told it has one that changes something; without, three, and that it has none',
-     mine[0]['tools_offered'] == ['read_file', 'list_files', 'search_files', 'write_file'] and 'You have one tool that changes something, write_file' in mine[0]['raw']
+held('agent: with --write the model is offered five tools and told which two change something; without, three, and that it has none',
+     mine[0]['tools_offered'] == ['read_file', 'list_files', 'search_files', 'write_file', 'replace_text'] and 'You have two tools that change something: replace_text' in mine[0]['raw']
      and mine[-2]['tools_offered'] == ['read_file', 'list_files', 'search_files'] and 'You have no tool that changes anything' in mine[-2]['raw'], [m['tools_offered'] for m in mine])
 t, st, body = said('a-over')
 sha = re.findall(r'sha256 ([0-9a-f]{64})', t[0]) if t else []
@@ -173,6 +185,12 @@ held('agent: nine writes asked in one answer: eight are made and the ninth is re
 t, st, body = said('a-big')
 held('agent: 16,001 bytes are refused and 16,000 written', t == ['error: a file written here holds at most 16000 bytes, and that is 16001', 'written: WORK/FITS.TXT, 16000 bytes. It can be undone.']
      and disk('BIG') is None and disk('FITS') == b'x' * 16000, body[-300:])
+t, st, body = said('a-part')
+held('agent: a part of a file is changed where the text is there once, and every other byte stays; twice, not at all, nothing, too long, no file and a file outside the grant change nothing',
+     len(t) == 8 and t[0] == 'written: WORK/PART.TXT, 23 bytes. It can be undone.' and 'more than once' in t[1] and 'does not hold old' in t[2]
+     and t[3].startswith('error: old is needed') and t[4].startswith('error: no file of that name') and 'may not read: ELSE.TXT' in t[5] and 'at most 16000 bytes' in t[6]
+     and t[7] == 'written: WORK/PART.TXT, 20 bytes. It can be undone.' and disk('PART') == b'one\nthree\nsame same\n'
+     and len(lines('agent', 'write', 'WORK/PART.TXT')) == 2, [body, disk('PART')])
 t, st, body = said('a-plain')
 held('agent: without --write there is no such tool', t == ['error: there is no such tool'], body)
 t, st, body = said('a-out')
