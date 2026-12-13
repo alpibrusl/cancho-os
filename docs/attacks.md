@@ -131,5 +131,23 @@ before `--pulls`.
 On a Pi 5 whose normal start is Linux ([`pi5-switch.md`](pi5-switch.md)) the kernel is put on the card from Linux, with no
 `--try`, and the restart is `--restart "restart try"`.
 
-Tried in QEMU with kernels of 6 MB (2026-12-13): the steps above, and 14 cuts by stopping the machine during an install, 11
-of them before it had ended. The card started after each, with one of the two kernels, whole.
+The card needs about 45 MB free for `--attacks --try`: each kernel it writes keeps the one before.
+
+**In QEMU, with kernels of 6 MB (2026-12-13)**: the steps above, and 14 cuts by stopping the machine during an install, 11 of
+them before it had ended. The card started after each, with one of the two kernels, whole.
+
+**On the Pi 4, over Wi-Fi (2026-12-13)**, `--attacks --try` with the kernel of main at 2d9a964: all six checks held.
+
+- The kernel was tried, came up and was kept. Its 6,161,360 bytes took 300 s over the network.
+- The swapped file, the painted question and the yes used twice ended as in QEMU.
+- After a real restart the yes was gone, the number that had been read answered nothing, and the next ask was 12 after 11.
+  **The first ask after the start took 1.4 s**, with a record of 2,022 lines; a line that asks nothing took 0.3 s.
+- The record's chain was whole, from its first line, with each ask, yes, no and install in it.
+
+**What the board showed and QEMU had not: a full card.** The first try found no room. The new kernel was up and answered, could
+not be written as `KERNEL8.IMG`, and the board restarted on the kernel it had, as it should. But it says so on the console
+only: the record could not take the line `back` either, so over SSH its last line is `trying`. And the kernel it came back to,
+older than #299, could not `purge` on a full card, since the record's line comes first; the one tried could, loaded over the
+serial line.
+
+Not run: the power pulled on a board, and the Pi 5.

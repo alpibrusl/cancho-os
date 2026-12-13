@@ -4,7 +4,7 @@
         --time "<address> [port]" [--known <known_hosts>] [--restart "restart try"] [--cut <command>]
         ( --attacks [--try] | --pulls <n>, both with --kernel <image> --other <image> | --clean [--back] )
 
-  --attacks  puts the image on the card, in ATK; with --try, the owner tries it first (docs/successor.md), and it is kept if it
+  --attacks  puts the image on the card (about 45 MB of it must be free), in ATK; with --try, the owner tries it first (docs/successor.md), and it is kept if it
              comes up. Then the swapped file, the painted question, the yes used twice, a yes from before a restart, the numbers
              after it, and the record. The board must be running the image, or have --try
   --other    another kernel that starts on this board: what the swapped file is, and what --pulls installs in turns with the image
@@ -111,18 +111,19 @@ def again():
         subprocess.run(["sh", "-c", a.cut], env=dict(os.environ, PULL="0"))
     else:
         owner(a.restart)
-    end = time.time() + 300
+    end = time.time() + 1200
     while time.time() < end:
         time.sleep(2)
         now = start()
         if now and before and (now[0] < before[0] or before[1] and not now[1]):
-            return answers(120)
+            return answers(300)
     return False
 
 
 def put(name, data):
     """A file onto the card, unless it is there already."""
     if total(name) != sha(data):
+        owner("mkdir ATK")  # (it says so if it is there)
         s, o = owner("put %s %d %s" % (name, len(data), sha(data)), data, 1800)
         if total(name) != sha(data):
             die("%s was not written: %s" % (name, o[-300:]))
@@ -217,7 +218,7 @@ def attacks():
             time.sleep(4)
             if ssh(a.owner, "now", limit=40)[0] == 0:
                 how = [f[4] for f in entries(last) if f[4] in ("kept", "back")]
-        held("0  the image was tried on this board, came up, and was kept", how == ["kept"] and answers(120) and total("KERNEL8.IMG") == sha(new), how)
+        held("0  the image was tried on this board, came up, and was kept", how == ["kept"] and answers(300) and total("KERNEL8.IMG") == sha(new), how)
     kept = total("KERNEL8.IMG")
     if kept != sha(new):
         die("KERNEL8.IMG is not the image: the board has to run it (--try, or put it there and restart)")
