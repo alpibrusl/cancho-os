@@ -129,8 +129,8 @@ A4, on the Pi 4, has `qwen4:35b-a3b-nvfp4` on a Mac; A5, on the Pi 5, has `mistr
 
 | measured | |
 |---|---|
-| the kernel built on the Pi 4 | 9 min 20 s to 9 min 29 s, in four builds |
-| the same on the Pi 5 | 6 min 5 s to 6 min 28 s, in five |
+| the kernel built on the Pi 4 | 9 min 20 s to 9 min 29 s, in five builds |
+| the same on the Pi 5 | 6 min 5 s to 6 min 35 s, in six |
 | the image of one source, on the Pi 4, the Pi 5 and the Mac | the same SHA-256, in three runs of three |
 | the try of the agents' kernel | kept, three times of three |
 | the try of the bad one, with `successor.md` 10 in the kernel | came up, was asked `about`, faulted, and the kept kernel came back and wrote `back` |
