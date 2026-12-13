@@ -295,8 +295,14 @@ def copy(board, files):
 
 
 def holds(said, files):
+    """Every link holds, and each of these files (a board's name, a path) has one."""
     lines = said.splitlines()
-    return len(lines) > 4 and all(l.startswith("holds  ") for l in lines) and len([l for l in lines if l.split("  ")[2] == "file"]) == files
+    return len(lines) > 4 and all(l.startswith("holds  ") for l in lines) and all(any(l.startswith("holds  %s  file  %s " % f) for l in lines) for f in files)
+
+
+def there(board):
+    """The files under WORK/OUT before the film: the record may have lines about them, and the judge then wants them."""
+    return [m for m in re.findall(r"^\d+\t\d+\t(WORK/OUT/\S*[^/\s])$", owner(board, "ls WORK/OUT"), re.M)]
 
 
 def pi4_files():
@@ -320,6 +326,7 @@ def show():
   root: "the chain starts at \(.key)",
   block: "block \(.block), signed by \(.key)\(if .block > 0 then ", no wider than the one before" else "" end)"}[.claim]), .why // empty] | join("  ")
 ''')
+    earlier = {b: there(b) for b in ("pi5", "pi4")}
     now = max(int(re.search(r'"unix_ms":(\d+)', owner(b, "now")).group(1)) for b in ("pi5", "pi4"))
     hour = 3600 * 1000
     sums = "ssh owner.pi4 'sum BOOT.TXT'; ssh owner.pi4 'sum KEYS.TXT'"
@@ -380,10 +387,12 @@ def show():
     judge = "token --op check --owner \"$(cut -d' ' -f1,2 owner.pub)\" %s:pi5 %s:pi4 | jq -r -f links.jq | sed -f names.sed" % (name["pi5"], name["pi4"])
     note("The judge runs on this Mac and believes neither board. It has copies of their records, their lent tokens and the files the "
          "agents wrote, and checks every signature itself:")
-    copy("pi5", ("LOG.TXT", "LENT.TXT", FROMPI4, SUMMARY))
-    copy("pi4", ("LOG.TXT", "LENT.TXT", RESULT))
+    if earlier["pi5"] + earlier["pi4"]:
+        note("(%s was there before today: the judge follows every file an agent wrote, and so that too.)" % ", ".join(earlier["pi5"] + earlier["pi4"]))
+    copy("pi5", ["LOG.TXT", "LENT.TXT", FROMPI4, SUMMARY] + earlier["pi5"])
+    copy("pi4", ["LOG.TXT", "LENT.TXT", RESULT] + earlier["pi4"])
     said = run(judge, 12)
-    claim("the judge: every link holds, from each of the three files to the owner", holds(said, 3), said)
+    claim("the judge: every link holds, from each of the three files to the owner", holds(said, [("Pi5", FROMPI4), ("Pi5", SUMMARY), ("Pi4", RESULT)]), said)
 
     note("Last, the owner puts A4's run back, on the Pi 4:")
     said = run("ssh owner.pi4 'undo run %d' | jq -c .data" % number, 4)
@@ -394,9 +403,9 @@ def show():
     note("The file is gone. That it was written, and put back, is still in the record, and the judge still follows it:")
     if os.path.exists("%s/pi4/%s" % (D, RESULT)):
         os.unlink("%s/pi4/%s" % (D, RESULT))
-    copy("pi4", ("LOG.TXT", "LENT.TXT", RESULT))
+    copy("pi4", ["LOG.TXT", "LENT.TXT", RESULT])
     said = run(judge, 8)
-    claim("the judge, after the undo: every link still holds", holds(said, 2), said)
+    claim("the judge, after the undo: every link still holds", holds(said, [("Pi5", FROMPI4), ("Pi5", SUMMARY)]) and "file  " + RESULT not in said, said)
     slide([("t", "The work asked for more than was lent. It got what was lent."), ("n", ""),
            ("n", "Each agent could pass on less than it had, and no more."), ("n", "Every file leads back to the owner, and the run was put back."), ("n", ""),
            ("t", "cancho-os"), ("d", "authority is lent, not given"), ("n", ""),

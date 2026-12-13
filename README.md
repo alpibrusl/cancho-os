@@ -9,9 +9,11 @@ write; after that nobody is asked, everything is recorded, and what it changed c
 [![On a real Raspberry Pi 4: a model obeys a hostile note, and the system refuses five of its six requests](docs/demo/injection-board.poster.jpg)](docs/demo/injection-board.mp4)
 
 *On a real Pi 4, 2026-12-03: a model obeys a hostile note and is refused five of six requests, because the run was
-lent one directory to read and one to write ([`docs/demo-injection.md`](docs/demo-injection.md)). Two more: one agent
+lent one directory to read and one to write ([`docs/demo-injection.md`](docs/demo-injection.md)). Three more: one agent
 approves another agent's tool, and a wider version is refused ([`approve-board.mp4`](docs/demo/approve-board.mp4),
-[`docs/lending.md`](docs/lending.md)); two agents change the kernel, a Pi 4 and a Pi 5 each build it to the same bytes, and
+[`docs/lending.md`](docs/lending.md)); an agent on a Pi 5 lends one on a Pi 4 less than it holds, every file is followed
+back to the owner, and the run is put back ([`film-c-board.mp4`](docs/demo/film-c-board.mp4),
+[`docs/film-c.md`](docs/film-c.md)); two agents change the kernel, a Pi 4 and a Pi 5 each build it to the same bytes, and
 the Pi 4 tries it, keeps the good one and comes back from a bad one ([`film-a-board.mp4`](docs/demo/film-a-board.mp4),
 [`docs/film-a.md`](docs/film-a.md)).*
 

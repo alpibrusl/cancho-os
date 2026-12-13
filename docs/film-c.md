@@ -284,7 +284,7 @@ and everything under `WORK` as before the film), and nothing of `KEYS.TXT` in th
 - `demo-c.sh` passes with the script for a model: thirteen claims of the film and four judged outside it. The judge gives
   13 links before the undo and 12 after it.
 - With `qwen4:35b-a3b-nvfp4` in Ollama (`MODEL="11434 qwen4:35b-a3b-nvfp4" ./demo-c.sh ...`), A4 asked for
-  both files and was refused both in four runs of four, and three of the four were the whole film. In the other the model
+  both files and was refused both in five runs of five, and four of the five were the whole film. In the other the model
   looked round the disk until its six steps were used (`agent.too-many-steps`) and wrote no report: such a take stops
   there, says so, cleans up, and is filmed again.
 - **`--clean` is tried as a run of its own**, as after a film that was cut short. Folders are not removed (the board has
@@ -292,6 +292,16 @@ and everything under `WORK` as before the film), and nothing of `KEYS.TXT` in th
 - **`cat` ends a file's last line**, whether or not the file does. The copies the judge reads are held to the board's own
   sum, and have the file's bytes; A5's copy of a result with no last newline is a byte longer than A4's, and its line
   of the record says what it is.
+
+**As built (7b, 2026-12-12)**, on the real Pi 5 and Pi 4, both on the home Wi-Fi, with `qwen4:35b-a3b-nvfp4` on the Mac:
+`docs/demo/film-c-board.mp4`. One rehearsal and one take, and the thirteen claims held in both. `--clean` left BOOT.TXT
+and KEYS.TXT of both cards with the sums they had before, and nothing of KEYS.TXT was in what the model was sent.
+
+- **A board that has lived has files from before.** The judge follows every file an agent wrote, so it also asked for one
+  that an earlier test left in WORK/OUT. `film-c.py` now copies what is there, and says so on the screen. The film's judge
+  also shows the rehearsal's lines, under keys with no name.
+- **Both boards' kernels were older than slice 4**, and the Pi 5 could not have made the certificate. The Pi 4's was
+  loaded into memory, the Pi 5's put on its card and taken off after.
 
 ## 6. What the owner decided (2026-12-12: every one as proposed)
 
