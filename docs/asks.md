@@ -91,7 +91,9 @@ three versions are kept.
 had done it: the agent's purge had no key on it. Who did a thing and who allowed it are now two lines with two names
 (`files.command`).
 
-Not measured: the ten minutes (a yes that is over was not waited for), the ninth ask, and a restart in between.
+The ten minutes, the ninth ask and a restart in between are measured by `attacks.sh` (docs/attacks.md, 2026-12-13), and so
+are two things decided there: a line with a byte that is not printable is not asked, and a number is not used twice on a
+card.
 
 ## 7. What this is not
 

@@ -109,6 +109,7 @@ board/put.sh cancho@<address> build/kernel8.img KERNEL8.IMG && ssh cancho@<addre
 | | |
 |---|---|
 | What an agentic OS is, and this kernel's results | [agentic-os.md](docs/agentic-os.md) |
+| Who attacks, what is trusted, and the attacks tried | [attacks.md](docs/attacks.md) |
 | A person lends and is not asked; what comes next | [independent.md](docs/independent.md) |
 | What a run did, a run put back, an answer that is lent | [runs.md](docs/runs.md), [undo.md](docs/undo.md), [refused.md](docs/refused.md), [answers.md](docs/answers.md) |
 | A model's loop, what it reads and where it writes | [agent.md](docs/agent.md), [reach.md](docs/reach.md), [agent-write.md](docs/agent-write.md) |
