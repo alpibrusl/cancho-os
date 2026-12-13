@@ -222,13 +222,20 @@ What is found in the picture is the blue tape on the cap (`spot`), so turning th
 **In simulation** 24 looks, 1.5 pixels and a quarter of a degree of error give 0.7 mm typically and 2.8 at worst; the way down
 of section 11 has 8 mm.
 
-**On the arm (2026-12-13) it is not good enough to use.** 24 looks at the cap, from two walks. Looks left out of the fit are
-missed by 5 pixels on average and 10 at worst, some 2 and 4 mm, and `eye fit` refuses the set (more than 4 pixels).
-Neither the lens, the picture's centre, the joints' zeros nor the wrist's scale explains it. The mark is suspect: a piece of
-tape, loose and curled, reaching past the cap, and partly behind the fixed jaw in some looks. A flat sticker inside the cap's
-top is to be tried first. The walk itself taught three things: the tape must be clear of the fixed jaw's tip in the picture;
-the elbow sticks when asked to lift this far out; and joint 4 of this arm ends at about 101 degrees, which the walk's check
-must know.
+**On the arm (2026-12-13) it is not good enough to use.** Two sets of looks at the cap: 24 at a piece of loose tape on it, then
+19 at a small flat sticker, read in the picture to a tenth of a pixel. Both give the same: looks left out of the fit are missed by some
+5 to 6 pixels on average and 10 to 16 at worst, about 2 mm and 4 to 6, and `eye fit` refuses both sets (more than 4 pixels). So
+it was not the tape. The lens, the picture's centre and the joints' zeros do not explain it either.
+
+**The arm repeats; the model does not fit it.** Back at the first pose after 61 steps, the mark was within 1 pixel of where the small
+difference in the joints puts it (one pose, once). The miss grows with the distance between two poses: 2 pixels on average between
+poses up to 4 degrees apart, 6 between far ones. So a grasp is better steered by the picture: the camera and the jaws are one body, so
+where the mark is in the picture says where the cap is between the jaws, with no place in the base's frame at all. The model only has
+to say which way a step of a few degrees moves the mark, and the next look corrects it. Not built.
+
+From the walks: the mark must be clear of the fixed jaw's tip in the picture; the elbow sticks when asked to lift this far
+out; joint 4 of this arm ends at about 101 degrees, which the walk's check must know; and a few looks found no mark where the
+next one did, so one look is not enough to say it is gone.
 
 **How fast the arm goes.** A walk of 4-degree steps took some 6 seconds a step, of which the arm moved for 0.3 at most: the
 rest was the trainer's script, which waited 3 seconds after every line. It now goes on when the board answers (0.4 to 0.8 s
