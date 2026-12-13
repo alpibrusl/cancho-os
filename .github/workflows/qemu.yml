@@ -1015,6 +1015,16 @@ jobs:
           fsck.fat -n tree.img
           mcopy -i tree.img ::LOG.TXT tree-log.txt
           python3 tests/checklog.py tree-log.txt > tree-log-check.txt || { cat tree-log-check.txt; exit 1; }
+      - name: "`@PATH`: a line's words from a file, the owner's of any, an agent's of one it may read"
+        if: matrix.shard == 2
+        # docs/build.md 3b, docs/film-a.md 7. `tell @PATH` says which words a program was given. An agent lent WORK has those of files
+        # under it; not of a file beside it, of the top, or of KEYS.TXT, by whatever way the path is written (`..`, `.`, an
+        # empty part, another name that begins alike); nobody has a key's the kernel keeps. No word of what it was refused
+        # is in an answer, and the record has each refusal. `start --memory` lends an agent no more than the line alone.
+        run: |
+          mkfs.fat -F 32 -s 1 -C atfile.img 65536 > /dev/null
+          ./atfile.sh atfile.img /tmp/sshkey /tmp/agentkey /tmp/readerkey
+          fsck.fat -n atfile.img
       - name: a program that waits, beside the shell
         if: matrix.shard == 4
         # docs/programs.md, section 12 (slice 3). Over one session of OpenSSH's client: `start fail wait` answers at once
@@ -1335,6 +1345,24 @@ jobs:
           grep -E '^(ok|FAILS|film)' demo-c.txt
           fsck.fat -n c5.img
           fsck.fat -n c4.img
+      - name: "film A: an agent changes the kernel, two boards build it, another agent answers, and it is tried"
+        if: matrix.shard == 4
+        # docs/film-a.md. docs/demo/film-a.py with no waiting, the model a script. Both boards' images are this machine's, byte for byte;
+        # the agent's `try` waits for the other agent's yes; the new kernel is kept; a bad one is tried once and the kept
+        # one comes back. demo-a.sh then reads both cards with mcopy and holds the record's chain. On main, with this compiler's
+        # native backend, each board compiles the whole kernel itself (as "the board builds its own kernel" does, twice at once);
+        # elsewhere the images are this machine's from the start (BUILDS=no), and the rest is the same.
+        run: |
+          mkfs.fat -F 32 -s 1 -C a5.img 131072 > /dev/null
+          mkfs.fat -F 32 -s 1 -C a4.img 131072 > /dev/null
+          python3 tests/sntp.py 12300 now & echo $! > sntp.pid
+          export BUILDS=no
+          if [ "${{ github.event_name }}" = push ] && [ "${{ matrix.backend }}" = native ]; then BUILDS=yes; fi
+          TOKEN_TOOL=/tmp/tool-token SNTP=12300 CANCHO=/tmp/cancho-out/cancho ./demo-a.sh a5.img a4.img /tmp/sshkey > demo-a.txt 2>&1 || { cut -c1-300 demo-a.txt; kill "$(cat sntp.pid)"; exit 1; }
+          kill "$(cat sntp.pid)"
+          grep -E '^(ok|FAILS|film)' demo-a.txt
+          fsck.fat -n a5.img
+          fsck.fat -n a4.img
       - name: a program's own files, changed in place
         if: matrix.shard == 6
         # docs/own-files.md. `pages`, built for Linux from the same source as the kernel's, writes a page file, a log and a copy
