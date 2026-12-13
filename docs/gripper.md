@@ -200,8 +200,8 @@ owner's word, and this time the left gripper's camera looked at before each one:
   the wrist square there were 8 mm on that side and 24 on the other, in the picture and in the model alike. The base then
   came back 4 degrees to bring the fixed jaw to the cap. The picture is measured by the jaws' own tips, 52 mm apart at 29 %.
 - It was lifted, held for a few minutes, set down at the height it was taken from (27.1 mm against 27.0) and let go, standing.
-- **The held load warms servo 6:** 38 degrees at the close, 46 some minutes later. How long a hold may last (G7) is not
-  measured.
+- **The held load warms servo 6:** 38 degrees at the close, 46 some minutes later. How long a hold lasts:
+  section 13.
 - **"Holding" and "empty" are near each other for this cap:** it was held at 2 to 3 %, and empty is asked within 2 %. A cap
   much thinner would be "not sure" at best.
 - The board refused the way home again (`collision.tower`, base at -9, wrist square): the trainer's check still had the
@@ -219,10 +219,35 @@ The two grasps knew where the bottle was because the owner had taught it by hand
 
 What is found in the picture is the blue tape on the cap (`spot`), so turning the bottle moves the mark by some millimetres.
 
-**In simulation only:** 24 looks, 1.5 pixels and a quarter of a degree of error give 0.7 mm typically and 2.8 at worst;
-the way down of section 11 has 8 mm. Which 24 looks matters: another walk gave answers half a metre out, so more than 5 cm is
-refused, and the rows held out of the fit must agree before it is used.
+**In simulation** 24 looks, 1.5 pixels and a quarter of a degree of error give 0.7 mm typically and 2.8 at worst; the way down
+of section 11 has 8 mm.
+
+**On the arm (2026-12-13) it is not good enough to use.** 24 looks at the cap, from two walks. Looks left out of the fit are
+missed by 5 pixels on average and 10 at worst, some 2 and 4 mm, and `eye fit` refuses the set (more than 4 pixels).
+Neither the lens, the picture's centre, the joints' zeros nor the wrist's scale explains it. The mark is suspect: a piece of
+tape, loose and curled, reaching past the cap, and partly behind the fixed jaw in some looks. A flat sticker inside the cap's
+top is to be tried first. The walk itself taught three things: the tape must be clear of the fixed jaw's tip in the picture;
+the elbow sticks when asked to lift this far out; and joint 4 of this arm ends at about 101 degrees, which the walk's check
+must know.
 
 **How fast the arm goes.** A walk of 4-degree steps took some 6 seconds a step, of which the arm moved for 0.3 at most: the
 rest was the trainer's script, which waited 3 seconds after every line. It now goes on when the board answers (0.4 to 0.8 s
-for a line that moves nothing). The limits are the same: 25 cm/s at the gripper, and no request older than 300 ms.
+for a line that moves nothing). The limits are the same: 25 cm/s at the gripper, and no request older than 300 ms. On the arm the same day: 88 steps home at about one a second.
+
+## 13. How long it holds (2026-12-13)
+
+The third grasp, the bottle left standing on the speaker, the gripper read every ten seconds:
+
+| after | ticks | load | servo 6 |
+|---|---|---|---|
+| 0 s | 2109 | 12.8 % | 38 C |
+| 3 min 49 s | 2108 | 12.4 % | 41 C |
+| 4 min 17 s | 2103 | 10.4 % | 41 C |
+| 4 min 36 s | 2083 | 2.4 % | 41 C |
+
+**It let go after some four minutes, and not from heat.** Afterwards the cap stood in front of the closed tips, with a corner of
+its tape between them: it was most likely squeezed out forwards, having been held by the ends of the jaws, and the tape may
+have helped. The picture taken before closing showed the cap between the jaws and was judged good; it was not deep enough.
+
+- The load fell for 20 s before the cap was out: 12.4 to 10.4 %, five ticks. A hold can be watched by these two numbers.
+- G7's 60 s is inside what was seen, once. How long a deeper grasp holds, and how warm the servo then gets, is not measured.
