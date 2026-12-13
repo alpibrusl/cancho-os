@@ -121,26 +121,52 @@ fn last_line[&mc, &mv, &md, &mg, &s, &o](con: &!mc Mmio("0x9000000..0x9000048,0x
     if size <= 0 {
         return 0;
     }
-    var end = size;
-    while end > 0 && mmio_read8(stage, at + end - 1) == '\n' {
+    return line_ending(stage, at, at + size, f);
+}
+
+// The line of the record, which begins at `at` in the stage, that ends at `stop` or before it, as last_line gives it: its
+// line feeds passed over. 0 if there is none.
+fn line_ending[&mg, &o](stage: &!mg Mmio("0x820000..0x1020000,0x40820000..0x41020000"), at: int, stop: int, f: &!o [int]) -> [mmio("0x820000..0x1020000,0x40820000..0x41020000")] int {
+    var end = stop;
+    while end > at && mmio_read8(stage, end - 1) == '\n' {
         end = end - 1;
     }
     var start = end;
-    while start > 0 && mmio_read8(stage, at + start - 1) != '\n' {
+    while start > at && mmio_read8(stage, start - 1) != '\n' {
         start = start - 1;
     }
     var n = 0;
     var i = start;
     while i < end && n * 2 + 1 < len(f) {
-        f[n * 2] = at + i;
-        while i < end && mmio_read8(stage, at + i) != ' ' {
+        f[n * 2] = i;
+        while i < end && mmio_read8(stage, i) != ' ' {
             i = i + 1;
         }
-        f[n * 2 + 1] = at + i;
+        f[n * 2 + 1] = i;
         n = n + 1;
         i = i + 1;
     }
     return n;
+}
+
+// From the last line, which is in `f` with its `n` fields, back to a `trying` that nothing has ended: a kernel on trial
+// writes lines of its own (the time believed, a file read) before it faults. 256 lines back at most; a `try`, `kept` or
+// `back` met first ends the search. The fields of the `trying`, or 0 (docs/successor.md, section 10).
+fn open_trying[&mg, &s, &o](stage: &!mg Mmio("0x820000..0x1020000,0x40820000..0x41020000"), k: &!s [int], f: &!o [int], last: int) -> [mmio("0x820000..0x1020000,0x40820000..0x41020000")] int {
+    let at = stage_at(k) + 16;
+    var n = last;
+    var lines = 0;
+    while n > 0 && lines < 256 {
+        if field_is(stage, f, n, 4, "trying") {
+            return n;
+        }
+        if field_is(stage, f, n, 4, "try") || field_is(stage, f, n, 4, "kept") || field_is(stage, f, n, 4, "back") || f[0] <= at {
+            return 0;
+        }
+        n = line_ending(stage, at, f[0], f);
+        lines = lines + 1;
+    }
+    return 0;
 }
 
 // Whether field `i` of the line `f` (last_line) is `word`.
@@ -235,15 +261,19 @@ pub fn start[&f, &mc, &mv, &md, &mg, &mk, &mz, &s](cpu: &!f Cpu, con: &!mc Mmio(
             base.puts(con, k, " s; if not, the kept kernel comes back (docs/successor.md)\r\n");
             return 0;
         }
-        let n = last_line(con, vio, dma, stage, k, f);
-        if field_is(stage, f, n, 4, "trying") && field_hash(stage, f, n, 6, h) {
+        var n = last_line(con, vio, dma, stage, k, f);
+        let asked = field_is(stage, f, n, 4, "try");
+        if !asked {
+            n = open_trying(stage, k, f, n);
+        }
+        if !asked && n > 0 && field_hash(stage, f, n, 6, h) {
             ledger.note_from(con, vio, dma, k, 0, "back", "TRY8.IMG", h);
             base.puts(con, k, "back on the kept kernel: the kernel tried, ");
             base.puts(con, k, h);
             base.puts(con, k, ", did not come up. KERNEL8.IMG is as it was\r\n");
             return 0;
         }
-        if !field_is(stage, f, n, 4, "try") || !field_hash(stage, f, n, 9, h) {
+        if !asked || !field_hash(stage, f, n, 9, h) {
             return 0;
         }
         // a try asked for: written in the record before anything is started, so that a reset from here on is seen as

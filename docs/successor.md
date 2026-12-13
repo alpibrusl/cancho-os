@@ -197,5 +197,10 @@ SSH listens, its shell asks itself `about`, the way a typed line is run, and onl
 - **What it says**: that the kernel came up and answers. A fault in another command is that command's, and is found by
   whoever runs it; the kernel before is in `OLD`, and `install` puts it back.
 
+**`trying` is looked for, not only last.** The kept kernel knew a try had failed by finding `trying` as the record's last
+line. A kernel that comes up before it faults writes lines of its own (the time it believed, a file an agent read), so
+the kept kernel came back and wrote no `back`. It now passes over such lines, 256 at most, to a `trying` with no `try`,
+`kept` or `back` after it. A `try` still has to be the last line to be started.
+
 **Shown by** `demo-a.sh` (CI, both backends): its bad kernel comes up whole and faults only when it answers `about`. And by
 film A on the real Pi 4.
