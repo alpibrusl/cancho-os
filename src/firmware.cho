@@ -8,8 +8,8 @@ module firmware;
 // A Pi's firmware keeps facts about the board and answers questions about them through a
 // "mailbox": the address of a message is written to one register and read back from
 // another when it has been answered in place. The message is in `dma` (at +0xc000, which
-// no card uses), where the firmware and the kernel see the same bytes. Only questions are
-// asked, and nothing is ever set: the board's revision (tag 0x10002), its card's address
+// no card uses), where the firmware and the kernel see the same bytes. Questions are
+// asked, and one line is set (`wl_on`): the board's revision (tag 0x10002), its card's address
 // (0x10003), its serial number (0x10004), how fast a clock runs (0x30002, for the SD card);
 // and for `temp` (src/temp.cho) the temperature (0x30006), its limit (0x3000a), the voltages
 // (0x30003) and the throttled flags (0x30046).
@@ -18,6 +18,29 @@ module firmware;
 
 // Ask `tag`. 0 when the firmware has answered, its answer's bytes then at `fw_byte`.
 pub fn fw_ask[&mw, &md, &s](fw: &!mw Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4,0x107c013880..0x107c0138a4"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], tag: int, arg: int) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4,0x107c013880..0x107c0138a4")] int {
+    if fw_tell(fw, dma, k, tag, arg, 0) != 0 {
+        return 1;
+    }
+    return 0;
+}
+
+// The power line of a Pi 4's Wi-Fi chip (WL_ON: line 1 of the firmware's own expander, which it numbers from 128), on or
+// off: the one thing this kernel sets through the mailbox (docs/wifi.md, decision 2 and section 22). 0 when the firmware
+// has answered. No other board's, and no other line.
+pub fn wl_on[&mw, &md, &s](fw: &!mw Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4,0x107c013880..0x107c0138a4"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], on: int) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4,0x107c013880..0x107c0138a4")] int {
+    if k[1] != 4 {
+        return 1;
+    }
+    // a set is taken without the mark an answered question's tag has: the message's own word says it was (seen on the board)
+    if fw_tell(fw, dma, k, 0x38041, 129, on & 1) == 1 {
+        return 1;
+    }
+    return 0;
+}
+
+// The message itself: `tag` and its two words. 0 when it was answered, 2 when it was but its tag is not marked as
+// answered, 1 when it was not.
+fn fw_tell[&mw, &md, &s](fw: &!mw Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4,0x107c013880..0x107c0138a4"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], tag: int, arg: int, second: int) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4,0x107c013880..0x107c0138a4")] int {
     var m = 0;
     if k[1] == 3 {
         m = 0x3f00b880;
@@ -37,7 +60,7 @@ pub fn fw_ask[&mw, &md, &s](fw: &!mw Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0x
     mmio_write32(dma, b + 12, 8);
     mmio_write32(dma, b + 16, 0);
     mmio_write32(dma, b + 20, arg);
-    mmio_write32(dma, b + 24, 0);
+    mmio_write32(dma, b + 24, second);
     mmio_write32(dma, b + 28, 0);
     var spins = 0;
     while mmio_read32(fw, m + 0x18) >> 31 & 1 != 0 && spins < 1000000 {
@@ -52,8 +75,11 @@ pub fn fw_ask[&mw, &md, &s](fw: &!mw Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0x
         }
         spins = spins + 1;
     }
-    if !answered || mmio_read32(dma, b + 4) != 0x80000000 || mmio_read32(dma, b + 16) >> 31 & 1 == 0 {
+    if !answered || mmio_read32(dma, b + 4) != 0x80000000 {
         return 1;
+    }
+    if mmio_read32(dma, b + 16) >> 31 & 1 == 0 {
+        return 2;
     }
     return 0;
 }
