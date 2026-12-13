@@ -356,7 +356,7 @@ def tried(image, digest, ending):
     if "TRY8.IMG is " not in said:
         return asked, own, False, yes + said, []
     note("The Pi 4 restarts, and its kept kernel starts the new one, once. (The wait is cut here.)")
-    end, ended = time.time() + 600, []
+    end, ended = time.time() + 1500, []
     while time.time() < end:
         time.sleep(4)
         ended = [l[4] for l in log("pi4")[before:] if l[4] in ("kept", "back")]
