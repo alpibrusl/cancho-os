@@ -188,4 +188,32 @@ python3 tests/checklent.py build/lend-log.txt build/lend-lent.txt || ok=1
 tail -n 1 build/lend-lent.txt > build/lend-lent-one.txt
 python3 tests/checklent.py build/lend-log.txt build/lend-lent-one.txt > build/lend-lent-one.out && ok=1
 grep -q 'names a token LENT.TXT does not hold' build/lend-lent-one.out || ok=1
+# a full LENT.TXT (section 17): tokens that are over make room, and one that still lends does not
+for k in c d; do rm -f build/lend-$k build/lend-$k.pub; ssh-keygen -q -t ed25519 -N '' -C '' -f build/lend-$k; done
+tc=$(lent "$OWNER" build/lend-c.pub 8 'read:WORK/*')
+td=$(lent "$OWNER" build/lend-d.pub 8 'read:WORK/IN/*')
+full() {    # full <token> <file> [a token to begin with]: 8 KB and no more, in whole lines
+    python3 -I -c "import sys; a = sys.argv; f = (a[3] + '\\n') if len(a) > 3 else ''; line = a[1] + '\\n'; open(a[2], 'w', newline='').write(f + line * ((8192 - len(f)) // len(line)))" "$@"
+    mcopy -n -o -i "$DISK" "$2" ::LENT.TXT
+}
+again() {    # the disk started again, the token $1 lent by the owner, and the list
+    start build/lend-full-console.out
+    # the test's clock stands still, and the record has gone on: `back` has the board take it all the same (docs/clock.md)
+    say 'net up'; say 'net ssh on' 4; say "net time 10.0.0.1 ${SNTP:-12300} back" 3
+    sent "$OWNER" "$1" "lend --stdin"
+    as "$OWNER" lend
+    stop
+}
+full "$t5" build/lend-full.txt "$tc" || ok=1
+again "$td" > build/lend-full.out
+cut -c1-200 build/lend-full.out
+grep -q 'lent: key:[0-9a-f]* may log in, and is lent 1; id ' build/lend-full.out || ok=1
+[ "$(grep -c ' lends 1$' build/lend-full.out)" = 2 ] || ok=1
+grep -q 'lends nothing' build/lend-full.out && ok=1
+mcopy -n -o -i "$DISK" ::LENT.TXT build/lend-full-after.txt && printf '%s\n%s\n' "$tc" "$td" | cmp -s - build/lend-full-after.txt || ok=1
+full "$tc" build/lend-live.txt || ok=1
+again "$td" > build/lend-live.out
+grep -q 'LENT.TXT is full of tokens that still lend' build/lend-live.out || ok=1
+mcopy -n -o -i "$DISK" ::LENT.TXT build/lend-live-after.txt && cmp -s build/lend-live.txt build/lend-live-after.txt || ok=1
+[ $ok = 0 ] && echo "a full LENT.TXT: tokens that are over make room, and those that still lend are kept"
 exit $ok

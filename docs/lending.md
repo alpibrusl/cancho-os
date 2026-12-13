@@ -376,3 +376,20 @@ a regrant never changes what the session's next line is recorded under.
 
 **Shown how.** `lend.sh`: A5 starts `fail later` into `WORK/OUT`, the owner writes a file while it waits, and the
 write is `written`.
+
+## 17. A full LENT.TXT gives up the tokens that are over
+
+**Found on the real Pi 4** (2026-12-13), filming film A: `LENT.TXT` held seventeen tokens, every one taken back, and the
+board took no more. It is read up to 8 KB and nothing ever left it, so a board could be lent to some seventeen times.
+
+**The design.** When a new token does not fit, `lend` leaves out of the file it writes the tokens that can lend nothing again:
+those taken back, and those that have ended by the time the board believes. A token that still lends is never left out, nor
+one refused for another reason, which a change of `KEYS.TXT` may mend. If the new one still does not fit, it is refused and
+the file is as it was. Nothing is done while there is room.
+
+- **Nothing is lost.** The file as it was is a version in `OLD`, as with every file written over. A reader of the record
+  that holds a line to its token (`tests/checklent.py`) finds an older one there.
+- **A token left out stays taken back**: its id is in `UNLENT.TXT`, which this does not touch.
+
+**Shown how.** `lend.sh` fills `LENT.TXT` with A5's token, taken back, and one that still lends: the next is taken, and the
+list is the two that lend. Filled with one that still lends, the next is refused and the file is unchanged.
