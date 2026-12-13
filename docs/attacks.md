@@ -111,3 +111,25 @@ open before it (7 and 8); with the kernel as it was, six of the checks fail.
 
 `./demo-yes.sh`, in QEMU with no board: three ways to steal a yes (3, 7 and 4), each refused, and the same install done
 properly beside them. CI runs it on both backends.
+
+## 8. On a board
+
+`tests/board_attacks.py` is the part of this that QEMU cannot settle, for one board over its own network. It puts the new
+kernel on the card and tries it (`try`, where the old one comes back by itself if the new one does not come up), then:
+
+| What | Why on a board |
+|---|---|
+| a file swapped after the yes, a painted question, a yes used twice (3, 7, 4) | the same answers over its own network and card |
+| a yes from before a restart, and the numbers after it (8) | a real restart, and a record of the length a used card has: the first ask after a start reads all of it, and the run says how long that took |
+| the record (13) | its chain, whole, from the card |
+| the power pulled during an install (11), `--pulls 10`, with a person at the plug | a card can be stopped inside a write, or lose what it said it had kept. QEMU's disk does neither |
+
+The swapped file is another kernel that starts on that board, so that a hole found there still leaves a board that starts.
+`--clean --back` takes the lent key back, removes the two files and puts the kernel that was there back. The card is copied
+before `--pulls`.
+
+On a Pi 5 whose normal start is Linux ([`pi5-switch.md`](pi5-switch.md)) the kernel is put on the card from Linux, with no
+`--try`, and the restart is `--restart "restart try"`.
+
+Tried in QEMU with kernels of 6 MB (2026-12-13): the steps above, and 14 cuts by stopping the machine during an install, 11
+of them before it had ended. The card started after each, with one of the two kernels, whole.
