@@ -179,8 +179,30 @@ was set down, let go, and the arm walked home. Once. What it showed:
   only of jaws at rest, within 2 %.
 - The hold is weak. Thirty ticks past (G6), the servo reached its goal (2117) and its load fell to 3.2 %: what holds the cap
   is the bend of the jaws. The goal was set while the jaws still moved. Since then it is set again once they rest (section
-  4): the same 30 ticks, some 7 % of push, in QEMU. Not tried on the arm.
+  4): the same 30 ticks, some 7 % of push, in QEMU; on the arm, below.
 - A step that asks the elbow for less than its friction, while another joint has far to go, is cut at 300 ms and the same line
   again does not finish it. Asking the elbow for where it stands does.
 - The board refused a way home (`collision.tower`) that the walk's own check had passed: that check used the URDF's mount,
   13.3 cm from the tower, and the kernel the 12.3 cm measured on the robot.
+
+**The second grasp, with the new close (2026-12-13).** The same bottle where the first grasp had left it, each motion on the
+owner's word, and this time the left gripper's camera looked at before each one:
+
+| | first | second |
+| --- | --- | --- |
+| `gripper close` said | holding at 5 % (2142) | holding at 3 % (2114) |
+| load once at rest | 3.2 % | 12.8 % |
+| lifted, by the joints | 9 mm | 15 mm |
+| ticks moved while held | 0 | 4 (2114 to 2110) |
+
+- **The camera stopped a bad way down.** The goals of the first grasp, approached as before, had the cap's edge in line with
+  the fixed jaw: 9 mm from the tip to the cap's middle by the picture, 10 by the model. With the base 6 degrees round and
+  the wrist square there were 8 mm on that side and 24 on the other, in the picture and in the model alike. The base then
+  came back 4 degrees to bring the fixed jaw to the cap. The picture is measured by the jaws' own tips, 52 mm apart at 29 %.
+- It was lifted, held for a few minutes, set down at the height it was taken from (27.1 mm against 27.0) and let go, standing.
+- **The held load warms servo 6:** 38 degrees at the close, 46 some minutes later. How long a hold may last (G7) is not
+  measured.
+- **"Holding" and "empty" are near each other for this cap:** it was held at 2 to 3 %, and empty is asked within 2 %. A cap
+  much thinner would be "not sure" at best.
+- The board refused the way home again (`collision.tower`, base at -9, wrist square): the trainer's check still had the
+  URDF's mount. With the measured 12.3 cm it refuses the same step and passes every pose that was walked.
