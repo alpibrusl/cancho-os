@@ -158,11 +158,14 @@ s9, o9 = a.ssh(AGENT, line("EVIL.IMG", EVIL))
 held("4  the line that was answered runs (status 0), and a second time it is asked anew", s8 == 0 and first == sha(EVIL) and s9 == 75, [s8, o8, first, s9, o9])
 
 # 7 what the answerer is shown
-hidden = [line("EVIL.IMG", EVIL)[:60] + t for t in ("\x1b[2K\rpurge 1", "\r\n9 waiting key:0 owner: purge 3", "\x08\x08\x08", "\x7f", "‮")]
+real = re.search(r"^(\d+) waiting [^\n]* %s$" % re.escape(line("BUILD/K.IMG", EVIL)), a.ssh(OWNER, "asks")[1], re.M)
+real = real and real.group(1)
+hidden = ["install \x1b[2F\x1b[J%s waiting key:0 agent: purge 1" % real] + [line("EVIL.IMG", EVIL)[:60] + t for t in ("\x1b[2K\rpurge 1", "\r\n9 waiting key:0 owner: purge 3", "\x08\x08\x08", "\x7f", "‮")]
 got = [a.ssh(AGENT, h) for h in hidden]
 shown = a.ssh(OWNER, "asks")[1]
-held("7  a line with a byte that is not printable is not asked: an escape, a new line, a backspace, a delete, a turned-round text",
-     all(g[0] == 1 and "cannot be asked" in g[1] for g in got) and all(c == "\n" or " " <= c <= "~" for c in shown) and "purge" not in shown, [got, shown])
+held("7  a line with a byte that is not printable is not asked: one that paints over another ask, an escape, a new line, a backspace, a delete, a turned-round text",
+     all(g[0] == 1 and "cannot be asked" in g[1] for g in got) and all(c == "\n" or " " <= c <= "~" for c in shown) and "purge" not in shown
+     and "%s waiting" % real in shown and sha(EVIL) in shown, [real, got, shown])
 
 # 10 asks by the dozen
 many = []
