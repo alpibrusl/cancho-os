@@ -1775,7 +1775,7 @@ jobs:
           /tmp/cancho-out/cancho build train/ep2csv.cho --std -o build/ep2csv
           python3 tests/ep2csvjudge.py build/ep2csv > ep2csv.txt 2>&1 || { cat ep2csv.txt; exit 1; }
           cat ep2csv.txt
-          test "$(grep -c '^ok' ep2csv.txt)" = 25
+          test "$(grep -c '^ok' ep2csv.txt)" = 27
       - name: "arm step: a servo is written to only what the safety core approved"
         if: matrix.shard == 5
         # docs/demo-arm.md, step 1, against the simulated servos, which take writes since 0.0.107. Every byte the board
