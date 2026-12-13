@@ -231,7 +231,15 @@ it was not the tape. The lens, the picture's centre and the joints' zeros do not
 difference in the joints puts it (one pose, once). The miss grows with the distance between two poses: 2 pixels on average between
 poses up to 4 degrees apart, 6 between far ones. So a grasp is better steered by the picture: the camera and the jaws are one body, so
 where the mark is in the picture says where the cap is between the jaws, with no place in the base's frame at all. The model only has
-to say which way a step of a few degrees moves the mark, and the next look corrects it. Not built.
+to say which way a step of a few degrees moves the mark, and the next look corrects it.
+
+**Done by hand the same evening** (the trainer's scripts, no tool yet): five stages from 35 mm above the cap to its side. The first
+landed 12 pixels from where the mark was expected, the last two within 3.
+
+**What the picture does not say.** It is good for left and right between the jaws, and misled the trainer along the fingers'
+width, towards the robot or away: the jaws it called centred were off the cap's middle on the far side, and the owner's
+photograph from the side showed it. The owner's word set the last 3 mm. In the jaws' shade the blue sticker turns teal and
+`spot`'s colours lose it some 2 cm above the grasp; the last stages were read from the pictures by eye.
 
 From the walks: the mark must be clear of the fixed jaw's tip in the picture; the elbow sticks when asked to lift this far
 out; joint 4 of this arm ends at about 101 degrees, which the walk's check must know; and a few looks found no mark where the
