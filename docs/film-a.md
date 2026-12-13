@@ -1,6 +1,6 @@
 # Film A: a kernel changed by an agent, built on two boards, approved by another agent, and tried
 
-> **Status: slices 1 to 4 built, in QEMU (section 7); on the real boards, section 8.** The film of
+> **Status: built, in QEMU (section 7) and filmed on the real boards (section 8).** The film of
 > [`demos-two-boards.md`](demos-two-boards.md) section 4, asked for by the owner the same day. Sections 1 to 6 were
 > written before the code, after reading `build.md`, `successor.md`, `answers.md`, `lending.md`, `ssh-client.md` and the
 > code they name, at `6dfc5d5`. Section 5 is what the owner decided.
@@ -125,25 +125,31 @@ in a folder of its own, or those are replaced; which is said before it is done.
 
 ## 8. On the real Pi 4 and Pi 5 (slices 2 and 5, 2026-12-13)
 
-A4, on the Pi 4, has `qwen4:35b-a3b-nvfp4` on a Mac; A5, on the Pi 5, has `mistral-large-4`, hosted.
+A4, on the Pi 4, has `qwen4:35b-a3b-nvfp4` on a Mac; A5, on the Pi 5, has `mistral-large-4`, hosted. The film is the sixth take
+([`film-a-board.mp4`](demo/film-a-board.mp4), 7 min 19 s): all fifteen claims held, and the Pi 4's record of 1,968 lines follows
+from line to line. Four waits are shortened to seven seconds, two builds and two restarts, and the film says so at each; the rest
+is at the speed it ran.
 
-| measured | |
+| measured, over all takes | |
 |---|---|
-| the kernel built on the Pi 4 | 9 min 20 s to 9 min 29 s, in five builds |
-| the same on the Pi 5 | 6 min 5 s to 6 min 35 s, in six |
-| the image of one source, on the Pi 4, the Pi 5 and the Mac | the same SHA-256, in three runs of three |
-| the try of the agents' kernel | kept, three times of three |
-| the try of the bad one, with `successor.md` 10 in the kernel | came up, was asked `about`, faulted, and the kept kernel came back and wrote `back` |
+| the kernel built on the Pi 4 | 9 min 20 s to 9 min 45 s, in nine builds |
+| the same on the Pi 5 | 6 min 5 s to 6 min 52 s, in ten |
+| the image of one source, on the Pi 4, the Pi 5 and the Mac | the same SHA-256, in five takes of five |
+| the try of the agents' kernel | kept, five times of five |
+| the try of the bad one, with `successor.md` 10 in the kernel | came up, was asked `about`, faulted, and the kept kernel came back and wrote `back`: three times of three |
+| A4's model made the change | five times of seven: once its server answered 500; once it used its ten steps looking round, and asked for `KEYS.TXT`, which it was refused |
+| A5's model made the change | five times of five |
 
-**What the boards found, and QEMU had not:**
+**What the boards found, and QEMU had not**, each mended in the kernel before the film:
 
 - **The bad kernel was kept**, the first time. On these boards nothing in `BOOT.TXT` reaches the faulty function, so it came
   up, and "up" was all a try asked. Now a kernel on trial answers a line first ([`successor.md`](successor.md), 10).
-- **The Wi-Fi chip's first start after a restart** stops sometimes, in more than one way; each is tried again now
-  ([`wifi.md`](wifi.md), 21).
-- **An address can take ten minutes** to come after a restart on Wi-Fi. The try does not need one; the film's program waits.
-- **A card fills.** Every image replaced is kept in `OLD`, 6 MB each, and a take writes about six on the Pi 4. On its 252 MB
-  volume the second build of a take had no room, and the image before it stayed. A5 compared the hashes, they differed, and
-  it said no.
-- **A model does not always do it.** A4's made the change in three runs of five: once its server answered 500, once it used its
-  ten steps looking round, and asked for `KEYS.TXT`, which it was refused. A5's made it in three of three.
+- **The Wi-Fi chip was left stuck by a fault**, and a reset of the board did not reach it: the good kernel was back and nobody
+  could log in. Now every start of the chip is from power off ([`wifi.md`](wifi.md), 22).
+- **A card fills.** Every image replaced is kept in `OLD`, 6 MB each, and a take writes about six on the Pi 4's 252 MB volume. The
+  second build of a take had no room; A5 compared the hashes, they differed, and it said no. With no cluster free, `purge`
+  could not write its own line either; now it pays for it with what it frees ([`sdcard.md`](sdcard.md), "A full card").
+- **`LENT.TXT` fills.** Tokens taken back were never dropped, and the board took no more. Now they make room
+  ([`lending.md`](lending.md), 17).
+
+An address can take ten minutes to come after a restart on Wi-Fi. The try does not need one; the film's program waits.
