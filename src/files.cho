@@ -537,6 +537,7 @@ fn change[&mc, &mv, &md, &s, &r](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000
                 let v = disk.version(con, vio, dma, k, sec, tab, rtab, info, name, out, o, w, vname, o[3], o[4]);
                 var bad = v < 0;
                 if !bad && ledger.record_add(vio, dma, k, info, w, who, "remove", text, first, mid, text, 0, 0, v, -1, hd, false) != 0 {
+                    disk.version_undone(vio, dma, k, sec, o);
                     base.puts(con, k, "the record could not be added to: nothing was changed\r\n");
                     bad = true;
                 }
@@ -575,8 +576,40 @@ fn change[&mc, &mv, &md, &s, &r](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000
                 var cluster = o[3];
                 let es = o[1];
                 let ei = o[2];
+                var freed = 0;
                 var bad = ledger.record_add(vio, dma, k, info, w, who, "purge", vname, 0, 10, text, 0, 0, number, o[4], hd, false) != 0;
-                if bad {
+                if bad && o[4] > info[1] * 512 {
+                    // the line may need a cluster, and a full disk has none: then this version's first is its
+                    // (docs/sdcard.md, "A full card"). Full is asked of the table: a cluster found is not taken
+                    w[3] = 0;
+                    w[4] = 0;
+                    w[5] = -1;
+                    w[6] = 0;
+                    let full = disk.take(vio, dma, k, tab, info, w, 0) < 0;
+                    w[3] = 0;
+                    w[5] = -1;
+                    w[6] = 0;
+                    if full && disk.table(vio, dma, k, tab, info, w, fat.fat_sector(info, cluster)) == 0 && disk.read(vio, dma, k, es, sec) == 0 {
+                        let after = fat.next(info, tab, cluster);
+                        if after >= 2 && fat.set_extent(sec, ei, after, o[4] - info[1] * 512) == 0 && disk.write(vio, dma, k, es, sec) == 0 && fat.set_free(info, tab, cluster) == 0 {
+                            // the version's entry no longer names the cluster before it is given back
+                            w[6] = 1;
+                            if disk.kept(vio, dma, k, tab, info, w) == 0 {
+                                cluster = after;
+                                freed = 1;
+                                if info[11] != 0 && disk.read(vio, dma, k, info[11], sec) == 0 && fat.summary_more(sec, 1) == 0 {
+                                    disk.write(vio, dma, k, info[11], sec);
+                                }
+                                w[4] = 0;
+                                bad = ledger.record_add(vio, dma, k, info, w, who, "purge", vname, 0, 10, text, 0, 0, number, o[4], hd, false) != 0;
+                            }
+                        }
+                    }
+                }
+                let before = freed;
+                if bad && freed > 0 {
+                    base.puts(con, k, "the record could not be added to: the version is still there, without its first bytes\r\n");
+                } else if bad {
                     base.puts(con, k, "the record could not be added to: nothing was changed\r\n");
                 }
                 bad = bad || disk.read(vio, dma, k, es, sec) != 0;
@@ -584,7 +617,6 @@ fn change[&mc, &mv, &md, &s, &r](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000
                     fat.erase(sec, ei);
                     bad = disk.write(vio, dma, k, es, sec) != 0;
                 }
-                var freed = 0;
                 while cluster >= 2 && !bad && freed <= info[7] {
                     bad = disk.table(vio, dma, k, tab, info, w, fat.fat_sector(info, cluster)) != 0;
                     if !bad {
@@ -596,8 +628,8 @@ fn change[&mc, &mv, &md, &s, &r](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000
                     }
                 }
                 bad = bad || disk.kept(vio, dma, k, tab, info, w) != 0;
-                if !bad && info[11] != 0 && freed > 0 {
-                    if disk.read(vio, dma, k, info[11], sec) == 0 && fat.summary_more(sec, freed) == 0 {
+                if !bad && info[11] != 0 && freed > before {
+                    if disk.read(vio, dma, k, info[11], sec) == 0 && fat.summary_more(sec, freed - before) == 0 {
                         disk.write(vio, dma, k, info[11], sec);
                     }
                 }
@@ -890,6 +922,9 @@ pub fn store_as[&mc, &mv, &md, &mg, &s, &r, &h, &a](con: &!mc Mmio("0x9000000..0
                 bad = v < 0;
             }
             if !bad && ledger.record_add(vio, dma, k, info, w, who, action, text, from, to, text, 0, 0, v, size, hd, true) != 0 {
+                if there {
+                    disk.version_undone(vio, dma, k, sec, o);
+                }
                 base.puts(con, k, "the record could not be added to: nothing was changed\r\n");
                 bad = true;
             }
