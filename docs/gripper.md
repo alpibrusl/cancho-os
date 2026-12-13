@@ -243,18 +243,22 @@ for a line that moves nothing). The limits are the same: 25 cm/s at the gripper,
 
 ## 13. How long it holds (2026-12-13)
 
-The third grasp, the bottle left standing on the speaker, the gripper read every ten seconds:
+Two grasps of the same cap, the bottle standing on the speaker, the gripper read every ten seconds:
 
-| after | ticks | load | servo 6 |
-|---|---|---|---|
-| 0 s | 2109 | 12.8 % | 38 C |
-| 3 min 49 s | 2108 | 12.4 % | 41 C |
-| 4 min 17 s | 2103 | 10.4 % | 41 C |
-| 4 min 36 s | 2083 | 2.4 % | 41 C |
+| | the third grasp | the fourth |
+|---|---|---|
+| closed at | 2109 ticks, 2 % | 2128 ticks, 4 % |
+| load | 12.8 %, then 2.4 | 12.8 %, then 12.4 to the end |
+| ticks moved | 26 | 1 |
+| servo 6 | 38 to 41 C | 39 to 45 C |
+| ended | **let go after 4 min 36 s** | **held the ten minutes asked** |
 
-**It let go after some four minutes, and not from heat.** Afterwards the cap stood in front of the closed tips, with a corner of
-its tape between them: it was most likely squeezed out forwards, having been held by the ends of the jaws, and the tape may
-have helped. The picture taken before closing showed the cap between the jaws and was judged good; it was not deep enough.
-
-- The load fell for 20 s before the cap was out: 12.4 to 10.4 %, five ticks. A hold can be watched by these two numbers.
-- G7's 60 s is inside what was seen, once. How long a deeper grasp holds, and how warm the servo then gets, is not measured.
+- **The third slipped, and not from heat.** The cap stood at one edge of the fingers' width, half of it outside, and was squeezed
+  out that way, with a corner of its tape between the tips. The load fell for 20 s before: 12.4 to 10.4 %, five ticks. A hold
+  can be watched by these two numbers.
+- **The fourth had the cap in the middle of the fingers' width.** It was then lifted 14 mm, held a minute in the air and set down within
+  0.1 mm of the height it was taken from, by the joints: 2127 ticks and 12.4 % at every reading, 49 C at the end. Let go, it stood.
+- Lowered by the goals it was lifted with, the arm stood 1.6 mm high; one more step of a few degrees corrected it.
+- Servo 6 was still warming at the end, about a degree every two minutes. G7's 60 s is well inside what was seen, once.
+- The trainer had no link to the board for the first minute and a half of the fourth hold (the Wi-Fi of the machine in between). The
+  arm went on holding, as it should; nothing on the board watches a hold by itself yet.
