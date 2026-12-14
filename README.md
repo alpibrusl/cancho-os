@@ -31,7 +31,7 @@ the Pi 4 tries it, keeps the good one and comes back from a bad one ([`film-a-bo
 - the robot over USB ([`usb.md`](docs/usb.md)): two SO-101 arms read; a wrist moved by what the safety core
   approved, by a script and by a real model ([`demo-arm.md`](docs/demo-arm.md)); the wheels driven a set distance
   and the tower turned ([`wheels-tower.md`](docs/wheels-tower.md)); a picture from its USB camera
-  ([`uvc.md`](docs/uvc.md));
+  ([`uvc.md`](docs/uvc.md)), and a JPEG's pixels made by the kernel, measured in QEMU ([`pixels.md`](docs/pixels.md));
 - its own temperature and supply; above a bound no servo is written ([`temperature.md`](docs/temperature.md));
 - approved program files that ask the arm a 50 ms cycle at a time and keep each cycle in one file, for training: from
   a plan ([`episode.md`](docs/episode.md)), or from a trained policy that reads the arm every cycle, so far measured in
@@ -86,8 +86,9 @@ sane one, or anything about the page of assembly that runs before `main`.
 ## Build and run
 
 Needs a `cancho` with the bare-metal target, checkouts of [cancho](https://github.com/alpibrusl/cancho),
-[cancho-ssh](https://github.com/alpibrusl/cancho-ssh), [cancho-tools](https://github.com/alpibrusl/cancho-tools) and
-[cancho-agent](https://github.com/alpibrusl/cancho-agent) beside this one, and `qemu-system-aarch64`.
+[cancho-ssh](https://github.com/alpibrusl/cancho-ssh), [cancho-tools](https://github.com/alpibrusl/cancho-tools),
+[cancho-agent](https://github.com/alpibrusl/cancho-agent), [cancho-token](https://github.com/alpibrusl/cancho-token) and
+[cancho-jpeg](https://github.com/alpibrusl/cancho-jpeg) beside this one, and `qemu-system-aarch64`.
 
 ```sh
 (cd ../cancho && sh scripts/build-standalone.sh --out /tmp/cancho-out --rev $(git rev-parse HEAD))
