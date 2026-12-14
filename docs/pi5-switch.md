@@ -1,7 +1,7 @@
 # The Pi 5 between Linux and cancho-os, with the card left in
 
 > **Status: decided 2026-12-09 (section 5, all four as recommended). Built: `restart` and `restart try` on a Pi 5,
-> `board/pi5-two.sh`; tried in QEMU, not yet on the board.** The owner asked: "can we do it in a way that we
+> `board/pi5-two.sh`; on the bench's Pi 5 since 2026-12-14 (section 7).** The owner asked: "can we do it in a way that we
 > don't need to reboot all the time?" Today every cancho-os test on the Pi 5 costs the owner three trips to the board:
 > pull the card so Linux starts from the NVMe drive, put it back so a new kernel can be copied, then `sudo reboot`; and
 > after the test, pull the card and the power again, since cancho-os cannot restart a Pi 5.
@@ -107,3 +107,13 @@ The owner took all four as recommended on 2026-12-09.
    - `sudo reboot "0 tryboot"` again;
    - `put` a new kernel, then `restart try`, and the new kernel comes up;
    - `restart`, and Linux again.
+
+## 7. On the bench's Pi 5 (2026-12-14)
+
+- **`sudo reboot "0 tryboot"`** started cancho-os from the card, and **`restart`** brought Linux back, the card left in.
+- **`restart try` said `the firmware did not take the flag; no restart`.** The firmware had taken it: the plain `restart` typed
+  after it came up as cancho-os. A set is answered without the mark an answered question's tag has, as the Wi-Fi chip's power
+  line showed on a Pi 4 ([`wifi.md`](wifi.md), 22), and the kernel waited for that mark.
+- **The change:** `firmware.tryboot` sets the flag, then asks for the flags (tag `0x00030064`) and goes by bit 0 of the answer.
+  With it, `restart try` went from cancho-os to cancho-os. Over SSH, a `restart` or `restart try` that is refused now has
+  status 1; it had 0.

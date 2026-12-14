@@ -969,7 +969,7 @@ fn restart_try[&mc, &mw, &mv, &md, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f
         base.puts(con, k, "restart try is a Pi 5's: its firmware reads tryboot.txt; here nothing is done\r\n");
         return 1;
     }
-    if firmware.fw_ask(fw, dma, k, 0x38064, 1) != 0 {
+    if firmware.tryboot(fw, dma, k) != 0 {
         base.puts(con, k, "restart try: the firmware did not take the flag; no restart\r\n");
         return 1;
     }
@@ -1533,10 +1533,14 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                 } else if same(cmd, k[31], "restart") {
                     if restart_soon(con, vio, dma, k, 1) == 0 {
                         k[4152] = 1;
+                    } else {
+                        k[4279] = 1;
                     }
                 } else if same(cmd, k[31], "restart try") {
                     if restart_try(con, fw, vio, dma, k, 1) == 0 {
                         k[4152] = 1;
+                    } else {
+                        k[4279] = 1;
                     }
                 } else if k[31] > 4 && same(cmd, 4, "put ") {
                     put_begin(con, k, cmd, k[31], pend);

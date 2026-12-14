@@ -9,7 +9,7 @@ module firmware;
 // "mailbox": the address of a message is written to one register and read back from
 // another when it has been answered in place. The message is in `dma` (at +0xc000, which
 // no card uses), where the firmware and the kernel see the same bytes. Questions are
-// asked, and one line is set (`wl_on`): the board's revision (tag 0x10002), its card's address
+// asked, and two things are set (`wl_on`, `tryboot`): the board's revision (tag 0x10002), its card's address
 // (0x10003), its serial number (0x10004), how fast a clock runs (0x30002, for the SD card);
 // and for `temp` (src/temp.cho) the temperature (0x30006), its limit (0x3000a), the voltages
 // (0x30003) and the throttled flags (0x30046).
@@ -36,6 +36,15 @@ pub fn wl_on[&mw, &md, &s](fw: &!mw Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xf
         return 1;
     }
     return 0;
+}
+
+// A Pi 5's next start, and only it, reads the card's tryboot.txt: the firmware's reboot flags, bit 0 (docs/pi5-switch.md,
+// 3.2). A set is answered without its tag's mark, as `wl_on`'s is, so the flags are read back: 0 when bit 0 is there.
+pub fn tryboot[&mw, &md, &s](fw: &!mw Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4,0x107c013880..0x107c0138a4"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int]) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4,0x107c013880..0x107c0138a4")] int {
+    if k[1] != 5 || fw_tell(fw, dma, k, 0x38064, 1, 0) == 1 || fw_ask(fw, dma, k, 0x30064, 0) != 0 {
+        return 1;
+    }
+    return 1 - (fw_byte(dma, k, 0) & 1);
 }
 
 // The message itself: `tag` and its two words. 0 when it was answered, 2 when it was but its tag is not marked as
