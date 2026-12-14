@@ -116,4 +116,5 @@ the output fell 2.3 s after the line was typed: the moves of `src/body.cho` wait
 that did not kick. A whole pick had run that morning with the supply asked for and the stop tripped in the middle of
 it; nothing is switched by the stop yet, so nothing was lost. The waits of those moves kick now (section 3). In QEMU
 the gripper's bus is on a machine with no pins, so the judge there is only that the gripper's own checks and this
-document's are as before; whether a close now holds the stop is for the board to say.
+document's are as before. On the board, the same day, with that kernel: two closes and two opens of the empty jaws, 2.5
+and 2.2 s each, and the stop's output stayed high through all of them; it fell 2.4 s after `arm power off`.
