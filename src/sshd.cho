@@ -3,6 +3,7 @@ edition 14;
 module sshd;
 
 import inet;
+import pi_screen;
 import ssh_cert as cert;
 import ssh_server as ssh;
 import std.ed25519;
@@ -102,7 +103,7 @@ pub fn lent_place[&x, &y](sx: &x [byte], key: &y [byte]) -> [] int {
 
 // ---- several sessions (docs/sessions.md) ---------------------------------------------------------------------------
 // One session is in hand: in the places above, where the rest of the kernel reads it. Up to `most()` are parked, each in
-// a place of the store, the last `store_room()` words of `k`: two words (0 which place is in hand, plus one; 1 how many
+// a place of the store, the `store_room()` words of `k` below the screen's, which are its last: two words (0 which place is in hand, plus one; 1 how many
 // turns it has had), then the places. A place: 0 whether it holds a session (1), 1 its generation (how many sessions it
 // has held), 2 how many of cancho-ssh's bytes were not yet given to TCP when it was parked, then the words of `k` that
 // `word` lists, `si`, `sb`, `sx[64..352]`, `sx[608..640]` and the line typed so far (one byte a word).
@@ -158,8 +159,8 @@ pub fn store_room() -> [] int {
     return 2 + most() * place_size();
 }
 
-fn store_at[&s](k: &!s [int]) -> [] int {
-    return len(k) - store_room();
+pub fn store_at[&s](k: &!s [int]) -> [] int {
+    return len(k) - pi_screen.room() - store_room();
 }
 
 fn place_at[&s](k: &!s [int], p: int) -> [] int {

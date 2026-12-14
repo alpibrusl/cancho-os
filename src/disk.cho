@@ -1101,7 +1101,7 @@ pub fn cache_room() -> [] int {
     return 3 * windows() + 1 + windows() * window() * 128;
 }
 
-fn cache_at[&s](k: &!s [int]) -> [] int {
+pub fn cache_at[&s](k: &!s [int]) -> [] int {
     return network.listen_at(k) - cache_room();
 }
 

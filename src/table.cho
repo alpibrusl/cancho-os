@@ -205,7 +205,7 @@ pub fn trial_at[&s](k: &!s [int]) -> [] int {
 }
 
 pub fn splice_at[&s](k: &!s [int]) -> [] int {
-    return len(k) - sshd.store_room() - network.listen_room() - disk.cache_room() - disk.cut_room() - timer.room() - temp.room() - splice_room();
+    return network.listen_at(k) - disk.cache_room() - disk.cut_room() - timer.room() - temp.room() - splice_room();
 }
 
 // Is the entry numbered `number` live (alive, or held by a line being run)? (`run.live` asks the same of an entry.)
