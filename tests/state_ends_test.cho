@@ -1,0 +1,49 @@
+import std.test;
+import disk;
+import kbd_drive;
+import cyw43_link;
+import network;
+import pi_screen;
+import sshd;
+import table;
+
+// What is kept at the end of the kernel's state `k`, counted back from its last word: each area ends where the next begins,
+// and the first of them begins after the numbered places (docs/sessions.md, docs/screen.md).
+
+fn whole() -> [] int {
+    return table.table_at() + table.table_room() + network.screen_room() + cyw43_link.state_room();
+}
+
+// The state as the kernel makes it, each area marked with its own number; every word must still have its own at the end.
+fn mark[&s](k: &!s [int], from: int, room: int, with: int) -> [] int {
+    var hit = 0;
+    var i = 0;
+    while i < room {
+        if k[from + i] != 0 {
+            hit = hit + 1;
+        }
+        k[from + i] = with;
+        i = i + 1;
+    }
+    return hit;
+}
+
+fn test_no_two_areas_share_a_word[&h](heap: &!h Heap) -> [heap] int {
+    var b = box_slice(heap, whole(), 0);
+    borrow mut b as &!kb in {
+        let k = contents(kb);
+        // the numbered places, the programs' table and what follows it, up to the questions that wait
+        test.assert_eq(mark(k, 0, table.asks_at() + table.asks_room(), 1), 0);
+        test.assert_eq(mark(k, len(k) - pi_screen.room(), pi_screen.room(), 2), 0);
+        test.assert_eq(mark(k, sshd.store_at(k), sshd.store_room(), 3), 0);
+        test.assert_eq(mark(k, network.listen_at(k), network.listen_room(), 4), 0);
+        test.assert_eq(mark(k, disk.cache_at(k), disk.cache_room(), 5), 0);
+        test.assert_eq(mark(k, disk.cut_at(k), disk.cut_room(), 9), 0);
+        test.assert_eq(mark(k, table.splice_at(k), table.splice_room(), 6), 0);
+        test.assert_eq(mark(k, table.splice_at(k) - kbd_drive.room(), kbd_drive.room(), 10), 0);
+        test.assert_eq(mark(k, table.trial_at(k), table.trial_room(), 7), 0);
+        test.assert_eq(mark(k, cyw43_link.counts_at(k), cyw43_link.state_room(), 8), 0);
+    }
+    unbox_slice(heap, b);
+    return 0;
+}

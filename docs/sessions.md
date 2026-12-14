@@ -76,8 +76,16 @@ added there or it is lost when hands change):
 | the queue | not kept: hands change only when it is empty |
 | cancho-ssh's bytes not yet given to TCP | kept in `sb`; the place says how many, so it is brought back to send them |
 
-The store is the last words of `k` (`sshd.store_at`), which is on the heap: four places are more than a region's
-64 KiB chunk, and in `k` no function's parameters change. About 12,000 words a place.
+The store is in `k`, below the screen's words, which are its last (`sshd.store_at`): `k` is on the heap, four places are more
+than a region's 64 KiB chunk, and no function's parameters change. About 12,000 words a place.
+
+**Until 2026-12-14 the store and the screen shared words.** Both were counted back from the end of `k`: 49,110 words of
+sessions, and the screen's 24,644 on top of the last of them. With a screen on, the end of the second place and all of the third
+and the fourth were the screen's too. The room for both was always there; only the places were wrong. `tests/state_ends_test.cho`
+marks every area in turn and fails if any word is taken twice.
+
+Seen in QEMU, four sessions open on `virt`, with a test build whose `screen on` empties a grid of 128 by 37 as a real display's
+start does: before, the third session never answered again, and the other three did; after, all four did.
 
 ## What stays one
 

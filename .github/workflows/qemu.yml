@@ -166,6 +166,8 @@ jobs:
           /tmp/cancho-out/cancho test tests/signer_test.cho src/signjudge.cho /tmp/cancho-ssh/src/cert.cho /tmp/cancho-ssh/src/wire.cho --std
           # BOOT.TXT: which lines are run at the start, and every damage to the file (nothing traps)
           /tmp/cancho-out/cancho test tests/boot_test.cho src/boot.cho --std
+          # what is kept at the end of the kernel's state: no word is two areas' (docs/sessions.md)
+          /tmp/cancho-out/cancho test tests/state_ends_test.cho /tmp/cancho-ssh/src/auth.cho /tmp/cancho-ssh/src/cert.cho /tmp/cancho-ssh/src/channel.cho /tmp/cancho-ssh/src/cipher.cho /tmp/cancho-ssh/src/kex.cho /tmp/cancho-ssh/src/server.cho /tmp/cancho-ssh/src/sha256.cho /tmp/cancho-ssh/src/slot.cho /tmp/cancho-ssh/src/wire.cho src/base.cho src/bcm2712_pcie.cho src/body_rules.cho src/clock.cho src/cyw43_frame.cho src/cyw43_link.cho src/disk.cho src/fat.cho src/files.cho src/firmware.cho src/hello.cho src/inet.cho src/kbd_drive.cho src/keys.cho src/ledger.cho src/network.cho src/paint.cho src/pi_screen.cho src/record.cho src/rp1_gem.cho src/sdcard.cho src/sdhost.cho src/sdio.cho src/spleen.cho src/sshd.cho src/table.cho src/temp.cho src/term.cho src/timer.cho src/trial.cho --std
           # the gateway, datagrams, names and a given address
           /tmp/cancho-out/cancho test tests/addr_test.cho src/inet.cho --std
           # a motion seen by the gripper's camera (docs/seen.md): a YUY2 picture as cells, and the verdict on made-up looks
