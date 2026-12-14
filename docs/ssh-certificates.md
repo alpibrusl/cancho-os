@@ -178,7 +178,7 @@ Each is a change there, with its own gate, judged against OpenSSH:
 | b | the client without a seed, presenting a certificate, `publickey-hostbound` | cancho-ssh | its gate: OpenSSH's `sshd` with `TrustedUserCAKeys` |
 | c1 | `ISSUER.BIN` and `issuer` (7.1) | cancho-os | `ssh-keygen` reads what `issuer` prints; the shell and the tools refuse the file |
 | c2 | run keys and certificates, `ksys.login_sign` and its five rules, the record | cancho-os | `./sshout.sh` against OpenSSH's `sshd`; the hostile program; the secret searched for |
-| d | host certificates and `@cert-authority` in `KNOWN.TXT` (designed: 7.4) | both | an `sshd` with a `HostCertificate` |
+| d | host certificates and `@cert-authority` in `KNOWN.TXT` (built: 7.4) | both | an `sshd` with a `HostCertificate`; `./hostcerts.sh` |
 | e | the real Pi 4 | cancho-os | docs/pi4.md, one board, one session |
 
 Program 10 itself is ssh-client.md's slices b to d; this design changes its slice c (an agent's login is a run's
@@ -343,7 +343,7 @@ What 7.2 left, made exact against what c2a built:
   exchange was `curve25519-sha256`: that `sshd` has no `mlkem768x25519-sha256` (OpenSSH 9.9 added it), so the check
   takes the name the two agreed.
 
-### 7.4 Slice d: host certificates and `@cert-authority` in `KNOWN.TXT` (as designed, before the code; decided 2026-12-11)
+### 7.4 Slice d: host certificates and `@cert-authority` in `KNOWN.TXT` (designed and decided 2026-12-11; built 2026-12-14, "As built" at the end)
 
 Today a host is trusted only by its own key, one `KNOWN.TXT` line per host and port, each written in `known`'s two
 steps. An agent with an `ssh:` grant for a new machine of a fleet is refused `ssh.host-unknown` until a person has
@@ -412,7 +412,8 @@ trusted with nobody asked (4.5). It is the board's client only. The board's own 
    - each refusal says why on the program's errors, by the tag `ssh_cert.tag` gives (`not-named`, `expired`,
      `not-yet`, `other-ca`, `wrong-kind`) or `revoked`, and the run ends with status 255, as a key not listed does.
 4. **The signer** (`signjudge`, 7.3): a `publickey-hostbound` request binds the host key the server sent. For a
-   certificate host key OpenSSH binds the certificate blob **[to measure]**. `signjudge.judge` then takes a bound
+   certificate host key OpenSSH binds the certificate blob **[measured: cancho-ssh's gate, OpenSSH 9.6's `sshd` with a
+   `HostCertificate`, and `./hostcerts.sh` in CI]**. `signjudge.judge` then takes a bound
    key that is a certificate when its certified key is the key that signed the exchange and the program's judgment
    accepted it. The kernel gives the signer the accepted CA keys as it gives the known keys. A new hostile request
    joins `tests/signer_test.cho`: a certificate whose CA is not one of the run's.
@@ -452,6 +453,40 @@ trusted with nobody asked (4.5). It is the board's client only. The board's own 
 - cancho-ssh's gate, as point 6 of its list.
 
 **Decided** on 2026-12-11 (section 8, questions 6 to 9): all four as proposed above.
+
+**As built** (2026-12-14; cancho-ssh #17, then this repository at `SSH_REF` 69150c4). Where it differs from the design
+above, this is what is true:
+
+- **One judgment, made twice.** `src/hostjudge.cho` (pure, no trap on any bytes) says whether a host key, with its
+  certificate or none, is trusted by what `KNOWN.TXT` says for the host: program 10 asks it at `want_host_key`, and the
+  signer asks it again before it signs a login (`signjudge` rule 3), so a program that accepts a host the kernel would
+  not gets no signature. A request to `/dev/ssh` now carries the server's certificate after the 128 bytes of before (a
+  length, then the blob; none for a plain key). `tests/signer_test.cho` has the hostile ones: another CA, another
+  principal, a user certificate, a certificate of a key that did not sign, a binding to the plain key instead of the
+  certificate, its window both ways, the date unknown, and each of the three keys revoked.
+- **`known.cho`** has `cas_for` and `revoked_for`, both by the host (a `@revoked` line holds for the names its patterns
+  match, as OpenSSH reads it; the shell writes only `@revoked *`), not `revoked(text, key)`. `keys_for` matches plain lines
+  by OpenSSH's patterns too.
+- **A revoked CA is never given to the program**: `prepare` leaves it out, so a host only that CA vouched for is refused
+  `ssh.host-unknown` by the kernel before a packet is sent. A revoked host key is given as `--revoked` and refused by the
+  program (`host.revoked`).
+- **The date unknown**: no certificate is judged, and a plain line for the certified key still holds (the fallback).
+- **The record.** `ssh-host <host word> <CA's fingerprint> <serial>` (the serial where a change has its version; `-` past
+  2^63), written when the kernel signs a login the certificate let in: a run by the run's certificate, whose `ssh-sign`
+  line is in the same run. A refusal the signer makes is `ssh-refused <host word> host.<tag>`. A host refused by the
+  program itself ends the run before any key is used: the run's `ssh` line has status 255 and the program's errors say
+  the tag; the kernel does not write what only the program saw. A `--key-in` run's certificate is said on the errors and
+  not recorded, for the same reason. `known --ca` is `known-ca <patterns> <CA's fingerprint>`, `known --revoke`
+  `known-revoked <host:port> <fingerprint named>`, and the line taken away `known-ca-removed <patterns>`; no field
+  changed, so `tests/checklog.py` reads them as it is.
+- **`known --no --ca <patterns>`** takes away the `@cert-authority` lines whose patterns are exactly these (the word
+  `--ca` says which kind of line; a host's own lines are still `known --no <host>[:<port>]`). The commands are
+  `src/knownca.cho`; what `known` and they share (asking a host, writing the file) is `src/knownask.cho`.
+- **The tests** are `./hostcerts.sh` (thirty-two checks in CI with OpenSSH's `sshd`, thirty-one without), not more of
+  `./sshout.sh` and `./sshrun.sh`, which pass unchanged. OpenSSH's `ssh` with only the same `@cert-authority` line gets
+  the same bytes from the same server, and refuses the same three hosts.
+- **`./audit.sh`** is unchanged: the audited run has no `--ca`, so the client offers `ssh-ed25519` alone as before. A
+  second client policy for a run with a CA is not written yet.
 
 ## 8. What the owner was asked to decide
 

@@ -1,0 +1,248 @@
+edition 14;
+module knownask;
+import base;
+import network;
+import inet;
+import files;
+import sshd;
+import known;
+import ssh_client as client;
+
+// knownask.cho -- what `known` (knownhost.cho) and `known --ca`/`--revoke` (knownca.cho) share: a word of the line, a
+// host and its port, asking a machine for its host key (a key exchange and nothing more), and KNOWN.TXT written by the
+// kernel's writer (docs/ssh-client.md 6.1, docs/ssh-certificates.md 7.4).
+
+// The longest KNOWN.TXT this command rewrites.
+pub fn most() -> [] int {
+    return 16384;
+}
+
+// The most keys of one host it looks at.
+pub fn keys_most() -> [] int {
+    return 16;
+}
+
+pub fn skip[&r](line: &r [byte], from: int, n: int) -> [] int {
+    var i = from;
+    while i < n && int_of(line[i]) == ' ' {
+        i = i + 1;
+    }
+    return i;
+}
+
+pub fn word[&r](line: &r [byte], from: int, n: int) -> [] int {
+    var i = from;
+    while i < n && int_of(line[i]) != ' ' {
+        i = i + 1;
+    }
+    return i;
+}
+
+// `line[a..b]` read as `host[:port]`: the host's end in hp[0] and the port in hp[1] (22 when not said). False when
+// either may not be looked up or written (`known.host_ok`, `known.port_ok`).
+pub fn target[&r, &p](line: &r [byte], a: int, b: int, hp: &!p [int]) -> [] bool {
+    var colon = b;
+    var i = a;
+    while i < b {
+        if int_of(line[i]) == ':' {
+            colon = i;
+        }
+        i = i + 1;
+    }
+    var port = 22;
+    if colon < b {
+        port = 0;
+        i = colon + 1;
+        if i == b {
+            port = -1;
+        }
+        while i < b && port >= 0 {
+            let c = int_of(line[i]);
+            if c < '0' || c > '9' || port > 6553 {
+                port = -1;
+            } else {
+                port = port * 10 + c - '0';
+            }
+            i = i + 1;
+        }
+    }
+    hp[0] = colon;
+    hp[1] = port;
+    return colon > a && known.host_ok(line[a..colon]) && known.port_ok(port);
+}
+
+// `host:port` as the record has it, into `out`: its length.
+pub fn named[&h, &o](host: &h [byte], port: int, out: &!o [byte]) -> [] int {
+    copy_into(out[0..len(host)], host);
+    var n = len(host);
+    out[n] = byte_of(':');
+    n = n + 1;
+    var digits = 1;
+    var p = port;
+    while p >= 10 {
+        digits = digits + 1;
+        p = p / 10;
+    }
+    p = port;
+    var d = digits;
+    while d > 0 {
+        out[n + d - 1] = byte_of('0' + p % 10);
+        p = p / 10;
+        d = d - 1;
+    }
+    return n + digits;
+}
+
+// Asks the machine at `target`, port `port`, for its host key: a key exchange, then no. 0 with the key in `key[0..32]`;
+// 1 when it could not be had, with the reason printed. With `hostcerts` a host certificate is asked for too (`known --ca`
+// and `--revoke`, docs/ssh-certificates.md 7.4): what was sent goes into `blob`, its length into `blob_n[0]` (0 for none).
+pub fn probe[&mwl, &f, &mc, &mu, &mv, &md, &s, &n, &a, &b, &w, &t, &g, &h, &y, &x, &z](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], ns: &!n [int], frame: &!a [byte], reply: &!b [byte], wire: &!w [byte], tcp: &!t [int], bufs: &!g [byte], inbox: &!h [byte], target: int, port: int, key: &!y [byte], hostcerts: bool, blob: &!x [byte], blob_n: &!z [int]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c")] int {
+    let card = network.resolve(cpu, con, bus, wl, vio, dma, k, ns, frame, reply, wire, tcp, bufs, inbox, target);
+    if card < 0 {
+        return 1;
+    }
+    if k[37] < 9 {
+        base.puts(con, k, "the generator has not given enough random bytes yet: try again in a moment\r\n");
+        return 1;
+    }
+    // a number nobody can guess to begin at, and a port of ours not used a moment ago (as `http`)
+    k[37] = k[37] - 1;
+    let first = k[4136 + k[37]];
+    k[4136 + k[37]] = 0;
+    k[23] = k[23] + 1;
+    let c = inet.tcp_dial(tcp, bufs, inbox, target, port, 49152 + k[23] % 16384, base.uptime_ms(cpu), first, card);
+    if c < 0 {
+        base.puts(con, k, "no room for another connection\r\n");
+        return 1;
+    }
+    var said = 1;
+    region r {
+        let ints = alloc_slice[r](client.ints_len(), 0);
+        let bytes = alloc_slice[r](client.bytes_len(client.packet_min()), byte_of(0));
+        let entropy = alloc_slice[r](32, byte_of(0));
+        let zero = alloc_slice[r](32, byte_of(0));
+        let inq = alloc_slice[r](256, byte_of(0));
+        sshd.draw(k, entropy);
+        blob_n[0] = 0;
+        let started = client.start_hosts(ints, bytes, zero, zero, zero[0..0], "known", entropy, client.pq_offer(), hostcerts);
+        var i = 0;
+        while i < 32 {
+            entropy[i] = byte_of(0);
+            i = i + 1;
+        }
+        let began = base.uptime_ms(cpu);
+        var opened = false;
+        var going = started >= 0;
+        var got = false;
+        var refused = 0;
+        var from = 0;
+        var to = 0;
+        k[39] = 1;
+        while going && base.uptime_ms(cpu) - began < 10000 {
+            network.net_pump(bus, wl, vio, dma, k, ns, frame, reply, wire, tcp, bufs, inbox, base.uptime_ms(cpu), cpu_read(cpu, "cntvct_el0"));
+            let st = inet.tcp_state(tcp, c);
+            if st == 2 || st == 3 {
+                opened = true;
+            } else if opened || st == 0 {
+                // refused, or ended under us
+                going = false;
+            }
+            if going && opened {
+                let out = client.pending(ints, bytes);
+                if len(out) > 0 {
+                    let w = inet.tcp_write(tcp, bufs, c, out, 0, len(out));
+                    client.sent(ints, bytes, w);
+                }
+                let want = client.wants(ints);
+                if got {
+                    // the no (DISCONNECT) handed to the connection: done
+                    if len(client.pending(ints, bytes)) == 0 {
+                        going = false;
+                    }
+                } else if want == client.want_host_key() {
+                    // the key has signed this exchange (the client verifies before it asks)
+                    let hk = client.host_key(ints, bytes);
+                    copy_into(key[0..32], hk[0..32]);
+                    let hc = client.host_certificate(ints, bytes);
+                    if len(hc) <= len(blob) {
+                        copy_into(blob[0..len(hc)], hc);
+                        blob_n[0] = len(hc);
+                    }
+                    got = true;
+                    client.host_decide(ints, bytes, false);
+                } else if want == client.want_nothing() {
+                    refused = client.failure(ints);
+                    going = false;
+                } else if want == client.want_data() {
+                    client.consume(ints, bytes, len(client.received(ints, bytes)));
+                } else if from < to {
+                    let took = client.feed(ints, bytes, inq[from..to]);
+                    if took > 0 {
+                        from = from + took;
+                    } else if took < 0 {
+                        from = to;
+                    }
+                    if from == to {
+                        from = 0;
+                        to = 0;
+                    }
+                } else {
+                    from = 0;
+                    to = inet.tcp_read(tcp, inbox, c, inq, 256);
+                    if to == 0 && st == 3 {
+                        // the other end finished before it showed a key
+                        going = false;
+                    }
+                }
+            }
+        }
+        inet.tcp_close(tcp, c);
+        k[39] = 0;
+        client.forget(ints, bytes);
+        if got {
+            said = 0;
+        } else if started < 0 {
+            base.puts(con, k, "the client could not be started\r\n");
+        } else if !opened {
+            base.puts(con, k, "no connection to ");
+            network.put_address(con, k, target);
+            base.puts(con, k, " port ");
+            base.put_dec(con, k, port);
+            base.puts(con, k, ": refused, or no answer\r\n");
+        } else if refused != 0 {
+            base.puts(con, k, "no key was had: ");
+            base.puts(con, k, client.refusal_tag(refused));
+            base.puts(con, k, "\r\n");
+        } else if going {
+            base.puts(con, k, "no key was had in 10 seconds\r\n");
+        } else {
+            base.puts(con, k, "the machine ended the connection before it showed a key\r\n");
+        }
+    }
+    return said;
+}
+
+// KNOWN.TXT made `next[0..m]`, by the kernel's writer (what was there to OLD, read back, a line in the record). 0 if it
+// is; 1 if not, said.
+pub fn store[&mc, &mv, &md, &mg, &s, &x](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), stage: &!mg Mmio("0x820000..0x1020000,0x40820000..0x41020000"), k: &!s [int], next: &x [byte], m: int, who: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
+    if k[4258] > 0 {
+        base.puts(con, k, "a file is being received: try again when it has come\r\n");
+        return 1;
+    }
+    let to = k[14] + 0x820000 + 16;
+    var i = 0;
+    while i < m {
+        mmio_write8(stage, to + i, int_of(next[i]));
+        i = i + 1;
+    }
+    let quiet = k[4267];
+    k[4267] = 1;
+    let stored = files.store_as(con, vio, dma, stage, k, "KNOWN.TXT", 0, 9, to, m, "", who, "known-hosts", false);
+    k[4267] = quiet;
+    if stored != 0 {
+        base.puts(con, k, "KNOWN.TXT could not be written: nothing was changed\r\n");
+        return 1;
+    }
+    return 0;
+}
+

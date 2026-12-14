@@ -979,7 +979,12 @@ pub fn write[&mwl, &mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &nr
     base.watchdog(pm, k, base.patience());
     let sg = table.held(h, file, signer.kind());
     if sg >= 0 {
-        return signer.request(k, h, sg, bytes);
+        // the board's date, for a host certificate's window (docs/ssh-certificates.md 7.4): 0 when it is not known
+        var now = 0;
+        if k[4275] > 0 {
+            now = k[4275] + base.uptime_ms(cpu) / 1000;
+        }
+        return signer.request(k, h, sg, bytes, now);
     }
     let mine = own.owned_at(h, file);
     if mine >= 0 && k[4278] != 0 {

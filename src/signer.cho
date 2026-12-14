@@ -13,6 +13,7 @@ import ssh_cert as cert;
 import ssh_sha256 as sha;
 import ssh_wire as wire;
 import signjudge;
+import hostjudge;
 import sshd;
 
 // signer.cho -- `/dev/ssh`, the kernel's signer for program 10 (docs/ssh-certificates.md, 7.2). A run of `ssh` with no
@@ -472,10 +473,11 @@ fn key_id[&o](out: &!o [byte], run: int) -> [] int {
 }
 
 // A write to `/dev/ssh`: a request to sign, `bytes` the session identifier (32), the server's host key (32), its signature
-// over the identifier (64), then the bytes to be signed. Signed with the run's key only if the five rules of 4.3 hold;
+// over the identifier (64), the server's certificate after its length (`signjudge.signed_at`), then the bytes to be
+// signed; `now` the board's date in seconds (0 unknown). Signed with the run's key only if the five rules of 4.3 hold;
 // the next read gives the signature. Answers how many bytes were taken, or 13 when it was refused (the next read gives
 // the rule), or 28 when the log has no room for it (what is not recorded is not done).
-pub fn request[&s, &hd, &p](k: &!s [int], h: &!hd [int], at: int, bytes: &p [byte]) -> [] int {
+pub fn request[&s, &hd, &p](k: &!s [int], h: &!hd [int], at: int, bytes: &p [byte], now: int) -> [] int {
     let fd = at / 6 + 3;
     let p = slot_of(fd);
     let e = entry(k);
@@ -492,26 +494,45 @@ pub fn request[&s, &hd, &p](k: &!s [int], h: &!hd [int], at: int, bytes: &p [byt
         let key = alloc_slice[r](32, byte_of(0));
         let sig = alloc_slice[r](64, byte_of(0));
         let known = alloc_slice[r](32 * 16, byte_of(0));
+        let cas = alloc_slice[r](32 * 16, byte_of(0));
+        let gone = alloc_slice[r](32 * 16, byte_of(0));
+        let hw = alloc_slice[r](64, byte_of(0));
+        let hp = alloc_slice[r](2, 0);
+        let seen = alloc_slice[r](signjudge.seen_len(), 0);
         let user = alloc_slice[r](64, byte_of(0));
         let un = alloc_slice[r](1, 0);
         h[at + 2] = h[at + 2] + 1;
         seed_of(h, fd, seed);
         ed25519.public_key_from_seed(seed, key);
-        let kn = known_keys(k, e, known);
+        let kn = keys_named(k, e, "--known ", known);
+        let cn = keys_named(k, e, "--ca ", cas);
+        let gn = keys_named(k, e, "--revoked ", gone);
+        let hn = host_word(k, e, hw);
+        var host_end = 0;
+        if host_port(hw, hn, hp) {
+            host_end = hp[0];
+        }
         var pn = principals(k, e, list, names, names_n);
         if pn < 0 {
             pn = 0;
         }
         // the five rules (4.3), judged by a pure function the hostile requests are tried on (tests/signer_test.cho)
-        let code = signjudge.judge(bytes, key, known[0..kn], list[0..pn], h[at + 2], user, un);
+        let code = signjudge.judge(bytes, key, known[0..kn], cas[0..cn], gone[0..gn], hw[0..host_end], now, list[0..pn], h[at + 2], user, un, seen);
         if code == signjudge.ok() {
-            ed25519.sign_with_public(seed, key, bytes[128..len(bytes)], sig);
+            ed25519.sign_with_public(seed, key, bytes[signjudge.signed_at(bytes)..len(bytes)], sig);
+        } else if code == signjudge.host() && seen[0] < 0 {
+            rule = hostjudge.tag(seen[0]);
         } else {
             rule = signjudge.rule_name(code);
         }
         wipe(seed);
+        // a certificate that let the login in is in the record (`ssh-host`): its CA's fingerprint, and its serial
+        var host_logged = 0;
+        if len(rule) == 0 && seen[0] == hostjudge.certified() {
+            host_logged = certified_logged(h, bytes[132..signjudge.signed_at(bytes)]);
+        }
         if len(rule) == 0 {
-            if logged(h, 11, user[0..un[0]]) < 0 {
+            if host_logged < 0 || logged(h, 11, user[0..un[0]]) < 0 {
                 answer = 0 - 28;
                 wipe(sig);
             } else {
@@ -540,15 +561,15 @@ pub fn request[&s, &hd, &p](k: &!s [int], h: &!hd [int], at: int, bytes: &p [byt
     return answer;
 }
 
-// The keys `prepare` put in the splice area for entry `e` (KNOWN.TXT's for the line's host and port), 32 bytes each,
-// into `out`: how many bytes. Those past `out`'s room are left out, which only refuses more.
-fn known_keys[&s, &o](k: &!s [int], e: int, out: &!o [byte]) -> [] int {
+// The keys `prepare` put in the splice area for entry `e` after `word` (`--known `, `--ca `, `--revoked `: KNOWN.TXT's
+// for the line's host and port), 32 bytes each, into `out`: how many bytes. `prepare` puts at most 16 of each, and `out`
+// has room for 16.
+fn keys_named[&s, &w, &o](k: &!s [int], e: int, word: &w [byte], out: &!o [byte]) -> [] int {
     let s = table.splice_at(k);
     if k[s] != k[e + 1] {
         return 0;
     }
     let n = k[s + 1];
-    let word = "--known ";
     var got = 0;
     var i = 0;
     while i + len(word) + 64 <= n && got + 32 <= len(out) {
@@ -593,7 +614,7 @@ fn hex_digit(c: int) -> [] int {
 }
 
 // A line in the program's log of connections (`table.log_at`): 11 a signature given (and its user), 12 a request refused
-// (and its rule). Its place, or -1 when the log is full.
+// (and its rule), 13 a host certificate a login was signed for (its CA's fingerprint; `certified_logged`). Its place, or -1 when the log is full.
 fn logged[&hd, &t](h: &!hd [int], what: int, text: &t [byte]) -> [] int {
     let at = table.log_at();
     if at + 1 + table.connections_logged() * 68 > len(h) || h[at] < 0 || h[at] >= table.connections_logged() {
@@ -613,8 +634,28 @@ fn logged[&hd, &t](h: &!hd [int], what: int, text: &t [byte]) -> [] int {
     return e;
 }
 
-// The run's signatures and refusals in the record, from its log (the run's end: docs/ssh-certificates.md 7.2):
-// `ssh-sign <host> <user>` and `ssh-refused <host> sign.<rule>`. `e` is the run's entry. Every `/dev/ssh` is then
+// The certificate `blob` that let a login in, in the run's log (13): its CA's fingerprint as the text, its serial in the
+// two numbers. Its place, or -1 when the log is full.
+fn certified_logged[&hd, &b](h: &!hd [int], blob: &b [byte]) -> [] int {
+    var e = 0 - 1;
+    region r {
+        let f = alloc_slice[r](cert.facts(), 0);
+        let print = alloc_slice[r](50, byte_of(0));
+        if cert.read(blob, f) == 0 {
+            hostjudge.fingerprint(blob[f[cert.f_ca()]..f[cert.f_ca()] + 32], print);
+            e = logged(h, 13, print);
+            if e >= 0 {
+                h[e + 1] = f[cert.f_serial_hi()];
+                h[e + 2] = f[cert.f_serial_lo()];
+            }
+        }
+    }
+    return e;
+}
+
+// The run's signatures and refusals in the record, from its log (the run's end: docs/ssh-certificates.md 7.2 and 7.4):
+// `ssh-sign <host> <user>`, `ssh-refused <host> sign.<rule>` or `host.<tag>`, and `ssh-host <host> <CA's fingerprint>
+// <serial>` for a host certificate that let a login in. `e` is the run's entry. Every `/dev/ssh` is then
 // written over.
 pub fn noted[&mc, &mv, &md, &s, &hd](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], h: &!hd [int], e: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
     forget_all(h);
@@ -635,13 +676,20 @@ pub fn noted[&mc, &mv, &md, &s, &hd](con: &!mc Mmio("0x9000000..0x9000048,0x3f20
         var i = 0;
         while i < h[at] && i < table.connections_logged() {
             let l = at + 1 + i * 68;
-            if h[l] == 11 || h[l] == 12 {
+            if h[l] == 11 || h[l] == 12 || h[l] == 13 {
                 var n = 0;
                 while n < h[l + 3] && n < 64 {
                     text[n] = byte_of(h[l + 4 + n] & 255);
                     n = n + 1;
                 }
-                if h[l] == 11 {
+                if h[l] == 13 {
+                    // a serial past 2^63 is `-` (the record's numbers are signed)
+                    var serial = 0 - 1;
+                    if h[l + 1] >= 0 && h[l + 1] < 2147483648 && h[l + 2] >= 0 {
+                        serial = h[l + 1] * 4294967296 + h[l + 2];
+                    }
+                    ledger.note_numbered(con, vio, dma, k, who, "ssh-host", hw[0..hn], text[0..n], serial, 0 - 1);
+                } else if h[l] == 11 {
                     ledger.note_from(con, vio, dma, k, who, "ssh-sign", hw[0..hn], text[0..n]);
                 } else {
                     ledger.note_from(con, vio, dma, k, who, "ssh-refused", hw[0..hn], text[0..n]);

@@ -168,6 +168,98 @@ fn test_the_issuer_line_is_the_key_ssh_keygen_wrote() -> [] int {
     return 0;
 }
 
+// Slice d (docs/ssh-certificates.md 7.4): a file with `@cert-authority` and `@revoked` lines and OpenSSH's patterns,
+// whose lines for each name are those `ssh-keygen -F <name>` printed (ca1, ca2, rv and h1 made by `ssh-keygen -t ed25519`).
+fn fleet() -> [] &static [byte] {
+    return "@cert-authority *.fleet.example,!bad.fleet.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEopGvVZnk74emJw8BNAggYHyZYQMEHEZgylshvBG2Am\n@cert-authority [10.0.0.?]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJo7rfMal/g/fK6WxsPdqOLBL8R9L9M669iyz96KsJJG\n@revoked * ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAJiduI8SaEPpIAkN3zEqWLhZTBjWG7x3ZatSGgwpGJf\n@revoked other.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINkfHNfWsFa47d3mREeVKPprU0LI5RhYtmLLbm7vtEkL\nweb.fleet.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINkfHNfWsFa47d3mREeVKPprU0LI5RhYtmLLbm7vtEkL\n";
+}
+
+fn ca1() -> [] &static [byte] {
+    return "4a291af5599e4ef87a6270f01340820607c996103041c4660ca5b21bc11b6026";
+}
+
+fn ca2() -> [] &static [byte] {
+    return "9a3badf31a97f83f7cae96c6c3dda8e2c12fc47d2fd33aebd8b2cfde8ab09246";
+}
+
+fn rv() -> [] &static [byte] {
+    return "026276e23c49a10fa48024377cc4a962e1653063586ef1dd96ad486830a4625f";
+}
+
+fn h1() -> [] &static [byte] {
+    return "d91f1cd7d6b056b8eddde644479528fa6b5342c8e51858b662cb6e6eefb4490b";
+}
+
+fn test_the_cas_and_revoked_keys_are_those_ssh_keygen_finds() -> [] int {
+    region r {
+        let list = alloc_slice[r](32 * 4, byte_of(0));
+        let hashed = alloc_slice[r](1, 0);
+        // web.fleet.example: ca1 by `*.fleet.example`, rv by `*`, and its own key h1
+        test.assert_eq(known.cas_for(fleet(), "web.fleet.example", 22, list, hashed), 1);
+        test.assert(holds(list, 0, ca1()));
+        test.assert_eq(known.revoked_for(fleet(), "web.fleet.example", 22, list, hashed), 1);
+        test.assert(holds(list, 0, rv()));
+        test.assert_eq(known.keys_for(fleet(), "web.fleet.example", 22, list, hashed), 1);
+        test.assert(holds(list, 0, h1()));
+        // letters are matched without case, as ssh-keygen -F WEB.FLEET.EXAMPLE does
+        test.assert_eq(known.cas_for(fleet(), "WEB.FLEET.EXAMPLE", 22, list, hashed), 1);
+        test.assert_eq(known.keys_for(fleet(), "WEB.FLEET.EXAMPLE", 22, list, hashed), 1);
+        // bad.fleet.example: `!bad.fleet.example` takes the CA away; `@revoked *` still holds
+        test.assert_eq(known.cas_for(fleet(), "bad.fleet.example", 22, list, hashed), 0);
+        test.assert_eq(known.revoked_for(fleet(), "bad.fleet.example", 22, list, hashed), 1);
+        // [10.0.0.?]:2222 names 10.0.0.7 at 2222, not at 22 and not 10.0.0.17
+        test.assert_eq(known.cas_for(fleet(), "10.0.0.7", 2222, list, hashed), 1);
+        test.assert(holds(list, 0, ca2()));
+        test.assert_eq(known.cas_for(fleet(), "10.0.0.7", 22, list, hashed), 0);
+        test.assert_eq(known.cas_for(fleet(), "10.0.0.17", 2222, list, hashed), 0);
+        // other.example: both `@revoked` lines; a marked line is never a host's own key
+        test.assert_eq(known.revoked_for(fleet(), "other.example", 22, list, hashed), 2);
+        test.assert(holds(list, 0, rv()) && holds(list, 1, h1()));
+        test.assert_eq(known.keys_for(fleet(), "other.example", 22, list, hashed), 0);
+        test.assert_eq(known.cas_for(fleet(), "x.example", 22, list, hashed), 0);
+        // a host that may not be looked up
+        test.assert_eq(known.cas_for(fleet(), "[x]:1", 22, list, hashed), -1);
+        test.assert_eq(known.revoked_for(fleet(), "x.example", 0, list, hashed), -1);
+    }
+    return 0;
+}
+
+// The lines `known --ca` and `known --revoke` write (7.4): the same bytes as the lines of `fleet()` OpenSSH reads.
+fn test_the_marked_lines_are_those_of_the_file() -> [] int {
+    region r {
+        let key = alloc_slice[r](32, byte_of(0));
+        let out = alloc_slice[r](known.marked_most(), byte_of(0));
+        bytes_of(ca2(), key);
+        let n = known.marked_line("@cert-authority", "[10.0.0.?]:2222", key, out);
+        test.assert(n > 0 && same(out[0..n], fleet()[132..132 + n]));
+        bytes_of(rv(), key);
+        let m = known.marked_line("@revoked", "*", key, out);
+        test.assert(m > 0 && same(out[0..m], fleet()[132 + n..132 + n + m]));
+        // what may not be written: a `!`, a space, an empty pattern, a port out of range, an open bracket
+        test.assert_eq(known.marked_line("@cert-authority", "*.fleet.example,!bad.fleet.example", key, out), -1);
+        test.assert_eq(known.marked_line("@cert-authority", "a b", key, out), -1);
+        test.assert_eq(known.marked_line("@cert-authority", "a,,b", key, out), -1);
+        test.assert_eq(known.marked_line("@cert-authority", "a,", key, out), -1);
+        test.assert_eq(known.marked_line("@cert-authority", "[a]:65536", key, out), -1);
+        test.assert_eq(known.marked_line("@cert-authority", "[a]:", key, out), -1);
+        test.assert_eq(known.marked_line("@cert-authority", "[a:22", key, out), -1);
+        test.assert_eq(known.marked_line("@cert-authority", "[]:22", key, out), -1);
+        test.assert_eq(known.marked_line("@cert-authority", "", key, out), -1);
+        test.assert_eq(known.marked_line("@cert-authority", "a", key, out[0..10]), -1);
+    }
+    test.assert(known.patterns_ok("*.fleet.example"));
+    test.assert(known.patterns_ok("*.fleet.example,[10.0.0.?]:2222,web-1_a"));
+    test.assert(!known.patterns_ok("|1|x"));
+    test.assert(!known.patterns_ok("a\nb"));
+    // the patterns against a host, as OpenSSH matches them (`ssh-keygen -F` on `fleet()`)
+    test.assert_eq(known.patterns_match("*.fleet.example,!bad.fleet.example", "web.fleet.example", 22), 1);
+    test.assert_eq(known.patterns_match("*.fleet.example,!bad.fleet.example", "bad.fleet.example", 22), -1);
+    test.assert_eq(known.patterns_match("[10.0.0.?]:2222", "10.0.0.7", 2222), 1);
+    test.assert_eq(known.patterns_match("[10.0.0.?]:2222", "10.0.0.7", 22), 0);
+    test.assert_eq(known.patterns_match("*", "x.example", 0), 0);
+    return 0;
+}
+
 fn test_no_damage_to_the_file_makes_it_trap() -> [] int {
     region r {
         let text = alloc_slice[r](len(file()), byte_of(0));
@@ -188,7 +280,42 @@ fn test_no_damage_to_the_file_makes_it_trap() -> [] int {
                 test.assert(a >= 0 && a <= 3);
                 let cut = known.keys_for(text[0..at], "10.0.0.7", 22, list, hashed);
                 test.assert(cut >= 0 && cut <= 3);
+                let ca = known.cas_for(text, "pi.local", 22, list, hashed);
+                test.assert(ca >= 0 && ca <= 3);
+                let gone = known.revoked_for(text[0..at], "pi.local", 2222, list, hashed);
+                test.assert(gone >= 0 && gone <= 3);
                 v = v + 37;
+            }
+            text[at] = kept;
+            at = at + 1;
+        }
+    }
+    return 0;
+}
+
+fn test_no_damage_to_a_file_with_markers_makes_it_trap() -> [] int {
+    region r {
+        let text = alloc_slice[r](len(fleet()), byte_of(0));
+        var i = 0;
+        while i < len(text) {
+            text[i] = fleet()[i];
+            i = i + 1;
+        }
+        let list = alloc_slice[r](32 * 3, byte_of(0));
+        let hashed = alloc_slice[r](1, 0);
+        var at = 0;
+        while at < len(text) {
+            let kept = text[at];
+            var v = 0;
+            while v < 256 {
+                text[at] = byte_of(v);
+                let ca = known.cas_for(text, "web.fleet.example", 22, list, hashed);
+                test.assert(ca >= 0 && ca <= 3);
+                let gone = known.revoked_for(text[0..at], "other.example", 22, list, hashed);
+                test.assert(gone >= 0 && gone <= 3);
+                let own = known.keys_for(text, "10.0.0.7", 2222, list, hashed);
+                test.assert(own >= 0 && own <= 3);
+                v = v + 21;
             }
             text[at] = kept;
             at = at + 1;

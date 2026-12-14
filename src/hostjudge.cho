@@ -1,0 +1,214 @@
+edition 14;
+
+module hostjudge;
+
+import ssh_cert as cert;
+import ssh_wire as wire;
+import ssh_sha256 as sha;
+
+// hostjudge.cho -- whether a server's host key is trusted (docs/ssh-certificates.md 7.4), pure: given the key that signed
+// the exchange, the certificate the server sent with it (empty for a plain key), and what `KNOWN.TXT` says for the line's
+// host and port (its keys, its CAs, its revoked keys: the words `knownhost.prepare` added), says whether to trust it and
+// why not. Program 10 asks it at `want_host_key`; the signer asks it again before it signs a login (`signjudge`), so
+// that the kernel's key is never used for a host the kernel did not judge itself. No bytes trap it.
+//
+// As OpenSSH (sshconnect.c): a revoked key, certified key or CA is refused outright; a certificate signed by a trusted
+// CA, a host certificate, naming the host as typed, inside its window at the board's date, is trusted; any other
+// certificate is judged as its certified key would be as a plain key. With the date unknown no certificate is judged
+// (docs/clock.md: the date is believed, and a window needs one), and the plain lines still hold.
+
+// Trusted because `KNOWN.TXT` lists the key.
+pub fn plain() -> [] int {
+    return 1;
+}
+
+// Trusted because a CA `KNOWN.TXT` trusts for the host certified the key.
+pub fn certified() -> [] int {
+    return 2;
+}
+
+// The key, the key a certificate certifies, or the CA that signed it, is revoked.
+pub fn revoked() -> [] int {
+    return 0 - 20;
+}
+
+// A plain key that `KNOWN.TXT` does not list.
+pub fn not_listed() -> [] int {
+    return 0 - 21;
+}
+
+// A certificate the board could not judge because it does not know the date, and no plain line for its key.
+pub fn no_date() -> [] int {
+    return 0 - 22;
+}
+
+// The places of `why`: the certificate's own reason when it was not trusted (0 when it was, or there was none), and
+// which of the CAs signed it when it was.
+pub fn why_len() -> [] int {
+    return 2;
+}
+
+// The verdict's tag, as the program's errors and the record say it: `host.<what>`.
+pub fn tag(code: int) -> [] &static [byte] {
+    if code == plain() || code == certified() {
+        return "host.ok";
+    }
+    if code == revoked() {
+        return "host.revoked";
+    }
+    if code == not_listed() {
+        return "host.unknown";
+    }
+    if code == no_date() {
+        return "host.no-date";
+    }
+    if code == cert.other_ca() {
+        return "host.other-ca";
+    }
+    if code == cert.not_named() {
+        return "host.principal";
+    }
+    if code == cert.not_yet() {
+        return "host.not-yet";
+    }
+    if code == cert.expired() {
+        return "host.expired";
+    }
+    if code == cert.wrong_kind() {
+        return "host.wrong-kind";
+    }
+    if code == cert.unknown_critical() {
+        return "host.critical";
+    }
+    if code == cert.bad_signature() {
+        return "host.signature";
+    }
+    return "host.malformed";
+}
+
+// Is `key` (32 bytes) one of the keys of `list`, 32 bytes each?
+pub fn among[&l, &y](list: &l [byte], key: &y [byte]) -> [] bool {
+    if len(key) < 32 {
+        return false;
+    }
+    var i = 0;
+    while i + 32 <= len(list) {
+        if wire.equal(list[i..i + 32], key[0..32]) {
+            return true;
+        }
+        i = i + 32;
+    }
+    return false;
+}
+
+// The verdict on `key` (the 32 bytes that signed the exchange) and `blob` (the certificate the server sent, or empty),
+// for `host` (the host as typed, without its port) at `now` (seconds since 1970; 0 or less when the board does not know
+// the date). `known`, `cas` and `revoked_keys` are 32 bytes a key. Positive is trusted (`plain()` or `certified()`);
+// negative is why not. `why` (`why_len()` ints) says what became of the certificate.
+pub fn judge[&y, &b, &n, &c, &r, &h, &w](key: &y [byte], blob: &b [byte], known: &n [byte], cas: &c [byte], revoked_keys: &r [byte], host: &h [byte], now: int, why: &!w [int]) -> [] int {
+    if len(why) < why_len() || len(key) != 32 {
+        return revoked();
+    }
+    why[0] = 0;
+    why[1] = 0 - 1;
+    if among(revoked_keys, key) {
+        return revoked();
+    }
+    if len(blob) > 0 {
+        var code = cert.other_ca();
+        var outright = 0;
+        region r {
+            let f = alloc_slice[r](cert.facts(), 0);
+            let shape = cert.read(blob, f);
+            let at = f[cert.f_key()];
+            let ca = f[cert.f_ca()];
+            if shape != 0 {
+                // the client takes no certificate that does not read; a request the kernel is given may hold one
+                outright = shape;
+            } else if at < 0 || at + 32 > len(blob) || !wire.equal(blob[at..at + 32], key) {
+                outright = cert.bad_key();
+            } else if ca < 0 || ca + 32 > len(blob) || among(revoked_keys, blob[ca..ca + 32]) {
+                outright = revoked();
+            } else {
+                if len(cas) >= 32 && now <= 0 {
+                    code = no_date();
+                }
+                var k = 0;
+                while k + 32 <= len(cas) && code != 0 && now > 0 {
+                    let one = cert.check(blob, f, cas[k..k + 32], cert.host(), host, now);
+                    if code == cert.other_ca() || one == 0 {
+                        code = one;
+                    }
+                    if one == 0 {
+                        why[1] = k / 32;
+                    }
+                    k = k + 32;
+                }
+            }
+        }
+        if outright != 0 {
+            why[0] = outright;
+            return outright;
+        }
+        if code == 0 {
+            return certified();
+        }
+        why[0] = code;
+    }
+    if among(known, key) {
+        return plain();
+    }
+    if len(blob) > 0 {
+        return why[0];
+    }
+    return not_listed();
+}
+
+// Base64 of `data` without padding, into `out`: answers how many characters.
+fn base64[&d, &o](data: &d [byte], out: &!o [byte]) -> [] int {
+    let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    var n = 0;
+    var i = 0;
+    while i < len(data) {
+        let a = int_of(data[i]);
+        var b = 0;
+        var c = 0;
+        if i + 1 < len(data) {
+            b = int_of(data[i + 1]);
+        }
+        if i + 2 < len(data) {
+            c = int_of(data[i + 2]);
+        }
+        out[n] = alphabet[a >> 2];
+        out[n + 1] = alphabet[(a & 3) << 4 | b >> 4];
+        n = n + 2;
+        if i + 1 < len(data) {
+            out[n] = alphabet[(b & 15) << 2 | c >> 6];
+            n = n + 1;
+        }
+        if i + 2 < len(data) {
+            out[n] = alphabet[c & 63];
+            n = n + 1;
+        }
+        i = i + 3;
+    }
+    return n;
+}
+
+// The fingerprint OpenSSH shows for the Ed25519 public key `key[0..32]`, `SHA256:` and 43 characters, into `out`
+// (at least 50 bytes): answers 50. It is the digest of the key's blob, not of the key.
+pub fn fingerprint[&k, &o](key: &k [byte], out: &!o [byte]) -> [] int {
+    region r {
+        let blob = alloc_slice[r](51, byte_of(0));
+        let digest = alloc_slice[r](32, byte_of(0));
+        blob[3] = byte_of(11);
+        copy_into(blob[4..15], "ssh-ed25519");
+        blob[18] = byte_of(32);
+        copy_into(blob[19..51], key[0..32]);
+        sha.digest(blob, digest);
+        copy_into(out[0..7], "SHA256:");
+        base64(digest, out[7..50]);
+    }
+    return 50;
+}
+

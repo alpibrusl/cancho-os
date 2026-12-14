@@ -135,6 +135,10 @@ kernel does not see inside the session.) The command itself is the line's,
 and is in the record already as the run's first line (docs/runs.md). The user key's fingerprint is not written: the
 record says which board key ran it, and the remote machine's own log says which user key logged in there.
 
+A host trusted by a CA (docs/ssh-certificates.md 7.4) adds `ssh-host <host word> <CA's fingerprint> <serial>` when the
+kernel signs a login it let in, and a certificate the signer refuses is `ssh-refused <host word> host.<tag>`. `known --ca`,
+`known --revoke` and `known --no --ca` are `known-ca`, `known-revoked` and `known-ca-removed` lines.
+
 ## 5. How it will be judged (written before the code)
 
 - **`tests/known_test.cho`**: `KNOWN.TXT`'s lines read by `ssh_known` against lines `ssh-keygen` made, the fingerprint

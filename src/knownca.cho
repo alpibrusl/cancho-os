@@ -1,0 +1,379 @@
+edition 14;
+module knownca;
+import base;
+import network;
+import files;
+import ledger;
+import known;
+import knownask;
+import hostjudge;
+import clock;
+import ssh_cert as cert;
+import ssh_client as client;
+import ssh_wire as sw;
+
+// knownca.cho -- the lines of KNOWN.TXT that trust or refuse by more than one host's key (docs/ssh-certificates.md 7.4):
+//
+//     known --ca <patterns> <host>[:<port>] [SHA256:...]     a CA for the hosts the patterns name
+//     known --no --ca <patterns>                             that CA's line taken away
+//     known --revoke <host>[:<port>] [SHA256:...]            a key revoked everywhere (`@revoked *`)
+//
+// In `known`'s two steps (docs/ssh-client.md 6.1): the first asks a host for its key with certificates offered and
+// prints what it sent; the second asks again and writes only if what was offered then has the fingerprint named. The
+// person compares the fingerprint by some other way than this network. Patterns are `known.patterns_ok`'s: never a `!`.
+// The console's and an owner's, as `known` is (`reading` in run.cho leaves it out).
+
+// Is this line one of these? (`known --ca ...`, `known --no --ca ...`, `known --revoke ...`)
+pub fn mine[&r](line: &r [byte], n: int) -> [] bool {
+    let a = knownask.skip(line, 5, n);
+    let b = knownask.word(line, a, n);
+    if is(line, a, b, "--ca") || is(line, a, b, "--revoke") {
+        return true;
+    }
+    let c = knownask.skip(line, b, n);
+    let d = knownask.word(line, c, n);
+    return is(line, a, b, "--no") && is(line, c, d, "--ca");
+}
+
+fn is[&r](line: &r [byte], from: int, to: int, w: &static [byte]) -> [] bool {
+    if to - from != len(w) {
+        return false;
+    }
+    var i = 0;
+    while i < len(w) {
+        if int_of(line[from + i]) != int_of(w[i]) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// The board's date in seconds, or 0 when it is not known (docs/clock.md).
+fn now_of[&f, &s](cpu: &!f Cpu, k: &!s [int]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0")] int {
+    if k[4275] <= 0 {
+        return 0;
+    }
+    return k[4275] + base.uptime_ms(cpu) / 1000;
+}
+
+// A certificate's time (`hi`, `lo`, as `ssh_cert` reads them) said: a date, or `forever`.
+fn when[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), k: &!s [int], hi: int, lo: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048")] int {
+    // past the year 9999 (and every number OpenSSH writes for "forever")
+    if hi < 0 || hi > 58 || hi == 58 && lo > 4021014399 {
+        base.puts(con, k, "forever");
+        return 0;
+    }
+    region r {
+        let text = alloc_slice[r](19, byte_of(0));
+        clock.text(hi * 4294967296 + lo, text);
+        base.puts(con, k, text);
+    }
+    return 0;
+}
+
+// What the certificate `blob` (of the key whose fingerprint is `print`) says, on the console: its CA's fingerprint,
+// serial, principals and window, and whether it is good for `host` now. Its CA's key into `ca`; false when it is not a
+// host certificate that reads.
+fn shown[&mc, &f, &s, &b, &h, &c](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), cpu: &!f Cpu, k: &!s [int], blob: &b [byte], host: &h [byte], ca: &!c [byte]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048")] bool {
+    var ok = false;
+    region r {
+        let f = alloc_slice[r](cert.facts(), 0);
+        let print = alloc_slice[r](50, byte_of(0));
+        let clean = alloc_slice[r](1, byte_of(0));
+        if cert.read(blob, f) == 0 {
+            ok = true;
+            copy_into(ca[0..32], blob[f[cert.f_ca()]..f[cert.f_ca()] + 32]);
+            known.fingerprint(ca, print);
+            base.puts(con, k, "  certificate of the CA ssh-ed25519 ");
+            base.puts(con, k, print);
+            base.puts(con, k, "\r\n  serial ");
+            if f[cert.f_serial_hi()] == 0 {
+                base.put_dec(con, k, f[cert.f_serial_lo()]);
+            } else {
+                base.puts(con, k, "(over 2^32)");
+            }
+            if f[cert.f_kind()] != cert.host() {
+                base.puts(con, k, ", a USER certificate");
+            }
+            // the principals, another machine's text: only bytes a name has are shown
+            base.puts(con, k, "\r\n  for ");
+            var at = f[cert.f_principals()];
+            let end = at + f[cert.f_principals_len()];
+            var first = true;
+            while at + 4 <= end {
+                let m = sw.string_len(blob, at);
+                if m < 0 || at + 4 + m > end {
+                    at = end;
+                } else {
+                    if !first {
+                        base.puts(con, k, ",");
+                    }
+                    first = false;
+                    var i = 0;
+                    while i < m && i < 64 {
+                        let c = int_of(blob[at + 4 + i]);
+                        if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '-' || c == '_' {
+                            clean[0] = byte_of(c);
+                        } else {
+                            clean[0] = byte_of('?');
+                        }
+                        base.puts(con, k, clean);
+                        i = i + 1;
+                    }
+                    at = at + 4 + m;
+                }
+            }
+            if first {
+                base.puts(con, k, "(no name)");
+            }
+            base.puts(con, k, "\r\n  from ");
+            when(con, k, f[cert.f_after_hi()], f[cert.f_after_lo()]);
+            base.puts(con, k, " to ");
+            when(con, k, f[cert.f_before_hi()], f[cert.f_before_lo()]);
+            base.puts(con, k, " (UTC)\r\n");
+            let now = now_of(cpu, k);
+            let code = cert.check(blob, f, ca, cert.host(), host, now);
+            if now <= 0 {
+                base.puts(con, k, "  the board does not know the date: it cannot say whether it is good now (`net time`)\r\n");
+            } else if code == 0 {
+                base.puts(con, k, "  good for ");
+                base.puts(con, k, host);
+                base.puts(con, k, " now\r\n");
+            } else {
+                base.puts(con, k, "  not good for ");
+                base.puts(con, k, host);
+                base.puts(con, k, " now: ");
+                base.puts(con, k, hostjudge.tag(code));
+                base.puts(con, k, "\r\n");
+            }
+        }
+    }
+    return ok;
+}
+
+// Does `text[0..n]` already hold the line `line` (with its line end)?
+fn holds[&t, &l](text: &t [byte], n: int, line: &l [byte]) -> [] bool {
+    var from = 0;
+    while from < n {
+        var to = from;
+        while to < n && int_of(text[to]) != 10 {
+            to = to + 1;
+        }
+        if to - from == len(line) - 1 && sw.equal(text[from..to], line[0..len(line) - 1]) {
+            return true;
+        }
+        from = to + 1;
+    }
+    return false;
+}
+
+// KNOWN.TXT `file[0..fn_]` with `line` added at its end, written. 0 when it is; 1 when not (said).
+fn added[&mc, &mv, &md, &mg, &s, &x, &y, &l](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), stage: &!mg Mmio("0x820000..0x1020000,0x40820000..0x41020000"), k: &!s [int], file: &x [byte], fn_: int, next: &!y [byte], line: &l [byte], who: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
+    var m = fn_;
+    copy_into(next[0..fn_], file[0..fn_]);
+    if m > 0 && int_of(next[m - 1]) != 10 {
+        next[m] = byte_of(10);
+        m = m + 1;
+    }
+    copy_into(next[m..m + len(line)], line);
+    m = m + len(line);
+    return knownask.store(con, vio, dma, stage, k, next, m, who);
+}
+
+// `known --ca ...`, `known --no --ca ...`, `known --revoke ...`. 0 when it did what was asked; 1 when not, said.
+pub fn command[&mwl, &f, &mc, &mu, &mv, &md, &s, &n, &a, &b, &w, &t, &g, &h, &mg, &r](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], ns: &!n [int], frame: &!a [byte], reply: &!b [byte], wire: &!w [byte], tcp: &!t [int], bufs: &!g [byte], inbox: &!h [byte], stage: &!mg Mmio("0x820000..0x1020000,0x40820000..0x41020000"), line: &r [byte], n: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c")] int {
+    var who = 0;
+    if k[26] != 0 {
+        who = 1;
+    }
+    var done = 1;
+    region r {
+        // the words after `known`, up to six: where each begins and ends
+        let at = alloc_slice[r](12, 0);
+        var words = 0;
+        var i = knownask.skip(line, 5, n);
+        while i < n && words < 6 {
+            at[words * 2] = i;
+            i = knownask.word(line, i, n);
+            at[words * 2 + 1] = i;
+            i = knownask.skip(line, i, n);
+            words = words + 1;
+        }
+        let file = alloc_slice[r](knownask.most(), byte_of(0));
+        let next = alloc_slice[r](knownask.most() + known.marked_most() + 1, byte_of(0));
+        let text = alloc_slice[r](known.marked_most(), byte_of(0));
+        let key = alloc_slice[r](32, byte_of(0));
+        let ca = alloc_slice[r](32, byte_of(0));
+        let blob = alloc_slice[r](client.host_certificate_cap(), byte_of(0));
+        let bn = alloc_slice[r](1, 0);
+        let print = alloc_slice[r](50, byte_of(0));
+        let ca_print = alloc_slice[r](50, byte_of(0));
+        let hp = alloc_slice[r](2, 0);
+        let said = alloc_slice[r](known.host_most() + 7, byte_of(0));
+        var fn_ = files.get(vio, dma, k, "KNOWN.TXT", file);
+        if fn_ < 0 {
+            fn_ = 0;
+        }
+        let revoke = is(line, at[0], at[1], "--revoke");
+        let remove = is(line, at[0], at[1], "--no");
+        // the words: --ca <patterns> <host> [SHA256:...] | --no --ca <patterns> | --revoke <host> [SHA256:...]
+        var host_w = 2;
+        var print_w = 3;
+        if revoke {
+            host_w = 1;
+            print_w = 2;
+        }
+        let patterns = line[at[2]..at[3]];
+        let removing = line[at[4]..at[5]];
+        let asked = print_w < words;
+        if i < n || fn_ >= knownask.most() {
+            base.puts(con, k, "usage: known --ca <patterns> <host>[:<port>] [SHA256:...], known --no --ca <patterns>, known --revoke <host>[:<port>] [SHA256:...]\r\n");
+        } else if remove && (words != 3 || !known.patterns_ok(removing)) {
+            base.puts(con, k, "usage: known --no --ca <patterns>, the patterns as the line has them\r\n");
+        } else if remove {
+            // every `@cert-authority` line whose patterns are these, taken away
+            var m = 0;
+            var gone = 0;
+            var from = 0;
+            while from < fn_ {
+                var to = from;
+                while to < fn_ && int_of(file[to]) != 10 {
+                    to = to + 1;
+                }
+                var end = to;
+                if end < fn_ {
+                    end = end + 1;
+                }
+                let lead = "@cert-authority ";
+                let pn = len(removing);
+                var its = to - from > len(lead) + pn && int_of(file[from + len(lead) + pn]) == ' ' && sw.equal(file[from..from + len(lead)], lead) && sw.equal(file[from + len(lead)..from + len(lead) + pn], removing);
+                if its {
+                    gone = gone + 1;
+                } else {
+                    copy_into(next[m..m + end - from], file[from..end]);
+                    m = m + end - from;
+                }
+                from = end;
+            }
+            if gone == 0 {
+                base.puts(con, k, "KNOWN.TXT has no @cert-authority line for ");
+                base.puts(con, k, removing);
+                base.puts(con, k, ": nothing was changed\r\n");
+            } else if knownask.store(con, vio, dma, stage, k, next, m, who) == 0 {
+                ledger.note(con, vio, dma, k, who, "known-ca-removed", removing);
+                base.puts(con, k, "no longer trusted: the CA of ");
+                base.puts(con, k, removing);
+                base.puts(con, k, "\r\n");
+                done = 0;
+            }
+        } else if words < host_w + 1 || words > print_w + 1 || !knownask.target(line, at[host_w * 2], at[host_w * 2 + 1], hp) || !revoke && !known.patterns_ok(patterns) {
+            base.puts(con, k, "usage: known --ca <patterns> <host>[:<port>] [SHA256:...], known --revoke <host>[:<port>] [SHA256:...]; patterns are *, ?, letters, digits, .-_ and [...]:port, comma-separated, and never !\r\n");
+        } else if !revoke && known.patterns_match(patterns, line[at[host_w * 2]..hp[0]], hp[1]) != 1 {
+            base.puts(con, k, "those patterns do not name ");
+            base.puts(con, k, line[at[host_w * 2]..at[host_w * 2 + 1]]);
+            base.puts(con, k, ": a line for them would not trust the host asked\r\n");
+        } else if k[10] == 0 {
+            base.puts(con, k, "the link is down: `net up` first\r\n");
+        } else {
+            let host = line[at[host_w * 2]..hp[0]];
+            let port = hp[1];
+            let sn = knownask.named(host, port, said);
+            let address = network.host(cpu, con, bus, wl, vio, dma, k, ns, frame, reply, wire, tcp, bufs, inbox, line, at[host_w * 2], hp[0]);
+            if address >= 0 && knownask.probe(cpu, con, bus, wl, vio, dma, k, ns, frame, reply, wire, tcp, bufs, inbox, address, port, key, true, blob, bn) == 0 {
+                known.fingerprint(key, print);
+                base.puts(con, k, said[0..sn]);
+                base.puts(con, k, " offers ssh-ed25519 ");
+                base.puts(con, k, print);
+                base.puts(con, k, "\r\n");
+                var has_ca = bn[0] > 0 && shown(con, cpu, k, blob[0..bn[0]], host, ca);
+                if has_ca {
+                    known.fingerprint(ca, ca_print);
+                } else if bn[0] > 0 {
+                    base.puts(con, k, "  with a certificate that does not read\r\n");
+                } else {
+                    base.puts(con, k, "  with no host certificate\r\n");
+                }
+                let named = line[at[print_w * 2]..at[print_w * 2 + 1]];
+                if !asked && !revoke && has_ca {
+                    base.puts(con, k, "to trust that CA for ");
+                    base.puts(con, k, patterns);
+                    base.puts(con, k, ": known --ca ");
+                    base.puts(con, k, patterns);
+                    base.puts(con, k, " ");
+                    base.puts(con, k, said[0..sn]);
+                    base.puts(con, k, " ");
+                    base.puts(con, k, ca_print);
+                    base.puts(con, k, "\r\n");
+                    done = 0;
+                } else if !asked && revoke {
+                    base.puts(con, k, "to revoke one of them everywhere: known --revoke ");
+                    base.puts(con, k, said[0..sn]);
+                    base.puts(con, k, " SHA256:...\r\n");
+                    done = 0;
+                } else if !asked {
+                    base.puts(con, k, "there is no CA to trust\r\n");
+                } else if !revoke {
+                    // the yes: the CA that signed what is offered now must have the fingerprint named, and its
+                    // certificate must be good for the host asked (its window too, when the board knows the date)
+                    var good = has_ca && sw.equal(named, ca_print);
+                    if good {
+                        region q {
+                            let f = alloc_slice[q](cert.facts(), 0);
+                            let now = now_of(cpu, k);
+                            var then = now;
+                            if then <= 0 {
+                                then = 0 - 1;
+                            }
+                            let code = cert.check(blob[0..bn[0]], f, ca, cert.host(), host, then);
+                            good = code == 0 || now <= 0 && code == cert.not_yet();
+                        }
+                    }
+                    let ln = known.marked_line("@cert-authority", patterns, ca, text);
+                    if !good || ln < 0 {
+                        base.puts(con, k, "the CA named did not sign a certificate good for ");
+                        base.puts(con, k, said[0..sn]);
+                        base.puts(con, k, " now: nothing was written\r\n");
+                    } else if holds(file, fn_, text[0..ln]) {
+                        base.puts(con, k, "already in KNOWN.TXT, as it is\r\n");
+                        done = 0;
+                    } else if added(con, vio, dma, stage, k, file, fn_, next, text[0..ln], who) == 0 {
+                        ledger.note_from(con, vio, dma, k, who, "known-ca", patterns, ca_print);
+                        base.puts(con, k, "known: ");
+                        base.puts(con, k, text[0..ln - 1]);
+                        base.puts(con, k, "\r\n");
+                        done = 0;
+                    }
+                } else {
+                    // the yes to a revocation: the key offered now, or its certificate's CA, has the fingerprint named
+                    var which = 0;
+                    if sw.equal(named, print) {
+                        which = 1;
+                    } else if has_ca && sw.equal(named, ca_print) {
+                        which = 2;
+                    }
+                    var ln = 0 - 1;
+                    if which == 1 {
+                        ln = known.marked_line("@revoked", "*", key, text);
+                    } else if which == 2 {
+                        ln = known.marked_line("@revoked", "*", ca, text);
+                    }
+                    if ln < 0 {
+                        base.puts(con, k, said[0..sn]);
+                        base.puts(con, k, " offers neither a key nor a CA with that fingerprint now: nothing was written\r\n");
+                    } else if holds(file, fn_, text[0..ln]) {
+                        base.puts(con, k, "already in KNOWN.TXT, as it is\r\n");
+                        done = 0;
+                    } else if added(con, vio, dma, stage, k, file, fn_, next, text[0..ln], who) == 0 {
+                        ledger.note_from(con, vio, dma, k, who, "known-revoked", said[0..sn], named);
+                        base.puts(con, k, "known: ");
+                        base.puts(con, k, text[0..ln - 1]);
+                        base.puts(con, k, "\r\n");
+                        done = 0;
+                    }
+                }
+            }
+        }
+    }
+    return done;
+}
