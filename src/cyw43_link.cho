@@ -5,6 +5,7 @@ module cyw43_link;
 import sdhost;
 import sdio;
 import cyw43_frame;
+import table;
 
 // cyw43_link.cho -- the Wi-Fi chip as a card of the network (docs/wifi.md, step 22): one frame read from the firmware,
 // and one Ethernet frame sent to it or taken from it, once `cyw43.cho` has brought the chip up and joined a network.
@@ -21,9 +22,63 @@ pub fn card() -> [] int {
     return 0xfe300000;
 }
 
+// The state's sixteen words below a trial's (table.trial_at): what the link counts, from `counts_at`, and when a join the network refused is asked again, in ms since the start (`rejoin_at`; 0: none is).
+pub fn state_room() -> [] int {
+    return 16;
+}
+
+pub fn rejoin_at[&s](k: &!s [int]) -> [] int {
+    return counts_at(k) + 8;
+}
+
+// What the link counts, eight words of the kernel's state from here: 0 frames read whole, 1 frames the chip numbered and
+// this side never saw, 2 headers that were not read, 3 headers that did not add up, 4 frames that broke off or were too
+// long, 5 frames that were not sent, 6 times the chip never emptied what was thrown away, 7 the next number expected, plus one.
+pub fn counts_at[&s](k: &!s [int]) -> [] int {
+    return table.trial_at(k) - state_room();
+}
+
+fn count[&s](k: &!s [int], which: int) -> [] int {
+    if counts_at(k) >= 0 {
+        k[counts_at(k) + which] = k[counts_at(k) + which] + 1;
+    }
+    return 0;
+}
+
+// One byte of a function's registers, with no clock: what the chip answered, or -1.
+fn register[&mw](wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c"), hc: int, write: bool, func: int, addr: int, data: int) -> [mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c")] int {
+    let arg = sdio.cmd52(write, func, addr, data);
+    if arg < 0 {
+        return 0 - 1;
+    }
+    let r = sdhost.single(wl, hc, 0x341a0000, arg);
+    if r < 0 {
+        return 0 - 1;
+    }
+    return sdio.r5_data(r & 0xffff);
+}
+
+// A frame that was not read to its end is thrown away, as Linux's driver does (docs/wifi.md, 23): what is left of it would
+// be read as the next one's header. The second function's transfer is stopped (2 in register 6 of function 0), the frame
+// is ended (bit 0 of 0x1000d), and the count of its bytes still there (0x1001b, 0x1001c) is waited for to be 0.
+fn throw_away[&mw](wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c"), hc: int) -> [mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c")] int {
+    register(wl, hc, true, 0, 6, 2);
+    register(wl, hc, true, 1, 0x1000d, 1);
+    var turns = 0;
+    while turns < 1000 {
+        let hi = register(wl, hc, false, 1, 0x1001c, 0);
+        let lo = register(wl, hc, false, 1, 0x1001b, 0);
+        if hi == 0 && lo == 0 {
+            return 0;
+        }
+        turns = turns + 1;
+    }
+    return 1;
+}
+
 // One frame read from the second function, if one waits: its 12 bytes first, which say how long it is, then the
 // rest. `buf` holds it from 0 and `m` (6 numbers) what `cyw43_frame.sdpcm_read` says of it. 1 a frame; 0 none waits;
-// -2 nothing could be read; -3 its length and its check did not agree; -4 it is longer than `buf`.
+// -2 nothing could be read; -3 its length and its check did not agree; -4 it broke off, or is longer than `buf`.
 pub fn frame[&mw, &b, &m](wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c"), hc: int, buf: &!b [byte], m: &!m [int]) -> [mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c")] int {
     if len(buf) < 1024 || len(m) < 6 {
         return 0 - 4;
@@ -49,7 +104,7 @@ pub fn frame[&mw, &b, &m](wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe
             piece = 256;
         }
         if sdhost.block(wl, hc, false, 0x351a0000, sdio.cmd53(false, 2, false, true, 0x8000, piece), buf, got, piece) != 0 {
-            return 0 - 2;
+            return 0 - 4;
         }
         got = got + piece;
     }
@@ -92,6 +147,9 @@ pub fn send[&mw, &s, &p](wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2
             i = i + 1;
         }
         out = give(wl, hc, buf, total);
+        if out != 0 {
+            count(k, 5);
+        }
         k[18] = k[18] + 1 & 255;
     }
     return out;
@@ -109,9 +167,25 @@ pub fn recv[&mw, &s, &o](wl: &!mw Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2
         let buf = alloc_slice[r](2048, byte_of(0));
         let m = alloc_slice[r](6, 0);
         let e = alloc_slice[r](5, 0);
-        if frame(wl, hc, buf, m) == 1 {
+        let h = frame(wl, hc, buf, m);
+        if h < 0 {
+            count(k, 0 - h);
+            if throw_away(wl, hc) != 0 {
+                count(k, 6);
+            }
+        }
+        if h == 1 {
             let size = m[0];
             let doff = m[3];
+            count(k, 0);
+            if counts_at(k) >= 0 {
+                // the chip numbers its frames from 0 to 255 and over again: a step in them is a frame that was lost
+                let due = k[counts_at(k) + 7];
+                if due > 0 {
+                    k[counts_at(k) + 1] = k[counts_at(k) + 1] + ((m[1] - (due - 1)) % 256 + 256) % 256;
+                }
+                k[counts_at(k) + 7] = (m[1] + 1) % 256 + 1;
+            }
             k[17] = m[5];
             var st = 0 - 1;
             if (m[2] == 1 || m[2] == 2) && doff >= 12 && doff + 4 <= size {

@@ -190,6 +190,16 @@ fn test_the_two_frames_we_send_are_the_ones_a_second_implementation_builds() -> 
         m = set(want, "ffffffffffff52540012345608004500014800000000401179a600000000ffffffff0044004301345097010106003903f326000080000000000000000000000000000000000052540012345600000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000638253633501033204ac1f4d353604ac1f4d013703010306ff000000000000000000000000000000000000000000000000000000000000000000000000000000");
         test.assert_eq(inet.dhcp_request(out, mac(), xid(), 2887732533, 2887732481), m);
         test.assert(same(out, want, m));
+        // and made to ask for an answer to this card: the flag 0 where it was 0x8000, its check that much larger, and
+        // nothing else
+        test.assert_eq(inet.dhcp_direct(out), 0);
+        test.assert_eq(int_of(out[52]), 0);
+        test.assert_eq(int_of(out[40]), 0xd0);
+        test.assert_eq(int_of(out[41]), 0x97);
+        out[52] = byte_of(0x80);
+        out[40] = byte_of(0x50);
+        test.assert(same(out, want, m));
+        test.assert_eq(inet.dhcp_direct(short), -1);
         test.assert_eq(inet.dhcp_discover(short, mac(), xid()), -1);
         test.assert_eq(inet.dhcp_request(short, mac(), xid(), 1, 2), -1);
     }

@@ -167,3 +167,9 @@ chain was whole.
 Against the copy made before, 957 files: 951 the same, byte for byte; the record and the two lists of lent keys longer, the
 record beginning with every byte it had; and the three the board shows nobody (two keys and the Wi-Fi's passphrase), of which
 the host key and the passphrase were in use after each start.
+
+**On the Pi 5, over Wi-Fi (2026-12-14)**, `--attacks --there --restart "restart try"`, the kernel with
+[`wifi.md`](wifi.md) section 23: **all six checks held**, as on the Pi 4.
+
+- A real restart, from cancho-os into cancho-os, forgot the yes. The first ask after it took 0.4 s, with a record of 345 lines.
+- Earlier runs the same day were cut short by the network, and none of them let an attack through.

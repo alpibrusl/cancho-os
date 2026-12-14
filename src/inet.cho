@@ -1536,7 +1536,7 @@ fn dhcp_begin[&o](out: &!o [byte], mac: int, xid: int, what: int) -> [] int {
     out[43] = byte_of(1);
     out[44] = byte_of(6);
     put32(out, 46, xid % 4294967296);
-    // "answer to everyone": we cannot yet be sent anything by address
+    // "answer to everyone", for a server that cannot send to a card without an address (`dhcp_direct`: to this card)
     put16(out, 52, 32768);
     put48(out, 70, mac);
     put32(out, 278, 1669485411);
@@ -1589,6 +1589,23 @@ pub fn dhcp_request[&o](out: &!o [byte], mac: int, xid: int, offered: int, serve
     out[at + 7] = byte_of(4);
     put32(out, at + 8, server);
     return dhcp_end(out, at + 12, mac);
+}
+
+// Either message, made to ask that the answer be sent to this card and not to everyone (the flag, 0 and not 32768), with
+// its check made again. Over Wi-Fi what is sent to everyone is sent once and not repeated if it is lost; what is sent to one
+// card is, until the card says it has it (docs/wifi.md, 24). 0; -1 the frame is too short to be one.
+pub fn dhcp_direct[&o](out: &!o [byte]) -> [] int {
+    if len(out) < 342 {
+        return -1;
+    }
+    put16(out, 52, 0);
+    put16(out, 40, 0);
+    var sum = complement(sum16(out, 34, 342, pseudo(0, 4294967295, 17, 308)));
+    if sum == 0 {
+        sum = 65535;
+    }
+    put16(out, 40, sum);
+    return 0;
 }
 
 // How many ints `dhcp_answer` fills: the address offered, the mask, the gateway, the name server, the server

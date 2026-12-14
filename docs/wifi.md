@@ -725,3 +725,80 @@ on, and the reset through the chip's own register did not mend this.
 
 **Seen on the board** (the same Pi 4, still in that state, the kernel run from memory): the power was cut, the chip said what it
 is, its firmware ran, and it joined, at the first start.
+
+## 23. Frames that are lost, and a join that is refused *(2026-12-14)*
+
+**What was seen.** On the real Pi 5, joined at -52 dBm, the board was silent for up to 40 s at a time and lost about half of the
+pings, answers coming as much as 34 s late, while its console answered in 0.02 s. On the real Pi 4 a restart's join was
+refused three times (event 3 status 2, then event 0 status 1) and nothing asked again: the board had no network until a person
+typed the line.
+
+**What reading Linux's driver showed** (`brcmfmac/sdio.c`, for this chip). It does two things this kernel did not:
+
+- **It says how much of a frame the chip must have ready before it can be read.** Three registers, set when the second function
+  is on: 0x10008 = 0x60 words, bit 4 of 0x10009, 0x1001d = 0xd0. Without them the host can read ahead of the chip.
+- **It ends a frame that was not read whole.** It stops the second function's transfer, ends the frame (bit 0 of 0x1000d) and
+  waits for the count of bytes left (0x1001b, 0x1001c) to be 0. This kernel went on, and read the rest as the next header. It
+  also said nothing: a read that failed and a chip with nothing to say looked the same.
+
+**The design.**
+
+- The three registers are set at every start of the chip (`cyw43.start`, step 13).
+- A frame that was not read whole is thrown away as above (`cyw43_link.throw_away`). It is not asked for again: TCP does that.
+- **What goes wrong is counted**, and `net` says it: frames read; frames the chip numbered that never came; headers not read;
+  headers that do not add up; frames broken off; frames not sent; times the chip was never emptied.
+- **A join from `BOOT.TXT` that was refused is asked again a minute later**, and every minute, by the shell while it waits: the
+  line is typed again, as at the start. Not while the board has another link, somebody is in the middle of a line, or the
+  arm's supply hangs on the loop's turns ([`kick.md`](kick.md)).
+
+**Tried in QEMU**: the Pi 4 there has the controller and no chip, so a join is always refused. It was asked again by itself after a
+minute, and a half-typed line was left alone.
+
+**On the real Pi 5, the same evening** (2.4 GHz, channel 11, -52 dBm), from the Mac:
+
+| kernel | pings | after 4,000 datagrams of 1,200 bytes |
+|---|---|---|
+| before this change | 299 of 300 | 148 of 150 |
+| with the counts, without the three registers | 298 of 300 | 150 of 150 |
+| with both | 300 of 300 | 149 of 150 |
+
+With both, during an upload of 2,000,000 bytes: 200 of 200. Every count of a failure stayed 0, and none of 8,232 frames was missing.
+
+**So the silences are not explained.** They were not there for any of the three kernels that evening, the old one included, and no
+frame was lost between the chip and the kernel. What was seen when they were there, late answers and some answers twice, fits
+frames waiting on the air. Linux's good numbers on that board do not compare: it joins at 5 GHz, channel 64. The next time it
+happens, `net` says whether frames go missing on this side of the chip.
+
+## 24. What is sent to everyone is often lost *(2026-12-14)*
+
+**What was seen.** After most joins, on both boards, the router gave no address (sections 21 and 23). On the real Pi 5, joined at
+2.4 GHz, `net dhcp` typed 15 times was answered 3 times. Of 200 datagrams the Mac sent to everyone on the network, about 100
+reached the board (two runs: 104 and 99).
+
+**Why that stops an address.** The kernel asked the router to answer "to everyone" (the flag 0x8000 of RFC 2131). Over the air
+what is sent to everyone is sent once, and lost if it is not heard. What is sent to one station is sent again until the station
+says it has it.
+
+**The change.** The answer is asked for to this card (`inet.dhcp_direct`), and every other time to everyone, for a server that
+can do nothing else. Four asks of 2.5 s, where there were two of 5.
+
+**On the same Pi 5, minutes later: 15 of 15**, 2.1 s the slowest, most under one second. The address also came at the first ask
+after the join.
+
+**It is not the chip sleeping.** Sleeping between the network's beacons loses such frames, so the join now asks the chip, and says
+what it answers. On the Pi 5: 0, never.
+
+**It is the frames that come close together.** Datagrams of 100 bytes from the Mac to everyone, and how many more frames the
+Pi 5 had read after them (a few of which are the network's own):
+
+| one every | sent | read |
+|---|---|---|
+| 0.02 s | 200 | 72 |
+| 0.05 s | 200 | 100 |
+| 0.1 s | 150 | 73 |
+| 0.25 s | 100 | 85 |
+| 0.5 s | 60 | 57 |
+| 1 s | 40 | 56 |
+
+Sent to the board alone, one every 0.05 s, 200 of 200 came, twice. In the round at 0.25 s the Pi 4 counted 76, so it is not one
+board's. Whether the router drops them or the chip does was not told apart: that takes a third machine listening at 2.4 GHz.
