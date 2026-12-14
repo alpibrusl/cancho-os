@@ -19,6 +19,8 @@ env:
   TOOLS_REF: 658b86353d0403945eb5b50984c612633d2cddb0
   AGENT_REF: 66ff2c494f4991eaf9ca9b365afdaa2ed0e5df68
   TOKEN_REF: 6ca6282711b0cbbdd8464b570b2deec0f5eb6ca0
+  # the head of cancho-jpeg's pull request 2, not yet merged (qemu.yml says the same)
+  JPEG_REF: 9ef55204452b91999bdfec5bab54176c25a434d7
   # cancho-oci (alpibrusl/cancho-oci) at one commit; it is built with the compiler its own cancho.toml pins
   OCI_REF: fb59bdb8ce5b8913462e1f9f771d3dbb2665a498
 jobs:
@@ -40,6 +42,7 @@ jobs:
           git clone https://github.com/alpibrusl/cancho-tools /tmp/cancho-tools && git -C /tmp/cancho-tools checkout -q "$TOOLS_REF"
           git clone https://github.com/alpibrusl/cancho-agent /tmp/cancho-agent && git -C /tmp/cancho-agent checkout -q "$AGENT_REF"
           git clone https://github.com/alpibrusl/cancho-token /tmp/cancho-token && git -C /tmp/cancho-token checkout -q "$TOKEN_REF"
+          git clone https://github.com/alpibrusl/cancho-jpeg /tmp/cancho-jpeg && git -C /tmp/cancho-jpeg checkout -q "$JPEG_REF"
       - name: cancho-oci, and the compiler it pins
         id: oci
         run: |
@@ -59,7 +62,7 @@ jobs:
       - name: build oci-build
         run: cd /tmp/oci && PATH=/tmp/oci-cancho/target/release:$PATH cancho build && ls -l build/oci-build
       - name: the kernels, with no key in them
-        run: TOKEN=/tmp/cancho-token AGENT=/tmp/cancho-agent SSH=/tmp/cancho-ssh TOOLS=/tmp/cancho-tools COMPILER=/tmp/cancho CANCHO=/tmp/cancho-out/cancho ./build.sh
+        run: JPEG=/tmp/cancho-jpeg TOKEN=/tmp/cancho-token AGENT=/tmp/cancho-agent SSH=/tmp/cancho-ssh TOOLS=/tmp/cancho-tools COMPILER=/tmp/cancho CANCHO=/tmp/cancho-out/cancho ./build.sh
       - name: the image, twice
         run: |
           a=$(OCI_BUILD=/tmp/oci/build/oci-build scripts/release.sh layout)

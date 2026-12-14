@@ -23,6 +23,7 @@ import usb_dev;
 import usb_kbd;
 import console;
 import uvc;
+import campix;
 import timer;
 import temp;
 import clock;
@@ -1655,6 +1656,9 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                     base.puts(con, k, " more sectors are written\r\n");
                 } else if same(line, n, "heap") {
                     heap_try(cpu, pulse, con, k, heap);
+                } else if n >= 6 && same(line, 6, "pixels") && (n == 6 || int_of(line[6]) == 32) {
+                    // a JPEG of the disk decoded and said in numbers (campix.cho, docs/pixels.md): console and owner only
+                    campix.typed(cpu, con, vio, dma, heap, k, line, n);
                 } else if n > 8 && same(line, 8, "usb cam ") {
                     // the cameras' descriptors, their probe and commit, their streams, pictures (uvc.cho, docs/uvc.md): console
                     // and owner only. uvc boxes the pictures' memory for this line alone (a region's chunk is 64 KiB)

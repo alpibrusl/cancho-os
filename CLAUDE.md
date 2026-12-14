@@ -128,6 +128,11 @@ Rules of the road
   no other connection); a host `KNOWN.TXT` lists no key for is refused there, `ssh.host-unknown`. Each refusal of
   `prepare` is an `ssh-refused` line, each run's end an `ssh` line with its status. `./sshrun.sh` is the judge (44 checks,
   counted in CI): bytes and status as OpenSSH's `ssh` gets them, the seed on neither the card, a frame nor the console (typed there, it is not shown: `ksys.secret_input`).
+- A picture's pixels (docs/pixels.md): `src/campix.cho` over cancho-jpeg's decoder, pure, taken by build.sh from `../cancho-jpeg`
+  (or `JPEG=`) and pinned by `JPEG_REF` in both workflows: change it there, never copy it here. `pixels <path>` and
+  `usb cam <place> pixels` say numbers (size, CRC-32, means, time) and never a byte of a picture or a pixel: keep that. Its
+  memory is boxed for the line and given back, every size judged before it is asked for (`pixel_room`). `./pixels.sh` is the
+  judge (thirteen checks, counted in CI), with Pillow; its pictures are made from numbers, never a camera's. Not tried on a board.
 - `tcp_connect` is a name of cancho's prelude, and `where` a keyword: `inet` says `tcp_dial`.
   A command that waits on the network (`http`) sets k[39] so `session` leaves the shell's connection alone.
 - Randomness (docs/random.md): `rng_word` reads the generator, the pool at k[4136..] is what other code takes
