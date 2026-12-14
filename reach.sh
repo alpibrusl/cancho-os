@@ -9,6 +9,9 @@
 #   R1.EP     three targets reached for, each a hold, 120 cycles of the policy and a walk home
 #   again     the same name: refused, nothing asked of the arm
 #   badw      weights a number short: refused before the arm is asked
+#   R3.EP     two targets with a `stay 30` line (docs/camera-reach.md, D7): `reach: staying at target <n>` said for each,
+#             then 30 cycles asking the last request kept, judged as R1.EP is
+#   staybad   a stay longer than a minute: refused before the arm is asked
 # Exit 0 if every check held.
 set -u
 cd "$(dirname "$0")"
@@ -32,18 +35,29 @@ spans 884 3460 1056 3116 885 3057 2060 3773 0 4095
 350000 -20000 90000
 380000 0 140000
 EOF
+cat > $D/T2.TXT <<'EOF'
+# two of T1's points, each stayed at for 30 cycles before the walk home
+rest 5 14 33 -41 44
+spans 884 3460 1056 3116 885 3057 2060 3773 0 4095
+stay 30
+390000 30000 120000
+350000 -20000 90000
+EOF
+sed 's/^stay 30$/stay 5000/' $D/T2.TXT > $D/TBAD.TXT
 printf '# the least and the most each joint may be asked, in degrees\n-45 70\n0 40\n10 50\n-60 -20\n30 60\n' > $D/BOX.TXT
 mmd -i "$DISK" ::TRAIN ::TRAIN/IN ::TRAIN/EP || exit 1
 mcopy -o -i "$DISK" $D/REACH.ELF $D/REACH.ROW :: || exit 1
-mcopy -o -i "$DISK" $D/W1.TXT $D/WBAD.TXT $D/T1.TXT $D/BOX.TXT ::TRAIN/IN/ || exit 1
+mcopy -o -i "$DISK" $D/W1.TXT $D/WBAD.TXT $D/T1.TXT $D/T2.TXT $D/TBAD.TXT $D/BOX.TXT ::TRAIN/IN/ || exit 1
 yes() { echo "approve $1.ELF $(python3 -I tests/approval.py $D/$1.ELF $D/$1.ROW | cut -c1-16)"; }
 XHCI=1 USBSERVO=sim MACHINE=virt DISKRW="$DISK" SETTLE=120 ./test.sh pci usb 'usb bus 5' \
     'approve REACH.ELF' "$(yes REACH)" \
     'REACH.ELF W1.TXT T1.TXT R1.EP' '#wait 120' 'REACH.ELF W1.TXT T1.TXT R1.EP' '#wait 20' \
-    'REACH.ELF WBAD.TXT T1.TXT R2.EP' '#wait 20' 'echo and the kernel went on' | tr -d '\r' > $D/console.txt
-for f in R1.EP R2.EP; do mcopy -o -i "$DISK" ::TRAIN/EP/$f $D/$f 2> /dev/null; done
+    'REACH.ELF WBAD.TXT T1.TXT R2.EP' '#wait 20' 'REACH.ELF W1.TXT T2.TXT R3.EP' '#wait 100' \
+    'REACH.ELF W1.TXT TBAD.TXT R4.EP' '#wait 20' 'echo and the kernel went on' | tr -d '\r' > $D/console.txt
+for f in R1.EP R2.EP R3.EP R4.EP; do mcopy -o -i "$DISK" ::TRAIN/EP/$f $D/$f 2> /dev/null; done
 python3 -I tests/reach_judge.py $D/R1.EP $D/W1.TXT src/so101.cho
 judged=$?
+python3 -I tests/reach_judge.py $D/R3.EP $D/W1.TXT src/so101.cho || judged=1
 python3 -I - $D <<'PY'
 import os, sys
 d = sys.argv[1]
@@ -58,6 +72,21 @@ held('the first run ended at its last target, and said so', 'reach R1.EP: end ta
 held('the same name again: refused before the arm was asked', 'TRAIN/EP has a file of that name' in con)
 held('weights a number short: refused before the arm was asked, and no file made',
      'the weights are not' in con and not os.path.exists(d + '/R2.EP'))
+held('the stays: each target said, in order, and the run ended at its last target',
+     con.count('reach: staying at target 1') == 1 and con.count('reach: staying at target 2') == 1
+     and 'reach R3.EP: end targets-end' in con)
+rows = [l.split() for l in open(d + '/R3.EP').read().split('\n') if len(l.split()) > 6 and l.split()[6] == 'cycle'] \
+    if os.path.exists(d + '/R3.EP') else []
+stayed = []
+for t in ('1', '2'):
+    last = max((k for k, r in enumerate(rows) if r[0] == t), default=-1)
+    n = 0
+    while last >= 0 and last + 1 + n < len(rows) and rows[last + 1 + n][0] == '0' and rows[last + 1 + n][1:6] == rows[last][1:6]:
+        n += 1
+    stayed.append(n)
+held('each stay asked the last request kept for 30 cycles', len(stayed) == 2 and all(30 <= n <= 31 for n in stayed), stayed)
+held('a stay longer than a minute: refused before the arm was asked, and no file made',
+     con.count('a `stay` of 0 to 1200 cycles') == 1 and not os.path.exists(d + '/R4.EP'))
 held('the kernel went on', 'and the kernel went on' in con.split('echo and the kernel went on', 1)[-1])
 sys.exit(1 if bad else 0)
 PY

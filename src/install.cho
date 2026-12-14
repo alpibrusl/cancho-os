@@ -3,6 +3,8 @@ edition 14;
 module install;
 
 import base;
+import disk;
+import fat;
 import files;
 
 // install.cho -- `install PATH SHA256` (docs/build.md, 3g and slice 3): the file at PATH becomes KERNEL8.IMG, the
@@ -20,6 +22,38 @@ fn hex(v: int) -> [] int {
         return '0' + v;
     }
     return 'a' + v - 10;
+}
+
+// Room for a try of a file of `size` bytes: it is written twice, as TRY8.IMG now and as KERNEL8.IMG once it is up, and what
+// either held stays in OLD. 64 clusters more are for the record's lines and the folders. It is asked before the board
+// restarts: a tried kernel that comes up and finds no room cannot be kept, and could say so on the console only
+// (docs/successor.md, section 11). 0 if there is room; 1 if not, with the reason printed and nothing written.
+fn room[&mc, &mv, &md, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], size: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
+    var answer = 1;
+    region r {
+        let sec = alloc_slice[r](512, byte_of(0));
+        let info = alloc_slice[r](fat.facts(), 0);
+        let why = disk.volume(vio, dma, k, sec, info);
+        if why != 0 {
+            disk.put_why(con, k, why);
+        } else {
+            let bytes = info[1] * 512;
+            let need = (size + bytes - 1) / bytes * 2 + 64;
+            let free = disk.free_count(vio, dma, k, sec, info, need);
+            if free < 0 {
+                base.puts(con, k, "the disk could not be read\r\n");
+            } else if free < need {
+                base.puts(con, k, "no room to keep it: a try needs ");
+                base.put_dec(con, k, need * bytes / 1024);
+                base.puts(con, k, " KB free, and ");
+                base.put_dec(con, k, free * bytes / 1024);
+                base.puts(con, k, " KB are. Nothing was written, and the board does not restart (`versions` has what `purge` can give back)\r\n");
+            } else {
+                answer = 0;
+            }
+        }
+    }
+    return answer;
 }
 
 // 1 if the line was `install ...` and has been dealt with.
@@ -43,10 +77,12 @@ pub fn command[&mc, &mv, &md, &mg, &s, &r](con: &!mc Mmio("0x9000000..0x9000048,
     }
     if !good && tried {
         base.puts(con, k, "usage: try <path> <sha256>   (64 digits, small letters: the kernel is started once, and kept only if it comes up; docs/successor.md)\r\n");
+        k[4279] = 2;
         return 1;
     }
     if !good {
         base.puts(con, k, "usage: install <path> <sha256>   (64 digits, small letters: the hash of the image another machine built and booted; docs/build.md)\r\n");
+        k[4279] = 2;
         return 1;
     }
     region r {
@@ -61,7 +97,9 @@ pub fn command[&mc, &mv, &md, &mg, &s, &r](con: &!mc Mmio("0x9000000..0x9000048,
         }
         if size < 0 {
             base.puts(con, k, "no such file to install\r\n");
+            k[4279] = 1;
         } else if !same {
+            k[4279] = 1;
             base.puts(con, k, "that file does not have the SHA-256 that was typed: nothing was written\r\n  typed: ");
             base.puts(con, k, line[a + 1..n]);
             base.puts(con, k, "\r\n  it is: ");
@@ -74,10 +112,13 @@ pub fn command[&mc, &mv, &md, &mg, &s, &r](con: &!mc Mmio("0x9000000..0x9000048,
             base.puts(con, k, "\r\n");
         } else if size == 0 || size > 0x800000 - 16 {
             base.puts(con, k, "a kernel of 1 to 8388592 bytes: that is the memory it waits in\r\n");
+            k[4279] = 1;
         } else if k[4258] > 0 {
             base.puts(con, k, "a file is being received: try again when it has come\r\n");
+            k[4279] = 1;
         } else if files.staged(con, vio, dma, stage, k, line[p..a], to, 0x800000 - 16) != size {
             base.puts(con, k, "the file could not be read: nothing was written\r\n");
+            k[4279] = 1;
         } else {
             var who = 0;
             if k[26] != 0 {
@@ -85,17 +126,23 @@ pub fn command[&mc, &mv, &md, &mg, &s, &r](con: &!mc Mmio("0x9000000..0x9000048,
             }
             // (the bytes are hashed again where they wait, against what was typed, and again as the disk gives them back)
             if tried {
-                if files.store_as(con, vio, dma, stage, k, "TRY8.IMG", 0, 8, to, size, line[a + 1..n], who, "try", true) == 0 {
+                if room(con, vio, dma, k, size) != 0 {
+                    k[4279] = 1;
+                } else if files.store_as(con, vio, dma, stage, k, "TRY8.IMG", 0, 8, to, size, line[a + 1..n], who, "try", true) == 0 {
                     base.puts(con, k, "TRY8.IMG is ");
                     base.puts(con, k, line[p..a]);
                     base.puts(con, k, ". The board restarts and tries it: kept if it comes up, the kernel it has now back if not\r\n");
                     // (in half a second, as `restart`: what was said leaves first)
                     k[4261] = k[5] + 50;
+                } else {
+                    k[4279] = 1;
                 }
             } else if files.store_as(con, vio, dma, stage, k, "KERNEL8.IMG", 0, 11, to, size, line[a + 1..n], who, "install", true) == 0 {
                 base.puts(con, k, "installed: KERNEL8.IMG is ");
                 base.puts(con, k, line[8..a]);
                 base.puts(con, k, ". It is the kernel at the next `restart`; `versions` has the one before, and `undo` of this line at the console puts it back\r\n");
+            } else {
+                k[4279] = 1;
             }
         }
     }
