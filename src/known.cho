@@ -2,7 +2,7 @@ edition 7;
 module known;
 import ssh_known as hosts;
 import sshd_keys as keys;
-import ssh_sha256 as sha;
+import hostjudge;
 
 // known.cho -- KNOWN.TXT, the hosts the board's client trusts (docs/ssh-client.md, section 4.2). Pure, as `inet` and
 // `fat` are: given the file's text it says which Ed25519 keys a host has, and given a key it says the fingerprint and
@@ -60,52 +60,44 @@ pub fn keys_for[&t, &h, &l, &c](text: &t [byte], host: &h [byte], port: int, lis
     return n;
 }
 
-// Base64 of `data` without padding, into `out`: answers how many characters.
-fn base64[&d, &o](data: &d [byte], out: &!o [byte]) -> [] int {
-    let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+// The keys of `text`'s lines with the marker `which` (0 none, 1 `@cert-authority`, 2 `@revoked`) whose patterns match
+// `host` at `port`, as `keys_for` gives a host's own (docs/ssh-certificates.md 7.4). The patterns are OpenSSH's
+// (`ssh_known.matches`): `*`, `?`, and `!` taking a name away.
+fn marked[&t, &h, &l, &c](text: &t [byte], which: int, host: &h [byte], port: int, list: &!l [byte], hashed: &!c [int]) -> [] int {
+    hashed[0] = 0;
+    if !host_ok(host) || !port_ok(port) {
+        return -1;
+    }
     var n = 0;
-    var i = 0;
-    while i < len(data) {
-        let a = int_of(data[i]);
-        var b = 0;
-        var c = 0;
-        if i + 1 < len(data) {
-            b = int_of(data[i + 1]);
+    region r {
+        let name = alloc_slice[r](host_most() + 8, byte_of(0));
+        let m = hosts.name_of(host, port, name);
+        if which == 1 {
+            n = hosts.cas_for(text, name[0..m], list, hashed);
+        } else {
+            n = hosts.revoked_for(text, name[0..m], list, hashed);
         }
-        if i + 2 < len(data) {
-            c = int_of(data[i + 2]);
-        }
-        out[n] = alphabet[a >> 2];
-        out[n + 1] = alphabet[(a & 3) << 4 | b >> 4];
-        n = n + 2;
-        if i + 1 < len(data) {
-            out[n] = alphabet[(b & 15) << 2 | c >> 6];
-            n = n + 1;
-        }
-        if i + 2 < len(data) {
-            out[n] = alphabet[c & 63];
-            n = n + 1;
-        }
-        i = i + 3;
     }
     return n;
 }
 
+// The CAs `text` trusts to certify `host` at `port` (`@cert-authority`), into `list`, 32 bytes each: answers how many,
+// or -1 as `keys_for`.
+pub fn cas_for[&t, &h, &l, &c](text: &t [byte], host: &h [byte], port: int, list: &!l [byte], hashed: &!c [int]) -> [] int {
+    return marked(text, 1, host, port, list, hashed);
+}
+
+// The keys `text` revokes for `host` at `port` (`@revoked`): never the host's key, the key its certificate certifies,
+// or that certificate's CA. As OpenSSH, a `@revoked` line holds only for the names its patterns match; the shell
+// writes `@revoked *`.
+pub fn revoked_for[&t, &h, &l, &c](text: &t [byte], host: &h [byte], port: int, list: &!l [byte], hashed: &!c [int]) -> [] int {
+    return marked(text, 2, host, port, list, hashed);
+}
+
 // The fingerprint OpenSSH shows for the Ed25519 public key `key[0..32]`, `SHA256:` and 43 characters, into `out`
-// (at least 50 bytes): answers 50. It is the digest of the key's blob, not of the key.
+// (at least 50 bytes): answers 50 (`hostjudge.fingerprint`, which the signer uses too).
 pub fn fingerprint[&k, &o](key: &k [byte], out: &!o [byte]) -> [] int {
-    region r {
-        let blob = alloc_slice[r](51, byte_of(0));
-        let digest = alloc_slice[r](32, byte_of(0));
-        blob[3] = byte_of(11);
-        copy_into(blob[4..15], "ssh-ed25519");
-        blob[18] = byte_of(32);
-        copy_into(blob[19..51], key[0..32]);
-        sha.digest(blob, digest);
-        copy_into(out[0..7], "SHA256:");
-        base64(digest, out[7..50]);
-    }
-    return 50;
+    return hostjudge.fingerprint(key, out);
 }
 
 // The line of KNOWN.TXT that trusts `key[0..32]` for `host` at `port`, with its line end, into `out` (at least
@@ -135,4 +127,104 @@ pub fn issuer_line[&k, &o](key: &k [byte], out: &!o [byte]) -> [] int {
     }
     copy_into(out[0..15], "cert-authority ");
     return 15 + keys.line_of(key[0..32], out[15..len(out)]);
+}
+
+// The longest patterns `known --ca` writes.
+pub fn patterns_most() -> [] int {
+    return 255;
+}
+
+// The room `marked_line` needs: the marker, the longest patterns, the key as OpenSSH writes it, the line end.
+pub fn marked_most() -> [] int {
+    return 16 + patterns_most() + 1 + 80 + 1;
+}
+
+fn pattern_byte(c: int) -> [] bool {
+    let letter = c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z';
+    return letter || c >= '0' && c <= '9' || c == '.' || c == '-' || c == '_' || c == '*' || c == '?';
+}
+
+// May `text` be written as the patterns of an `@cert-authority` line (docs/ssh-certificates.md 7.4)? Comma-separated
+// patterns, each of `*`, `?`, letters, digits, `.-_`, or one of them in brackets followed by `:` and a port. Never `!`:
+// a line the shell writes trusts, it does not carve out (one another tool wrote is still read).
+pub fn patterns_ok[&t](text: &t [byte]) -> [] bool {
+    if len(text) == 0 || len(text) > patterns_most() {
+        return false;
+    }
+    var ok = true;
+    var at = 0;
+    while ok && at < len(text) {
+        var end = at;
+        while end < len(text) && int_of(text[end]) != ',' {
+            end = end + 1;
+        }
+        ok = end > at;
+        if ok && int_of(text[at]) == '[' {
+            // `[pattern]:port`
+            var close = at + 1;
+            while close < end && int_of(text[close]) != ']' {
+                ok = ok && pattern_byte(int_of(text[close]));
+                close = close + 1;
+            }
+            ok = ok && close > at + 1 && close + 1 < end && int_of(text[close + 1]) == ':';
+            var port = 0;
+            var i = close + 2;
+            ok = ok && i < end;
+            while ok && i < end {
+                let c = int_of(text[i]);
+                ok = c >= '0' && c <= '9' && port <= 6553;
+                if ok {
+                    port = port * 10 + c - '0';
+                }
+                i = i + 1;
+            }
+            ok = ok && port_ok(port);
+        } else {
+            var i = at;
+            while ok && i < end {
+                ok = pattern_byte(int_of(text[i]));
+                i = i + 1;
+            }
+        }
+        at = end + 1;
+        if end == len(text) - 1 {
+            // a comma at the end
+            ok = false;
+        }
+    }
+    return ok;
+}
+
+// The line `<marker> <patterns> ssh-ed25519 <key>` with its line end, into `out` (at least `marked_most()` bytes):
+// `marker` is `@cert-authority` or `@revoked`. Its length, or -1 when the patterns may not be written.
+pub fn marked_line[&m, &p, &k, &o](marker: &m [byte], patterns: &p [byte], key: &k [byte], out: &!o [byte]) -> [] int {
+    if len(out) < marked_most() || len(marker) > 15 || !(patterns_ok(patterns) || len(patterns) == 1 && int_of(patterns[0]) == '*') {
+        return -1;
+    }
+    copy_into(out[0..len(marker)], marker);
+    var n = len(marker);
+    out[n] = byte_of(' ');
+    n = n + 1;
+    copy_into(out[n..n + len(patterns)], patterns);
+    n = n + len(patterns);
+    out[n] = byte_of(' ');
+    n = n + 1;
+    n = n + keys.line_of(key, out[n..len(out)]);
+    out[n] = byte_of('\n');
+    return n + 1;
+}
+
+// Does `patterns` (as an `@cert-authority` line has them) match the host at `port`, by OpenSSH's matching? 1 yes,
+// 0 no, -1 a name it excludes (`!`).
+pub fn patterns_match[&p, &h](patterns: &p [byte], host: &h [byte], port: int) -> [] int {
+    if !host_ok(host) || !port_ok(port) {
+        return 0;
+    }
+    var said = 0;
+    region r {
+        let name = alloc_slice[r](host_most() + 8, byte_of(0));
+        let m = hosts.name_of(host, port, name);
+        said = hosts.matches(patterns, name[0..m]);
+    }
+    return said;
 }

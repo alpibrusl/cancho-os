@@ -3,10 +3,12 @@ import std.ed25519;
 import ssh_cert as cert;
 import ssh_wire as wire;
 import signjudge;
+import hostjudge;
 
-// The five rules of `/dev/ssh` (docs/ssh-certificates.md 4.3, 7.3), given the requests no program of the board makes:
-// each answers its rule, and no bytes trap. The keys are made from fixed seeds here and are nobody's: the server's
-// host key (1s), the run's key (2s), the issuer (3s), another key (4s).
+// The five rules of `/dev/ssh` (docs/ssh-certificates.md 4.3, 7.3, 7.4), given the requests no program of the board
+// makes: each answers its rule, and no bytes trap. The keys are made from fixed seeds here and are nobody's: the
+// server's host key (1s), the run's key (2s), the issuer (3s), another key (4s); for a host certificate (7.4), the
+// fleet's CA KNOWN.TXT trusts (5s), a CA it does not (6s), the certified host key (10s, listed nowhere), another (11s).
 
 fn fill[&o](out: &!o [byte], v: int) -> [] int {
     var i = 0;
@@ -38,10 +40,35 @@ fn certificate[&o, &k](out: &!o [byte], key: &k [byte]) -> [] int {
     return n;
 }
 
+// A certificate of the host key `key` into `out`, signed by the seed `ca` (a byte repeated), of `kind`, naming
+// `principal`, good from 1700000000 to 1700003660: its length.
+fn host_certificate[&o, &k, &p](out: &!o [byte], key: &k [byte], ca: int, kind: int, principal: &p [byte]) -> [] int {
+    var n = 0;
+    region r {
+        let ca_seed = alloc_slice[r](32, byte_of(ca));
+        let ca_public = alloc_slice[r](32, byte_of(0));
+        let nonce = alloc_slice[r](32, byte_of(12));
+        let numbers = alloc_slice[r](7, 0);
+        let list = alloc_slice[r](64, byte_of(0));
+        let none = alloc_slice[r](0, byte_of(0));
+        ed25519.public_key_from_seed(ca_seed, ca_public);
+        numbers[1] = 7;
+        numbers[2] = kind;
+        numbers[4] = 1700000000;
+        numbers[6] = 1700003660;
+        let ln = cert.put_name(list, 0, principal);
+        n = cert.make(out, nonce, key, numbers, "fleet", list[0..ln], none, none, ca_seed, ca_public);
+    }
+    return n;
+}
+
 // A request into `out`, its length. `v` says what is wrong with it:
 // 0 nothing; 1 nothing, bound to the host key; 2 another session's identifier inside; 3 the host key signed other bytes;
 // 4 another key as the host's; 5 the user "root"; 6 another key's certificate; 7 bound to another host key;
 // 8 the method "password"; 9 a byte after it; 10 the method "none" with nothing after.
+// From 11 the server is the 10s with a host certificate (7.4): 11 by the fleet's CA, bound to it; 12 the same, not
+// bound; 13 by another CA; 14 bound to the plain key instead of the certificate; 15 naming another host; 16 a user's
+// certificate; 17 a certificate of the 11s (which did not sign).
 fn request[&o](out: &!o [byte], v: int) -> [] int {
     var q = 0;
     region r {
@@ -55,6 +82,11 @@ fn request[&o](out: &!o [byte], v: int) -> [] int {
         let sig = alloc_slice[r](64, byte_of(0));
         let blob = alloc_slice[r](1024, byte_of(0));
         let wrong = alloc_slice[r](32, byte_of(8));
+        let hc = alloc_slice[r](1024, byte_of(0));
+        let fleet_key = alloc_slice[r](32, byte_of(0));
+        if v >= 11 {
+            fill(host_seed, 10);
+        }
         ed25519.public_key_from_seed(host_seed, host_key);
         ed25519.public_key_from_seed(run_seed, run_key);
         ed25519.public_key_from_seed(other_seed, other_key);
@@ -81,11 +113,27 @@ fn request[&o](out: &!o [byte], v: int) -> [] int {
             out[64 + i] = sig[i];
             i = i + 1;
         }
+        // the server's certificate, after its length (none for a plain key)
+        var hn = 0;
+        if v == 13 {
+            hn = host_certificate(hc, host_key, 6, cert.host(), "fleet.example");
+        } else if v == 15 {
+            hn = host_certificate(hc, host_key, 5, cert.host(), "other.example");
+        } else if v == 16 {
+            hn = host_certificate(hc, host_key, 5, cert.user(), "fleet.example");
+        } else if v == 17 {
+            let other = alloc_slice[r](32, byte_of(11));
+            ed25519.public_key_from_seed(other, fleet_key);
+            hn = host_certificate(hc, fleet_key, 5, cert.host(), "fleet.example");
+        } else if v >= 11 {
+            hn = host_certificate(hc, host_key, 5, cert.host(), "fleet.example");
+        }
+        q = wire.put_string(out, 128, hc[0..hn]);
         // the USERAUTH_REQUEST
         if v == 2 {
-            q = wire.put_string(out, 128, wrong);
+            q = wire.put_string(out, q, wrong);
         } else {
-            q = wire.put_string(out, 128, sid);
+            q = wire.put_string(out, q, sid);
         }
         out[q] = byte_of(50);
         q = q + 1;
@@ -95,7 +143,7 @@ fn request[&o](out: &!o [byte], v: int) -> [] int {
             q = wire.put_string(out, q, "git");
         }
         q = wire.put_string(out, q, "ssh-connection");
-        if v == 1 || v == 7 {
+        if v == 1 || v == 7 || v == 11 || v >= 13 {
             q = wire.put_string(out, q, "publickey-hostbound-v00@openssh.com");
         } else if v == 8 {
             q = wire.put_string(out, q, "password");
@@ -115,7 +163,9 @@ fn request[&o](out: &!o [byte], v: int) -> [] int {
             bn = certificate(blob, run_key);
         }
         q = wire.put_string(out, q, blob[0..bn]);
-        if v == 1 || v == 7 {
+        if v == 11 || v == 13 || v >= 15 {
+            q = wire.put_string(out, q, hc[0..hn]);
+        } else if v == 1 || v == 7 || v == 14 {
             q = wire.put_u32(out, q, 51);
             q = wire.put_string(out, q, "ssh-ed25519");
             if v == 7 {
@@ -132,32 +182,94 @@ fn request[&o](out: &!o [byte], v: int) -> [] int {
     return q;
 }
 
-// The request `v` judged as the `nth` of a run whose key is the 2s, the 1s known for the host, "git" the principal.
-fn judged(v: int, nth: int) -> [] int {
+// The request `v` judged as the `nth` of a run whose key is the 2s, the 1s known for the host, "git" the principal; the
+// fleet's CA (5s) trusted for "fleet.example", the date `now`, and revoked the key whose seed is `gone` (0: none).
+// `seen` gets what was said of the server's key.
+fn judged_by[&s](v: int, nth: int, now: int, gone: int, seen: &!s [int]) -> [] int {
     var answer = 0 - 1;
     region r {
-        let bytes = alloc_slice[r](2048, byte_of(0));
+        let bytes = alloc_slice[r](4096, byte_of(0));
         let seed = alloc_slice[r](32, byte_of(2));
         let key = alloc_slice[r](32, byte_of(0));
         let host_seed = alloc_slice[r](32, byte_of(1));
         let known = alloc_slice[r](64, byte_of(5));
+        let cas = alloc_slice[r](32, byte_of(0));
+        let ca_seed = alloc_slice[r](32, byte_of(5));
+        let revoked = alloc_slice[r](32, byte_of(0));
+        let revoked_seed = alloc_slice[r](32, byte_of(gone));
         let list = alloc_slice[r](16, byte_of(0));
         let who = alloc_slice[r](64, byte_of(0));
         let who_n = alloc_slice[r](1, 0);
         ed25519.public_key_from_seed(seed, key);
         // two keys listed: one that is no key at all, then the host's
         ed25519.public_key_from_seed(host_seed, known[32..64]);
+        ed25519.public_key_from_seed(ca_seed, cas);
+        var rn = 0;
+        if gone != 0 {
+            ed25519.public_key_from_seed(revoked_seed, revoked);
+            rn = 32;
+        }
         let ln = cert.put_name(list, 0, "git");
         let n = request(bytes, v);
-        answer = signjudge.judge(bytes[0..n], key, known, list[0..ln], nth, who, who_n);
+        answer = signjudge.judge(bytes[0..n], key, known, cas, revoked[0..rn], "fleet.example", now, list[0..ln], nth, who, who_n, seen);
     }
     return answer;
+}
+
+fn judged(v: int, nth: int) -> [] int {
+    var answer = 0;
+    region r {
+        let seen = alloc_slice[r](signjudge.seen_len(), 0);
+        answer = judged_by(v, nth, 1700001000, 0, seen);
+    }
+    return answer;
+}
+
+// What `hostjudge` said of the server's key in request `v`, at `now`, with the seed `gone` revoked.
+fn host_verdict(v: int, now: int, gone: int) -> [] int {
+    var said = 0;
+    region r {
+        let seen = alloc_slice[r](signjudge.seen_len(), 0);
+        judged_by(v, 1, now, gone, seen);
+        said = seen[0];
+    }
+    return said;
 }
 
 fn test_an_honest_request_is_signed() -> [] int {
     test.assert_eq(judged(0, 1), signjudge.ok());
     test.assert_eq(judged(1, 1), signjudge.ok());
     test.assert_eq(judged(0, 8), signjudge.ok());
+    test.assert_eq(judged(11, 1), signjudge.ok());
+    test.assert_eq(judged(12, 1), signjudge.ok());
+    test.assert_eq(host_verdict(11, 1700001000, 0), hostjudge.certified());
+    test.assert_eq(host_verdict(0, 1700001000, 0), hostjudge.plain());
+    return 0;
+}
+
+// A host certificate (7.4): the kernel judges it again, whatever the program said, and says why it is refused.
+fn test_each_hostile_host_certificate_is_refused() -> [] int {
+    // a certificate whose CA is not one of the run's, of a key KNOWN.TXT does not list
+    test.assert_eq(judged(13, 1), signjudge.host());
+    test.assert_eq(host_verdict(13, 1700001000, 0), cert.other_ca());
+    test.assert_eq(judged(14, 1), signjudge.bound_to());
+    test.assert_eq(judged(15, 1), signjudge.host());
+    test.assert_eq(host_verdict(15, 1700001000, 0), cert.not_named());
+    test.assert_eq(judged(16, 1), signjudge.host());
+    test.assert_eq(host_verdict(16, 1700001000, 0), cert.wrong_kind());
+    test.assert_eq(judged(17, 1), signjudge.host());
+    test.assert_eq(host_verdict(17, 1700001000, 0), cert.bad_key());
+    // its window, and the date unknown
+    test.assert_eq(host_verdict(11, 1700003661, 0), cert.expired());
+    test.assert_eq(host_verdict(11, 1699999999, 0), cert.not_yet());
+    test.assert_eq(host_verdict(11, 0, 0), hostjudge.no_date());
+    // revoked: the CA, the certified key; and a plain key listed but revoked
+    test.assert_eq(host_verdict(11, 1700001000, 5), hostjudge.revoked());
+    test.assert_eq(host_verdict(11, 1700001000, 10), hostjudge.revoked());
+    test.assert_eq(host_verdict(0, 1700001000, 1), hostjudge.revoked());
+    test.assert_eq(host_verdict(0, 1700001000, 4), hostjudge.plain());
+    test.assert(wire.equal(hostjudge.tag(cert.expired()), "host.expired"));
+    test.assert(wire.equal(hostjudge.tag(hostjudge.revoked()), "host.revoked"));
     return 0;
 }
 
@@ -186,50 +298,70 @@ fn test_the_user_named_is_given_back() -> [] int {
         let who_n = alloc_slice[r](1, 0);
         let list = alloc_slice[r](16, byte_of(0));
         let none = alloc_slice[r](0, byte_of(0));
+        let seen = alloc_slice[r](signjudge.seen_len(), 0);
         ed25519.public_key_from_seed(seed, key);
         let ln = cert.put_name(list, 0, "git");
         let n = request(bytes, 5);
         // no host known: the user is still given, for the record's line
-        test.assert_eq(signjudge.judge(bytes[0..n], key, none, list[0..ln], 1, who, who_n), signjudge.host());
+        test.assert_eq(signjudge.judge(bytes[0..n], key, none, none, none, "fleet.example", 1700001000, list[0..ln], 1, who, who_n, seen), signjudge.host());
         test.assert_eq(who_n[0], 4);
         test.assert(int_of(who[0]) == 'r' && int_of(who[3]) == 't');
         // a key that is not 32 bytes, and no room for the user: refused, nothing traps
-        test.assert_eq(signjudge.judge(bytes[0..n], key[0..31], none, list[0..ln], 1, who, who_n), signjudge.malformed());
-        test.assert_eq(signjudge.judge(bytes[0..n], key, none, list[0..ln], 1, who[0..3], who_n), signjudge.malformed());
+        test.assert_eq(signjudge.judge(bytes[0..n], key[0..31], none, none, none, "fleet.example", 1700001000, list[0..ln], 1, who, who_n, seen), signjudge.malformed());
+        test.assert_eq(signjudge.judge(bytes[0..n], key, none, none, none, "fleet.example", 1700001000, list[0..ln], 1, who[0..3], who_n, seen), signjudge.malformed());
     }
     return 0;
 }
 
 fn test_no_cut_or_changed_byte_traps_or_is_signed() -> [] int {
+    sweep(1);
+    sweep(11);
+    return 0;
+}
+
+// Request `v` (a plain key bound, or a host certificate bound) cut at every length and changed at every byte.
+fn sweep(v: int) -> [] int {
     region r {
-        let bytes = alloc_slice[r](2048, byte_of(0));
+        let bytes = alloc_slice[r](4096, byte_of(0));
         let seed = alloc_slice[r](32, byte_of(2));
         let key = alloc_slice[r](32, byte_of(0));
         let host_seed = alloc_slice[r](32, byte_of(1));
         let known = alloc_slice[r](32, byte_of(0));
+        let ca_seed = alloc_slice[r](32, byte_of(5));
+        let cas = alloc_slice[r](32, byte_of(0));
+        let none = alloc_slice[r](0, byte_of(0));
         let list = alloc_slice[r](16, byte_of(0));
         let who = alloc_slice[r](64, byte_of(0));
         let who_n = alloc_slice[r](1, 0);
+        let seen = alloc_slice[r](signjudge.seen_len(), 0);
         ed25519.public_key_from_seed(seed, key);
         ed25519.public_key_from_seed(host_seed, known);
+        ed25519.public_key_from_seed(ca_seed, cas);
         let ln = cert.put_name(list, 0, "git");
-        let n = request(bytes, 1);
-        test.assert_eq(signjudge.judge(bytes[0..n], key, known, list[0..ln], 1, who, who_n), signjudge.ok());
+        let n = request(bytes, v);
+        let start = signjudge.signed_at(bytes[0..n]);
+        test.assert(start >= 132);
+        test.assert_eq(signjudge.judge(bytes[0..n], key, known, cas, none, "fleet.example", 1700001000, list[0..ln], 1, who, who_n, seen), signjudge.ok());
         // every cut short
         var cut = 0;
         while cut < n {
-            test.assert(signjudge.judge(bytes[0..cut], key, known, list[0..ln], 1, who, who_n) != signjudge.ok());
+            test.assert(signjudge.judge(bytes[0..cut], key, known, cas, none, "fleet.example", 1700001000, list[0..ln], 1, who, who_n, seen) != signjudge.ok());
             cut = cut + 1;
         }
-        // every byte of the request after the host's signature, changed (the signature over the identifier: some)
+        // every byte from the host's certificate on, changed (the signature over the identifier: some)
         var at = 128;
         while at < n {
             let was = int_of(bytes[at]);
             bytes[at] = byte_of(was ^ 255);
-            let a = signjudge.judge(bytes[0..n], key, known, list[0..ln], 1, who, who_n);
-            // a byte of the certificate's own signature or nonce is not judged here (the server checks the issuer's
-            // signature); everything else is refused
-            test.assert(a >= 0 && a <= signjudge.user());
+            let a = signjudge.judge(bytes[0..n], key, known, cas, none, "fleet.example", 1700001000, list[0..ln], 1, who, who_n, seen);
+            if at < start {
+                // the host's certificate, or its length: never signed
+                test.assert(a > signjudge.ok() && a <= signjudge.user());
+            } else {
+                // a byte of the run's certificate's own signature or nonce is not judged here (the server checks the
+                // issuer's signature); everything else is refused
+                test.assert(a >= 0 && a <= signjudge.user());
+            }
             bytes[at] = byte_of(was);
             at = at + 1;
         }
@@ -237,7 +369,7 @@ fn test_no_cut_or_changed_byte_traps_or_is_signed() -> [] int {
         while at < 128 {
             let was = int_of(bytes[at]);
             bytes[at] = byte_of(was ^ 1);
-            test.assert(signjudge.judge(bytes[0..n], key, known, list[0..ln], 1, who, who_n) != signjudge.ok());
+            test.assert(signjudge.judge(bytes[0..n], key, known, cas, none, "fleet.example", 1700001000, list[0..ln], 1, who, who_n, seen) != signjudge.ok());
             bytes[at] = byte_of(was);
             at = at + 7;
         }

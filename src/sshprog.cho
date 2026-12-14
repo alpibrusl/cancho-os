@@ -3,6 +3,7 @@ module sshprog;
 import std.ed25519;
 import ssh_client as ssh;
 import known;
+import hostjudge;
 
 // sshprog.cho -- program 10, `ssh`: the board logs in to another machine and runs one command there (docs/ssh-client.md,
 // section 4 and 6.2), over cancho-ssh's client, as cancho-ssh's `examples/ssh` does on Linux. A built-in program: lent
@@ -16,8 +17,10 @@ import known;
 // the kernel issued, and at the login writes the request to sign there and gives the client what it reads back. The
 // run's key never comes into the program: the kernel signs, and only a request its rules allow. The keys trusted for the host are not the
 // program's to choose: the kernel reads KNOWN.TXT when the line starts and gives them as words after the host's,
-// `--known <64 hex>` each (`sshline.prepare`); a line that names `--known` itself is refused before it runs. A server
-// whose key is not one of them is refused before the user key signs anything. The command's output is the program's
+// `--known <64 hex>` for each key, `--ca <64 hex>` for each CA trusted for the host and `--revoked <64 hex>` for each
+// key revoked (`knownhost.prepare`, docs/ssh-certificates.md 7.4); a line that names one itself is refused before it
+// runs. A server is trusted by its key, or by a host certificate of a CA, as `hostjudge` decides; one that is not is
+// refused before the user key signs anything. The command's output is the program's
 // output, its errors the program's errors, its status the program's; 255 for anything else, as OpenSSH's `ssh`.
 
 fn is[&a, &b](x: &a [byte], y: &b [byte]) -> [] bool {
@@ -170,11 +173,63 @@ fn listed[&l, &k](list: &l [byte], count: int, key: &k [byte]) -> [] bool {
     return found;
 }
 
+// The server's key, and its certificate if it sent one, judged against what KNOWN.TXT says for the host (the words the
+// kernel added: `known`, `cas`, `gone`, 32 bytes a key) by `hostjudge`, which the kernel asks again before it signs a
+// login (docs/ssh-certificates.md 7.4). What was decided, and why when it is no, on the errors.
+fn host_trusted[&i, &n, &b, &l, &a, &v, &t, &h](io: &!i Io, ints: &!n [int], bytes: &!b [byte], list: &l [byte], cas: &a [byte], gone: &v [byte], host: &t [byte], name: &h [byte], now: int) -> [err_write] bool {
+    let key = ssh.host_key(ints, bytes);
+    let blob = ssh.host_certificate(ints, bytes);
+    var verdict = 0;
+    region r {
+        let why = alloc_slice[r](hostjudge.why_len(), 0);
+        let print = alloc_slice[r](50, byte_of(0));
+        verdict = hostjudge.judge(key, blob, list, cas, gone, name, now, why);
+        if verdict == hostjudge.certified() {
+            known.fingerprint(cas[why[1] * 32..why[1] * 32 + 32], print);
+            write_err(io, "ssh: ");
+            write_err(io, host);
+            write_err(io, " is vouched for by a host certificate of the CA ");
+            write_err(io, print);
+            write_err(io, "\n");
+        } else if len(blob) > 0 && verdict == hostjudge.plain() {
+            write_err(io, "ssh: the host certificate is not taken (");
+            write_err(io, hostjudge.tag(why[0]));
+            write_err(io, "): judged by its key, which KNOWN.TXT lists\n");
+        } else if verdict < 0 {
+            known.fingerprint(key, print);
+            write_err(io, "ssh: ");
+            write_err(io, host);
+            write_err(io, " offers ");
+            write_err(io, print);
+            if verdict == hostjudge.not_listed() && len(list) == 0 && len(cas) == 0 {
+                write_err(io, ", and KNOWN.TXT lists no key for it: `known ");
+                write_err(io, host);
+                write_err(io, "` asks it, and a person compares\n");
+            } else if verdict == hostjudge.not_listed() {
+                write_err(io, ", which is not the key KNOWN.TXT lists for it: `known ");
+                write_err(io, host);
+                write_err(io, "` asks it, and a person compares\n");
+            } else {
+                write_err(io, ": refused: ");
+                write_err(io, hostjudge.tag(verdict));
+                if verdict == hostjudge.revoked() {
+                    write_err(io, " (KNOWN.TXT revokes that key, or the CA that certified it)\n");
+                } else if verdict == hostjudge.no_date() {
+                    write_err(io, " (the board does not know the date, and a host certificate is good between two: `net time` first)\n");
+                } else {
+                    write_err(io, " (its certificate is not one a CA KNOWN.TXT trusts vouches for here, and KNOWN.TXT does not list its key)\n");
+                }
+            }
+        }
+    }
+    return verdict > 0;
+}
+
 // One connection, from the first byte to the last: why it ended (a refusal, `ssh.refusal_tag`), 0 the ordinary way,
 // 1 when the connection ended first. The loop reads the connection only when nothing else moved, and keeps what `feed`
 // did not take (cancho-ssh's two rules). `conn_read` answers `Failed(110)` after ten seconds of silence: before the
 // login that is counted, three times at most; once logged in it is "nothing yet", and a quiet command is waited on.
-fn session[&i, &c, &sg, &n, &b, &l, &q, &w, &t](io: &!i Io, conn: &!c Conn, signer: &!sg File, ints: &!n [int], bytes: &!b [byte], list: &l [byte], count: int, inq: &!q [byte], held: &!w [byte], host: &t [byte]) -> [io_read, io_write, err_write, conn_read, conn_write, file_read, file_write] int {
+fn session[&i, &c, &sg, &n, &b, &l, &q, &w, &t, &a, &v, &h](io: &!i Io, conn: &!c Conn, signer: &!sg File, ints: &!n [int], bytes: &!b [byte], list: &l [byte], count: int, inq: &!q [byte], held: &!w [byte], host: &t [byte], cas: &a [byte], gone: &v [byte], name: &h [byte], now: int) -> [io_read, io_write, err_write, conn_read, conn_write, file_read, file_write] int {
     var going = true;
     var socket_ended = false;
     var eof = false;
@@ -245,25 +300,7 @@ fn session[&i, &c, &sg, &n, &b, &l, &q, &w, &t](io: &!i Io, conn: &!c Conn, sign
                 going = false;
             }
         } else if want == ssh.want_host_key() {
-            let key = ssh.host_key(ints, bytes);
-            let accept = listed(list, count, key);
-            if !accept {
-                region r {
-                    let print = alloc_slice[r](50, byte_of(0));
-                    known.fingerprint(key, print);
-                    write_err(io, "ssh: ");
-                    write_err(io, host);
-                    write_err(io, " offers ");
-                    write_err(io, print);
-                    if count == 0 {
-                        write_err(io, ", and KNOWN.TXT lists no key for it: `known ");
-                    } else {
-                        write_err(io, ", which is not the key KNOWN.TXT lists for it: `known ");
-                    }
-                    write_err(io, host);
-                    write_err(io, "` asks it, and a person compares\n");
-                }
-            }
+            let accept = host_trusted(io, ints, bytes, list[0..count * 32], cas, gone, host, name, now);
             ssh.host_decide(ints, bytes, accept);
             moved = true;
         } else if want == ssh.want_signature() {
@@ -320,7 +357,8 @@ fn session[&i, &c, &sg, &n, &b, &l, &q, &w, &t](io: &!i Io, conn: &!c Conn, sign
 }
 
 // The login signed by the kernel (`/dev/ssh`, docs/ssh-certificates.md 7.2): the session identifier, the server's key and
-// its signature over the identifier, then the bytes to sign, written; what is read back is the signature (64 bytes) or
+// its signature over the identifier, the server's certificate after its length (none for a plain key), then the bytes
+// to sign, written; what is read back is the signature (64 bytes) or
 // the rule the kernel refused it by.
 fn sign[&i, &sg, &n, &b](io: &!i Io, signer: &!sg File, ints: &!n [int], bytes: &!b [byte]) -> [err_write, file_read, file_write] int {
     if ed25519.verify(ssh.host_key(ints, bytes), ssh.session_id(ints, bytes), ssh.exchange_signature(ints, bytes)) != 1 {
@@ -329,17 +367,25 @@ fn sign[&i, &sg, &n, &b](io: &!i Io, signer: &!sg File, ints: &!n [int], bytes: 
     }
     var ended = 0;
     region r {
-        let request = alloc_slice[r](128 + ssh.sign_cap(), byte_of(0));
+        let blob = ssh.host_certificate(ints, bytes);
+        let at = 132 + len(blob);
+        let request = alloc_slice[r](at + ssh.sign_cap(), byte_of(0));
         let answer = alloc_slice[r](64, byte_of(0));
         copy_into(request[0..32], ssh.session_id(ints, bytes));
         copy_into(request[32..64], ssh.host_key(ints, bytes));
         copy_into(request[64..128], ssh.exchange_signature(ints, bytes));
-        let n = ssh.to_sign(ints, bytes, request[128..len(request)]);
+        // the server's certificate, after its length: the kernel judges the host again by it (7.4)
+        request[128] = byte_of(len(blob) / 16777216 % 256);
+        request[129] = byte_of(len(blob) / 65536 % 256);
+        request[130] = byte_of(len(blob) / 256 % 256);
+        request[131] = byte_of(len(blob) % 256);
+        copy_into(request[132..at], blob);
+        let n = ssh.to_sign(ints, bytes, request[at..len(request)]);
         var asked = n > 0;
         if asked {
-            match file_write(signer, request[0..128 + n]) {
+            match file_write(signer, request[0..at + n]) {
                 Done::Ok(w) => {
-                    asked = w == 128 + n;
+                    asked = w == at + n;
                 }
                 Done::Failed(e) => {
                     // refused: the next read says by which rule
@@ -434,7 +480,7 @@ fn draw[&f, &r](fs: &f Fs(""), into: &!r [byte]) -> [fs_read(""), file_read] boo
 
 // The connection and the login, with the key `seed` (empty: the kernel signs, through `signer`) and `certificate` (empty:
 // none); the command's status, or 255.
-fn login[&i, &o, &sg, &s, &p, &c, &u, &m, &l, &t, &e](io: &!i Io, up: &o Out(""), signer: &!sg File, seed: &s [byte], public: &p [byte], certificate: &c [byte], user: &u [byte], command: &m [byte], list: &l [byte], count: int, target: &t [byte], colon: int, port: int, entropy: &!e [byte], pq: int) -> [io_read, io_write, err_write, net_out(""), conn_read, conn_write, file_read, file_write] int {
+fn login[&i, &o, &sg, &s, &p, &c, &u, &m, &l, &t, &e, &a, &v](io: &!i Io, up: &o Out(""), signer: &!sg File, seed: &s [byte], public: &p [byte], certificate: &c [byte], user: &u [byte], command: &m [byte], list: &l [byte], count: int, target: &t [byte], colon: int, port: int, entropy: &!e [byte], pq: int, cas: &a [byte], gone: &v [byte], now: int) -> [io_read, io_write, err_write, net_out(""), conn_read, conn_write, file_read, file_write] int {
     var status = 255;
     region q {
         match tcp_connect(up, target[0..colon], port) {
@@ -445,13 +491,14 @@ fn login[&i, &o, &sg, &s, &p, &c, &u, &m, &l, &t, &e](io: &!i Io, up: &o Out("")
                 let inq = alloc_slice[q](4096, byte_of(0));
                 let held = alloc_slice[q](4096, byte_of(0));
                 borrow mut conn as &!ch in {
-                    var ended = ssh.start_with(ints, bytes, seed, public, certificate, user, entropy, pq);
+                    // a host certificate is asked for only when KNOWN.TXT trusts a CA for the host (7.4)
+                    var ended = ssh.start_hosts(ints, bytes, seed, public, certificate, user, entropy, pq, len(cas) > 0);
                     wipe(entropy);
                     if ended == 0 {
                         ended = ssh.command(ints, bytes, command);
                     }
                     if ended == 0 {
-                        ended = session(io, ch, signer, ints, bytes, list, count, inq, held, target);
+                        ended = session(io, ch, signer, ints, bytes, list, count, inq, held, target, cas, gone, target[0..colon], now);
                     }
                     let exit = ssh.exit_status(ints);
                     write_err(io, "ssh: ");
@@ -503,7 +550,7 @@ fn login[&i, &o, &sg, &s, &p, &c, &u, &m, &l, &t, &e](io: &!i Io, up: &o Out("")
     return status;
 }
 
-pub fn run[&g, &f, &i, &o](args: &g Args, fs: &f Fs(""), io: &!i Io, up: &o Out("")) -> [args, fs_read(""), file_read, file_write, io_read, io_write, err_write, net_out(""), conn_read, conn_write] int {
+pub fn run[&g, &f, &i, &o, &k](args: &g Args, fs: &f Fs(""), io: &!i Io, up: &o Out(""), clk: &k Clock) -> [args, fs_read(""), file_read, file_write, io_read, io_write, err_write, clock, net_out(""), conn_read, conn_write] int {
     let argc = arg_count(args);
     if argc < 3 {
         return usage(io, "a host and a user are needed");
@@ -540,19 +587,45 @@ pub fn run[&g, &f, &i, &o](args: &g Args, fs: &f Fs(""), io: &!i Io, up: &o Out(
     }
     var status = 255;
     region r {
-        // the keys the kernel gave from KNOWN.TXT
+        // what the kernel gave from KNOWN.TXT: the host's keys, the CAs trusted for it, the keys revoked
         let list = alloc_slice[r](32 * 16, byte_of(0));
+        let cas = alloc_slice[r](32 * 16, byte_of(0));
+        let gone = alloc_slice[r](32 * 16, byte_of(0));
         var count = 0;
+        var ca_n = 0;
+        var gn = 0;
         var a = 2;
         var bad = false;
-        while a + 1 < argc && is(arg(args, a), "--known") {
-            if count < 16 && unhex(arg(args, a + 1), list[count * 32..count * 32 + 32]) {
-                count = count + 1;
+        var words = true;
+        while words && a + 1 < argc {
+            let w = arg(args, a);
+            if is(w, "--known") {
+                if count < 16 && unhex(arg(args, a + 1), list[count * 32..count * 32 + 32]) {
+                    count = count + 1;
+                } else {
+                    bad = true;
+                }
+            } else if is(w, "--ca") {
+                if ca_n < 16 && unhex(arg(args, a + 1), cas[ca_n * 32..ca_n * 32 + 32]) {
+                    ca_n = ca_n + 1;
+                } else {
+                    bad = true;
+                }
+            } else if is(w, "--revoked") {
+                if gn < 16 && unhex(arg(args, a + 1), gone[gn * 32..gn * 32 + 32]) {
+                    gn = gn + 1;
+                } else {
+                    bad = true;
+                }
             } else {
-                bad = true;
+                words = false;
             }
-            a = a + 2;
+            if words {
+                a = a + 2;
+            }
         }
+        // the board's date, for a host certificate's window: 0 when it is not known, and then no certificate is taken
+        let now = clock_unix_ms(clk) / 1000;
         // the user, then the options, then the command
         var user = a;
         a = a + 1;
@@ -627,7 +700,7 @@ pub fn run[&g, &f, &i, &o](args: &g Args, fs: &f Fs(""), io: &!i Io, up: &o Out(
                             write_err(io, "ssh: the board has no random bytes yet: nothing was sent\n");
                         } else {
                             ed25519.public_key_from_seed(seed, public);
-                            status = login(io, up, fh, seed, public, certificate[0..0], arg(args, user), command[0..cn], list, count, target, colon, port, entropy, pq);
+                            status = login(io, up, fh, seed, public, certificate[0..0], arg(args, user), command[0..cn], list, count, target, colon, port, entropy, pq, cas[0..ca_n * 32], gone[0..gn * 32], now);
                         }
                     }
                     file_close(file);
@@ -658,7 +731,7 @@ pub fn run[&g, &f, &i, &o](args: &g Args, fs: &f Fs(""), io: &!i Io, up: &o Out(
                             write_err(io, "ssh: the board has no random bytes yet: nothing was sent\n");
                         } else {
                             copy_into(public, certificate[76..108]);
-                            status = login(io, up, fh, seed[0..0], public, certificate[0..cl], arg(args, user), command[0..cn], list, count, target, colon, port, entropy, pq);
+                            status = login(io, up, fh, seed[0..0], public, certificate[0..cl], arg(args, user), command[0..cn], list, count, target, colon, port, entropy, pq, cas[0..ca_n * 32], gone[0..gn * 32], now);
                         }
                     }
                     file_close(file);

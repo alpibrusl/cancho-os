@@ -12,9 +12,12 @@ connection and every step of a login the client takes is a line of LOG: `connect
 are agreed, `auth PORT <user>` when a USERAUTH_REQUEST arrives (the board's `known` must never send one), `key PORT`
 when a public key is offered, and `closed PORT`. With CA, a certificate that CA signed logs in too, as asyncssh judges
 it (its principals and its window: docs/ssh-certificates.md 7.2): `cert PORT <user> <key ID> <serial>` and `login`. The
-file CA is read at each login, since the board makes its issuer after the servers start. Runs until it is killed.
+file CA is read at each login, since the board makes its issuer after the servers start. A host key HOSTKEY with a
+HOSTKEY-cert.pub beside it is served with that host certificate too (docs/ssh-certificates.md 7.4), to a client that
+asks for one. Runs until it is killed.
 """
 import asyncio
+import os
 import sys
 
 import asyncssh
@@ -130,8 +133,9 @@ async def main():
         port, key = int(parts[0]), parts[1]
         user = open(parts[2]).read().split()[1] if len(parts) > 2 and parts[2] else None
         ca = parts[3] if len(parts) > 3 else None
+        certs = [key + "-cert.pub"] if os.path.exists(key + "-cert.pub") else ()
         await asyncssh.create_server(lambda port=port, user=user, ca=ca: Server(port, user, ca), "127.0.0.1", port,
-                                     server_host_keys=[key], reuse_address=True,
+                                     server_host_keys=[key], server_host_certs=certs, reuse_address=True,
                                      process_factory=answer, encoding="utf-8")
     say("listening")
     await asyncio.Event().wait()

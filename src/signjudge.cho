@@ -5,13 +5,15 @@ module signjudge;
 import std.ed25519;
 import ssh_cert as cert;
 import ssh_wire as wire;
+import hostjudge;
 
 // signjudge.cho -- the five rules `/dev/ssh` signs by (docs/ssh-certificates.md 4.3 and 7.3), pure: given a request and
 // what the run holds, says which rule refuses it, or none. `signer.request` asks it; `tests/signer_test.cho` gives it the
 // hostile requests no program of the board can make. No bytes trap it.
 //
-// A request is the session identifier (32), the server's host key (32), its signature over the identifier (64), then
-// the bytes to be signed: a USERAUTH_REQUEST of that session, for the run's certificate.
+// A request is the session identifier (32), the server's host key (32), its signature over the identifier (64), the
+// length (4) and bytes of the certificate the server sent with its key (none for a plain key: docs/ssh-certificates.md
+// 7.4), then the bytes to be signed: a USERAUTH_REQUEST of that session, for the run's certificate.
 
 pub fn ok() -> [] int {
     return 0;
@@ -32,7 +34,8 @@ pub fn bound_to() -> [] int {
     return 3;
 }
 
-// The server did not sign this session with that key, or `KNOWN.TXT` does not list it (rules 2 and 3).
+// The server did not sign this session with that key, or `KNOWN.TXT` does not trust it (rules 2 and 3): by the key
+// itself, or by a CA for the host (`hostjudge`, whose verdict says which).
 pub fn host() -> [] int {
     return 4;
 }
@@ -40,6 +43,11 @@ pub fn host() -> [] int {
 // The user is not the certificate's principal (rule 4).
 pub fn user() -> [] int {
     return 5;
+}
+
+// The room `judge` needs for what it says of the server's key.
+pub fn seen_len() -> [] int {
+    return 1 + hostjudge.why_len();
 }
 
 // The rule's tag, as the record and the program are told it.
@@ -78,32 +86,40 @@ pub fn listed[&l, &u](list: &l [byte], user: &u [byte]) -> [] bool {
     return false;
 }
 
-// Is `key` (32 bytes) one of the keys of `known`, 32 bytes each?
-fn known_one[&n, &y](known: &n [byte], key: &y [byte]) -> [] bool {
-    var i = 0;
-    while i + 32 <= len(known) {
-        if wire.equal(known[i..i + 32], key[0..32]) {
-            return true;
-        }
-        i = i + 32;
+// Where the bytes to be signed begin in `bytes`, after the certificate: -1 when the request is too short for its length.
+pub fn signed_at[&b](bytes: &b [byte]) -> [] int {
+    if len(bytes) < 132 {
+        return 0 - 1;
     }
-    return false;
+    let n = wire.u32_at(bytes, 128);
+    if n < 0 || n > 4096 || 132 + n > len(bytes) {
+        return 0 - 1;
+    }
+    return 132 + n;
 }
 
 // The request `bytes`, the `nth` the run was given, judged: `ok()` or the rule that refuses it. `key` is the run's
-// public key (32), `known` the keys `KNOWN.TXT` lists for the line's host and port (32 bytes each), `principals` the
-// certificate's list. The user the request names goes into `who` (64 bytes), its length into `who_n[0]`.
-pub fn judge[&b, &y, &n, &p, &w, &c](bytes: &b [byte], key: &y [byte], known: &n [byte], principals: &p [byte], nth: int, who: &!w [byte], who_n: &!c [int]) -> [] int {
+// public key (32); `known`, `cas` and `revoked_keys` what `KNOWN.TXT` says for the line's host and port (32 bytes each);
+// `host_name` the host as typed and `now` the board's date (`hostjudge.judge`); `principals` the certificate's list. The user
+// the request names goes into `who` (64 bytes), its length into `who_n[0]`; `hostjudge`'s verdict on the server's key
+// into `seen[0]` (0 when it was not asked), and its `why` into `seen[1..]` (`seen_len()` ints).
+pub fn judge[&b, &y, &n, &a, &v, &h, &p, &w, &c, &s](bytes: &b [byte], key: &y [byte], known: &n [byte], cas: &a [byte], revoked_keys: &v [byte], host_name: &h [byte], now: int, principals: &p [byte], nth: int, who: &!w [byte], who_n: &!c [int], seen: &!s [int]) -> [] int {
     who_n[0] = 0;
+    if len(seen) < seen_len() {
+        return malformed();
+    }
+    seen[0] = 0;
     if nth > 8 {
         return count();
     }
-    if len(bytes) < 128 + 36 || len(key) != 32 || len(who) < 64 {
+    let start = signed_at(bytes);
+    if start < 0 || len(bytes) < start + 36 || len(key) != 32 || len(who) < 64 {
         return malformed();
     }
     let sid = bytes[0..32];
     let hostkey = bytes[32..64];
-    let m = bytes[128..len(bytes)];
+    let blob = bytes[132..start];
+    let m = bytes[start..len(bytes)];
     // (1) a USERAUTH_REQUEST of this session, for this run's certificate
     var good = wire.string_len(m, 0) == 32 && wire.equal(m[4..36], sid);
     var q = 36;
@@ -160,9 +176,16 @@ pub fn judge[&b, &y, &n, &p, &w, &c](bytes: &b [byte], key: &y [byte], known: &n
         }
     }
     var bind_ok = true;
-    if good && bound {
+    if good && bound && len(blob) == 0 {
         bind_ok = wire.string_len(m, q) == 51 && wire.string_len(m, q + 4) == 11 && wire.equal(m[q + 8..q + 19], "ssh-ed25519") && wire.string_len(m, q + 19) == 32 && wire.equal(m[q + 23..q + 55], hostkey);
         q = q + 55;
+    } else if good && bound {
+        // a server that sent a certificate is bound by the whole certificate, as OpenSSH binds it (seen with sshd 9.6)
+        let bn = wire.string_len(m, q);
+        bind_ok = bn == len(blob) && wire.equal(m[q + 4..q + 4 + bn], blob);
+        if bn >= 0 {
+            q = q + 4 + bn;
+        }
     }
     good = good && q == len(m);
     if !good {
@@ -172,8 +195,13 @@ pub fn judge[&b, &y, &n, &p, &w, &c](bytes: &b [byte], key: &y [byte], known: &n
     if !bind_ok {
         return bound_to();
     }
-    // (2) the server signed this session with that key, and (3) KNOWN.TXT lists it for the line's host
-    if ed25519.verify(hostkey, sid, bytes[64..128]) != 1 || !known_one(known, hostkey) {
+    // (2) the server signed this session with that key, and (3) KNOWN.TXT trusts it for the line's host, by the key or by
+    // a CA (the same judgment the program made, made again here: a program's word is not the kernel's)
+    if ed25519.verify(hostkey, sid, bytes[64..128]) != 1 {
+        return host();
+    }
+    seen[0] = hostjudge.judge(hostkey, blob, known, cas, revoked_keys, host_name, now, seen[1..seen_len()]);
+    if seen[0] < 0 {
         return host();
     }
     // (4) the user is the certificate's principal

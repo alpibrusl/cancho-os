@@ -125,9 +125,16 @@ Rules of the road
   refuses `--known` and `@` words, puts the listed keys in the splice area and an `@` after the host, so the trusted keys
   come from the file alone. An agent's key only with `ssh:<user>@<host>:<port>` (kind 14, `keys.ssh_allows`, docs/ssh-client.md 6.3),
   judged twice: `prepare` before the line runs, `ksys.may_connect` for program 10 (a `net:` grant lets no login, an `ssh:`
-  no other connection); a host `KNOWN.TXT` lists no key for is refused there, `ssh.host-unknown`. Each refusal of
+  no other connection); a host `KNOWN.TXT` lists no key and no CA for is refused there, `ssh.host-unknown`. Each refusal of
   `prepare` is an `ssh-refused` line, each run's end an `ssh` line with its status. `./sshrun.sh` is the judge (44 checks,
   counted in CI): bytes and status as OpenSSH's `ssh` gets them, the seed on neither the card, a frame nor the console (typed there, it is not shown: `ksys.secret_input`).
+- Hosts a CA vouches for (docs/ssh-certificates.md 7.4, slice d): `@cert-authority` and `@revoked` lines of `KNOWN.TXT` are
+  read by `known.cas_for`/`revoked_for` (OpenSSH's patterns) and given as `--ca`/`--revoked` words by `prepare` (a revoked CA
+  is left out). Whether a host key, with its certificate, is trusted is `src/hostjudge.cho`, pure, and it is asked twice: by
+  program 10 at `want_host_key`, and by the signer before it signs (a request to `/dev/ssh` carries the server's certificate
+  after its first 128 bytes); never trust a host in one place only. `known --ca`, `known --no --ca` and `known --revoke` are
+  `src/knownca.cho` (two steps, as `known`; the shell writes no `!` and only `@revoked *`), over `src/knownask.cho`.
+  `./hostcerts.sh` is the judge (32 checks, counted in CI), with asyncssh's and OpenSSH's servers and OpenSSH's `ssh`.
 - A picture's pixels (docs/pixels.md): `src/campix.cho` over cancho-jpeg's decoder, pure, taken by build.sh from `../cancho-jpeg`
   (or `JPEG=`) and pinned by `JPEG_REF` in both workflows: change it there, never copy it here. `pixels <path>` and
   `usb cam <place> pixels` say numbers (size, CRC-32, means, time) and never a byte of a picture or a pixel: keep that. Its
