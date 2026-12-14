@@ -21,8 +21,13 @@ fn test_only_the_listed_registers_of_the_listed_servos_may_be_written() -> [] in
     test.assert(body_rules.may_write(10, 40));
     test.assert(!body_rules.may_write(9, 42));
     test.assert(!body_rules.may_write(10, 47));
-    // the gripper, an id nobody has, the broadcast id, and the EEPROM: never
-    test.assert(!body_rules.may_write(6, 40));
+    // the gripper (docs/gripper.md, G1): the arm's registers, and nothing else
+    test.assert(body_rules.may_write(6, 40));
+    test.assert(body_rules.may_write(6, 42));
+    test.assert(body_rules.may_write(6, 48));
+    test.assert(!body_rules.may_write(6, 46));
+    test.assert(!body_rules.may_write(6, 33));
+    // an id nobody has, the broadcast id, and the EEPROM: never
     test.assert(!body_rules.may_write(11, 40));
     test.assert(!body_rules.may_write(0, 40));
     test.assert(!body_rules.may_write(254, 40));
@@ -289,5 +294,122 @@ fn test_wheels_go_ends_with_a_slow_pulse() -> [] int {
     test.assert_eq(body_rules.go_speed(116, 0), 15);
     test.assert_eq(body_rules.go_stop(582, 45), 482);
     test.assert_eq(body_rules.go_stop(582, 15), 567);
+    return 0;
+}
+
+// ---- the gripper (docs/gripper.md) ----------------------------------------------------------------------------
+
+fn limits_of(text: &static [byte]) -> [] int {
+    var r = 0 - 1;
+    region a {
+        let out = alloc_slice[a](3, 0);
+        if body_rules.gripper_limits(text, len(text), out) {
+            r = out[0] * 100000000 + out[1] * 10000 + out[2];
+        }
+    }
+    return r;
+}
+
+fn test_the_gripper_line_of_robot_txt() -> [] int {
+    // closed, open, and the most percent it may open (G3: 50 when not written)
+    test.assert_eq(limits_of("# this robot\ngripper 2061 3444\n"), 2061 * 100000000 + 3444 * 10000 + 50);
+    test.assert_eq(limits_of("tower 7 1400 1700\ngripper 2061 3444 100\r\n"), 2061 * 100000000 + 3444 * 10000 + 100);
+    // shut is the low end, as a calibration leaves it and as the safety core takes the open jaw (arm.read_jaw): the
+    // other way round is not a line
+    test.assert_eq(limits_of("gripper 3444 2061 80"), 0 - 1);
+    // none, too close together, out of a turn, a most over 100 or of 0, a word more: not a line
+    test.assert_eq(limits_of("tower 7 1400 1700\n"), 0 - 1);
+    test.assert_eq(limits_of("gripper 2061 2100\n"), 0 - 1);
+    test.assert_eq(limits_of("gripper 2061 4096\n"), 0 - 1);
+    test.assert_eq(limits_of("gripper 2061 3444 101\n"), 0 - 1);
+    test.assert_eq(limits_of("gripper 2061 3444 0\n"), 0 - 1);
+    test.assert_eq(limits_of("gripper 2061 3444 50 1\n"), 0 - 1);
+    test.assert_eq(limits_of("grippers 2061 3444\n"), 0 - 1);
+    return 0;
+}
+
+fn test_percent_open_and_ticks() -> [] int {
+    test.assert_eq(body_rules.ticks_of(0, 2061, 3444), 2061);
+    test.assert_eq(body_rules.ticks_of(100, 2061, 3444), 3444);
+    test.assert_eq(body_rules.ticks_of(50, 2061, 3444), 2752);
+    test.assert_eq(body_rules.percent_of(2752, 2061, 3444), 49);
+    test.assert_eq(body_rules.percent_of(3444, 2061, 3444), 100);
+    // reversed: open is the low end
+    test.assert_eq(body_rules.ticks_of(100, 3444, 2061), 2061);
+    test.assert_eq(body_rules.percent_of(2061, 3444, 2061), 100);
+    test.assert_eq(body_rules.percent_of(3444, 3444, 2061), 0);
+    return 0;
+}
+
+fn test_a_grasp_is_a_lag_and_a_load_three_cycles_running() -> [] int {
+    // (goal, present, load in tenths of a percent, cycles already seen) -> cycles seen now
+    test.assert_eq(body_rules.grip_seen(2400, 2500, 300, 0), 1);
+    test.assert_eq(body_rules.grip_seen(2400, 2500, 300, 2), 3);
+    test.assert(body_rules.grip_holds(3));
+    test.assert(!body_rules.grip_holds(2));
+    // a lag with no load (the jaws only slow), or a load with no lag (they keep up): it starts again
+    test.assert_eq(body_rules.grip_seen(2400, 2500, 100, 2), 0);
+    test.assert_eq(body_rules.grip_seen(2400, 2430, 300, 2), 0);
+    // the load's direction bit is not its size
+    test.assert_eq(body_rules.grip_seen(2400, 2500, 1024 + 300, 0), 1);
+    test.assert_eq(body_rules.grip_seen(2400, 2500, 1024 + 100, 0), 0);
+    // the hold: 30 ticks past where the jaws stopped, towards shut (G6), either way round
+    test.assert_eq(body_rules.hold_goal(2500, 2061, 3444), 2470);
+    test.assert_eq(body_rules.hold_goal(3000, 3444, 2061), 3030);
+    // and never past the line's closed end
+    test.assert_eq(body_rules.hold_goal(2080, 2061, 3444), 2061);
+    test.assert_eq(body_rules.hold_goal(3430, 3444, 2061), 3444);
+    // an open's stall: the board's first, 43 ticks behind at a 10 % load, is only friction; 20 % is reached near 86
+    test.assert(!body_rules.grip_stalled(2135, 2092));
+    test.assert(!body_rules.grip_stalled(2180, 2092));
+    test.assert(body_rules.grip_stalled(2193, 2092));
+    test.assert(body_rules.grip_stalled(2092, 2193));
+    return 0;
+}
+
+fn test_the_hold_is_thirty_past_where_the_jaws_came_to_rest() -> [] int {
+    // the first grasp on the arm (2026-12-12): contact at 2142, the goal 2112, and the jaws went on to 2117: 5 ticks of
+    // push. So the goal goes 30 past 2117, and is done when the jaws rest 30 behind it.
+    test.assert_eq(body_rules.hold_next(2112, 2117, 2069, 3463), 2087);
+    test.assert_eq(body_rules.hold_next(2087, 2117, 2069, 3463), 2087);
+    test.assert_eq(body_rules.hold_next(2087, 2115, 2069, 3463), 2087);
+    test.assert_eq(body_rules.hold_next(2087, 2110, 2069, 3463), 2080);
+    // at the closed end there is no further to go
+    test.assert_eq(body_rules.hold_next(2069, 2080, 2069, 3463), 2069);
+    // the other way round
+    test.assert_eq(body_rules.hold_next(3000, 2995, 3444, 2061), 3025);
+    test.assert_eq(body_rules.hold_next(3025, 2995, 3444, 2061), 3025);
+    // it went on more than 100 past the contact: what was met is not between the jaws any more
+    test.assert(!body_rules.grip_gave(2142, 2117));
+    test.assert(!body_rules.grip_gave(2500, 2400));
+    test.assert(body_rules.grip_gave(2500, 2399));
+    test.assert(body_rules.grip_gave(2399, 2500));
+    return 0;
+}
+
+fn test_empty_is_said_of_jaws_at_rest_and_shut() -> [] int {
+    // cycles the jaws have been still, one more within a tick of where they were
+    test.assert_eq(body_rules.grip_still(2117, 2117, 4), 5);
+    test.assert_eq(body_rules.grip_still(2117, 2116, 4), 5);
+    test.assert_eq(body_rules.grip_still(2117, 2115, 4), 0);
+    test.assert_eq(body_rules.grip_still(2115, 2117, 4), 0);
+    // (present, largest load of the close, closed, open): on nothing the real jaws came to rest at 2074, 11.2 %
+    test.assert(body_rules.grip_empty(2074, 112, 2069, 3463));
+    test.assert(body_rules.grip_empty(2096, 112, 2069, 3463));
+    // 2117 is where the cap's grasp stood: not empty, though within the 5 % that once was
+    test.assert(!body_rules.grip_empty(2117, 112, 2069, 3463));
+    // shut, but it had met something on the way
+    test.assert(!body_rules.grip_empty(2074, 184, 2069, 3463));
+    test.assert(body_rules.grip_empty(3440, 112, 3444, 2061));
+    test.assert(!body_rules.grip_empty(3400, 112, 3444, 2061));
+    return 0;
+}
+
+fn test_the_jaws_degrees_from_shut() -> [] int {
+    // a turn is 4,096 ticks: 713 ticks are 62.7 degrees, the opening the owner's tape was held to
+    test.assert_eq(truncate(body_rules.jaw_degrees(2762, 2049) * 10.0), 626);
+    test.assert_eq(truncate(body_rules.jaw_degrees(2049, 2049) * 10.0), 0);
+    // past shut is shut
+    test.assert_eq(truncate(body_rules.jaw_degrees(2020, 2049) * 10.0), 0);
     return 0;
 }

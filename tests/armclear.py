@@ -21,7 +21,7 @@ CHAIN = [
     ([-0.0079, -0.000218121, -0.0981274], [0.0, 3.14159, 0.0], False),
 ]
 MOUNT = (-0.135, 0.123, 0.76)
-RADII = [0.06, 0.055, 0.05, 0.05, 0.055, 0.065]
+RADII = [0.06, 0.055, 0.05, 0.05, 0.055, 0.035]  # the gripper's as measured (round 7), its capsule ending at the tip
 TOWER = ((-0.135, 0.0, 0.76), (-0.135, 0.0, 1.168), 0.04)
 TRAY_HALF = (0.175, 0.225)
 TRAY_Z = 0.76
@@ -116,6 +116,10 @@ def box_gap(p, q):
 
 def clearance(degrees):
     w = points(degrees)
+    # The gripper's capsule stops one radius short of gripper_frame_link: its round end is the tip (safety.tip_link).
+    length = math.dist(w[5], w[6])
+    keep = (length - RADII[5]) / length if length > RADII[5] else 0.0
+    w[6] = [w[5][i] + (w[6][i] - w[5][i]) * keep for i in range(3)]
     least = math.inf
     for i in range(6):
         if i > 0:

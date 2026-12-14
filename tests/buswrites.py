@@ -5,14 +5,14 @@ The file is every byte the board sent (BUSLOG= of test.sh). It is cut into instr
 (FF FF id length instruction parameters checksum), each checksum verified, and printed a line a
 packet that changes a servo: `write <id> <address> <value>` for a WRITE, and the same for each
 servo of a SYNC WRITE. Then `<x> writes outside the list`: the list of docs/wheels-tower.md, section 5, of what
-may be written at all (ids 1 to 5, 7 and 8: registers 40, 41, 42, 48; ids 9 and 10: 40, 41, 46, 48). Last,
+may be written at all (ids 1 to 8: registers 40, 41, 42, 48, the gripper (6) since docs/gripper.md; ids 9 and 10: 40, 41, 46, 48). Last,
 `<n> packets, <w> that write, <b> bytes that are no packet`.
 It shares no code with cancho-os or cancho-robot.
 """
 import sys
 
 # what may be written, by id (docs/wheels-tower.md, section 5)
-ALLOWED = {**{i: {40, 41, 42, 48} for i in (1, 2, 3, 4, 5, 7, 8)}, 9: {40, 41, 46, 48}, 10: {40, 41, 46, 48}}
+ALLOWED = {**{i: {40, 41, 42, 48} for i in (1, 2, 3, 4, 5, 6, 7, 8)}, 9: {40, 41, 46, 48}, 10: {40, 41, 46, 48}}
 
 NAMES = {1: "ping", 2: "read", 3: "write", 4: "reg-write", 5: "action", 0x82: "sync-read", 0x83: "sync-write"}
 

@@ -66,8 +66,9 @@ fn check[&i, &c](out: &!i Io, current: &c [float], a1: int, a2: int, a3: int, a4
         let other = alloc_slice[r](0, 0.0);
         let mount = safety.Mount { x: -0.135, y: 0.133, z: 0.76, yaw_deg: 0.0 };
         var rule = 0;
+        // the simulated gripper stands at tick 2648, its shut end at 2041 (sim/servos.cho): its jaw is 607 ticks open
         borrow mount as &m in {
-            rule = safety.approve(request, current, limits, m, other, 0, 10, goals, scale, joint);
+            rule = safety.approve(request, current, limits, m, other, 607.0 * 360.0 / 4096.0, 0, 10, goals, scale, joint);
         }
         if rule == safety.rule_ok() {
             say(out, "approved");

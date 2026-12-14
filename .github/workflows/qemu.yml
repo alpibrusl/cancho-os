@@ -1956,7 +1956,69 @@ jobs:
           print("wheels go wrote: ok")
           PY
           MACHINE=virt SSHKEY=/tmp/sshkey SSHCMD='wheels spin 10 10 500' ./test.sh 'net up' 'net ssh on' | tr -d '\r' > body-ssh.txt
-          grep -q "^ssh: the wheels and the tower are moved at the console only$" body-ssh.txt
+          grep -q "^ssh: the wheels, the tower and the gripper are moved at the console only$" body-ssh.txt
+          MACHINE=virt SSHKEY=/tmp/sshkey SSHCMD='gripper close' ./test.sh 'net up' 'net ssh on' | tr -d '\r' > grip-ssh.txt
+          grep -q "^ssh: the wheels, the tower and the gripper are moved at the console only$" grip-ssh.txt
+      - name: "the gripper: refused without its ROBOT.TXT line and past its most, a firm hold, a slip, empty and not sure (docs/gripper.md)"
+        if: matrix.shard == 3
+        # The simulated robot's bus with the jaws moving as the real ones did (sim/servos.cho, `jaws`) and, by test.sh's CAP, a
+        # cap between them (1), something thin, a cap that slips out, or nothing. `gripper open 80` is past ROBOT.TXT's most (50
+        # when not written) and writes nothing. `gripper close` on the cap holds only once the jaws rest with the goal 30 ticks
+        # past them; on the one that slips it says so; on nothing, empty; on the thin one, felt too little to say, not sure.
+        # With no `gripper` line, nothing is written. Every byte on the bus is judged by tests/buswrites.py.
+        shell: bash
+        run: |
+          printf '# this robot\ngripper 2061 3444\n' > grip.txt
+          jaws() { # what is between them, then the lines to type
+            local what=$1; shift
+            rm -f grip.img; mkfs.fat -F 16 -C grip.img 16384 > /dev/null; mcopy -i grip.img grip.txt ::ROBOT.TXT
+            CAP=$what XHCI=1 USBSERVO=sim BODY=1 MACHINE=virt DISKRW=grip.img BUSLOG=grip-$what.log SETTLE=30 ./test.sh pci usb 'usb bus 5' "$@" | tr -d '\r' > grip-$what.txt
+            grep -a "^gripper\|^torque off" grip-$what.txt
+            python3 tests/buswrites.py grip-$what.log > grip.judged; tail -2 grip.judged
+            grep -q "^0 writes outside the list$" grip.judged
+            test "$(grep '^write 6 48 ' grip.judged | sort -u)" = "write 6 48 200"
+            test "$(grep '^write ' grip.judged | grep -vc '^write 6 ')" = 0
+          }
+          jaws 1 gripper 'gripper open 80' 'gripper open' '#wait 10' 'gripper close' '#wait 12' gripper 'gripper rest'
+          grep -q "^gripper: position 2648 (42 % open), torque 0, " grip-1.txt
+          grep -q "^gripper.limits: it opens 0 to 50 % (ROBOT.TXT); nothing written$" grip-1.txt
+          grep -q "^gripper open: there, at 49 % (2747 ticks), " grip-1.txt
+          grep -q "^gripper close: holding at 28 % (2450 ticks), load 6.9 %; at most [0-9]* ticks behind, load 20.0 %$" grip-1.txt
+          grep -q "^gripper: position 2450 (28 % open), torque 1, .* load 6.9 %" grip-1.txt
+          grep -q "^torque off on servo 6$" grip-1.txt
+          test "$(grep '^write 6 42 ' grip.judged | tail -1)" = "write 6 42 2420"
+          jaws slips 'gripper open' '#wait 10' 'gripper close' '#wait 12' 'gripper rest'
+          grep -q "^gripper close: it gave way, not held, at " grip-slips.txt
+          jaws none 'gripper open' '#wait 10' 'gripper close' '#wait 12' 'gripper rest'
+          grep -q "^gripper close: empty, shut at 0 % (2066 ticks), load 1.1 %" grip-none.txt
+          jaws thin 'gripper open' '#wait 10' 'gripper close' '#wait 12' 'gripper rest'
+          grep -q "^gripper close: not sure whether it holds something: at rest at 3 % (2110 ticks), " grip-thin.txt
+          rm -f grip.img; mkfs.fat -F 16 -C grip.img 16384 > /dev/null
+          XHCI=1 USBSERVO=sim BODY=1 MACHINE=virt DISKRW=grip.img BUSLOG=grip-off.log SETTLE=30 ./test.sh pci usb 'usb bus 5' 'gripper open' 'gripper close' | tr -d '\r' > grip-off.txt
+          test "$(grep -c '^gripper.no-limits: ' grip-off.txt)" = 2
+          test "$(python3 tests/buswrites.py grip-off.log | grep -c '^write ')" = 0
+      - name: "the open jaw: a step it would hit in is refused, and so is opening it there (docs/gripper.md, G3)"
+        if: matrix.shard == 3
+        # The simulated gripper starts 53 degrees open. The arm is walked to a pose whose tip is 2 cm over the mounts' plane,
+        # the wrist turned so that the jaw opens the way the gripper leans (joint 5 at 98; at 8 it opens sideways and is clear):
+        # refused with the jaw open, though the shut gripper is clear there; made once `gripper close` has shut it; and
+        # there `gripper open` is refused, and nothing is written to servo 6 after its close.
+        shell: bash
+        run: |
+          printf 'gripper 2061 3444\n' > grip.txt
+          rm -f grip.img; mkfs.fat -F 16 -C grip.img 16384 > /dev/null; mcopy -i grip.img grip.txt ::ROBOT.TXT
+          walk=(); for q in '1 4 36 -12 57' '4 -6 38 17 71' '7 -16 41 46 84' '10 -26 44 75 98'; do walk+=("arm step $q" '#wait 15' "arm step $q" '#wait 15'); done
+          low='10 -16 44 75 98'
+          CAP=none XHCI=1 USBSERVO=sim BODY=1 MACHINE=virt DISKRW=grip.img BUSLOG=jaw.log SETTLE=30 ./test.sh pci usb 'usb bus 5' "${walk[@]}" 'echo now open' "arm check $low" "arm step $low" '#wait 15' 'gripper close' '#wait 15' 'echo now shut' "arm step $low" '#wait 15' "arm step $low" '#wait 15' 'gripper open' '#wait 15' 'echo the end' | tr -d '\r' > jaw.txt
+          sed -n '/^now open$/,$p' jaw.txt
+          test "$(sed -n '/^now open$/,/^now shut$/p' jaw.txt | grep -c '^refused: collision.tray$')" = 2
+          if sed -n '/^now open$/,/^now shut$/p' jaw.txt | grep -q '^there$\|^approved'; then exit 1; fi
+          grep -q "^gripper close: empty, shut at 0 %" jaw.txt
+          sed -n '/^now shut$/,$p' jaw.txt | grep -q "^there$"
+          grep -q "^gripper open: refused: collision.tray, the open jaw where the arm is; nothing written$" jaw.txt
+          python3 tests/buswrites.py jaw.log > jaw.judged; tail -2 jaw.judged
+          grep -q "^0 writes outside the list$" jaw.judged
+          test "$(grep '^write 6 42 ' jaw.judged | tail -1)" = "write 6 42 2061"
       - name: "the board's temperature and supply, and the bound over which nothing moves (docs/temperature.md)"
         if: matrix.shard == 4
         # QEMU's raspi3b answers the mailbox's tags (25 C, a limit of 99 C, voltages of 0): `temp` prints them; a bound
