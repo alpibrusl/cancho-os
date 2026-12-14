@@ -1726,7 +1726,7 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                 } else if same(line, n, "temp") || n > 11 && same(line, 11, "temp bound ") {
                     temp.command(con, fw, dma, k, line, n, base.uptime_ms(cpu));
                 } else if body.mine(line, n) {
-                    body.command(cpu, con, fw, bus, wl, xh, k, vio, dma, ns, frame, reply, wire, tcp, bufs, inbox, line, n);
+                    body.command(cpu, pulse, con, fw, bus, wl, xh, k, vio, dma, ns, frame, reply, wire, tcp, bufs, inbox, line, n);
                 } else if network.net_command(cpu, con, bus, wl, vio, dma, k, ns, frame, reply, wire, tcp, bufs, inbox, rng, fw, rline, line, n, pm) == 0 {
                     if n > 9 && same(line, 9, "arm step ") || same(line, n, "arm hold") {
                         temp.refresh(fw, dma, k, base.uptime_ms(cpu));

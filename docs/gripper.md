@@ -301,6 +301,8 @@ The owner moved the bottle on the speaker and stayed at the arm's power. Nothing
   asks for what is missing; `lift.sh down` walks the same steps back. It has run on the simulated arm only.
 - **Whether the bottle left the speaker was not seen by the trainer**: no picture was taken. The gripper's height and a
   load that did not change are what it has.
-- **The stop was not behind this.** After `arm power on` its output stayed low for six seconds: the FPGA held something
-  else, or a wire was off, and its board was not on any USB the trainer could reach. Nothing is switched by it in any
-  case (docs/kick.md); the owner at the power was the stop.
+- **The stop was not behind this**, and when it was, it tripped. Its board held something else that morning and one of its
+  wires sat on a pin at 3.3 V; with both put right, a second moved bottle was taken the same way with the supply asked
+  for (the lift by `tools/lift.sh`: 13.97 mm of 14, a minute in the air, set down 1.1 mm high), and the stop's output fell
+  during it. `gripper close` did that: 2.3 s with no kick (docs/kick.md, section 7). Nothing is switched by the stop in
+  any case; the owner at the power was the stop.

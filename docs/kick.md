@@ -27,13 +27,14 @@ lines answer `this board has no pin for it`.
   clock is in, written only in a slot's first 200 ms. So two edges are never closer than 50 ms, and a loop that
   passes every 10 ms makes an edge every 250.
 - **Who calls it**: the kernel's own loop, where it waits for a key (`getc`, after the timer is polled), and the
-  waits inside a step of the arm (`arm.step_core`: each cycle, the rest of a cycle, the read until the arm is there).
-  Nothing else.
+  waits inside a step of the arm (`arm.step_core`: each cycle, the rest of a cycle, the read until the arm is there),
+  and the wait of each cycle of a move of the gripper, the tower or the wheels (`src/body.cho`, `wait_until`). Nothing
+  else.
 - **Nothing is kept in the kernel's memory.** Whether the supply is asked for is the pin's own function word; the
   level is read from the pin. A restart leaves the pin an input: not asked for.
 - **One capability, `pulse`**, cut in `main`: GPFSEL2, GPSET0, GPCLR0 and GPLEV0 of a Pi 3 and a Pi 4, one line of
   docs/authority.txt. It is lent to `getc`, the shell, `run`, the three functions of `src/arm.cho` that move or rest
-  the arm, and `armserve.serve`. `src/kick.cho` is the only code that reads or writes through it.
+  the arm, `armserve.serve`, and `body.command` for the moves under it. `src/kick.cho` is the only code that reads or writes through it.
 
 ## 4. What it stops, and what it does not
 
@@ -107,3 +108,12 @@ So the kick is now the first thing a pass of the loop does, and `heap` kicks as 
 
 One run of each line. What is still true: one call of a program that takes more than 2 s inside the kernel (a long
 write to the card) is not kicked through, and none was seen; and a program that goes on is kicked for, whatever it does.
+
+## 7. The gripper's close tripped it (2026-12-14)
+
+With the stop's board wired again and its output watched ten times a second, `gripper close` on empty jaws took 2.5 s and
+the output fell 2.3 s after the line was typed: the moves of `src/body.cho` waited out each cycle in a loop of their own
+that did not kick. A whole pick had run that morning with the supply asked for and the stop tripped in the middle of
+it; nothing is switched by the stop yet, so nothing was lost. The waits of those moves kick now (section 3). In QEMU
+the gripper's bus is on a machine with no pins, so the judge there is only that the gripper's own checks and this
+document's are as before; whether a close now holds the stop is for the board to say.
