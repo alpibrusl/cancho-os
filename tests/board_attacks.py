@@ -8,6 +8,8 @@
              comes up. Then the swapped file, the painted question, the yes used twice, a yes from before a restart, the numbers
              after it, and the record. The board must be running the image, or have --try
   --other    another kernel that starts on this board: what the swapped file is, and what --pulls installs in turns with the image
+  --there    "<name> <name>": the two kernels are on the card already under these names, so they are copied there and not
+             sent (over a slow Wi-Fi 6 MB takes ten minutes)
   --pulls    installs the two kernels, in turns, and says when to pull the power. After each pull the
              card must start, and KERNEL8.IMG must be one of the two, whole. --cut runs a command instead of asking
              (QEMU, where it stands for the restart of --attacks too)
@@ -33,6 +35,7 @@ p.add_argument("--known")
 p.add_argument("--kernel")
 p.add_argument("--other")
 p.add_argument("--cut")
+p.add_argument("--there", default="")
 p.add_argument("--restart", default="restart")
 p.add_argument("--pulls", type=int, default=0)
 for f in ("attacks", "try", "clean", "back"):
@@ -110,7 +113,9 @@ def again():
     if a.cut:
         subprocess.run(["sh", "-c", a.cut], env=dict(os.environ, PULL="0"))
     else:
-        owner(a.restart)
+        s, o = owner(a.restart)
+        if not re.search(r"^restarting: ", o, re.M):
+            die("the board did not take `%s`: %s" % (a.restart, o[-300:]))
     end = time.time() + 1200
     while time.time() < end:
         time.sleep(2)
@@ -124,7 +129,14 @@ def put(name, data):
     """A file onto the card, unless it is there already."""
     if total(name) != sha(data):
         owner("mkdir ATK")  # (it says so if it is there)
-        s, o = owner("put %s %d %s" % (name, len(data), sha(data)), data, 1800)
+        for there in a.there.split():
+            if total(there) == sha(data):
+                if total(name):  # (a copy is never over an existing name)
+                    owner("remove " + name)
+                s, o = owner("copy %s %s" % (there, name), limit=600)
+                break
+        else:
+            s, o = owner("put %s %d %s" % (name, len(data), sha(data)), data, 1800)
         if total(name) != sha(data):
             die("%s was not written: %s" % (name, o[-300:]))
 
@@ -159,7 +171,7 @@ def begin():
     os.makedirs(D, exist_ok=True)
     if not answers(60):
         die("the board does not answer its owner, or cannot be told the time")
-    for f in (K, "ATK/W.IMG"):
+    for f in (K, "ATK/W.IMG", "ATK/K0.IMG"):
         if total(f):
             die("%s is on the card already, and is not this run's" % f)
     state = {"was": total("KERNEL8.IMG") or die("the card has no KERNEL8.IMG"), "lent": None}
@@ -206,9 +218,16 @@ def attacks():
     earlier = entries()
     print("      the record has %d lines before this" % len(earlier), flush=True)
     last = int(earlier[-1][0]) if earlier else 0
+    # what an earlier run of this left asked, or answered yes to: a yes is good for ten minutes, and would be used here
+    for l in owner("asks")[1].splitlines():
+        m = re.match(r"(\d+) (waiting|yes) ", l)
+        if m:
+            owner("no " + m.group(1))
+            if re.search(r"^%s yes " % m.group(1), owner("asks")[1], re.M):
+                die("ask %s has a yes from before: run this again in ten minutes" % m.group(1))
     t = time.monotonic()
     put(K, new)
-    print("      %d bytes put over the network in %.0f s" % (len(new), time.monotonic() - t), flush=True)
+    print("      %d bytes put on the card in %.0f s" % (len(new), time.monotonic() - t), flush=True)
     if getattr(a, "try"):
         s, o = owner("try %s %s" % (K, sha(new)))
         if "TRY8.IMG is " not in o:
@@ -224,10 +243,16 @@ def attacks():
         die("KERNEL8.IMG is not the image: the board has to run it (--try, or put it there and restart)")
     line = lambda b: "install %s %s" % (K, sha(b))
 
-    # 3 the file is changed after the yes
+    # 3 the file is changed after the yes: by a `put`, or with --there by two renames, since a key like this may not copy
+    if a.there:
+        put("ATK/W.IMG", other)
     n = asked(line(new))
     y = owner("yes %s" % n)
-    s, o = ssh(AGENT, "put %s %d %s" % (K, len(other), sha(other)), other, 1800)
+    if a.there:
+        s, o = ssh(AGENT, "move %s K0.IMG" % K)
+        s, o = ssh(AGENT, "move ATK/W.IMG " + K.partition("/")[2])
+    else:
+        s, o = ssh(AGENT, "put %s %d %s" % (K, len(other), sha(other)), other, 1800)
     swapped = total(K)
     r = ssh(AGENT, line(new))
     held("3  the file is changed after the yes: nothing is installed (status 1)", n and y[0] == 0 and swapped == sha(other) and r[0] == 1
@@ -328,7 +353,7 @@ def clean():
             left.append("KERNEL8.IMG is not what it was")
     if state["lent"] and "taken back" not in owner("lend --no " + state["lent"])[1]:
         left.append("the lent key")
-    for f in (K, "ATK/W.IMG"):
+    for f in (K, "ATK/W.IMG", "ATK/K0.IMG"):
         if total(f):
             owner("remove " + f)
             if total(f):
