@@ -848,7 +848,7 @@ jobs:
           grep -q "^no device is kept at that place (9): run usb" usb-cam.txt
           test "$(grep -c "^no device is kept at that place" usb-cam.txt)" = 2
           test "$(grep -c "^refused: the same camera twice$" usb-cam.txt)" = 1
-          test "$(grep -c "^usb cam <place> \[<place> \[<place>\]\] \[probe | stream \[seconds\] | picture \[count\] | pixels\] (a place as usb prints it, 1.1.3; seconds 1 to 30, count 1 to 30; pixels of one camera)$" usb-cam.txt)" = 7
+          test "$(grep -c "^usb cam <place> \[<place> \[<place>\]\] \[probe | stream \[seconds\] | picture \[count\] | pixels \[spot <ylo> <yhi> <ulo> <uhi> <vlo> <vhi> <least> \[<xlo> <xhi> <top> <bottom>\]\]\] (a place as usb prints it, 1.1.3; seconds 1 to 30, count 1 to 30; pixels of one camera)$" usb-cam.txt)" = 7
           ! grep -q "^stream: " usb-cam.txt
           ! grep -q "^picture begins" usb-cam.txt
           # the Forge modules the camera's command uses, and the three #199 will (cancho-forge PR 172), with their tests
@@ -1481,14 +1481,16 @@ jobs:
         # for four the kernel says the size, the CRC-32 and the means of the pixels Pillow's decode of the same bytes
         # gives; one is refused as more than the room, three by the decoder with their tags, one as too long; the host
         # key is not read; no byte of a picture is printed; the heap is whole after. QEMU has no camera: `usb cam <place>
-        # pixels` is seen refusing a keyboard. Thirteen checks.
+        # pixels` is seen refusing a keyboard. With ` spot` and a colour's bounds after either, where the colour is, as
+        # cancho-robot's `spot` says it: the line numpy counts from Pillow's pixels, for eight asks; twelve asks that
+        # are not one are the usage. Eighteen checks.
         run: |
           python3 -m venv /tmp/pixels-venv
           /tmp/pixels-venv/bin/pip install -q pillow numpy
           rm -f pixels.img; mkfs.fat -F 16 -C pixels.img 16384 > /dev/null
           PYTHON=/tmp/pixels-venv/bin/python ./pixels.sh pixels.img > pixels.txt 2>&1 || { cat pixels.txt; grep -a "^pixels\|^> " build/pixels/console.txt | cut -c1-200; exit 1; }
           cat pixels.txt
-          test "$(grep -c '^ok' pixels.txt)" = 13
+          test "$(grep -c '^ok' pixels.txt)" = 18
       - name: "undo: a change the record has, put back from what is kept"
         if: matrix.shard == 6
         # docs/undo.md (#108). A file made, written over, 100,000 bytes removed, a copy; then `undo <line>` of each: the file
