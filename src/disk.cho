@@ -558,6 +558,30 @@ pub fn take[&mv, &md, &s, &t, &i, &u](vio: &!mv Mmio("0xa000000..0xa004000,0x3f3
     return found;
 }
 
+// How many clusters are free, read from the table: counted up to `most` and no further, so that a disk with room is asked
+// little. -1 if the table could not be read.
+pub fn free_count[&mv, &md, &s, &b, &i](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], sec: &!b [byte], info: &i [int], most: int) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
+    var n = 0;
+    var index = 0;
+    while index < info[3] && n < most {
+        if read(vio, dma, k, info[2] + index, sec) != 0 {
+            return -1;
+        }
+        var at = 0;
+        while at >= 0 && n < most {
+            let c = fat.free_cluster(info, sec, index, at);
+            if c < 0 {
+                at = -1;
+            } else {
+                n = n + 1;
+                at = c - index * fat.per_sector(info) + 1;
+            }
+        }
+        index = index + 1;
+    }
+    return n;
+}
+
 // The next sector of the file being written: `data`, to a cluster taken when the last is full.
 pub fn put[&mv, &md, &s, &t, &i, &u, &b](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], tab: &!t [byte], info: &i [int], w: &!u [int], data: &!b [byte]) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
     if w[1] == 0 || w[2] >= info[1] {

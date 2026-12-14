@@ -422,6 +422,16 @@ pub fn gate[&cq, &mc, &mv, &md, &mg, &s, &r](cpu: &!cq Cpu, con: &!mc Mmio("0x90
     if kind == 0 || role == 2 && kind == 2 || role != 2 && role != 3 {
         return 0;
     }
+    var c = 0;
+    while c < n && int_of(line[c]) >= ' ' && int_of(line[c]) <= '~' {
+        c = c + 1;
+    }
+    if c < n {
+        // whoever answers reads the line as it was typed: a byte that moves the cursor would show another one
+        base.puts(con, k, "a line with a byte that is not printable cannot be asked\r\n");
+        k[4279] = 1;
+        return 1;
+    }
     if n > 96 {
         base.puts(con, k, "a line of more than 96 bytes cannot be asked\r\n");
         k[4279] = 1;
@@ -473,6 +483,10 @@ pub fn gate[&cq, &mc, &mv, &md, &mg, &s, &r](cpu: &!cq Cpu, con: &!mc Mmio("0x90
             base.puts(con, k, "eight asks wait already: an owner answers one first (`asks`)\r\n");
             k[4279] = 1;
         } else {
+            if k[table.asks_at()] == 0 {
+                // the first since the start: no number is used twice on a card
+                k[table.asks_at()] = runs.last_ask(con, vio, dma, k);
+            }
             k[table.asks_at()] = k[table.asks_at()] + 1;
             k[free] = 1;
             k[free + 1] = k[table.asks_at()];

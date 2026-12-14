@@ -1518,6 +1518,21 @@ jobs:
           for f in LOG.TXT KERNEL8.IMG; do mcopy -i install.img ::$f iout/$f; done
           python3 tests/checklog.py iout/LOG.TXT iout > ilog.txt || { cat ilog.txt; exit 1; }
           tail -3 ilog.txt
+      - name: "what is attacked, and what holds: a swapped file, a yes used again or late or elsewhere, a hidden line, a cut install"
+        if: matrix.shard == 1
+        # docs/attacks.md. Four cards and up to three boards: a file changed after the yes, a yes used twice, by another key,
+        # after ten minutes (really waited for) and on another board, a line that shows something else than it asks, a number
+        # after a restart, paths out of the folder whose answers were lent, asks by the dozen, the record written by a key
+        # lent the whole disk and changed on this machine, and the power cut after every sector of an install. Each beside
+        # the same thing done properly. About twelve minutes.
+        run: |
+          rm -f /tmp/checkerkey /tmp/checkerkey.pub; ssh-keygen -q -t ed25519 -N "" -C "a checker" -f /tmp/checkerkey
+          ./attacks.sh /tmp/sshkey /tmp/agentkey /tmp/checkerkey > attacks.txt 2>&1 || { cat attacks.txt; exit 1; }
+          cat attacks.txt
+          test "$(grep -c '^ok' attacks.txt)" = 24
+          # the same three ways to steal a yes as the video has them (./demo-yes.sh), each step held to its exit status
+          ./demo-yes.sh > demo-yes.txt 2>&1 || { cat -v demo-yes.txt; exit 1; }
+          tail -4 demo-yes.txt
       - name: "try: a kernel started once, kept only if it comes up, and the kept one back by itself if not"
         if: matrix.shard == 4
         # docs/successor.md, 5.1 (#117). On QEMU's virt machine, which starts `-kernel` (the kept kernel) at every start, its
@@ -1530,7 +1545,7 @@ jobs:
           [ -f /tmp/tryagent ] || ssh-keygen -q -t ed25519 -N "" -C "an agent" -f /tmp/tryagent
           ./try.sh /tmp/tryagent > try.txt 2>&1 || { cat try.txt; for f in build/try/*.out; do echo "== $f"; tr -d '\r' < $f | tail -40; done; exit 1; }
           cat try.txt
-          test "$(grep -c '^ok' try.txt)" = 8
+          test "$(grep -c '^ok' try.txt)" = 10
       - name: an agent's loop as a program, against a model that is a script
         if: matrix.shard == 2
         # docs/agent.md, slice 1: `agent <address> <port> <model> <question>` is cancho-agent's conversation, request and
@@ -1731,12 +1746,12 @@ jobs:
         # kinematics, built as REACH.ELF and approved; round 1's weights; three targets against the simulated arm.
         # tests/reach_judge.py, which shares no code with it (its own chain of so101.cho's numbers, its own network),
         # works out every request the policy asked from the reading before it. A name that is taken and weights a
-        # number short are refused with no file. Ten checks.
+        # number short are refused with no file; two targets stayed at (docs/camera-reach.md, D7), and a stay too long refused. Nineteen checks.
         run: |
           rm -f reach.img; mkfs.fat -F 16 -C reach.img 16384 > /dev/null
           CANCHO=/tmp/cancho-out/cancho ./reach.sh reach.img > reach.txt 2>&1 || { cat reach.txt; grep -v "key\|card " build/reach/console.txt | tail -40 | cut -c1-300; exit 1; }
           cat reach.txt
-          test "$(grep -c '^ok' reach.txt)" = 10
+          test "$(grep -c '^ok' reach.txt)" = 19
       - name: "stage 0: a seeded plan of small moves, and the fit of how each joint follows its goal"
         if: matrix.shard == 5
         # docs/stage0.md. Two cancho programs for the trainer's machine, not parts of the kernel, each held to a judge
@@ -1763,7 +1778,7 @@ jobs:
           /tmp/cancho-out/cancho build train/ep2csv.cho --std -o build/ep2csv
           python3 tests/ep2csvjudge.py build/ep2csv > ep2csv.txt 2>&1 || { cat ep2csv.txt; exit 1; }
           cat ep2csv.txt
-          test "$(grep -c '^ok' ep2csv.txt)" = 25
+          test "$(grep -c '^ok' ep2csv.txt)" = 27
       - name: "arm step: a servo is written to only what the safety core approved"
         if: matrix.shard == 5
         # docs/demo-arm.md, step 1, against the simulated servos, which take writes since 0.0.107. Every byte the board
