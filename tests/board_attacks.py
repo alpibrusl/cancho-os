@@ -10,9 +10,10 @@
   --other    another kernel that starts on this board: what the swapped file is, and what --pulls installs in turns with the image
   --there    "<name> <name>": the two kernels are on the card already under these names, so they are copied there and not
              sent (over a slow Wi-Fi 6 MB takes ten minutes)
-  --pulls    installs the two kernels, in turns, and says when to pull the power. After each pull the
-             card must start, and KERNEL8.IMG must be one of the two, whole. --cut runs a command instead of asking
-             (QEMU, where it stands for the restart of --attacks too)
+  --pulls    writes the card without a pause, the two kernels in turns and small files, while somebody pulls the power whenever
+             they like, and gives it back: the board is watched, and no key is pressed. After each pull the card must start,
+             KERNEL8.IMG must be one of the two, whole, and so must every file that was said to be kept. Each pull leaves
+             about 6 MB in OLD. --cut runs a command instead (QEMU, where it stands for the restart of --attacks too)
   --clean    takes the lent key back and removes ATK's files; with --back, KERNEL8.IMG is what it was before this
   --restart  what starts this kernel again: `restart`, and on a Pi 5 whose normal start is Linux, `restart try`
 
@@ -24,8 +25,10 @@ import hashlib
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
+import threading
 import time
 
 p = argparse.ArgumentParser(allow_abbrev=False)
@@ -302,37 +305,86 @@ def attacks():
          and mine.count("install") == 1 and mine.count("ask") >= 5 and mine.count("yes") >= 3 and mine.count("no") >= 2, [r, c.stdout[-200:], mine])
 
 
+def another(before, seconds):
+    """Waits for another start than the one `before` was read from: up for less long, or with the time forgotten."""
+    end, out = time.time() + seconds, False
+    while time.time() < end:
+        now = start()
+        if now and (now[0] < before[0] or before[1] and not now[1]):
+            return True
+        if not now and not out:
+            out = True
+            print("      no answer, %s" % time.strftime("%H:%M:%S"), flush=True)
+        time.sleep(1)
+    return False
+
+
+def writing(stop, sent, two, shas, i):
+    """What the card is writing when the power goes, until `stop`. In even rounds a kernel comes over the network as
+    KERNEL8.IMG; in odd ones it is installed from the card, and then small files are written, each of which changes the
+    tables, its directory and the record. `sent` gets what was said to be done: ("kernel", sum) or (name, sum)."""
+    now = total("KERNEL8.IMG")
+    to = 0 if now != shas[0] else 1
+    if i % 2 == 0:
+        s, o = owner("put KERNEL8.IMG %d %s" % (len(two[to]), shas[to]), two[to], 1800)
+    else:
+        s, o = owner("install %s %s" % ((K, "ATK/W.IMG")[to], shas[to]))
+    if s != 0:
+        return
+    sent.append(("kernel", shas[to]))
+    n = 0
+    while not stop.is_set() and n < 400:
+        text = ("round %d, file %d\n" % (i, n)).encode() * 200
+        name = "ATK/S%d-%d.TXT" % (i, n % 20)
+        s, o = owner("put %s %d %s" % (name, len(text), sha(text)), text)
+        if s != 0:
+            return
+        sent.append((name, sha(text)))
+        n += 1
+        time.sleep(0.5)
+
+
 def pulls():
-    """The power goes at a moment nobody chose, while a kernel is being installed. The owner's line needs no yes."""
+    """The power goes at a moment nobody chose, while the card is written. Nobody presses a key: the board is watched."""
     two = [image(a.kernel), image(a.other)]
+    shas = [sha(b) for b in two]
     begin()
     put(K, two[0])
     put("ATK/W.IMG", two[1])
     ends = []
     for i in range(a.pulls):
-        now = total("KERNEL8.IMG")
-        to = 0 if now != sha(two[0]) else 1
-        line = "install %s %s" % ((K, "ATK/W.IMG")[to], sha(two[to]))
+        was = total("KERNEL8.IMG")
+        stop, sent, before = threading.Event(), [], start()
+        w = threading.Thread(target=writing, args=(stop, sent, two, shas, i), daemon=True)
+        w.start()
+        print("pull %d of %d: the card is being written, from %s" % (i + 1, a.pulls, time.strftime("%H:%M:%S")), flush=True)
         if a.cut:
-            cut = subprocess.Popen(["sh", "-c", a.cut], env=dict(os.environ, PULL=str(i)))
-        else:
-            print("\npull %d of %d: press return, and pull the power %d to %d s after it" % (i + 1, a.pulls, i % 5, i % 5 + 1), flush=True)
-            input()
-        s, o = ssh(a.owner, line, limit=90)
-        if a.cut:
-            cut.wait()
-        else:
-            print("pull it now if it is still in; give it the power again, and press return", flush=True)
-            input()
-        back = answers(600)
-        after = total("KERNEL8.IMG") if back else None
-        end = {now: "the one before", sha(two[to]): "the new one"}.get(after, "NEITHER: %s" % after)
-        ends.append((end, "said installed" if "installed" in o else "cut"))
-        held("11 pull %d: the board starts, and KERNEL8.IMG is %s (the line %s)" % (i + 1, end, ends[-1][1]),
-             back and not end.startswith("NEITHER") and (ends[-1][1] == "cut" or end == "the new one"), o[-200:])
-        if not back:
-            die("the board did not come back: its card has to be looked at")
-    print("      %d pulls, %d of them before the install had ended" % (len(ends), sum(e[1] == "cut" for e in ends)))
+            subprocess.run(["sh", "-c", a.cut], env=dict(os.environ, PULL=str(i)))
+        if not another(before, 2400):
+            die("no other start in forty minutes: the power was not pulled, or the board did not come back")
+        stop.set()
+        answers(300)
+        w.join(300)
+        after = total("KERNEL8.IMG")
+        # a file said to be kept is there, whole; the one being written may be either its old self or its new one
+        files = {}
+        for name, what in sent:
+            files[name] = what
+        kernel = files.pop("kernel", None)
+        now = {name: total(name) for name in files}
+        lost = [name for name in files if now[name] != files[name]]
+        last_name = "ATK/S%d-%d.TXT" % (i, sum(n != "kernel" for n, _ in sent) % 20)
+        lost = [name for name in lost if not (name == last_name and now[name])]
+        with open(D + "/LOG.TXT", "wb") as f:
+            f.write(record().encode("latin-1"))
+        chain = [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "checklog.py"), D + "/LOG.TXT"]
+        c = subprocess.run(chain, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        end = "the one before" if after == was and not kernel else "the new one" if after in shas else "NEITHER: %s" % after
+        how = "a kernel was being written" if not kernel else "small files were, %d kept before it" % len(files)
+        ends.append(how)
+        held("11 pull %d (%s): the board starts; KERNEL8.IMG is %s, whole; every file said to be kept is; the record's chain is whole" % (i + 1, how, end),
+             after in shas and (not kernel or after == kernel) and not lost and c.returncode == 0, [after, kernel, lost, c.stdout[-200:]])
+    print("      %d pulls, %d of them while a kernel was being written" % (len(ends), sum(e.startswith("a kernel") for e in ends)))
 
 
 def clean():
@@ -343,6 +395,8 @@ def clean():
     if not answers(120):
         die("the board does not answer")
     left = []
+    for m in re.findall(r"S\d+-\d+\.TXT", owner("ls ATK")[1]):
+        owner("remove ATK/" + m)
     if a.back and total("KERNEL8.IMG") != state["was"]:
         # the kernel the card had is in OLD, under the number of the line that replaced it
         for l in entries()[::-1]:
