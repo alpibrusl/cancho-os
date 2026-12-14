@@ -785,6 +785,20 @@ can do nothing else. Four asks of 2.5 s, where there were two of 5.
 **On the same Pi 5, minutes later: 15 of 15**, 2.1 s the slowest, most under one second. The address also came at the first ask
 after the join.
 
-**What it may explain.** Another machine finds a board by asking everyone who has its address. When that is lost, it says the host
-is down. The kernel now also asks the chip whether it sleeps between the network's beacons, which loses such frames, and the join
-says what it answered.
+**It is not the chip sleeping.** Sleeping between the network's beacons loses such frames, so the join now asks the chip, and says
+what it answers. On the Pi 5: 0, never.
+
+**It is the frames that come close together.** Datagrams of 100 bytes from the Mac to everyone, and how many more frames the
+Pi 5 had read after them (a few of which are the network's own):
+
+| one every | sent | read |
+|---|---|---|
+| 0.02 s | 200 | 72 |
+| 0.05 s | 200 | 100 |
+| 0.1 s | 150 | 73 |
+| 0.25 s | 100 | 85 |
+| 0.5 s | 60 | 57 |
+| 1 s | 40 | 56 |
+
+Sent to the board alone, one every 0.05 s, 200 of 200 came, twice. In the round at 0.25 s the Pi 4 counted 76, so it is not one
+board's. Whether the router drops them or the chip does was not told apart: that takes a third machine listening at 2.4 GHz.
