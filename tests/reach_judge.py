@@ -124,7 +124,7 @@ for t in targets:
 held("each target's cycles follow a hold at rest, and its mark is the cycles before its reach ended", mark_ok)
 held("every request the policy asked (%d) is the one worked out here from the reading before it (%d at a rounding edge)"
      % (checked, len(near)), not wrong and checked > 0, wrong[:3])
-held("the holds and the walks home ask the rest pose, or step toward it at most 4 degrees a joint",
-     all(r[0] != "0" or a == rest or k == 0 or all(abs(a[j] - asked[k - 1][j]) <= 4 for j in range(5))
+held("the holds and the walks home ask the rest pose, or step toward it at most 2 degrees a joint",
+     all(r[0] != "0" or a == rest or k == 0 or all(abs(a[j] - asked[k - 1][j]) <= 2 for j in range(5))
          for k, (r, a) in enumerate(zip(rows, asked))))
 sys.exit(1 if bad else 0)

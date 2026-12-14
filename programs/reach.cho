@@ -13,7 +13,9 @@ edition 14;
 // z` in micrometres in the arm's frame, 20 at most, and if wanted a line `stay <cycles>`, 0 to `most_stay()`. For each
 // target: `rest` asked for `hold()` cycles; then `reach_cycles()` cycles of the policy, from `rest`; then, if there is a
 // stay, `reach: staying at target <n>` said on the output and the last request kept asked for that many cycles (a
-// picture is taken meanwhile: docs/camera-reach.md, D7); then the arm walked back to `rest`, 4 degrees a cycle at most.
+// picture is taken meanwhile: docs/camera-reach.md, D7); then the arm walked back to `rest`, 2 degrees a cycle at most:
+// the loaded shoulder climbs about 44 degrees a second, and a walk of 4 a cycle (80 a second) got more than the core's
+// jump (15 degrees) ahead of it and ended on `ik.jump` (docs/rounds.md, round 6 on the arm, 2026-12-11).
 //
 // The policy at a cycle (docs/policy.md, D5): the reading of the cycle before, each joint to degrees (`calibration`)
 // and rounded to a thousandth; the gripper from those degrees (`kinematics.forward`), each coordinate truncated to a
@@ -48,10 +50,11 @@ fn most_stay() -> [] int {
     return 1200;
 }
 
-// Every cycle of 20 targets: the hold, the reach and a walk home of at most 60 cycles each; and the stays, which a
-// targets file with a stay keeps to fewer targets (`read_targets`).
+// Every cycle of 20 targets: the hold, the reach and a walk home of at most 100 cycles each (2 degrees a cycle across
+// the widest box, round 6's: the wrist's 195 degrees); and the stays, which a targets file with a stay keeps to fewer
+// targets (`read_targets`).
 fn most_cycles() -> [] int {
-    return 4000;
+    return 4800;
 }
 
 fn rounded(x: float) -> [] int {
@@ -173,7 +176,7 @@ fn read_targets[&t, &r, &s, &p, &y](text: &t [byte], n: int, rest: &!r [int], sp
     if !have_rest || !have_spans {
         return 0 - line - 1;
     }
-    if count * (hold() + reach_cycles() + 60 + stay[0]) > most_cycles() {
+    if count * (hold() + reach_cycles() + 100 + stay[0]) > most_cycles() {
         return 0 - line - 1;
     }
     return count;
@@ -387,7 +390,7 @@ fn run[&i, &c, &w, &r, &s, &p, &x, &b, &m, &st](io: &!i Io, conn: &!c Conn, w: &
                     k = k + 1;
                 }
             }
-            // home: from the last request kept, 4 degrees a cycle at most, as the plans walk
+            // home: from the last request kept, 2 degrees a cycle at most (40 a second, under what the shoulder climbs)
             var far = 0;
             j = 0;
             while j < 5 {
@@ -400,7 +403,7 @@ fn run[&i, &c, &w, &r, &s, &p, &x, &b, &m, &st](io: &!i Io, conn: &!c Conn, w: &
                 }
                 j = j + 1;
             }
-            let steps = (far + 3) / 4;
+            let steps = (far + 1) / 2;
             let from = alloc_slice[a](5, 0);
             j = 0;
             while j < 5 {
