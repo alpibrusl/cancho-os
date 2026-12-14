@@ -113,6 +113,28 @@ say 'net up'; say 'net ssh on' 4
 { ssh -i "$AGENT" $opts cancho@127.0.0.1 "try NEXT.IMG $(cat $D/good.sum)" < /dev/null 2>&1; echo "[exit $?]"; } | tr -d '\r' > $D/agent.ssh
 sleep 1; stop; out agent
 
+# 7 a card with one cluster less than a try needs (the kernel twice, and 64 clusters), and 8 one with exactly that
+# (filled after a first start, which writes the host key)
+fill() {
+    start $1; upto $1 'kept on the disk as HOSTKEY.BIN' 1 60; sleep 1; stop
+    python3 -I - "$D/$1.vol" "$D/good.img" "$D/$1.fill" "$2" > $D/$1.txt <<'PY'
+import os, struct, sys
+d = open(sys.argv[1], "rb").read()
+per, reserved, copies, entries = d[13], struct.unpack_from("<H", d, 14)[0], d[16], struct.unpack_from("<H", d, 17)[0]
+total, table = struct.unpack_from("<H", d, 19)[0] or struct.unpack_from("<I", d, 32)[0], struct.unpack_from("<H", d, 22)[0]
+clusters = (total - reserved - copies * table - entries * 32 // 512) // per
+free = sum(1 for c in range(2, clusters + 2) if struct.unpack_from("<H", d, reserved * 512 + c * 2)[0] == 0)
+need = -(-os.path.getsize(sys.argv[2]) // (per * 512)) * 2 + 64
+open(sys.argv[3], "wb").write(bytes((free - need + int(sys.argv[4])) * per * 512))
+print("%d KB free, and %d KB are" % (need * per // 2, (need - int(sys.argv[4])) * per // 2))
+PY
+    mcopy -i "$D/$1.vol" "$D/$1.fill" ::FILL.BIN || exit 1
+}
+volume full good up; fill full 1; start full; upto full 'ssh is on port 22' 2 60
+say "try NEXT.IMG $(cat $D/good.sum)"; upto full 'the board does not restart' 1 60; say 'about' 2; stop; out full
+volume exact good up; fill exact 0; start exact; upto exact 'ssh is on port 22' 2 60
+say "try NEXT.IMG $(cat $D/good.sum)"; upto exact 'KERNEL8.IMG is now it' 1 120; say 'about' 2; stop; out exact
+
 python3 -I - $D <<'PY'
 import os, re, sys
 d = sys.argv[1]
@@ -152,5 +174,11 @@ held('a kernel that comes up without the network is not kept: its deadline reset
 s = r('agent.ssh')
 held("an agent's `try` is an ask (status 75): nothing written, no restart", s.startswith('asked: 1. `try NEXT.IMG ' + h['good']) and '[exit 75]' in s
      and not os.path.exists(d + '/agent.files/TRY8.IMG') and 'trying' not in r('agent.out') and whole('agent'), s)
+c = r('full.out')
+held('a card one cluster short of room for two kernels: refused before anything is written, with what is needed and what is free',
+     'no room to keep it: a try needs ' + r('full.txt').strip() in c and 'trying' not in c and c.count('cancho-os booted') == 2
+     and not os.path.exists(d + '/full.files/TRY8.IMG') and same('full', 'KERNEL8.IMG', 'this') and 'try' not in acts('full') and whole('full'), [r('full.txt'), c[-900:]])
+c = r('exact.out')
+held('a card with exactly that room: tried, and kept', same('exact', 'KERNEL8.IMG', 'good') and acts('exact')[-3:] == ['try', 'trying', 'kept'] and whole('exact'), [acts('exact'), c[-900:]])
 sys.exit(1 if bad else 0)
 PY
