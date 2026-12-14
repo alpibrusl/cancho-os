@@ -122,11 +122,15 @@ kernel on the card and tries it (`try`, where the old one comes back by itself i
 | a file swapped after the yes, a painted question, a yes used twice (3, 7, 4) | the same answers over its own network and card |
 | a yes from before a restart, and the numbers after it (8) | a real restart, and a record of the length a used card has: the first ask after a start reads all of it, and the run says how long that took |
 | the record (13) | its chain, whole, from the card |
-| the power pulled during an install (11), `--pulls 10`, with a person at the plug | a card can be stopped inside a write, or lose what it said it had kept. QEMU's disk does neither |
+| the power pulled while the card is written (11), `--pulls 6`, with a person at the plug | a card can be stopped inside a write, or lose what it said it had kept. QEMU's disk does neither |
 
 The swapped file is another kernel that starts on that board, so that a hole found there still leaves a board that starts.
-`--clean --back` takes the lent key back, removes the two files and puts the kernel that was there back. The card is copied
-before `--pulls`.
+`--clean --back` takes the lent key back, removes its files and puts the kernel that was there back. The card is copied
+before `--pulls`, with the board switched off.
+
+`--pulls` presses no key: it writes without a pause, sees the board go and come back, and checks. In one round a kernel comes
+over the network as `KERNEL8.IMG`; in the next it is installed from the card, then small files are written one after another.
+`--there` names kernels that are on the card already, which are then copied and not sent.
 
 On a Pi 5 whose normal start is Linux ([`pi5-switch.md`](pi5-switch.md)) the kernel is put on the card from Linux, with no
 `--try`, and the restart is `--restart "restart try"`.
@@ -150,4 +154,16 @@ only: the record could not take the line `back` either, so over SSH its last lin
 older than #299, could not `purge` on a full card, since the record's line comes first; the one tried could, loaded over the
 serial line.
 
-Not run: the power pulled on a board, and the Pi 5.
+**The power pulled on the Pi 4 (2026-12-14)**, the owner at the plug, six times, whenever they liked. **All six held**: the board
+started, `KERNEL8.IMG` was one of the two kernels, whole, every file that was said to be kept was there, whole, and the record's
+chain was whole.
+
+| The cut | What the card had after it |
+|---|---|
+| 1, 3, 5: about 20 s into the 300 s in which a kernel comes over the network | the kernel before |
+| 2: about 10 s into an install from the card | the kernel before |
+| 4, 6: small files being written, 20 and 3 of them kept | the kernel installed just before, and those files |
+
+Against the copy made before, 957 files: 951 the same, byte for byte; the record and the two lists of lent keys longer, the
+record beginning with every byte it had; and the three the board shows nobody (two keys and the Wi-Fi's passphrase), of which
+the host key and the passphrase were in use after each start.
