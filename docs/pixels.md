@@ -12,8 +12,7 @@ into pixels inside the kernel, and the pixels said in numbers.
   baseline sequential JPEG, grey or colour, a camera's MJPEG with no Huffman tables among them; no capability, no
   heap, no trap on any bytes, a refusal with a tag for what it does not take. `build.sh` takes it from
   `../cancho-jpeg` (or `JPEG=`) as it takes cancho-token; CI pins it with `JPEG_REF`. Nothing of it is copied here.
-  The pin is the head of cancho-jpeg's pull request 2 (`9ef5520`), which is not merged: it moves to a commit of its
-  main once that is.
+  The pin is cancho-jpeg's main at its first decoder (`9a908ce`, pull request 2 merged; the same files as `9ef5520`).
 - **`src/campix.cho`** gives the decoder its memory and prints one line:
 
       pixels: 320 x 240, 3 channels, from 22034 bytes, crc32 88336aa7, mean 127 127 127, decoded in 45 ms

@@ -25,7 +25,7 @@ env:
   TOKEN_REF: 6ca6282711b0cbbdd8464b570b2deec0f5eb6ca0
   # cancho-jpeg (docs/pixels.md): the decoder a picture's pixels are made with, the same way. The commit is the head of
   # its pull request 2 (branch baseline-decoder), not yet merged: it moves to a commit of main once that is
-  JPEG_REF: 9ef55204452b91999bdfec5bab54176c25a434d7
+  JPEG_REF: 9a908ceb7c7821fe3db407f30e1bd222e3b532ba
 jobs:
   boot:
     # The same session twice: the kernel built by cancho through LLVM (clang, ld.lld and llvm-objcopy place it), and built by
