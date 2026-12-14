@@ -241,7 +241,7 @@ width, towards the robot or away: the jaws it called centred were off the cap's 
 photograph from the side showed it. The owner's word set the last 3 mm. In the jaws' shade the blue sticker turns teal and
 `spot`'s colours lose it some 2 cm above the grasp; the last stages were read from the pictures by eye.
 
-**As a tool** (cancho-robot, `tools/steer.sh` over `eye steer`; not yet run on the arm): the place to reach is the one section 13's
+**As a tool** (cancho-robot, `tools/steer.sh` over `eye steer`; run on the arm the next day, section 14): the place to reach is the one section 13's
 fourth grasp had (`taught/cap.txt`), along the fingers' width too, so the owner's 3 mm are in it. `spot` now looks only about where
 the mark should be, with a range of colours wide enough for the shade. It stops, the jaws open, at a refusal or when the
 mark is lost, and never closes them. On a simulated arm that is not the one its arithmetic believes in it ends within 1 mm.
@@ -275,3 +275,32 @@ Two grasps of the same cap, the bottle standing on the speaker, the gripper read
 - Servo 6 was still warming at the end, about a degree every two minutes. G7's 60 s is well inside what was seen, once.
 - The trainer had no link to the board for the first minute and a half of the fourth hold (the Wi-Fi of the machine in between). The
   arm went on holding, as it should; nothing on the board watches a hold by itself yet.
+
+## 14. A bottle that was moved, taken by the tool (2026-12-14)
+
+The owner moved the bottle on the speaker and stayed at the arm's power. Nothing was steered by hand.
+
+| | |
+|---|---|
+| from home to the hover | 78 steps, no refusal |
+| the first look | the mark 72 pixels from where the hover had it the day before; the tool said it had moved 20 mm to the arm's right |
+| the way down | seven stages; at each the mark within about 3 pixels of where the tool expected it, in the jaws' shade too |
+| where it ended | the mark at (342.4, 285.6); the taught grasp had it at (342, 286). Base 18 degrees; the day before, 4 |
+| the owner, from the side | yes |
+| `gripper close` | holding at 3 % (2123 ticks), load 13.2 %; a minute later 2122 and 12.8 %, 38 C |
+| lifted | 10 mm of the 14 asked, held a minute: 2122 ticks, 12.8 % at every reading, 39 C |
+| set down | the gripper 0.01 mm from the height it was taken at |
+| let go | it stood, 7 mm nearer the fixed jaw than the owner had put it: closing pushes the cap there |
+
+- **One false stop.** After the first stage the script said the mark was lost; a look by hand found it 6 pixels from where
+  it was expected, and the same stage then passed. The likely cause is the camera's machine not answering for some seconds
+  (its Wi-Fi), not seen happening. The script now tells a camera that says nothing from a mark that is not there: it asks
+  again, and stops saying which.
+- **The elbow stood 2 degrees behind on this side** (0.2 the day before), so the lift, planned by hand without it, came 4 mm
+  short and 4.5 mm towards the robot. `tools/lift.sh` over `eye shift` now reads where the gripper is after the steps and
+  asks for what is missing; `lift.sh down` walks the same steps back. It has run on the simulated arm only.
+- **Whether the bottle left the speaker was not seen by the trainer**: no picture was taken. The gripper's height and a
+  load that did not change are what it has.
+- **The stop was not behind this.** After `arm power on` its output stayed low for six seconds: the FPGA held something
+  else, or a wire was off, and its board was not on any USB the trainer could reach. Nothing is switched by it in any
+  case (docs/kick.md); the owner at the power was the stop.
