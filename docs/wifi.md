@@ -725,3 +725,31 @@ on, and the reset through the chip's own register did not mend this.
 
 **Seen on the board** (the same Pi 4, still in that state, the kernel run from memory): the power was cut, the chip said what it
 is, its firmware ran, and it joined, at the first start.
+
+## 23. Frames that are lost, and a join that is refused *(2026-12-14)*
+
+**What was seen.** On the real Pi 5, joined at -52 dBm, the board was silent for up to 40 s at a time and lost about half of the
+pings, while its console answered in 0.02 s; the same board under Linux lost none of 60. On the real Pi 4 a restart's join was
+refused three times (event 3 status 2, then event 0 status 1) and nothing asked again: the board had no network until a person
+typed the line.
+
+**What reading Linux's driver showed** (`brcmfmac/sdio.c`, for this chip). It does two things this kernel did not:
+
+- **It says how much of a frame the chip must have ready before it can be read.** Three registers, set when the second function
+  is on: 0x10008 = 0x60 words, bit 4 of 0x10009, 0x1001d = 0xd0. Without them the host can read ahead of the chip.
+- **It ends a frame that was not read whole.** It stops the second function's transfer, ends the frame (bit 0 of 0x1000d) and
+  waits for the count of bytes left (0x1001b, 0x1001c) to be 0. This kernel went on, and read the rest as the next header. It
+  also said nothing: a read that failed and a chip with nothing to say looked the same.
+
+**The design.**
+
+- The three registers are set at every start of the chip (`cyw43.start`, step 13).
+- A frame that was not read whole is thrown away as above (`cyw43_link.throw_away`). It is not asked for again: TCP does that.
+- **What goes wrong is counted**, and `net` says it: frames read; frames the chip numbered that never came; headers not read;
+  headers that do not add up; frames broken off; frames not sent; times the chip was never emptied.
+- **A join from `BOOT.TXT` that was refused is asked again a minute later**, and every minute, by the shell while it waits: the
+  line is typed again, as at the start. Not while the board has another link, somebody is in the middle of a line, or the
+  arm's supply hangs on the loop's turns ([`kick.md`](kick.md)).
+
+**Tried in QEMU**: the Pi 4 there has the controller and no chip, so a join is always refused. It was asked again by itself after a
+minute, and a half-typed line was left alone.

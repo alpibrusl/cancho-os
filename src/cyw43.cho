@@ -497,6 +497,15 @@ fn start[&f, &mw, &d, &v, &c, &m](cpu: &!f Cpu, wl: &!mw Mmio("0xfe20000c..0xfe2
                 failed = 12;
             }
         }
+        // how much of a frame the chip has ready before it lets this side read it: 0x60 words (register 0x10008), asked for
+        // by bit 4 of 0x10009, and 0x50 words with bit 7 before it says it is busy (0x1001d). Linux's driver sets these
+        // three for this chip, here (docs/wifi.md, 23)
+        if failed == 0 {
+            let ctl = byte(cpu, wl, hc, false, 1, 0x10009, 0, 0);
+            if ctl < 0 || byte(cpu, wl, hc, true, 1, 0x10008, 0x60, 0) < 0 || byte(cpu, wl, hc, true, 1, 0x10009, ctl | 0x10, 0) < 0 || byte(cpu, wl, hc, true, 1, 0x1001d, 0xd0, 0) < 0 {
+                failed = 13;
+            }
+        }
     }
     return failed;
 }
@@ -1196,7 +1205,7 @@ fn bring[&f, &mc, &mw, &mv, &md, &s, &d, &ln, &kb](cpu: &!f Cpu, con: &!mc Mmio(
             if s != 0 {
                 base.puts(con, k, "wifi: the firmware did not start, step ");
                 base.put_dec(con, k, s);
-                base.puts(con, k, " (1 to 3 its bytes written, read, compared; 4, 5 the settings; 6 to 8 the start; 9, 10 the fast clock; 11, 12 the second function)\r\n");
+                base.puts(con, k, " (1 to 3 its bytes written, read, compared; 4, 5 the settings; 6 to 8 the start; 9, 10 the fast clock; 11, 12 the second function; 13 how much it has ready)\r\n");
                 out = 22;
             } else {
                 base.puts(con, k, "wifi: firmware running (its clock after ");
@@ -1226,6 +1235,11 @@ fn bring[&f, &mc, &mw, &mv, &md, &s, &d, &ln, &kb](cpu: &!f Cpu, con: &!mc Mmio(
                             k[19] = m[5];
                             k[4277] = 0;
                             k[10] = 2;
+                            var w = 0;
+                            while w < 8 {
+                                k[cyw43_link.counts_at(k) + w] = 0;
+                                w = w + 1;
+                            }
                             network.put_net(con, k);
                         } else if out == 69 {
                             base.puts(con, k, "wifi: joined, and the chip did not say its address again: it is not the network's card\r\n");

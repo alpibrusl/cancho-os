@@ -75,6 +75,25 @@ pub fn allowed[&t](text: &t [byte], from: int, to: int) -> [] bool {
     return begins(text, from, to, "servo via ") || begins(text, from, to, "usb bus ") || begins(text, from, to, "echo ");
 }
 
+// Where the line that joins a network is in what `script` made: its first byte in at[0] and the one after its carriage
+// return in at[1]. Whether there is one.
+pub fn join_line[&o, &a](out: &o [byte], at: &!a [int]) -> [] bool {
+    var from = 0;
+    var i = 0;
+    while i < len(out) {
+        if int_of(out[i]) == 13 {
+            if begins(out, from, i, "net wifi join ") {
+                at[0] = from;
+                at[1] = i + 1;
+                return true;
+            }
+            from = i + 1;
+        }
+        i = i + 1;
+    }
+    return false;
+}
+
 // The file `text[0..n]` made into what is typed: each line that is allowed, then a carriage return, into `out`.
 // Empty lines and lines that begin with `#` are passed over. `count` gets 0 how many lines are to be run and
 // 1 how many were refused. Answers how many bytes of `out` are used.

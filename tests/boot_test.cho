@@ -121,6 +121,29 @@ fn test_no_more_lines_than_the_most_and_no_more_bytes_than_there_is_room() -> []
     return 0;
 }
 
+fn test_the_line_that_joins_is_found_again() -> [] int {
+    region r {
+        let out = alloc_slice[r](128, byte_of(0));
+        let count = alloc_slice[r](2, 0);
+        let at = alloc_slice[r](2, 0);
+        let file = "net ssh on\n  net wifi join HomeNet\necho last\n";
+        boot.script(file, len(file), out, count);
+        test.assert(boot.join_line(out, at));
+        test.assert_eq(at[0], 11);
+        // up to and with its carriage return, so that typing it runs it and nothing after it
+        test.assert_eq(at[1], 11 + 21 + 1);
+        test.assert_eq(int_of(out[at[1] - 1]), 13);
+        let none = "net eth\necho net wifi join HomeNet\n";
+        let two = alloc_slice[r](64, byte_of(0));
+        boot.script(none, len(none), two, count);
+        test.assert(!boot.join_line(two, at));
+        // a line that is not ended is not one
+        test.assert(!boot.join_line("net wifi join HomeNet", at));
+        test.assert(!boot.join_line("", at));
+    }
+    return 0;
+}
+
 fn test_no_damage_to_the_file_makes_it_trap() -> [] int {
     region a {
         let good = "net eth\nnet dhcp\n# c\nservo via 10.42.0.1 6000\necho up\n";
