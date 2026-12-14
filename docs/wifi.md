@@ -729,7 +729,7 @@ is, its firmware ran, and it joined, at the first start.
 ## 23. Frames that are lost, and a join that is refused *(2026-12-14)*
 
 **What was seen.** On the real Pi 5, joined at -52 dBm, the board was silent for up to 40 s at a time and lost about half of the
-pings, while its console answered in 0.02 s; the same board under Linux lost none of 60. On the real Pi 4 a restart's join was
+pings, answers coming as much as 34 s late, while its console answered in 0.02 s. On the real Pi 4 a restart's join was
 refused three times (event 3 status 2, then event 0 status 1) and nothing asked again: the board had no network until a person
 typed the line.
 
@@ -753,3 +753,38 @@ typed the line.
 
 **Tried in QEMU**: the Pi 4 there has the controller and no chip, so a join is always refused. It was asked again by itself after a
 minute, and a half-typed line was left alone.
+
+**On the real Pi 5, the same evening** (2.4 GHz, channel 11, -52 dBm), from the Mac:
+
+| kernel | pings | after 4,000 datagrams of 1,200 bytes |
+|---|---|---|
+| before this change | 299 of 300 | 148 of 150 |
+| with the counts, without the three registers | 298 of 300 | 150 of 150 |
+| with both | 300 of 300 | 149 of 150 |
+
+With both, during an upload of 2,000,000 bytes: 200 of 200. Every count of a failure stayed 0, and none of 8,232 frames was missing.
+
+**So the silences are not explained.** They were not there for any of the three kernels that evening, the old one included, and no
+frame was lost between the chip and the kernel. What was seen when they were there, late answers and some answers twice, fits
+frames waiting on the air. Linux's good numbers on that board do not compare: it joins at 5 GHz, channel 64. The next time it
+happens, `net` says whether frames go missing on this side of the chip.
+
+## 24. What is sent to everyone is often lost *(2026-12-14)*
+
+**What was seen.** After most joins, on both boards, the router gave no address (sections 21 and 23). On the real Pi 5, joined at
+2.4 GHz, `net dhcp` typed 15 times was answered 3 times. Of 200 datagrams the Mac sent to everyone on the network, about 100
+reached the board (two runs: 104 and 99).
+
+**Why that stops an address.** The kernel asked the router to answer "to everyone" (the flag 0x8000 of RFC 2131). Over the air
+what is sent to everyone is sent once, and lost if it is not heard. What is sent to one station is sent again until the station
+says it has it.
+
+**The change.** The answer is asked for to this card (`inet.dhcp_direct`), and every other time to everyone, for a server that
+can do nothing else. Four asks of 2.5 s, where there were two of 5.
+
+**On the same Pi 5, minutes later: 15 of 15**, 2.1 s the slowest, most under one second. The address also came at the first ask
+after the join.
+
+**What it may explain.** Another machine finds a board by asking everyone who has its address. When that is lost, it says the host
+is down. The kernel now also asks the chip whether it sleeps between the network's beacons, which loses such frames, and the join
+says what it answered.

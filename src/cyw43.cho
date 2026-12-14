@@ -1120,13 +1120,27 @@ fn joined[&f, &mc, &mw, &s, &ln, &y, &h, &kb](cpu: &!f Cpu, con: &!mc Mmio("0x90
                         i = i + 1;
                     }
                     // the chip is told not to sleep between the network's beacons (command 86, the number 0:
-                    // section 8's third fault); what it answers is not looked at
+                    // section 8's third fault)
                     buf[28] = byte_of(0);
                     buf[29] = byte_of(0);
                     buf[30] = byte_of(0);
                     buf[31] = byte_of(0);
-                    said(cpu, wl, hc, 86, true, 4, id, buf, m);
+                    let slept = said(cpu, wl, hc, 86, true, 4, id, buf, m);
                     id = id + 1;
+                    // and asked (85) what it is set to now
+                    let says = said(cpu, wl, hc, 85, false, 4, id, buf, m);
+                    id = id + 1;
+                    base.puts(con, k, "wifi: the chip sleeping between beacons: ");
+                    if says == 0 && m[1] >= 4 {
+                        base.put_dec(con, k, int_of(buf[m[0]]));
+                        base.puts(con, k, " (0 never)\r\n");
+                    } else {
+                        base.puts(con, k, "it did not say, answer ");
+                        base.put_dec(con, k, says);
+                        base.puts(con, k, " after ");
+                        base.put_dec(con, k, slept);
+                        base.puts(con, k, "\r\n");
+                    }
                     why[3] = id - 1;
                     why[4] = m[5];
                 } else {
