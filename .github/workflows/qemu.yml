@@ -1542,7 +1542,7 @@ jobs:
           [ -f /tmp/tryagent ] || ssh-keygen -q -t ed25519 -N "" -C "an agent" -f /tmp/tryagent
           ./try.sh /tmp/tryagent > try.txt 2>&1 || { cat try.txt; for f in build/try/*.out; do echo "== $f"; tr -d '\r' < $f | tail -40; done; exit 1; }
           cat try.txt
-          test "$(grep -c '^ok' try.txt)" = 8
+          test "$(grep -c '^ok' try.txt)" = 10
       - name: an agent's loop as a program, against a model that is a script
         if: matrix.shard == 2
         # docs/agent.md, slice 1: `agent <address> <port> <model> <question>` is cancho-agent's conversation, request and

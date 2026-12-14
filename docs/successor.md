@@ -204,3 +204,17 @@ the kept kernel came back and wrote no `back`. It now passes over such lines, 25
 
 **Shown by** `demo-a.sh` (CI, both backends): its bad kernel comes up whole and faults only when it answers `about`. And by
 film A on the real Pi 4.
+
+## 11. Room to keep it
+
+**Found (2026-12-13)** on the bench Pi 4, whose card was nearly full ([`attacks.md`](attacks.md), section 8). `TRY8.IMG` took the
+last of it. The new kernel came up and answered, could not be written as `KERNEL8.IMG`, and the board restarted on the kept
+one, as it should. But only the console said why: the record had no room for the line `back`, so over SSH the try looked
+unfinished.
+
+**The design.** A try writes the kernel twice, and what each name held stays in `OLD`. So `try` counts the free clusters first:
+twice the file, and 64 more for the record's lines and the folders. With fewer it is refused with status 1, the room it needs
+and the room there is; nothing is written and the board does not restart. The count stops once there is enough, so a card with
+room is asked little. An agent's `try` is asked as before, and refused when its yes is used.
+
+**Shown by** `try.sh`: a card one cluster short is refused and left as it was; a card with exactly that room keeps the kernel.
