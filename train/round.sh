@@ -13,16 +13,16 @@
 # round saved as policy.pt is converted once, by hand: cancho-rl scripts/c2_convert.py <policy.pt> <policy.f64>.
 #
 #   ROBOT   a cancho-robot checkout, built: build/reach_env, build/sim_driver
-#   RL      a cancho-rl checkout, built: build/reach_ppo (its scripts/build_reach_ppo.sh, with this ROBOT), the trainer;
-#           scripts/c1_reach_plan.py for the targets and scripts/c1_family.py for the family of models
-#   PY      a python with numpy for those two scripts (default python3)
+#   RL      a cancho-rl checkout, built: build/reach_ppo (its scripts/build_reach_ppo.sh, with this ROBOT): the trainer,
+#           the board's weights file, the round's targets and the family of models. No Python of cancho-rl is run;
+#           the only Python left is the judge of the arm's episodes, cancho-robot tests/reach_real.py.
 #   FIT     the episode files the model is fitted on (a list, the round's own are added for the next round)
 #   HELD    the stage 0 episode held out, which a new model must still pass (docs/stage0.md)
 #   SEEDS   the seeds of the round's targets, six a seed (default: eight seeds from 10000 * round, 48 targets)
 #   SPANS   the arm's ten ticks of range, as `arm pose` gives them (default: the left arm's on 2026-12-09)
 #   ROUNDS  where the rounds are kept (default build/rounds)
 #   TRAIN   arguments for the trainer (default: start from the round before's policy, `--held`, 400 updates, on a
-#           family of models: every round's model so far and 5 moved a step from them, cancho-rl scripts/c1_family.py;
+#           family of models: every round's model so far and 5 moved a step from them, cancho-rl `reach_ppo family`;
 #           docs/rounds.md, "Training"). The two seeds train at the same time, about half an hour.
 #   BOARD, SSH_OPTS, SAY   as train/bench.sh: the board's SSH address and options, and a command that types a line at
 #           its console and prints what came back. SAY is asked for nothing while another program sends a kernel.
@@ -41,7 +41,6 @@ if [ ! -f "$before/policy.f64" ]; then
   [ -f "$before/policy.pt" ] && echo "round.sh: $before/policy.pt is torch's file: convert it once, cancho-rl scripts/c2_convert.py $before/policy.pt $before/policy.f64" >&2
   echo "round.sh: $before/policy.f64 is missing" >&2; exit 2
 fi
-PY=${PY:-python3}
 [ -x "$RL/build/reach_ppo" ] || { echo "round.sh: $RL/build/reach_ppo is not built (cancho-rl scripts/build_reach_ppo.sh)" >&2; exit 2; }
 mkdir -p "$here"
 model=""
@@ -89,16 +88,15 @@ episode() {
 # The k-th seed's episode is <prefix><round><k>, short so that the line typed at the console is short: the serial line
 # to the console loses bytes of a long line (corrected 2026-12-09: `EPISODE.ELF P20000.PLN P20000.EP` arrived garbled
 # and was answered with the usage; the name's length was not what was refused). SAY should type slowly for long lines.
-# The round's targets, six a seed, as T<round><k>.TXT: the points c1_reach_plan.py draws for the seed
-# (`--targets-only`: no plan is made), after the rest pose and the arm's ranges.
+# The round's targets, six a seed, as T<round><k>.TXT: the points cancho-rl's `reach_ppo targets` gives for the seed
+# (the simulator's own, with the round's model), after the rest pose and the arm's ranges.
 targets() {
   k=0
   for s in $SEEDS; do
     k=$((k + 1))
     [ -n "${REPLAY:-}" ] && continue
     # shellcheck disable=SC2086
-    "$PY" "$RL/scripts/c1_reach_plan.py" scripted "$ROBOT/build/reach_env" "$ROBOT/build/sim_driver" "$s" 6 $REST \
-      "$here" "D$round$k" ${model:+--model "$model"} --targets-only > /dev/null
+    "$RL/build/reach_ppo" targets "$s" 6 "$here/D$round$k.targets" ${model:+--model "$model"}
     { echo "# round $round, seed $s"; echo "rest $REST"; echo "spans $SPANS"; awk '{ print $3, $4, $5 }' "$here/D$round$k.targets"; } > "$here/T$round$k.TXT"
   done
 }
@@ -166,7 +164,7 @@ log "fit: the candidate is $apart_after mm from the arm against $apart_before (p
 # 3. Train: two seeds on the simulator with the model; the one that ends closer in the simulator goes to the arm.
 ls "$ROUNDS"/*/model.txt > "$here/fits.txt"
 # shellcheck disable=SC2046
-python3 "$RL/scripts/c1_family.py" "$round" 5 $(cat "$here/fits.txt") > "$here/family.txt"
+"$RL/build/reach_ppo" family "$round" 5 $(cat "$here/fits.txt") > "$here/family.txt"
 for t in 1 2; do
   mkdir -p "$here/train$t"
   [ -n "${REPLAY:-}" ] && [ -f "$REPLAY/policy$t.f64" ] && { cp "$REPLAY/policy$t.f64" "$here/train$t/policy.f64"; cp "$REPLAY/eval$t.txt" "$here/train$t/eval.txt"; continue; }

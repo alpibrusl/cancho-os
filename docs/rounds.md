@@ -316,8 +316,11 @@ not in a repository. A round needs somebody at the arm's power.
 55): PPO written in cancho, with cancho-robot's task called in the trainer's own process. A round's policy is
 `policy.f64` (every parameter, binary64); `reach_ppo weights` writes the file the board reads. The two seeds train at
 the same time. A `policy.pt` of an earlier round is converted once with cancho-rl `scripts/c2_convert.py`, and the
-script says so when it finds one. Python is still used for the targets, the family of models and `reach_real.py`,
-with numpy alone.
+script says so when it finds one. The round's targets and the family of models come from the same program
+(`reach_ppo targets`, `reach_ppo family`; cancho-rl's design, section 56): for round 5's eight seeds `targets` writes
+byte for byte the files that round used on the arm, and round 5 replayed with the family made in cancho gives the
+same lines of the table. A seed's family is another one than Python drew, of the same kind. The Python left in a
+round is the judge of the arm's episodes, cancho-robot `tests/reach_real.py`.
 
 Tried on round 5's recorded runs (`REPLAY`, no arm), from round 4's policy converted:
 
