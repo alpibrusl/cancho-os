@@ -319,8 +319,11 @@ the same time. A `policy.pt` of an earlier round is converted once with cancho-r
 script says so when it finds one. The round's targets and the family of models come from the same program
 (`reach_ppo targets`, `reach_ppo family`; cancho-rl's design, section 56): for round 5's eight seeds `targets` writes
 byte for byte the files that round used on the arm, and round 5 replayed with the family made in cancho gives the
-same lines of the table. A seed's family is another one than Python drew, of the same kind. The Python left in a
-round is the judge of the arm's episodes, cancho-robot `tests/reach_real.py`.
+same lines of the table. A seed's family is another one than Python drew, of the same kind. The arm's
+episodes are scored by cancho-robot's `reach_real` (`tools/reach_real.cho`), which gives byte for byte the lines its
+Python did on the 48 episodes kept from rounds 2, 3, 5 and 6, with three models. With it a round runs no Python at
+all: this script, awk, and programs built from cancho. Round 5 replayed with no Python on the PATH gives the same
+log and the same line of the table.
 
 Tried on round 5's recorded runs (`REPLAY`, no arm), from round 4's policy converted:
 
