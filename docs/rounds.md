@@ -335,7 +335,12 @@ Tried on round 5's recorded runs (`REPLAY`, no arm), from round 4's policy conve
 - Training, 400 updates on the same family of models: the two seeds end 2.26 and 1.99 mm from the targets in the
   simulator; torch's two ended 1.98 and 1.63 mm that day. The policy they both start from scores 1.65 mm. So neither
   trainer improved on a policy this good in the simulator, and this one's seeds ended about 0.3 mm behind torch's.
-  cancho-rl's design, section 55, has twelve seeds from nothing: this trainer equals torch run in float64, and
-  torch in float32, as it was used, ends 9% closer. The gap is the arithmetic's precision; why is not known.
-  A run takes 28 minutes where torch took under 4.
+  cancho-rl's design, sections 55 and 57, has twelve seeds from nothing: this trainer equals torch run in float64,
+  and torch in float32, as it was used, ends 9% closer. Trained in binary32 this trainer ends where it does in
+  binary64, so the precision is not the cause; what is, is not known.
+- Time: each training shares its forward passes over `THREADS` threads (default 4; cancho-rl's design, section 59),
+  and the policy is the same file whatever the number. cancho-rl measured 200 updates from nothing at 215 s with
+  eight threads, where they took 820 to 870 s when this was first tried, and torch 107 s. A round's own 400
+  updates on a family have not been timed since. An old `reach_ppo` with no `--threads` is refused before
+  anything moves, unless `THREADS=0`.
 - Not done: a round on the arm with this trainer. The gate on the arm decides whether a policy is kept, as before.
