@@ -5,6 +5,8 @@ today, as an OCI image, built by cancho-oci (alpibrusl/cancho-oci), so that a ma
 cancho-oci's own `oci-pull` can fetch a version and check who made it. A container that *runs* cancho-os under QEMU is a
 second step that takes its kernel from this image; it is not this.
 
+A profile (docs/distribution.md) is published the same way, one image of its own beside this one: section 7 there.
+
 ## What the image holds
 
 A `FROM scratch` image for `linux/arm64`, one layer, built by `oci-build` (reproducible: the same inputs give the same

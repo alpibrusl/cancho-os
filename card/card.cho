@@ -13,12 +13,16 @@ import std.io;
 //
 //   card PROFILE-FOLDER OUT-FOLDER --publisher NAME KEY.pub --owner KEY.pub [--firmware FOLDER]
 //
+//   card --check PROFILE-FOLDER --publisher NAME KEY.pub
+//
 // It checks `PROFILE.SIG` against the publisher's key, and every file the profile names against its hash: those it
 // carries in PROFILE-FOLDER, its `firmware` in FOLDER. If all are the profile's and none of the files is already in
 // OUT-FOLDER, it writes them there, with `PROFILE.TXT`, `PROFILE.SIG`, `BOOT.TXT` of the `boot` lines and `KEYS.TXT`
 // with the owner's line and the publisher's. Otherwise it writes nothing. It fetches nothing: a missing firmware file is
-// said with where it is published. It says what it did a line each (`card.v1`), and answers 0 when the card was
-// written. The reading is the kernel's own (profiles.cho, sshsig.cho, keys.cho), so the card and the board agree.
+// said with where it is published. With `--check` it writes nothing and needs no owner: the signature and the files the
+// folder carries, each `firmware` file said as named with where it is published; what a publisher runs before the folder
+// is published (docs/distribution.md, 7). It says what it did a line each (`card.v1`), and answers 0 when the card was
+// written, or checked whole. The reading is the kernel's own (profiles.cho, sshsig.cho, keys.cho), so the card and the board agree.
 
 // The largest file a profile carries: a kernel is about 6 MB.
 fn most() -> [] int {
@@ -112,7 +116,7 @@ fn refused[&i](io: &!i Io, rule: &static [byte], message: &static [byte]) -> [io
 }
 
 // One file the profile names: read from `dir`, checked against the hash at `text[at..]`, and, when `write` and it is
-// the profile's, written to `out_dir` under the same name. 1 the profile's, 2 another file, 3 not there, 4 already in
+// the profile's, written to `out_dir` under the same name (an empty `out_dir`: only checked, as `--check` does). 1 the profile's, 2 another file, 3 not there, 4 already in
 // `out_dir` (asked when not `write`), 5 not written.
 fn one[&i, &f, &d, &o, &n, &t, &b, &p](io: &!i Io, fs: &f Fs(""), dir: &d [byte], out_dir: &o [byte], name: &n [byte], text: &t [byte], at: int, buf: &!b [byte], path: &!p [byte], write: bool) -> [io_write, fs_read(""), fs_write("")] int {
     let pn = path_join(dir, name, path);
@@ -122,6 +126,9 @@ fn one[&i, &f, &d, &o, &n, &t, &b, &p](io: &!i Io, fs: &f Fs(""), dir: &d [byte]
     }
     if got >= len(buf) || !hashes_to(buf[0..got], text, at) {
         return 2;
+    }
+    if len(out_dir) == 0 {
+        return 1;
     }
     let qn = path_join(out_dir, name, path);
     if !write {
@@ -149,6 +156,9 @@ fn state_word(st: int) -> [] &static [byte] {
     }
     if st == 4 {
         return "already-there";
+    }
+    if st == 6 {
+        return "named";
     }
     return "not-written";
 }
@@ -191,6 +201,8 @@ fn files[&i, &f, &d, &w, &o, &t, &b, &p](io: &!i Io, fs: &f Fs(""), dir: &d [byt
                         put_at(".ROW", name, nn);
                         st = one(io, fs, dir, out_dir, name[0..nn + 4], text, e[4], buf, path, write);
                     }
+                } else if kind == profiles.firmware() && len(out_dir) == 0 {
+                    st = 6;
                 } else if kind == profiles.firmware() {
                     if len(fw) == 0 {
                         st = 3;
@@ -200,7 +212,7 @@ fn files[&i, &f, &d, &w, &o, &t, &b, &p](io: &!i Io, fs: &f Fs(""), dir: &d [byt
                 } else {
                     st = one(io, fs, dir, out_dir, name[0..nn], text, e[3], buf, path, write);
                 }
-                if st != 1 {
+                if st != 1 && st != 6 {
                     bad = bad + 1;
                 }
                 say(io, "{\"type\":\"file\",\"kind\":\"");
@@ -213,7 +225,7 @@ fn files[&i, &f, &d, &w, &o, &t, &b, &p](io: &!i Io, fs: &f Fs(""), dir: &d [byt
                     say(io, "\",\"state\":\"");
                     say(io, state_word(st));
                 }
-                if kind == profiles.firmware() && st == 3 {
+                if kind == profiles.firmware() && (st == 3 || st == 6) {
                     say(io, "\",\"from\":\"");
                     say(io, text[e[5]..e[5] + e[6]]);
                 }
@@ -293,6 +305,8 @@ fn same_arg[&a](a: &a [byte], word: &static [byte]) -> [] bool {
 
 fn run[&i, &f, &h, &g](io: &!i Io, fs: &f Fs(""), heap: &!h Heap, g: &g Args) -> [io_write, err_write, fs_read(""), fs_write(""), heap, args] int {
     let count = arg_count(g);
+    // `card --check PROFILE-FOLDER --publisher NAME KEY.pub`: the publisher's own check before the folder is published
+    let checking = count > 1 && same_arg(arg(g, 1), "--check");
     var pub_at = 0;
     var owner_at = 0;
     var fw_at = 0;
@@ -312,12 +326,16 @@ fn run[&i, &f, &h, &g](io: &!i Io, fs: &f Fs(""), heap: &!h Heap, g: &g Args) ->
             usage = true;
         }
     }
-    if usage || pub_at == 0 || owner_at == 0 {
-        io.error_all(io, "card PROFILE-FOLDER OUT-FOLDER --publisher NAME KEY.pub --owner KEY.pub [--firmware FOLDER]\n");
+    if usage || pub_at == 0 || (owner_at == 0) == !checking || checking && fw_at > 0 {
+        io.error_all(io, "card PROFILE-FOLDER OUT-FOLDER --publisher NAME KEY.pub --owner KEY.pub [--firmware FOLDER]\ncard --check PROFILE-FOLDER --publisher NAME KEY.pub\n");
         return 2;
     }
-    let dir = arg(g, 1);
-    let out_dir = arg(g, 2);
+    var dir = arg(g, 1);
+    var out_dir = arg(g, 2);
+    if checking {
+        dir = arg(g, 2);
+        out_dir = "";
+    }
     var fw = "";
     if fw_at > 0 {
         fw = arg(g, fw_at);
@@ -356,6 +374,14 @@ fn run[&i, &f, &h, &g](io: &!i Io, fs: &f Fs(""), heap: &!h Heap, g: &g Args) ->
                 refused(io, "card.bad-signature", "PROFILE.SIG is not a good signature of PROFILE.TXT");
             } else if !same_key(signer, named) {
                 refused(io, "card.not-the-publisher", "PROFILE.TXT was signed by another key than the publisher's");
+            } else if checking {
+                let bad = files(io, fs, dir, "", "", text, n, buf, path, false);
+                if bad == 0 {
+                    status = 0;
+                    say(io, "{\"type\":\"end\",\"ok\":true,\"command\":\"card\",\"schema\":\"card.v1\",\"checked\":true}\n");
+                } else {
+                    say(io, "{\"type\":\"end\",\"ok\":false,\"command\":\"card\",\"schema\":\"card.v1\",\"checked\":true}\n");
+                }
             } else {
                 kn = kn + pl;
                 kn = put_at("\n", keysfile, kn);
