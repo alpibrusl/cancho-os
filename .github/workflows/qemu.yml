@@ -170,7 +170,7 @@ jobs:
           # BOOT.TXT: which lines are run at the start, and every damage to the file (nothing traps)
           /tmp/cancho-out/cancho test tests/boot_test.cho src/boot.cho --std
           # what is kept at the end of the kernel's state: no word is two areas' (docs/sessions.md)
-          /tmp/cancho-out/cancho test tests/state_ends_test.cho /tmp/cancho-ssh/src/auth.cho /tmp/cancho-ssh/src/cert.cho /tmp/cancho-ssh/src/channel.cho /tmp/cancho-ssh/src/cipher.cho /tmp/cancho-ssh/src/kex.cho /tmp/cancho-ssh/src/server.cho /tmp/cancho-ssh/src/sha256.cho /tmp/cancho-ssh/src/slot.cho /tmp/cancho-ssh/src/wire.cho src/base.cho src/bcm2712_pcie.cho src/body_rules.cho src/clock.cho src/cyw43_frame.cho src/cyw43_link.cho src/disk.cho src/fat.cho src/files.cho src/firmware.cho src/hello.cho src/inet.cho src/kbd_drive.cho src/keys.cho src/ledger.cho src/network.cho src/paint.cho src/pi_screen.cho src/record.cho src/rp1_gem.cho src/sdcard.cho src/sdhost.cho src/sdio.cho src/spleen.cho src/sshd.cho src/table.cho src/temp.cho src/term.cho src/timer.cho src/trial.cho --std
+          /tmp/cancho-out/cancho test tests/state_ends_test.cho /tmp/cancho-ssh/src/auth.cho /tmp/cancho-ssh/src/cert.cho /tmp/cancho-ssh/src/channel.cho /tmp/cancho-ssh/src/cipher.cho /tmp/cancho-ssh/src/kex.cho /tmp/cancho-ssh/src/server.cho /tmp/cancho-ssh/src/sha256.cho /tmp/cancho-ssh/src/slot.cho /tmp/cancho-ssh/src/wire.cho src/base.cho src/bcm2712_pcie.cho src/body_rules.cho src/clock.cho src/cyw43_frame.cho src/cyw43_link.cho src/disk.cho src/fat.cho src/files.cho src/firmware.cho src/hello.cho src/inet.cho src/kbd_drive.cho src/keys.cho src/ledger.cho src/network.cho src/paint.cho src/pi_screen.cho src/record.cho src/rp1_gem.cho src/sdcard.cho src/sdhost.cho src/sdio.cho src/spleen.cho src/sshd.cho src/table.cho src/temp.cho src/term.cho src/timer.cho src/trial.cho src/cores.cho --std
           # the gateway, datagrams, names and a given address
           /tmp/cancho-out/cancho test tests/addr_test.cho src/inet.cho --std
           # a motion seen by the gripper's camera (docs/seen.md): a YUY2 picture as cells, and the verdict on made-up looks
@@ -179,6 +179,17 @@ jobs:
       - name: what the kernel can touch
         if: matrix.shard == 2
         run: SSH=/tmp/cancho-ssh TOOLS=/tmp/cancho-tools CANCHO=/tmp/cancho-out/cancho ./authority.sh
+      - name: "cores 1 to 3: woken at the start, their MMU on, and awake (docs/cores.md, section 7)"
+        if: matrix.shard == 1
+        run: |
+          # QEMU's Pi 3 (the firmware's spin table) and virt (PSCI), four processors each: each of cores 1 to 3 says it is
+          # up with its MMU on, and the times it woke rise between two `cores`, each of which sends it an event
+          for m in raspi3b virt; do
+            SMP=4 MACHINE=$m ./test.sh cores cores > cores-$m.txt; cat cores-$m.txt
+            test "$(grep -c '^core [123]: up, its MMU on (sctlr_el1 30d81805), woken [0-9]* times$' cores-$m.txt)" = 6
+            set -- $(grep -o 'woken [0-9]*' cores-$m.txt | cut -d' ' -f2)
+            [ "$4" -gt "$1" ] && [ "$5" -gt "$2" ] && [ "$6" -gt "$3" ]
+          done
       - name: boot and drive the shell
         if: matrix.shard == 1
         run: |
@@ -1000,9 +1011,9 @@ jobs:
         # 256 MB the board's `authority` is the same bytes as this machine's. Typed over SSH: the line is longer than the console's.
         run: |
           rm -rf big && mkdir big
-          cp src/base.cho src/clock.cho src/disk.cho src/fat.cho src/files.cho src/inet.cho src/keys.cho src/ksys.cho src/devices.cho src/signer.cho src/signjudge.cho src/hostjudge.cho src/knet.cho src/ledger.cho src/network.cho src/trial.cho src/rp1_gem.cho src/bcm2712_pcie.cho src/pi_screen.cho src/hello.cho src/term.cho src/paint.cho src/spleen.cho src/own.cho src/record.cho src/sdcard.cho src/sshd.cho src/table.cho src/timer.cho src/firmware.cho src/temp.cho src/body_rules.cho src/cyw43_link.cho src/sdhost.cho src/sdio.cho src/cyw43_frame.cho src/armline.cho src/safety.cho src/kinematics.cho src/so101.cho /tmp/cancho-ssh/src/*.cho src/kbd_drive.cho big/
+          cp src/base.cho src/clock.cho src/disk.cho src/fat.cho src/files.cho src/inet.cho src/keys.cho src/ksys.cho src/devices.cho src/signer.cho src/signjudge.cho src/hostjudge.cho src/knet.cho src/ledger.cho src/network.cho src/trial.cho src/cores.cho src/rp1_gem.cho src/bcm2712_pcie.cho src/pi_screen.cho src/hello.cho src/term.cho src/paint.cho src/spleen.cho src/own.cho src/record.cho src/sdcard.cho src/sshd.cho src/table.cho src/timer.cho src/firmware.cho src/temp.cho src/body_rules.cho src/cyw43_link.cho src/sdhost.cho src/sdio.cho src/cyw43_frame.cho src/armline.cho src/safety.cho src/kinematics.cho src/so101.cho /tmp/cancho-ssh/src/*.cho src/kbd_drive.cho big/
           printf 'edition 14;\n\nimport ksys;\n\nfn main(world: World) -> [] int {\n    release(world);\n    return 0;\n}\n' > big/main.cho
-          F="main.cho base.cho clock.cho disk.cho fat.cho files.cho inet.cho keys.cho ksys.cho devices.cho signer.cho signjudge.cho hostjudge.cho knet.cho ledger.cho network.cho trial.cho rp1_gem.cho bcm2712_pcie.cho pi_screen.cho hello.cho term.cho paint.cho spleen.cho own.cho record.cho sdcard.cho sshd.cho table.cho timer.cho firmware.cho temp.cho body_rules.cho cyw43_link.cho sdhost.cho sdio.cho cyw43_frame.cho armline.cho safety.cho kinematics.cho so101.cho auth.cho channel.cho cipher.cho kex.cho server.cho cert.cho sha256.cho slot.cho wire.cho kbd_drive.cho"
+          F="main.cho base.cho clock.cho disk.cho fat.cho files.cho inet.cho keys.cho ksys.cho devices.cho signer.cho signjudge.cho hostjudge.cho knet.cho ledger.cho network.cho trial.cho cores.cho rp1_gem.cho bcm2712_pcie.cho pi_screen.cho hello.cho term.cho paint.cho spleen.cho own.cho record.cho sdcard.cho sshd.cho table.cho timer.cho firmware.cho temp.cho body_rules.cho cyw43_link.cho sdhost.cho sdio.cho cyw43_frame.cho armline.cho safety.cho kinematics.cho so101.cho auth.cho channel.cho cipher.cho kex.cho server.cho cert.cho sha256.cho slot.cho wire.cho kbd_drive.cho"
           (cd big && /tmp/cancho-out/cancho authority --std $F) > big-want.txt 2>&1
           mkfs.fat -F 32 -s 1 -C big.img 65536 > /dev/null
           mcopy -i big.img big/* ::
@@ -1587,7 +1598,7 @@ jobs:
           [ -f /tmp/tryagent ] || ssh-keygen -q -t ed25519 -N "" -C "an agent" -f /tmp/tryagent
           ./try.sh /tmp/tryagent > try.txt 2>&1 || { cat try.txt; for f in build/try/*.out; do echo "== $f"; tr -d '\r' < $f | tail -40; done; exit 1; }
           cat try.txt
-          test "$(grep -c '^ok' try.txt)" = 10
+          test "$(grep -c '^ok' try.txt)" = 11
       - name: an agent's loop as a program, against a model that is a script
         if: matrix.shard == 2
         # docs/agent.md, slice 1: `agent <address> <port> <model> <question>` is cancho-agent's conversation, request and

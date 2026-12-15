@@ -1,5 +1,6 @@
 // The only assembly in cancho-os. Three jobs:
-//   1. boot: park secondary cores, leave EL2, enable FP/SIMD, set a stack, zero .bss, call main
+//   1. boot: leave EL2, enable FP/SIMD, set a stack, zero .bss, wake cores 1 to 3 (docs/cores.md, section 7), call main;
+//      cores 1 to 3 go to `cancho_core_wait`, which the compiler writes, on their own stacks
 //   2. exceptions: note which vector was taken and enter main again, which reports it (see kernel.cho)
 //   3. start a kernel that was loaded over the serial line, in place of this one (docs/load.md), or one that is
 //      tried (docs/successor.md), and reset QEMU's virt machine, which has no watchdog, for a try
@@ -15,10 +16,6 @@ _start:
     .balign 16
     .quad   __text_end, __rodata_end
 boot:
-    mrs     x0, mpidr_el1
-    and     x0, x0, #3
-    cbnz    x0, park
-
     mrs     x0, CurrentEL
     lsr     x0, x0, #2
     cmp     x0, #2
@@ -45,6 +42,16 @@ at_el1:
     adr     x0, vectors
     msr     vbar_el1, x0
     isb
+    // Cores 1 to 3: no emptying of caches (the shared levels are core 0's, and in use), and on to the function the compiler
+    // writes, which waits for core 0 to give the core something to run, on the core's own 64 KB (docs/cores.md, 7.2)
+    mrs     x0, mpidr_el1
+    and     x0, x0, #3
+    cbz     x0, 4f
+    ldr     x1, =__cancho_core_stacks
+    add     x1, x1, x0, lsl #16
+    mov     sp, x1
+    b       cancho_core_wait
+4:
     // Whatever is in the caches is not ours: the firmware's, or an earlier kernel's. The kernel turns
     // them on later; they are emptied here, while they are off. Every level of data cache, every set
     // and way of it (the architecture's own recipe), then the instruction cache and the TLB.
@@ -108,6 +115,52 @@ at_el1:
     b.eq    3f
     mov     x1, #0
 3:  str     x1, [x0]
+    // Cores 1 to 3 (docs/cores.md, 7.2), now that .bss is empty and no core can find the last kernel's records there. The
+    // landing page's code is written (the same bytes from every kernel), core 0's word there says its tables are not made
+    // yet, and each core's entry is this kernel's start: a core waiting in the landing page, given back by the kernel
+    // before, takes it. Then QEMU's virt is asked to power each core on (PSCI), and a Pi 3's or a Pi 4's firmware is given
+    // the same address in its spin table. A Pi 5 (a Cortex-A76) is not woken.
+    adr     x0, landing
+    adr     x1, landing_end
+    ldr     x2, =__landing
+5:  ldr     w3, [x0], #4
+    str     w3, [x2], #4
+    cmp     x0, x1
+    b.lo    5b
+    ldr     x2, =__landing
+    ldr     x3, =_start
+    str     xzr, [x2, #0x800]
+    str     x3, [x2, #0x818]
+    str     x3, [x2, #0x828]
+    str     x3, [x2, #0x838]
+    dsb     sy
+    .quad   0x2a1103f1d503209f        // `sev`, then `mov w17, w17`, which changes nothing here: as data, as `hvc` is below
+    lsr     x0, x2, #30
+    cbz     x0, 7f
+    mov     x19, #1
+6:  ldr     x0, =0xc4000003           // CPU_ON: which core, where it starts, and a word for it
+    mov     x1, x19
+    ldr     x2, =_start
+    mov     x3, #0
+    // `hvc #0`, written as data as the reset's below is
+    .quad   0x2a0903e9d4000002
+    add     x19, x19, #1
+    cmp     x19, #4
+    b.lo    6b
+    b       8f
+7:  mrs     x0, midr_el1
+    ubfx    x0, x0, #4, #12
+    cmp     x0, #0xd03                // a Cortex-A53, a Pi 3
+    b.eq    9f
+    cmp     x0, #0xd08                // a Cortex-A72, a Pi 4
+    b.ne    8f
+9:  mov     x0, #0xe0
+    str     x3, [x0]
+    str     x3, [x0, #8]
+    str     x3, [x0, #16]
+    dsb     sy
+    .quad   0x2a1103f1d503209f        // `sev`, then `mov w17, w17`, which changes nothing here: as data, as `hvc` is below
+8:
     mov     x1, #0x2c0                // which may now be taken (`serror`), and not kept for a program to be blamed for:
     msr     daif, x1                  // debug, interrupts and fast interrupts stay masked, the bus's errors do not
     mov     x0, #0
@@ -165,6 +218,29 @@ copier:
     b.ne    3b
     br      x9
 copier_end:
+
+// ---- the landing page (docs/cores.md, 7.3) ---------------------------------
+// Copied to __landing by core 0 at every start; a core comes here from the fault entry with its MMU off and the vector in x0.
+// It clears its entry, says it is here (1 + the vector) and waits, with `wfe`, for an entry: a started kernel's `_start`.
+// Its words are at +0x800 + 16 n for core n. These bytes are the same from every kernel: a core waiting here while the next
+// kernel copies them over runs on undisturbed.
+landing:
+    mrs     x1, mpidr_el1
+    and     x1, x1, #3
+    adr     x2, landing
+    add     x2, x2, #0x800
+    add     x2, x2, x1, lsl #4
+    str     xzr, [x2, #8]
+    add     x0, x0, #1
+    str     x0, [x2]
+    dsb     sy
+1:  wfe
+    ldr     x3, [x2, #8]
+    cbz     x3, 1b
+    str     xzr, [x2]
+    dsb     sy
+    br      x3
+landing_end:
 
 // ---- exceptions ------------------------------------------------------------
 // The kernel itself takes nothing on purpose: its interrupts are masked and polled. So every
@@ -234,6 +310,42 @@ vectors:
     .balign 0x80
 
 fault_entry:
+    // A core that is not 0 (docs/cores.md, 7.3): it trapped, on purpose when core 0 asks for it back, or it faulted. Its own
+    // first level of data cache is cleaned and emptied (the shared levels are core 0's), its MMU and caches are turned off,
+    // and it goes to the landing page, out of this image, with the vector in x0.
+    mrs     x5, mpidr_el1
+    and     x5, x5, #3
+    cbz     x5, 3f
+    msr     csselr_el1, xzr
+    isb
+    mrs     x1, ccsidr_el1
+    and     w2, w1, #7
+    add     w2, w2, #4                // log2 of a line's bytes
+    ubfx    w4, w1, #3, #10           // ways, less one
+    clz     w5, w4                    // where the way goes in the operand
+    ubfx    w6, w1, #13, #15          // sets, less one
+1:  mov     w7, w6
+2:  lsl     w8, w4, w5
+    lsl     w9, w7, w2
+    orr     w8, w8, w9
+    dc      cisw, x8
+    subs    w7, w7, #1
+    b.ge    2b
+    subs    w4, w4, #1
+    b.ge    1b
+    dsb     sy
+    mrs     x1, sctlr_el1
+    bic     x1, x1, #(1 << 0)
+    bic     x1, x1, #(1 << 2)
+    bic     x1, x1, #(1 << 12)
+    msr     sctlr_el1, x1
+    isb
+    ic      iallu
+    dsb     sy
+    isb
+    ldr     x1, =__landing
+    br      x1
+3:
     // A kernel loaded over the serial line (docs/load.md)? The kernel marks it and faults on purpose.
     ldr     x4, =__stage
     ldr     x5, [x4]

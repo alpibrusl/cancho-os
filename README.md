@@ -50,7 +50,8 @@ the Pi 4 tries it, keeps the good one and comes back from a bad one ([`film-a-bo
 
 **In QEMU only**, on every change: keys for agents by directory and until a day; `runs` and `undo run`; answers lent
 to a key or an approved program ([`answers.md`](docs/answers.md)); programs that stay and serve; a USB keyboard that
-types at the console ([`keyboard.md`](docs/keyboard.md)); cancho-tools and the compiler running on the kernel.
+types at the console ([`keyboard.md`](docs/keyboard.md)); cancho-tools and the compiler running on the kernel; cores 1 to 3
+woken at the start, each with its own MMU on, and given back before a new kernel is started ([`cores.md`](docs/cores.md)).
 
 **On a real PC, an HP Spectre** (x86-64, started by UEFI from a USB stick; [`x86.md`](docs/x86.md)): the kernel
 leaves the firmware and says on the screen what the machine is: its processor, RAM, screen, ACPI tables and every

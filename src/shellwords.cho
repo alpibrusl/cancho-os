@@ -1,0 +1,106 @@
+edition 14;
+
+module shellwords;
+
+// shellwords.cho -- the shell's words: whether a line is one, and its short names for programs. Moved out of kernel.cho, which
+// had no room left under the 2,000 lines a file may have.
+
+pub fn same[&r, &s](line: &r [byte], n: int, word: &s [byte]) -> [] bool {
+    if n != len(word) {
+        return false;
+    }
+    var i = 0;
+    while i < n {
+        if int_of(line[i]) != int_of(word[i]) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// The shell's short names for programs (docs/tools.md): `ls [path]`, `cat <path>` and `sum <path>` are cancho-tools'
+// `list`, `peek` and `hash`, asked to answer in text for a person; `check ...` and `authority ...` are the compiler's,
+// `cancho check ...` and `cancho authority ...` with nothing added (docs/compile.md). The line is written out in full where it stands,
+// and what runs is the tool: there is one program that lists a directory, and it is the one that asks about grants.
+// The line's new length; the line as it was if there is no room for it written out.
+fn short(which: int) -> [] &static [byte] {
+    if which == 1 {
+        return "list --long --format text ";
+    }
+    if which == 2 {
+        return "peek --format text --lines 1: --max-bytes 16777216 ";
+    }
+    if which == 4 {
+        return "cancho check ";
+    }
+    if which == 5 {
+        return "cancho authority ";
+    }
+    if which == 6 {
+        return "cancho build ";
+    }
+    return "hash --format text ";
+}
+
+pub fn alias[&r](line: &!r [byte], n: int) -> [] int {
+    var which = 0;
+    var cut = 0;
+    if same(line, n, "ls") {
+        which = 1;
+        cut = 2;
+    } else if n > 3 && same(line, 3, "ls ") {
+        which = 1;
+        cut = 3;
+    } else if n > 4 && same(line, 4, "cat ") {
+        which = 2;
+        cut = 4;
+    } else if n > 4 && same(line, 4, "sum ") {
+        which = 3;
+        cut = 4;
+    } else if same(line, n, "check") || same(line, n, "authority") {
+        // (alone: the compiler says what it lacks)
+        which = 4 + n / 9;
+        cut = n;
+    } else if n > 6 && same(line, 6, "check ") {
+        which = 4;
+        cut = 6;
+    } else if n > 10 && same(line, 10, "authority ") {
+        which = 5;
+        cut = 10;
+    } else if n > 6 && same(line, 6, "build ") {
+        // `cancho build ...`, the board's build of an image (docs/build.md)
+        which = 6;
+        cut = 6;
+    } else {
+        return n;
+    }
+    let full = short(which);
+    var rest = n - cut;
+    // (`ls` alone is the top directory)
+    let top = rest == 0 && which == 1;
+    if top {
+        rest = 1;
+    }
+    if len(full) + rest > len(line) {
+        return n;
+    }
+    var i = rest;
+    while i > 0 && !top {
+        i = i - 1;
+        line[len(full) + i] = line[cut + i];
+    }
+    if top {
+        line[len(full)] = byte_of('.');
+    }
+    i = 0;
+    while i < len(full) {
+        line[i] = full[i];
+        i = i + 1;
+    }
+    if rest == 0 {
+        // (and `check` alone, its last space)
+        return len(full) - 1;
+    }
+    return len(full) + rest;
+}

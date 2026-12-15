@@ -46,7 +46,7 @@ volume() {
 # QEMU on a volume, its console in $D/<case>.out (added to); stopped by `stop`
 start() {
     rm -f $D/uart.in; mkfifo $D/uart.in
-    qemu-system-aarch64 -M virt -cpu cortex-a57 -m 3G -global virtio-mmio.force-legacy=false \
+    qemu-system-aarch64 -M virt -cpu cortex-a57 -smp 4 -accel tcg,thread=single -m 3G -global virtio-mmio.force-legacy=false \
         -netdev user,id=n0,net=10.0.0.0/24,host=10.0.0.1,hostfwd=tcp:127.0.0.1:5522-10.0.0.2:22 \
         -device virtio-net-device,netdev=n0 -device virtio-rng-device \
         -drive file=$D/$1.vol,format=raw,if=none,id=d0 -device virtio-blk-device,drive=d0 \
@@ -88,6 +88,8 @@ volume good good up; start good; upto good 'ssh is on port 22' 1 60
 say "try NEXT.IMG $(cat $D/good.sum)"
 upto good 'KERNEL8.IMG is now it' 1 120
 say 'about' 2
+# cores 1 to 3, given back by the kept kernel before it started this one, and woken again by it (docs/cores.md, 7.3)
+say 'cores' 2
 stop
 # and the next start, by QEMU's `-kernel` again: nothing is tried
 start good; upto good 'cancho-os booted' 3 60; sleep 2; stop; out good
@@ -161,6 +163,8 @@ c = r('good.out')
 held('a good kernel is tried: `trying` its hash, started, and on trial', ('trying ' + h['good']) in c and 'on trial:' in c and marked in c, c[-1500:])
 held('up within its deadline, it is kept: KERNEL8.IMG is the tried image byte for byte, and the record says try, trying, kept',
      'this kernel is up, and KERNEL8.IMG is now it' in c and same('good', 'KERNEL8.IMG', 'good') and acts('good')[-3:] == ['try', 'trying', 'kept'] and whole('good'), [acts('good'), r('good.log')[-400:]])
+held('the tried kernel has cores 1 to 3 up again: the kept kernel gave them back before starting it, and it woke them',
+     c.split('KERNEL8.IMG is now it')[-1].count(': up, its MMU on') == 3, c[-800:])
 held('the next start tries nothing', c.count('trying ') == 1 and c.count('cancho-os booted') >= 3, c[-800:])
 for k in ('trap', 'hang'):
     c = r(k + '.out')
