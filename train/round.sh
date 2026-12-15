@@ -7,12 +7,15 @@
 #     train/round.sh <round>
 #
 # The round's folder is $ROUNDS/<round>; the one before it ($ROUNDS/<round - 1>) gives the model (model.txt, 25
-# numbers, or none: the model in cancho-robot's source) and the policy (policy.pt). Round 0's folder is made by hand
-# with a policy in it.
+# numbers, or none: the model in cancho-robot's source) and the policy (policy.f64: every parameter of the policy and
+# the value, binary64, as cancho-rl's `reach_ppo` writes them). Round 0's folder is made by hand with a policy in it.
+# Nothing here needs torch since 2026-12-15: the trainer is cancho-rl's `reach_ppo`, in cancho. A policy an earlier
+# round saved as policy.pt is converted once, by hand: cancho-rl scripts/c2_convert.py <policy.pt> <policy.f64>.
 #
 #   ROBOT   a cancho-robot checkout, built: build/reach_env, build/sim_driver
-#   RL      a cancho-rl checkout (scripts/c1_reach_plan.py for the targets, c1_reach_ppo.py, c1_export.py)
-#   PY      a python with torch, for those two (comparison helpers: the package itself is cancho)
+#   RL      a cancho-rl checkout, built: build/reach_ppo (its scripts/build_reach_ppo.sh, with this ROBOT), the trainer;
+#           scripts/c1_reach_plan.py for the targets and scripts/c1_family.py for the family of models
+#   PY      a python with numpy for those two scripts (default python3)
 #   FIT     the episode files the model is fitted on (a list, the round's own are added for the next round)
 #   HELD    the stage 0 episode held out, which a new model must still pass (docs/stage0.md)
 #   SEEDS   the seeds of the round's targets, six a seed (default: eight seeds from 10000 * round, 48 targets)
@@ -20,7 +23,7 @@
 #   ROUNDS  where the rounds are kept (default build/rounds)
 #   TRAIN   arguments for the trainer (default: start from the round before's policy, `--held`, 400 updates, on a
 #           family of models: every round's model so far and 5 moved a step from them, cancho-rl scripts/c1_family.py;
-#           docs/rounds.md, "Training")
+#           docs/rounds.md, "Training"). The two seeds train at the same time, about half an hour.
 #   BOARD, SSH_OPTS, SAY   as train/bench.sh: the board's SSH address and options, and a command that types a line at
 #           its console and prints what came back. SAY is asked for nothing while another program sends a kernel.
 #   REPLAY  a folder of episodes already recorded (<name>.EP): the arm is not used, and the round is computed from
@@ -34,8 +37,13 @@ round=$1
 ROUNDS=${ROUNDS:-build/rounds}
 here=$ROUNDS/$round
 before=$ROUNDS/$((round - 1))
+if [ ! -f "$before/policy.f64" ]; then
+  [ -f "$before/policy.pt" ] && echo "round.sh: $before/policy.pt is torch's file: convert it once, cancho-rl scripts/c2_convert.py $before/policy.pt $before/policy.f64" >&2
+  echo "round.sh: $before/policy.f64 is missing" >&2; exit 2
+fi
+PY=${PY:-python3}
+[ -x "$RL/build/reach_ppo" ] || { echo "round.sh: $RL/build/reach_ppo is not built (cancho-rl scripts/build_reach_ppo.sh)" >&2; exit 2; }
 mkdir -p "$here"
-[ -f "$before/policy.pt" ] || { echo "round.sh: $before/policy.pt is missing" >&2; exit 2; }
 model=""
 [ -f "$before/model.txt" ] && model=$(cat "$before/model.txt")
 SEEDS=${SEEDS:-$(awk -v r="$round" 'BEGIN { for (i = 0; i < 8; i++) printf "%d ", 10000 * r + 100 * i }')}
@@ -43,11 +51,10 @@ SPANS=${SPANS:-771 3065 428 2752 836 3053 896 3206 448 3648}
 REST="4 -101 96 -95 8"
 log() { echo "$*" | tee -a "$here/log.txt"; }
 
-# A policy's weights on the card as TRAIN/IN/<name>.TXT, in the shape REACH.ELF reads (cancho-rl c1_export.py).
+# A policy's weights on the card as TRAIN/IN/<name>.TXT, in the shape REACH.ELF reads (cancho-rl `reach_ppo weights`).
 weights() {
   policy=$1; name=$2
-  "$PY" "$RL/scripts/c1_export.py" "$policy" "$ROBOT/build/reach_env" "$here/$name.export" > /dev/null
-  cp "$here/$name.export/weights.txt" "$here/$name.TXT"
+  "$RL/build/reach_ppo" weights "$policy" "$here/$name.TXT"
   [ -n "${REPLAY:-}" ] && return 0
   # shellcheck disable=SC2086
   board/put.sh ${SSH_OPTS:-} "$BOARD" "$here/$name.TXT" "TRAIN/IN/$name.TXT" | tail -1
@@ -135,7 +142,7 @@ fi
 
 # 1. Measure: the policy, closed loop, on the round's targets.
 targets
-weights "$before/policy.pt" "A$round"
+weights "$before/policy.f64" "A$round"
 k=0
 for s in $SEEDS; do k=$((k + 1)); episode "A$round" "T$round$k" "P$round$k"; done
 set -- $(score P "$model"); p_real=$1; apart_before=$2; p_near=$3; n=$4
@@ -161,21 +168,26 @@ ls "$ROUNDS"/*/model.txt > "$here/fits.txt"
 # shellcheck disable=SC2046
 python3 "$RL/scripts/c1_family.py" "$round" 5 $(cat "$here/fits.txt") > "$here/family.txt"
 for t in 1 2; do
-  [ -n "${REPLAY:-}" ] && [ -f "$REPLAY/policy$t.pt" ] && { mkdir -p "$here/train$t"; cp "$REPLAY/policy$t.pt" "$here/train$t/policy.pt"; cp "$REPLAY/eval$t.txt" "$here/train$t/eval.txt"; continue; }
+  mkdir -p "$here/train$t"
+  [ -n "${REPLAY:-}" ] && [ -f "$REPLAY/policy$t.f64" ] && { cp "$REPLAY/policy$t.f64" "$here/train$t/policy.f64"; cp "$REPLAY/eval$t.txt" "$here/train$t/eval.txt"; continue; }
   # shellcheck disable=SC2086
-  "$PY" "$RL/scripts/c1_reach_ppo.py" "$ROBOT/build/reach_env" "$here/train$t" --seed "$t" ${model:+--model "$model"} \
-    ${TRAIN:---init $before/policy.pt --held --updates 400 --models $here/family.txt} > "$here/train$t.log" 2>&1
+  "$RL/build/reach_ppo" train "$here/train$t" --seed "$t" ${model:+--model "$model"} \
+    ${TRAIN:---init $before/policy.f64 --held --updates 400 --models $here/family.txt} > "$here/train$t.log" 2>&1 &
+done
+wait
+for t in 1 2; do
+  grep -c "^policy ppo seed" "$here/train$t/eval.txt" 2> /dev/null | grep -q "^3$" || { log "training seed $t did not end: $(tail -1 "$here/train$t.log")"; exit 1; }
 done
 best=$(for t in 1 2; do awk -v t=$t '/^policy/ { f += $12; n++ } END { print f / n, t }' "$here/train$t/eval.txt"; done | sort -n | head -1 | cut -d' ' -f2)
 log "trained: seed $best ends closer in the simulator ($(awk '/^policy/ { f += $12; n++ } END { printf "%.1f", f / n / 1000 }' "$here/train$best/eval.txt") mm)"
 
 # 4. Measure the new policy on the same targets, and keep it only if it ends closer on the arm.
-weights "$here/train$best/policy.pt" "B$round"
+weights "$here/train$best/policy.f64" "B$round"
 k=0
 for s in $SEEDS; do k=$((k + 1)); episode "B$round" "T$round$k" "N$round$k"; done
 set -- $(score N "$model"); n_real=$1; n_near=$3
 per P "$model" 3 > "$here/real-before.txt"; per N "$model" 3 > "$here/real-new.txt"
-if better "$here/real-before.txt" "$here/real-new.txt" > "$here/gate-policy.txt"; then cp "$here/train$best/policy.pt" "$here/policy.pt"; kept_policy=yes; else cp "$before/policy.pt" "$here/policy.pt"; kept_policy=no; fi
+if better "$here/real-before.txt" "$here/real-new.txt" > "$here/gate-policy.txt"; then cp "$here/train$best/policy.f64" "$here/policy.f64"; kept_policy=yes; else cp "$before/policy.f64" "$here/policy.f64"; kept_policy=no; fi
 log "new policy: $n_real mm ($n_near of $n within 1 cm) against $p_real (paired: $(cat "$here/gate-policy.txt")): kept $kept_policy"
 
 # 5. The table, and the episodes the next round fits on.

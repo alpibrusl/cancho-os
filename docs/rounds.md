@@ -4,15 +4,16 @@
 
 1. **Measure.** The policy of round n-1 is given 48 new targets on the arm, eight seeds of six, and runs **closed
    loop** on the board (`REACH.ELF`, docs/policy.md): it reads the arm every cycle and sees the request it holds. Its
-   weights go to the card as `A<n>.TXT` (cancho-rl `c1_export.py`), the targets as `T<n><k>.TXT`. cancho-robot's
+   weights go to the card as `A<n>.TXT` (cancho-rl `reach_ppo weights`), the targets as `T<n><k>.TXT`. cancho-robot's
    `tests/reach_real.py` says how far the real gripper ended from each target and how far the simulator's was, given
    the same requests. Rounds 1 to 3 ran open-loop plans instead (`EPISODE.ELF`, the policy's requests worked out in
    the simulator).
 2. **Fit.** `build/fit` (`train/fit.cho`) fits the joint model on the episodes named in `FIT`, stage 0's held-out
    episode in `HELD`. **Gate:** the candidate is kept only if stage 0 still passes and the simulator with it is closer
    to this round's real runs than the model before.
-3. **Train.** Two seeds of PPO on the simulator with the model kept (`c1_reach_ppo.py --held --model`, which hands it
-   to cancho-robot's `reach_env`); the one that ends closer in the simulator goes on.
+3. **Train.** Two seeds of PPO on the simulator with the model kept, at the same time: cancho-rl's `reach_ppo train
+   --held --model`, the trainer in cancho, which calls cancho-robot's task in its own process. No torch since
+   2026-12-15 ("Training without torch", below); the one that ends closer in the simulator goes on.
 4. **Measure again.** The new policy (`B<n>.TXT`) on the same 48 targets. **Gate:** it is kept only if it ends closer on the arm.
 5. **Write it down.** A line of `table.tsv`; the round's folder keeps targets, weights, episodes, model, policies, a log.
 
@@ -308,3 +309,27 @@ hand for the night's grasp; the kernel does not write servo 6, so nothing opens 
 
 The trainer is torch, a comparison; in cancho it is cancho-rl's C2. The episodes are kept on the trainer's machine,
 not in a repository. A round needs somebody at the arm's power.
+
+## Training without torch, 2026-12-15
+
+`train/round.sh` no longer calls torch. The trainer is cancho-rl's `reach_ppo` (its docs/design.md, sections 53 to
+55): PPO written in cancho, with cancho-robot's task called in the trainer's own process. A round's policy is
+`policy.f64` (every parameter, binary64); `reach_ppo weights` writes the file the board reads. The two seeds train at
+the same time. A `policy.pt` of an earlier round is converted once with cancho-rl `scripts/c2_convert.py`, and the
+script says so when it finds one. Python is still used for the targets, the family of models and `reach_real.py`,
+with numpy alone.
+
+Tried on round 5's recorded runs (`REPLAY`, no arm), from round 4's policy converted:
+
+- The weights file for the board, `A5.TXT`, is byte for byte the one torch's export wrote that day.
+- The measured line is the recorded one: 1.9 mm, 48 of 48, the simulator 1.1 mm from the arm. The table's row is
+  `5 1.9 48/48 - 1.1 1.2 no 2.1 48/48 no`; the recorded row has 1.1 for the candidate model, because this replay
+  fitted on a list of episodes chosen today (W2, W3 and rounds 3 and 4's), not the list of that day, which was not
+  kept.
+- Training, 400 updates on the same family of models: the two seeds end 2.26 and 1.99 mm from the targets in the
+  simulator; torch's two ended 1.98 and 1.63 mm that day. The policy they both start from scores 1.65 mm. So neither
+  trainer improved on a policy this good in the simulator, and this one's seeds ended about 0.3 mm behind torch's.
+  cancho-rl's design, section 55, has twelve seeds from nothing: this trainer equals torch run in float64, and
+  torch in float32, as it was used, ends 9% closer. The gap is the arithmetic's precision; why is not known.
+  A run takes 28 minutes where torch took under 4.
+- Not done: a round on the arm with this trainer. The gate on the arm decides whether a policy is kept, as before.
