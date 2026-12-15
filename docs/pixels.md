@@ -1,7 +1,7 @@
 # A picture's pixels
 
-*2026-12-15. Judged in QEMU against Pillow; run on one Pi 4 with three real cameras (section 6), where nothing can
-be compared with a second decoder because no byte of a picture leaves the board.*
+*2026-12-15. Judged in QEMU against Pillow; run on one Pi 4 with three real cameras (section 6), where an arm was
+steered by its looks, and where no picture it decoded has been compared with a second decoder.*
 
 The kernel can take a picture from a USB camera (`usb cam <place> picture`, [uvc.md](uvc.md) section 9), but a
 picture is MJPEG: bytes the kernel could count and hash, not see. This is the first slice of seeing: a JPEG turned
@@ -96,8 +96,8 @@ After the `pixels:` line comes one more, in the tool's own form:
   each at most 255. A grey picture's U and V are 128. This is within a level or two of the camera's own Y, Cb and
   Cr, which the decoder does not give; a colour's bounds are wide beside that.
 - **It is a camera's MJPEG at 320 x 240**, where the tool under Linux reads YUYV at 640 x 480: a place is half the
-  number it was there, a count a quarter, and the bounds of a colour may differ a little (compressed, and the
-  camera's processing). Bounds are to be found again on the board before the steering uses them.
+  number it was there, a count a quarter. The bounds of a colour found there held here: the steering's two boxes
+  found the mark at every look of a way down (section 6).
 
 Judged in `./pixels.sh` (five of its eighteen checks):
 
@@ -117,7 +117,7 @@ command taking numbers that are not an ask, the centre made from the bounds and 
 
 ## 6. On a Pi 4
 
-One board, two sessions (2026-12-14 and 15), the kernel loaded over the serial line.
+One board, three sessions (2026-12-14 and twice on 15), the kernel loaded over the serial line.
 
 - A generated picture put on the card (`PIXCAM.JPG`, 320 x 240, 4:2:2, no Huffman tables): the CRC-32 and means
   Pillow gives for the same bytes, decoded in 22 ms each of three times (45 ms in QEMU).
@@ -126,12 +126,27 @@ One board, two sessions (2026-12-14 and 15), the kernel loaded over the serial l
 - `usb cam 1.3.1 pixels spot 60 235 140 235 10 90 50`, four times with nothing moved: 149 to 159 pixels, the centre
   between (96.5, 14.4) and (99.0, 17.0). The other two cameras: `none 0`. A wider box of colours found more (258
   pixels). What the colour was on is not known from the numbers; no picture was looked at.
+- **Which camera is which** was settled by one picture of each, at the owner's word, looked at and deleted: 1.3.1 looks
+  at the desk from the front, 1.3.2 is the left gripper's and 1.3.3 the right one's. `usb` commands are refused over
+  SSH, so a picture leaves as the hex `usb cam <place> picture` prints at the console; the console's recorder was
+  stopped while it passed, and each picture had the SHA-256 the kernel printed.
+- **The steering's first box sits on the mark**: in a picture with the bottle's blue sticker in view,
+  `60 235 140 235 10 90` took 207 pixels, 192 of them the sticker. A box asking for stronger blue only took the edge
+  of a white jaw as well, and was dropped.
+- **A ceiling in daylight is inside both boxes.** With the gripper at rest its camera looks up, and about 60,000 of
+  76,800 pixels counted. It says nothing of a look down at the bottle, where the same boxes count the sticker and little
+  else.
+- **The arm was steered down to the cap by these looks** (docs/gripper.md, section 15): 40 looks of 40 found the
+  mark, 420 to 808 pixels in the tool's scale, a look about 1.3 s.
 
 ## 7. Not done
 
-- **Nothing on the board can be compared with a second decoder**: a camera's picture never leaves it, so the pixels of
-  a real picture are believed from the generated pictures' match, not seen to match.
-- **The steering does not use it yet.** cancho-robot's `tools/steer.sh` still asks a camera through Linux on another
-  board; its bounds and its window were found at 640 x 480 in YUYV.
+- **No real picture has been compared with a second decoder**: `pixels` keeps none of the picture it decodes, and the
+  one `usb cam <place> picture` prints as hex is another picture. The pixels of a real picture are believed from the
+  generated pictures' match, and from the arm arriving where the looks said.
+- **One lamp's shadow hides the mark.** Under a single lamp the gripper's shadow fell on the cap from 15 mm up: the
+  sticker counted 74 pixels of a picture's 76,800, in a strip 17 by 8, and the rest of the window was dark and
+  without colour. No bounds find a mark there; the steering stopped, as it is made to.
+- **No grasp has been closed by these looks**: the jaws were brought round the cap and left open.
 - One picture, one camera a line; 640 x 480 at most; baseline JPEG only.
-- The kernel on a card does not have ` spot` until this is merged and installed.
+- The board's card still holds a kernel without ` spot`: the one that has it was loaded over the serial line.

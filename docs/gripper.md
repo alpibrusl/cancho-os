@@ -2,7 +2,7 @@
 
 The design the owner asked for on 2026-12-12, after round 7 brought the arm down onto the bottle's cap with the jaws
 closed (docs/rounds.md, round 7). The owner took section 8's recommendations the same day. Built and run in QEMU
-(section 10); not yet on the board (section 7).
+(section 10), then on the arm (sections 11 to 15).
 
 ## 1. What is asked
 
@@ -306,3 +306,36 @@ The owner moved the bottle on the speaker and stayed at the arm's power. Nothing
   for (the lift by `tools/lift.sh`: 13.97 mm of 14, a minute in the air, set down 1.1 mm high), and the stop's output fell
   during it. `gripper close` did that: 2.3 s with no kick (docs/kick.md, section 7). Nothing is switched by the stop in
   any case; the owner at the power was the stop.
+
+## 15. Brought round the cap by the board's own camera (2026-12-15)
+
+Until now the gripper's camera was on a second board under Linux, and `spot` ran there. This day the three cameras
+were on the Pi 4 that runs cancho-os, and each look was the kernel's own: `usb cam 1.3.2 pixels spot ...`
+(docs/pixels.md, section 5), asked at the console by cancho-robot's `tools/look-os.sh`, which gives `tools/steer.sh` the
+line it had before. The steering tool, the taught file and the two boxes of colour were not changed. The owner was at
+the arm's power; nothing was closed.
+
+In daylight, with the room's lamp on, from rest:
+
+| stage, above the cap | the mark seen | expected | apart, pixels |
+|---|---|---|---|
+| 35 mm | (346, 194) | (340, 195) | 5, 1 |
+| 25 mm | (341, 214) | (344, 219) | 2, 6 |
+| 15 mm | (347, 237) | (353, 243) | 6, 6 |
+| 7 mm | (354, 255) | (352, 264) | 1, 9 |
+| level, 4 mm aside | (358, 280) | (358, 285) | 0, 4 |
+| level | (345, 280) | (344, 282) | 1, 2 |
+
+- 78 steps from rest to over the bottle, then seven stages; no refusal. All 40 looks found the mark. It ended at
+  (344.8, 279.9), where the taught grasp has it at (342, 286), the gripper's point at x 115.3, y -2.1, z 28.7 mm.
+- **The camera's model was made on the other board's picture**, 640 by 480 in YUYV; the board's is 320 by 240 in MJPEG,
+  doubled by `look-os.sh`. The mark was within 9 pixels of where that model expected it at every stage.
+- **Under one lamp alone it stopped 15 mm up**, an hour before: 35 mm (12 and 15 pixels apart) and 25 mm (0 and 2)
+  passed, then five looks of five said `none`. The gripper's shadow was on the cap (docs/pixels.md, section 7). The tool
+  held there with the jaws open, and the arm was walked home.
+- **Going on without the camera from 15 mm** is `BLIND=15000` to the same tool (it is 7000 unless told). On the simulated
+  arm it ended within 3.0 mm of the good grasp's place at six places of the cap, but only with the tool's other guard
+  loosened in a copy (the look before within 20 pixels, not 12), because the simulated camera is 16 pixels out at 25 mm
+  where the real one was 2. It was not needed in daylight and has not been tried on the arm.
+- **Home**: 20 mm straight up by `eye shift`, then the walk to rest, 85 steps, and `arm rest`.
+- **Not done**: a grasp closed after these looks, and a lift.
