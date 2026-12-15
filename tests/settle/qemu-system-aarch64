@@ -1,0 +1,31 @@
+#!/usr/bin/env python3
+"""In QEMU's place, for tests/settle.sh: a console that reads a line, shows it, answers, and asks for the next. After the line
+`slow` it stands still for STALL seconds at the prompt, with lines already typed and not read: what a busy machine does."""
+import os, sys, time
+
+out = sys.stdout.buffer
+out.write(b"> ")
+out.flush()
+line = b""
+while True:
+    c = os.read(0, 1)
+    if not c:
+        time.sleep(1)
+        continue
+    if c != b"\r":
+        line += c
+        continue
+    if line == b"slow":
+        out.write(b"slow\r\n")
+        out.flush()
+        time.sleep(float(os.environ.get("SLOW", "4")))
+        out.write(b"slow is done\r\n> ")
+        out.flush()
+        time.sleep(float(os.environ.get("STALL", "3")))
+    else:
+        out.write(line + b"\r\nanswered " + line + b"\r\n> ")
+        out.flush()
+        if line == b"names":
+            # its answer has its own name in it, as the tools' JSON has, and then the machine stands still
+            time.sleep(float(os.environ.get("STALL", "3")))
+    line = b""

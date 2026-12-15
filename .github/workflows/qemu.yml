@@ -1272,6 +1272,11 @@ jobs:
           cp fat32.img s-fat32.img
           python3 tests/sessions.py /tmp/sshkey /tmp/readerkey s-fat32.img
           fsck.fat -n s-fat32.img
+      - name: when test.sh stops the kernel
+        if: matrix.shard == 3
+        # tests/settle.sh: at a prompt between two lines typed ahead, the machine standing still, it goes on waiting; with
+        # nothing left to wait for it ends at once. Six checks, with a stand-in for QEMU.
+        run: ./tests/settle.sh
       - name: the hybrid key exchange, with a client whose ML-KEM is not cancho's
         if: matrix.shard == 3
         # docs/ssh.md, "The hybrid key exchange": asyncssh (OpenSSL's ML-KEM) offers only mlkem768x25519-sha256, logs in,

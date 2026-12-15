@@ -82,20 +82,35 @@ PEER=
 if [ "${USBSERVO:-}" = sim ]; then python3 tests/usb/peer.py sim build/servo.sock "./build/servos${BODY:+ body}${CAP:+ cap $CAP}" ${BUSLOG:-} & PEER=$!
 elif [ -n "${USBSERVO:-}" ]; then python3 tests/usb/peer.py servo build/servo.sock $([ "$USBSERVO" = bad ] && echo bad) & PEER=$!; fi
 sleep 2
+# Is the shell done with what was typed? Its prompt ends the console, and the last line typed is a line of it as often as it
+# was typed: the kernel shows a line as it reads it, and a prompt is also there for a moment between two lines typed ahead,
+# which a busy machine makes long (tests/settle.sh).
+last=
+times=0
+settled() {
+    [ "$(tail -c 3 build/uart.out | od -An -c | tr -d ' ')" = '\n>' ] || return 1
+    [ -z "$last" ] || [ "$(tr -d '\r' < build/uart.out | sed 's/^> //' | grep -acxF -e "$last")" -ge "$times" ]
+}
 first=1
 typed=0
+at=0
 for line in "$@"; do
+    at=$((at + 1))
     # (`#wait <s>` is typed to nothing: it waits for the prompt, at most <s> seconds, after a command that runs
     # longer than the one second between lines)
     case "$line" in "#wait "*)
         w=0
-        while [ "$w" -lt "$(( ${line#\#wait } * 5 ))" ] && [ "$(tail -c 3 build/uart.out | od -An -c | tr -d ' ')" != '\n>' ]; do
+        while [ "$w" -lt "$(( ${line#\#wait } * 5 ))" ] && ! settled; do
             sleep 0.2; w=$((w + 1))
         done
         continue ;;
     esac
     # (`^D` is the key that ends what is typed to a program that reads its input)
     if [ "$line" = "^D" ]; then printf '\004' >&3; else printf '%s\r' "$line" >&3; fi
+    # (how often this line has been typed so far; the key of `^D` is not shown)
+    last=$line; times=0
+    [ "$line" = "^D" ] && last=
+    [ -n "$last" ] && times=$(seen=0; n=0; for l in "$@"; do n=$((n + 1)); [ "$n" -gt "$at" ] && break; [ "$l" = "$line" ] && seen=$((seen + 1)); done; echo "$seen")
     case "$line" in "usb read"*|"usb keyboard on") [ -n "${USBKEYS:-}" ] && { sleep 0.5; python3 tests/usb/peer.py keys build/qmp.sock $USBKEYS; } ;; esac
     sleep 1
     typed=$((typed + 1))
@@ -142,10 +157,10 @@ for line in "$@"; do
     first=
 done
 # The last line's answer: each line is given a second, which a slow answer outlasts (the native kernel's `hash` of a file
-# on the Pi 3's SD card). Wait until the shell's prompt is back, as the console ends with it when nothing is running, for
-# at most SETTLE seconds (10 when not set).
+# on the Pi 3's SD card). Wait until every line was read and the shell's prompt is back, for at most SETTLE seconds
+# (10 when not set).
 waited=0
-while [ "$waited" -lt "${SETTLE:-10}" ] && [ "$(tail -c 3 build/uart.out | od -An -c | tr -d ' ')" != '\n>' ]; do
+while [ "$waited" -lt "${SETTLE:-10}" ] && ! settled; do
     sleep 1
     waited=$((waited + 1))
 done
