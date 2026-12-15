@@ -1,6 +1,7 @@
 # A picture's pixels
 
-*2026-12-14. Measured in QEMU; not tried on a board.*
+*2026-12-15. Judged in QEMU against Pillow; run on one Pi 4 with three real cameras (section 6), where nothing can
+be compared with a second decoder because no byte of a picture leaves the board.*
 
 The kernel can take a picture from a USB camera (`usb cam <place> picture`, [uvc.md](uvc.md) section 9), but a
 picture is MJPEG: bytes the kernel could count and hash, not see. This is the first slice of seeing: a JPEG turned
@@ -51,7 +52,7 @@ kernel's authority is as recorded: `docs/authority.txt` did not change.
 
 ## 4. How it is judged
 
-`./pixels.sh <an empty FAT image>` with `tests/pixels.py`, thirteen checks counted in CI, both backends. The pictures
+`./pixels.sh <an empty FAT image>` with `tests/pixels.py`, eighteen checks counted in CI (five of them section 5's), both backends. The pictures
 are made in the test from numbers (sines and seeded noise, encoded by Pillow); none is a camera's.
 
 - Four pictures decode, and for each the kernel's line is the size, the CRC-32 and the means of **Pillow's** decode
@@ -71,10 +72,66 @@ mean, a size, a refusal turned into a decode, a tag, a missing answer, a `jpeg` 
 Measured in QEMU (TCG, on a laptop): 45 ms for 320 x 240 and 124 ms for 640 x 480 with the native backend, 39 ms and
 99 ms through LLVM. These say nothing of a Pi.
 
-## 5. Not done
+## 5. Where a colour is
 
-- **No board has run it.** `usb cam <place> pixels` has never had a camera behind it: QEMU has none, so the only path
-  judged with a decode is `pixels <path>`. The first thing to see on a Pi 4 is that a real camera's picture decodes
-  and how long it takes.
-- Nothing uses the pixels yet: no program is lent them, nothing is found in them.
-- One picture, one camera; 640 x 480 at most; baseline JPEG only.
+The first use of the pixels: either command with ` spot` and a colour's bounds after it also says where that colour
+is in the picture, the look cancho-robot's steering asks of a camera (its `tools/spot.cho`, run under Linux on a
+YUYV picture until now).
+
+    pixels <path> spot <ylo> <yhi> <ulo> <uhi> <vlo> <vhi> <least> [<xlo> <xhi> <top> <bottom>]
+    usb cam <place> pixels spot <ylo> <yhi> <ulo> <uhi> <vlo> <vhi> <least> [<xlo> <xhi> <top> <bottom>]
+
+After the `pixels:` line comes one more, in the tool's own form:
+
+    spot <count> <x> <y> <xmin> <xmax> <ymin> <ymax>      x and y the centre, in thousandths of a pixel
+    none <count>                                          fewer than <least> pixels were counted
+
+- A pixel is counted when its Y, U and V are each inside their bounds (0 to 255, bounds included) and, when the four
+  more numbers are given, when it is in that part of the picture (bounds included).
+- **The counting is cancho-robot's `spot` module**, vendored as `src/spot.cho` (pure; change it there). The words are
+  judged before a picture is taken: seven or eleven numbers, one space between two, a bound no more than 255,
+  `<least>` at least 1, a low bound of the part no more than its high one; anything else is the usage.
+- **Y, U and V are made from the decoder's R, G and B** by JFIF's own arithmetic in whole numbers (`campix.yuv`):
+  `Y = (77R + 150G + 29B + 128) / 256`, `U = (32896 + 128B - 43R - 85G) / 256`, `V = (32896 + 128R - 107G - 21B) / 256`,
+  each at most 255. A grey picture's U and V are 128. This is within a level or two of the camera's own Y, Cb and
+  Cr, which the decoder does not give; a colour's bounds are wide beside that.
+- **It is a camera's MJPEG at 320 x 240**, where the tool under Linux reads YUYV at 640 x 480: a place is half the
+  number it was there, a count a quarter, and the bounds of a colour may differ a little (compressed, and the
+  camera's processing). Bounds are to be found again on the board before the steering uses them.
+
+Judged in `./pixels.sh` (five of its eighteen checks):
+
+- Eight asks of three generated pictures (one with two blue marks drawn at known places, a grey one, a small 4:4:4
+  one): the kernel's line is the line `tests/pixels.py` counts with numpy from Pillow's decode of the same bytes,
+  with the same arithmetic written a second time.
+- The two marks are found where they were drawn, to a pixel, and about as large as drawn: a check that does not
+  depend on that arithmetic.
+- Too few pixels and a part with nothing in it say `none` with the count.
+- Twelve asks that are not one (six, eight or twelve numbers, 256, a `<least>` of 0, a part upside down, a letter, two
+  spaces, a minus sign, `spots`) are the usage and nothing is decoded.
+- `usb cam 5 pixels spot ...` refuses QEMU's keyboard as no camera, and numbers that are not an ask are the usage.
+
+Seven faults were planted in the kernel's own code, one at a time, and each made a check fail: U and V swapped, the
+part's right edge left out, `<least>` off by two, a bound of 256 taken, a grey picture's colour taken as 0, the camera's
+command taking numbers that are not an ask, the centre made from the bounds and not the sums.
+
+## 6. On a Pi 4
+
+One board, two sessions (2026-12-14 and 15), the kernel loaded over the serial line.
+
+- A generated picture put on the card (`PIXCAM.JPG`, 320 x 240, 4:2:2, no Huffman tables): the CRC-32 and means
+  Pillow gives for the same bytes, decoded in 22 ms each of three times (45 ms in QEMU).
+- Three cameras on a hub (05a3:9230, places 1.3.1 to 1.3.3): `usb cam <place> pixels` took and decoded a picture
+  of each, 320 x 240, from 5,488 to 14,576 bytes, in 18 to 20 ms. `heap` after found 0 bytes wrong.
+- `usb cam 1.3.1 pixels spot 60 235 140 235 10 90 50`, four times with nothing moved: 149 to 159 pixels, the centre
+  between (96.5, 14.4) and (99.0, 17.0). The other two cameras: `none 0`. A wider box of colours found more (258
+  pixels). What the colour was on is not known from the numbers; no picture was looked at.
+
+## 7. Not done
+
+- **Nothing on the board can be compared with a second decoder**: a camera's picture never leaves it, so the pixels of
+  a real picture are believed from the generated pictures' match, not seen to match.
+- **The steering does not use it yet.** cancho-robot's `tools/steer.sh` still asks a camera through Linux on another
+  board; its bounds and its window were found at 640 x 480 in YUYV.
+- One picture, one camera a line; 640 x 480 at most; baseline JPEG only.
+- The kernel on a card does not have ` spot` until this is merged and installed.
