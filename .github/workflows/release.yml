@@ -2,7 +2,8 @@ name: release image
 # The OS as an OCI image (docs/release.md), built by cancho-oci with no key in the kernel. On main and on every pull request
 # it is built twice (the same digest, or the job fails) and judged by tools that are not cancho-oci: skopeo reads and
 # copies it, Docker loads it, the files are checked against SHA256SUMS, and the QEMU kernel taken out of it boots to the
-# shell. Signing and pushing to a registry are later steps of docs/release.md, decided by the owner.
+# shell. A signed profile goes the same way and back through a registry run inside the job (docs/distribution.md, 7).
+# Signing the OS image and pushing to a public registry are later steps of docs/release.md, decided by the owner.
 # Once a commit: a push to main, and a pull request's head (not also the push of its branch, which was the same commit
 # run a second time). A pull request's run is stopped when a newer commit of it arrives, since only the newest is what
 # would be merged; a run on main is never stopped. A branch with no pull request is not run: open one to have it judged.
@@ -31,7 +32,7 @@ jobs:
         with:
           fetch-depth: 1
       - name: tools
-        run: sudo apt-get update && sudo apt-get install -y clang lld llvm qemu-system-arm skopeo
+        run: sudo apt-get update && sudo apt-get install -y clang lld llvm qemu-system-arm skopeo dosfstools mtools
       - name: cancho, built from its seed by itself
         run: |
           git clone --depth 1 --branch "$CANCHO_REF" https://github.com/alpibrusl/cancho /tmp/cancho
@@ -112,6 +113,18 @@ jobs:
           echo "from the owner" | ssh $opts cancho@127.0.0.1 'write --create --stdin O.TXT'
           ssh $opts cancho@127.0.0.1 'cat O.TXT' | grep -q "from the owner"
           docker rm -f cos
+      - name: a signed profile as an image, through a registry, back to a card the board takes
+        # docs/distribution.md, 7: packed by scripts/profile-image.sh (the same digest twice), pushed by oci-push to a
+        # registry run here (plain HTTP, nothing leaves the job), pulled back by its tag with oci-pull, a card written from
+        # what it holds, and the board's `profile` says it is the profile's, signed by its publisher. The kernels are
+        # build.sh's (the step above put the one taken out of the OS image back in build/; it is the same file).
+        run: |
+          docker run -d --name registry -p 5000:5000 registry:2
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:5000/v2/ > /dev/null && break; sleep 1; done
+          mkfs.fat -F 32 -C pp.img 65536
+          CANCHO=/tmp/cancho-out/cancho SSH=/tmp/cancho-ssh OCI=/tmp/oci/build REGISTRY=127.0.0.1:5000 ./profile-pull.sh pp.img
+          fsck.fat -n pp.img
+          docker rm -f registry
       - uses: actions/upload-artifact@v4
         with:
           name: cancho-os-oci-layout

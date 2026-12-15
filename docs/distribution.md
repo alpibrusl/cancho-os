@@ -104,21 +104,58 @@ A new `PROFILE.TXT` and `PROFILE.SIG` are sent with `put`, with the files that c
 The kernel, if it is one of them, is started with `try` (docs/successor.md), which keeps it only if it comes up and
 goes back by itself if not. Programs whose rows changed are not run until approved again, as now.
 
-## 6. Built in this change
+## 6. What is built
 
 1. `src/sshsig.cho`: OpenSSH's signature format read and checked, pure, never trapping on any bytes; judged by
    signatures `ssh-keygen` made and every damage to them.
 2. `src/profiles.cho`: `PROFILE.TXT` read, pure, shared by the kernel and `card`.
 3. `publisher` lines in `keys.cho`, read as `issuer` lines are.
 4. `src/profile.cho`: the `profile` command.
-5. `card/card.cho`, and `profile.sh`, which makes a profile with a key made for the test, signs it with `ssh-keygen`,
-   writes a card with `card`, boots it in QEMU and asks `profile`; then damages each thing in turn.
+5. `card/card.cho` (with `--check`, section 7), and `profile.sh`, which makes a profile with a key made for the test,
+   signs it with `ssh-keygen`, writes a card with `card`, boots it in QEMU and asks `profile`; then damages each thing in
+   turn.
+6. `scripts/profile-image.sh` and `profile-pull.sh` (section 7): a profile as an image, through a registry, back to a
+   card the board takes.
 
-## 7. For the owner to decide
+## 7. Where a profile is published: an image in a registry
+
+The same channel as the OS itself (docs/release.md): each profile is one OCI image, built by cancho-oci's `oci-build`,
+tagged `<profile>-<version>` (`cancho-os-profile:base-1`, `:robot-1`). The repository is where a profile is written and
+reviewed; the registry is where a board's owner gets it; the landing page says what each profile is for, the commands
+below, and the publisher's public key.
+
+The image holds `profile/PROFILE.TXT`, `profile/PROFILE.SIG` and each file the profile carries, under its own name: no
+firmware, no key, no `BOOT.TXT` (`card` writes those). It is reproducible: the same folder gives the same digest.
+
+The publisher, before publishing:
+
+```
+card --check PROFILE-FOLDER --publisher NAME KEY.pub
+scripts/profile-image.sh PROFILE-FOLDER LAYOUT NAME KEY.pub
+oci-push --image LAYOUT --registry REGISTRY --repo cancho-os-profile --tag base-1
+```
+
+`card --check` checks the signature and every file the folder carries, and names each firmware file with where it is
+published; `profile-image.sh` runs it and builds nothing if it fails. The owner, to write a card:
+
+```
+oci-pull --registry REGISTRY --repo cancho-os-profile --ref base-1 --out LAYOUT
+card FILES OUT --publisher NAME KEY.pub --owner ~/.ssh/id_ed25519.pub --firmware FIRMWARE
+```
+
+where FILES is `profile/` taken out of the image (`crane export`, `docker cp`, or `tar` of its one layer). The image's
+digest is not what the owner trusts: the signature inside it is, checked by `card` and again by the board.
+
+`profile-pull.sh` does all of this with keys made for the test. In CI (release.yml) it pushes to a registry run inside
+the job and pulls back by the tag; the board then says the card is the profile's, signed by its publisher.
+
+## 8. For the owner to decide
 
 1. **The publisher's key.** Who holds the key that signs this project's profiles, and where (a repository secret, as
    `RELEASE_SEED` was proposed in docs/release.md, or a key that never leaves one machine). Until then the tests sign
-   with a key made for them, and nothing is published.
-2. **The first profiles.** Proposed: `base` (the kernel, `config.txt`, the network and SSH on), and `robot` (`base` and
+   with a key made for them, and nothing is published. The same key could sign the OS image (`oci-sign`) and the profiles:
+   proposed, one Ed25519 key.
+2. **The first push to `ghcr.io`.** Nothing is pushed there until the owner says so; CI pushes only to its own registry.
+3. **The first profiles.** Proposed: `base` (the kernel, `config.txt`, the network and SSH on), and `robot` (`base` and
    the arm's programs), published with each release.
-3. **Firmware.** Proposed as above: named by hash, fetched by whoever writes the card, never carried.
+4. **Firmware.** Proposed as above: named by hash, fetched by whoever writes the card, never carried.
