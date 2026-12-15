@@ -12,10 +12,11 @@
 # Nothing here needs torch since 2026-12-15: the trainer is cancho-rl's `reach_ppo`, in cancho. A policy an earlier
 # round saved as policy.pt is converted once, by hand: cancho-rl scripts/c2_convert.py <policy.pt> <policy.f64>.
 #
-#   ROBOT   a cancho-robot checkout, built: build/reach_env, build/sim_driver
+#   ROBOT   a cancho-robot checkout, built: build/reach_real (its tools/reach_real.cho), which scores the arm's
+#           episodes against the simulator
 #   RL      a cancho-rl checkout, built: build/reach_ppo (its scripts/build_reach_ppo.sh, with this ROBOT): the trainer,
-#           the board's weights file, the round's targets and the family of models. No Python of cancho-rl is run;
-#           the only Python left is the judge of the arm's episodes, cancho-robot tests/reach_real.py.
+#           the board's weights file, the round's targets and the family of models.
+#   No Python is run: the round is this script, awk, and programs built from cancho (since 2026-12-15).
 #   FIT     the episode files the model is fitted on (a list, the round's own are added for the next round)
 #   HELD    the stage 0 episode held out, which a new model must still pass (docs/stage0.md)
 #   SEEDS   the seeds of the round's targets, six a seed (default: eight seeds from 10000 * round, 48 targets)
@@ -108,7 +109,7 @@ score() {
   k=0
   for s in $SEEDS; do
     k=$((k + 1))
-    python3 "$ROBOT/tests/reach_real.py" "$ROBOT/build/sim_driver" "$here/$prefix$round$k.EP" "$here/$prefix$round$k.targets" ${m:+--model "$m"} | tail -1
+    "$ROBOT/build/reach_real" "$here/$prefix$round$k.EP" "$here/$prefix$round$k.targets" ${m:+--model "$m"} | tail -1
   done | awk '{ r += $3 * $NF; a += $7 * $NF; k += $9; n += $NF } END { printf "%.1f %.1f %d %d\n", r / n, a / n, k, n }'
 }
 
@@ -119,7 +120,7 @@ per() {
   k=0
   for s in $SEEDS; do
     k=$((k + 1))
-    python3 "$ROBOT/tests/reach_real.py" "$ROBOT/build/sim_driver" "$here/$prefix$round$k.EP" "$here/$prefix$round$k.targets" ${m:+--model "$m"} \
+    "$ROBOT/build/reach_real" "$here/$prefix$round$k.EP" "$here/$prefix$round$k.targets" ${m:+--model "$m"} \
       | awk -v c="$col" 'NR > 1 && $1 ~ /^[0-9]+$/ { print $c }'
   done
 }
