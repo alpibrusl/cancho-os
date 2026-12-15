@@ -185,7 +185,7 @@ jobs:
           # QEMU's Pi 3 (the firmware's spin table) and virt (PSCI), four processors each: each of cores 1 to 3 says it is
           # up with its MMU on, and the times it woke rise between two `cores`, each of which sends it an event
           for m in raspi3b virt; do
-            MACHINE=$m ./test.sh cores cores > cores-$m.txt; cat cores-$m.txt
+            SMP=4 MACHINE=$m ./test.sh cores cores > cores-$m.txt; cat cores-$m.txt
             test "$(grep -c '^core [123]: up, its MMU on (sctlr_el1 30d81805), woken [0-9]* times$' cores-$m.txt)" = 6
             set -- $(grep -o 'woken [0-9]*' cores-$m.txt | cut -d' ' -f2)
             [ "$4" -gt "$1" ] && [ "$5" -gt "$2" ] && [ "$6" -gt "$3" ]

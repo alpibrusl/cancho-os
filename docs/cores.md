@@ -163,7 +163,7 @@ A core given back stays in the landing page until a kernel starts: the compiler 
 **7.4 `cores`**, a command: for each of cores 1 to 3, what its mailbox and the landing page say: running with its MMU on
 (and how many times it woke, after core 0 sends an event), stopped by a fault (which vector), or not started.
 
-**7.5 What shows it**, in QEMU's virt (`-smp 4`, now on every run of test.sh), raspi3b and raspi4b, both backends:
+**7.5 What shows it**, in QEMU's virt (`SMP=4 ./test.sh`, and try.sh), raspi3b and raspi4b, both backends:
 `cores` says three cores up with their MMU on, and each count rises between two `cores`; after `try` of the same image,
 `cores` in the started kernel says the three are up again (try.sh, case 2). Each of those hand-backs is a runner's trap
 taken by the fault entry, so the way a core that faults leaves this image is the one the test goes through.
