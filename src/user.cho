@@ -11,29 +11,46 @@ module user;
 // program headers that say `LOAD`: where in the file each part is, where in the program's addresses it goes, how long
 // it is there (the rest is zero), and whether it is code, constants or data.
 
-// The lowest address a program has, and one past the highest of its code, data and heap (48 MB: `board/program.ld`).
-// It is the 257th gigabyte of addresses: no board this kernel runs on has RAM or a device there, so what a program's table
-// maps for it never stands where the kernel's own memory is (docs/loaded-programs.md, section 9).
+// The lowest address a program has. It is the 257th gigabyte of addresses: no board this kernel runs on has RAM or a
+// device there, so what a program's table maps for it never stands where the kernel's own memory is
+// (docs/loaded-programs.md, section 9). All of a program's addresses are in this one gigabyte, which one second-level
+// table maps.
 pub fn base() -> [] int {
     return 0x4000000000;
 }
 
-pub fn top() -> [] int {
-    return 0x4003000000;
+// A program's memory follows its block of `s` bytes (docs/loaded-programs.md, section 15): `s` a power of two from 64 MB
+// to 1 GB, as `fits` holds it. Code, constants, data and heap are 3/4 of it from `base`; its stack, a quarter less 4 MB,
+// ends at the top of the gigabyte; between them nothing.
+pub fn fits(s: int) -> [] bool {
+    return s >= 0x4000000 && s <= 0x40000000 && s & s - 1 == 0;
 }
 
-// Its stack: 12 MB, 8 MB above the heap's end, so that a stack that grows too far, or a heap, meets no memory.
-pub fn stack_from() -> [] int {
-    return 0x4003800000;
+// One past the highest address of its code, data and heap.
+pub fn top(s: int) -> [] int {
+    return base() + s / 4 * 3;
+}
+
+// One past the highest address any block's heap has: the end `board/program.ld` gives the allocator. In a smaller block
+// the memory from `top(s)` to here is not mapped, and a heap that reaches it is ended with why 2, `memory`.
+pub fn heap_limit() -> [] int {
+    return base() + 0x30000000;
+}
+
+// Its stack: from `stack_from(s)` to the top of the gigabyte, so that a stack that grows too far, or a heap, meets no
+// memory (4 MB of none at least, for a block of 1 GB).
+pub fn stack_from(s: int) -> [] int {
+    return stack_to() - (s / 4 - 0x400000);
 }
 
 pub fn stack_to() -> [] int {
-    return 0x4004400000;
+    return base() + 0x40000000;
 }
 
-// How much memory of the kernel's a program takes: the 48 MB and, after them, the stack's 12.
-pub fn room() -> [] int {
-    return top() - base() + stack_to() - stack_from();
+// How much memory of the kernel's a program takes: its heap and, after it, its stack: the block less 4 MB (its first
+// words, the 2 MB it is placed on, and its tables).
+pub fn room(s: int) -> [] int {
+    return top(s) - base() + stack_to() - stack_from(s);
 }
 
 // How much of a file's beginning holds its header and every program header this reads (64 bytes, and 16 of 56).
@@ -109,7 +126,7 @@ pub fn headers[&b](head: &b [byte]) -> [] int {
 // Program header `i` into `out`: 0 whether it is a part to load (1) or something else (0); then, for a part, 1 where
 // it is in the file, 2 its address, 3 how many bytes the file has of it, 4 how many it is in memory, 5 what it is
 // (1 code: read and execute; 2 constants: read; 3 data: read and write). 0, or `bad_part`: a part outside the file or
-// outside `base..top`, longer in the file than in memory, not beginning on a page, or both written and executed.
+// outside `base..heap_limit`, longer in the file than in memory, not beginning on a page, or both written and executed.
 pub fn part[&b, &o](head: &b [byte], size: int, i: int, out: &!o [int]) -> [] int {
     if len(out) < 6 || i < 0 || i >= headers(head) {
         return bad_part();
@@ -127,7 +144,7 @@ pub fn part[&b, &o](head: &b [byte], size: int, i: int, out: &!o [int]) -> [] in
     if offset < 0 || vaddr < 0 || filesz < 0 || memsz < 0 || filesz > memsz || offset + filesz > size {
         return bad_part();
     }
-    if vaddr < base() || vaddr + memsz > top() {
+    if vaddr < base() || vaddr + memsz > heap_limit() {
         return bad_part();
     }
     let x = flags & 1 != 0;
@@ -208,24 +225,24 @@ pub fn entry[&b](head: &b [byte]) -> [] int {
 }
 
 // A program says "the `n` bytes at `ptr`". Where that is from the start of its memory (the byte at `base` is 0, the
-// stack's first byte follows the 48 MB), or -1 if any of it is outside both its 48 MB and its stack: nothing a program
-// says is believed to be an address until this has.
-pub fn span(ptr: int, n: int) -> [] int {
+// stack's first byte follows the heap), or -1 if any of it is outside both its heap and its stack in a block of `s`
+// bytes: nothing a program says is believed to be an address until this has.
+pub fn span(ptr: int, n: int, s: int) -> [] int {
     if n < 0 {
         return 0 - 1;
     }
-    if ptr >= base() && ptr <= top() && n <= top() - ptr {
+    if ptr >= base() && ptr <= top(s) && n <= top(s) - ptr {
         return ptr - base();
     }
-    if ptr >= stack_from() && ptr <= stack_to() && n <= stack_to() - ptr {
-        return top() - base() + ptr - stack_from();
+    if ptr >= stack_from(s) && ptr <= stack_to() && n <= stack_to() - ptr {
+        return top(s) - base() + ptr - stack_from(s);
     }
     return 0 - 1;
 }
 
 // ---- a program's part of the translation tables (docs/loaded-programs.md, section 9) ----
 // One second-level table for the gigabyte a program's addresses are in, and a third-level table for each 2 MB that
-// holds any of its file's parts, so that code, constants and data are told apart page by page. The rest of the 48 MB
+// holds any of its file's parts, so that code, constants and data are told apart page by page. The rest of the heap
 // and the stack are 2 MB blocks, read and written and never executed. Every entry is for the program's level; none can
 // be executed by the kernel (PXN), and none is both written and executed. What they are is computed here, as numbers;
 // the kernel writes them where the tables are.
@@ -281,10 +298,10 @@ pub fn placed(at: int) -> [] int {
     return (at + 0x100000 + 0x1fffff) / 0x200000 * 0x200000;
 }
 
-// Entry `i` (0 to 511) of the program's second-level table. `memory` is where the program's 60 MB are in the kernel's
-// memory, `tables` where its tables are (the second-level one first, then `fine` third-level ones), `n` how many of
-// those there are. 0 for an address the program does not have.
-pub fn second(i: int, memory: int, tables: int, n: int) -> [] int {
+// Entry `i` (0 to 511) of the program's second-level table, for a block of `s` bytes. `memory` is where the program's
+// heap and stack are in the kernel's memory, `tables` where its tables are (the second-level one first, then `fine`
+// third-level ones), `n` how many of those there are. 0 for an address the program does not have.
+pub fn second(i: int, memory: int, tables: int, n: int, s: int) -> [] int {
     if i < 0 || i > 511 {
         return 0;
     }
@@ -292,22 +309,23 @@ pub fn second(i: int, memory: int, tables: int, n: int) -> [] int {
     if i < n {
         return tables + (1 + i) * 4096 | 3;
     }
-    if va < top() {
+    if va < top(s) {
         return memory + (va - base()) | bits(3) | 1;
     }
-    if va >= stack_from() && va < stack_to() {
-        return memory + (top() - base()) + (va - stack_from()) | bits(3) | 1;
+    if va >= stack_from(s) && va < stack_to() {
+        return memory + (top(s) - base()) + (va - stack_from(s)) | bits(3) | 1;
     }
     return 0;
 }
 
-// Entry `i` of third-level table `t` (0 to `n` - 1): the page at `base + t * 2 MB + i * 4 KB`, by what the file says it is.
-pub fn third[&b, &o](head: &b [byte], size: int, t: int, i: int, memory: int, work: &!o [int]) -> [] int {
+// Entry `i` of third-level table `t` (0 to `n` - 1): the page at `base + t * 2 MB + i * 4 KB`, by what the file says it
+// is. (`fine` tables lie inside the heap: a file whose parts reach past `top(s)` is refused before its tables are made.)
+pub fn third[&b, &o](head: &b [byte], size: int, t: int, i: int, memory: int, work: &!o [int], s: int) -> [] int {
     if i < 0 || i > 511 || t < 0 {
         return 0;
     }
     let va = base() + t * 0x200000 + i * 4096;
-    if va >= top() {
+    if va >= top(s) {
         return 0;
     }
     return memory + (va - base()) | bits(kind_at(head, size, va, work)) | 3;

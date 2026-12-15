@@ -1,0 +1,55 @@
+edition 6;
+
+// hungry.cho -- a program that asks for memory, a megabyte at a time, and gives none back until it has 4 GB, which no
+// block holds: its heap grows until it meets the end of what its block maps, and the kernel ends it for its memory
+// (docs/loaded-programs.md, section 15). Every 8 MB it says how many it has, so the last line it says is how far its block
+// let it go: half of its heap, since the allocator gives a megabyte and its 16 bytes a block of 2 MB. (Each megabyte is
+// held by one call deeper, a few words of stack each.)
+
+fn digits[&i](io: &!i Io, v: int) -> [io_write] int {
+    if v >= 10 {
+        digits(io, v / 10);
+    }
+    region r {
+        let one = alloc_slice[r](1, byte_of('0' + v % 10));
+        write_bytes(io, one);
+    }
+    return 0;
+}
+
+fn take[&h, &o](heap: &!h Heap, out: &!o Io, got: int) -> [heap, io_write] int {
+    if got >= 4096 {
+        return got;
+    }
+    let m = box_slice(heap, 1048576, byte_of(0));
+    if (got + 1) % 8 == 0 {
+        write_bytes(out, "have ");
+        digits(out, got + 1);
+        write_bytes(out, " MB\n");
+        flush_out(out);
+    }
+    let n = take(heap, out, got + 1);
+    unbox_slice(heap, m);
+    return n;
+}
+
+fn main(world: World) -> [] int {
+    let Split { io, ffi, fs, heap, args, net, clock, signals } = split(world);
+    release(signals);
+    release(ffi);
+    release(net);
+    release(clock);
+    release(args);
+    release(fs);
+    var out = io;
+    var h = heap;
+    var n = 0;
+    borrow mut h as &!hh in {
+        borrow mut out as &!o in {
+            n = take(hh, o, 0);
+        }
+    }
+    release(h);
+    release(out);
+    return n % 200;
+}
