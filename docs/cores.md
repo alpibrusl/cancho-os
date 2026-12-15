@@ -141,7 +141,10 @@ one, and each core is given one with the same bound. Each word has one writer, a
   and takes its entry instead);
 - on a Pi 3 or a Pi 4 (the processor says which: Cortex-A53 or A72), the firmware's spin table at 0xe0, 0xe8 and 0xf0,
   then `sev`;
-- a Pi 5 is not woken: its firmware's way (PSCI through `smc`) is not one QEMU can show.
+- a Pi 5 is not woken: its firmware's way (PSCI through `smc`) is not one QEMU can show. Nor is anything written below
+  its image: its device tree reserves 0x0..0x80000 for the firmware's secure monitor (`atf@0`, BL31), where the landing
+  page, the mailboxes and the stacks of cores 1 to 3 are on a Pi 3 and a Pi 4. On the real Pi 5, with this: `cores` says
+  "cores 1 to 3: not woken on a Pi 5", `mem` maps the landing page as before, and `restart` starts Linux again.
 
 A core that enters `_start` drops to EL1 and sets its vectors as core 0 does; it does not empty the caches (the shared
 levels are core 0's), and goes to `cancho_core_wait` on its own stack. Then `main`, once its MMU is on, starts each
