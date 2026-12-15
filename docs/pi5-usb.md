@@ -1,6 +1,6 @@
 # The Pi 5's USB
 
-> **Status: decided 2026-12-09, not built.** The owner asked: "will USB work on the Pi 5 as on the Pi 4?" Mostly,
+> **Status: decided 2026-12-09; the first step built 2026-12-15 (section 7), not yet run on the board.** The owner asked: "will USB work on the Pi 5 as on the Pi 4?" Mostly,
 > yes. Everything above the controller is the Pi 4's: the xHCI rings, the hubs, the keyboard, the camera and the servo
 > adapters. What is new is the controller underneath, and the addresses it is given. The four decisions are section 5,
 > all taken as recommended.
@@ -125,3 +125,32 @@ The owner took all four as recommended on 2026-12-09.
    - then the keyboard on the first controller, and the hub, FTDI and camera on the second.
 3. **`servo scan` on the Pi 5** with the robot's adapters plugged in, then `arm` reading positions. Nothing is moved:
    the safety core's sending side is not built.
+
+## 7. Built: the first step (2026-12-15)
+
+What the design's first board run needs, and nothing that waits on what it will show:
+
+- **`src/rp1_dwc3.cho`**: for each controller, reads `GSNPSID`, `GCTL` and `GUCTL1` and says them; refuses an address
+  whose `GSNPSID` is not a DWC3's; sets `GCTL`'s port role to host only when it is not already. The bus, threshold and
+  `GUCTL1` settings of section 2 are **not written yet**: the run says what the firmware leaves in them, and they are the
+  next step.
+- **`xhci.bus_offset(k)`**, kept by usb.cho in `st[26]`: `0x10_0000_0000` on a Pi 5, 0 elsewhere. It is added to every
+  address the controller is given, high word included: the context array, its entries and the scratchpad pages; the
+  command ring and its link; the event ring, its table and its dequeue pointer; input contexts; endpoint rings and their
+  links; set-dequeue pointers; control, bulk and isochronous buffers. The command answer is matched against the
+  command's address with it added, and the camera's events have it taken off before they are read.
+  `grep -n 'st\[26\]\|+ off' src/usb*.cho src/uvc_stream.cho src/xhci.cho` lists every place.
+- **`usb` on a Pi 5** walks the first controller, then the second (`usb.walk`). The second is walked last, so its state
+  is the one kept for the commands after: on the bench that is where the serial adapter and the camera are.
+  `pci.place` names it. The keyboard on the first controller is named by `usb` but is not the one kept.
+- **The bounds**: the xHCI capability gains `0x1f00200000..0x1f0020d000` and `0x1f00300000..0x1f0030d000`, each a
+  controller's xHCI registers and its DWC3 globals. That is wider than section 3.3, because the runtime and doorbell
+  offsets are read from the controller and are not known until the board says them. `docs/authority.txt` records it.
+
+In QEMU, on `virt`, where the offset is 0, CI's USB step passes unchanged: devices behind hubs, the camera's stream, the
+serial adapter, `servo scan`, `arm pose`, and the keyboard.
+
+**On the board, the first run** (section 6, step 2): `usb` should say both DWC3s and their words, then each
+controller's xHCI version, slots and ports, then what is plugged in. If a port shows something that never leaves its
+reset, `GUSB2PHYCFG` and `GUSB3PIPECTL` are what to read next (section 3.1). If commands get no answer, the offset is
+what to check first.

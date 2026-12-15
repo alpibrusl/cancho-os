@@ -1,0 +1,57 @@
+edition 14;
+
+module rp1_dwc3;
+
+import base;
+import xhci;
+
+// rp1_dwc3.cho -- the Pi 5's two USB controllers, inside RP1: Synopsys DWC3 cores in host mode, each an xHCI with two USB
+// 2 ports and one USB 3 port (docs/pi5-usb.md). The xHCI's registers start at the controller's first byte, as on any
+// xHCI, and xhci.cho and usb.cho drive them as they drive the Pi 4's VL805; what is the DWC3's own is a block of global
+// registers from +0xc100. This reads three of them and says what the firmware left: the core's version (GSNPSID),
+// GCTL and GUCTL1, and sets the port's role to host (GCTL's PRTCAPDIR, bits 12 and 13) when it is not. Linux's other
+// settings for RP1 (the bus's bursts and pipe limit, the thresholds, park mode and the NAK of GUCTL1: docs/pi5-usb.md,
+// section 2) are the next step, once a run on the board has said what the firmware leaves in them.
+//
+// Authority: `xh`, the controllers' registers; nothing else is reached from here.
+
+// the two controllers, in RP1's 4 MB the kernel maps at 0x1f_0000_0000: `usb@200000` and `usb@300000`
+pub fn first() -> [] int {
+    return 0x1f00200000;
+}
+
+pub fn second() -> [] int {
+    return 0x1f00300000;
+}
+
+// Says the controller at `b` (`first` or `second`), and makes it a host. 0 when it is a DWC3 in host mode, or 1
+// after a line that says why not.
+pub fn host[&mc, &mx, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000,0x1f00200000..0x1f0020d000,0x1f00300000..0x1f0030d000"), k: &!s [int], b: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000,0x1f00200000..0x1f0020d000,0x1f00300000..0x1f0030d000")] int {
+    if b != first() && b != second() {
+        return 1;
+    }
+    let id = xhci.read32(xh, b + 0xc120);
+    let gctl = xhci.read32(xh, b + 0xc110);
+    let guctl1 = xhci.read32(xh, b + 0xc11c);
+    base.puts(con, k, "RP1 USB at ");
+    base.put_hex(con, k, b);
+    base.puts(con, k, ": DWC3 ");
+    base.put_hex(con, k, id);
+    base.puts(con, k, ", GCTL ");
+    base.put_hex(con, k, gctl);
+    base.puts(con, k, ", GUCTL1 ");
+    base.put_hex(con, k, guctl1);
+    base.puts(con, k, "\r\n");
+    // a DWC3's GSNPSID begins "U3" (0x5533); a USB 3.1 core's, "31" (0x3331)
+    if (id >> 16) != 0x5533 && (id >> 16) != 0x3331 {
+        base.puts(con, k, "no DWC3 at that address\r\n");
+        return 1;
+    }
+    if (gctl >> 12 & 3) != 1 {
+        xhci.write32(xh, b + 0xc110, gctl & 0xffffcfff | 0x1000);
+        base.puts(con, k, "  its port's role set to host: GCTL ");
+        base.put_hex(con, k, xhci.read32(xh, b + 0xc110));
+        base.puts(con, k, "\r\n");
+    }
+    return 0;
+}
