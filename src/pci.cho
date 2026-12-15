@@ -162,6 +162,10 @@ pub fn place[&mp, &s](pc: &!mp Mmio("0x10004000..0x2a100000,0x3a100000..0x3c0000
     if k[1] == 4 {
         return pcie.place(pc);
     }
+    // a Pi 5's: RP1's second USB controller, the one `usb` walks last and keeps (usb.walk, docs/pi5-usb.md)
+    if k[1] == 5 {
+        return 0x1f00300000;
+    }
     return 0;
 }
 

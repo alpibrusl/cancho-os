@@ -95,7 +95,7 @@ fn signed[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0
 }
 
 // One request of `uvc_ctl.setup`'s kind 3 or 4 (SET_INTERFACE), sent with the state in hand: 1 when taken.
-fn set_alt[&f, &mx, &s](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), st: &!s [int], slot: int, vs: int, alt: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
+fn set_alt[&f, &mx, &s](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000,0x1f00200000..0x1f0020d000,0x1f00300000..0x1f0030d000"), st: &!s [int], slot: int, vs: int, alt: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000,0x1f00200000..0x1f0020d000,0x1f00300000..0x1f0030d000")] int {
     var said = 0;
     region r {
         let su = alloc_slice[r](8, byte_of(0));
@@ -114,7 +114,7 @@ fn set_alt[&f, &mx, &s](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x10a0000,0x1000
 
 // Configure Endpoint for the stream's endpoint `dci`: `add` 1 adds it with its context (H1) and its ring, 0 drops it
 // alone; `drop` 1 also drops it before it is added (H6). Answers the completion code (1 success, 0 none came).
-fn configure[&f, &mx, &s](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), st: &!s [int], slot: int, dci: int, add: int, drop: int, attributes: int, address: int, packet: int, binterval: int, ring: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
+fn configure[&f, &mx, &s](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000,0x1f00200000..0x1f0020d000,0x1f00300000..0x1f0030d000"), st: &!s [int], slot: int, dci: int, add: int, drop: int, attributes: int, address: int, packet: int, binterval: int, ring: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000,0x1f00200000..0x1f0020d000,0x1f00300000..0x1f0030d000")] int {
     var code = 0 - 1;
     region r {
         let o = alloc_slice[r](5, 0);
@@ -141,13 +141,13 @@ fn configure[&f, &mx, &s](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x10a0000,0x10
         usb.context(xh, input + st[5], o);
         if add == 1 {
             let speed = (st[320 + slot] >> 16) & 15;
-            let made = xhci_iso.iso_endpoint(o, attributes, address, speed, packet, binterval, ring, 1);
+            let made = xhci_iso.iso_endpoint(o, attributes, address, speed, packet, binterval, ring + st[26], 1);
             if made != 0 {
                 return 0 - 20 + made;
             }
             usb.context(xh, input + st[5] * (dci + 1), o);
         }
-        xhci_trb.configure_endpoint(o, input, slot, st[1]);
+        xhci_trb.configure_endpoint(o, input + st[26], slot, st[1]);
         code = usb.command(cpu, xh, st, o);
     }
     return code;
@@ -155,18 +155,18 @@ fn configure[&f, &mx, &s](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x10a0000,0x10
 
 // TD `p` of a ring (the producer's place, q[at]; its cycle q[at + 1]) written to ask `asked` bytes into its buffer; the
 // Link TRB written after the last one, and the cycle turned. `q[at + 2]` is tds, `q[at + 3]` the slot size, `q[at + 4]`
-// the packet.
-fn give[&mx, &q](xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), ring: int, buffers: int, asked: int, q: &!q [int], at: int) -> [mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
+// the packet. `off` is where the controller finds RAM (st[26], xhci.bus_offset).
+fn give[&mx, &q](xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000,0x1f00200000..0x1f0020d000,0x1f00300000..0x1f0030d000"), ring: int, buffers: int, asked: int, q: &!q [int], at: int, off: int) -> [mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000,0x1f00200000..0x1f0020d000,0x1f00300000..0x1f0030d000")] int {
     var made = 0;
     region r {
         let o = alloc_slice[r](4, 0);
         let p = q[at];
-        made = xhci_iso.isoch_trb(o, asked, q[at + 4], xhci_iso.td_buffer(buffers, q[at + 3], p, q[at + 2]), q[at + 1]);
+        made = xhci_iso.isoch_trb(o, asked, q[at + 4], xhci_iso.td_buffer(buffers, q[at + 3], p, q[at + 2]) + off, q[at + 1]);
         if made == 0 {
             xhci.put_trb(xh, ring + p * 16, o);
             q[at] = p + 1;
             if q[at] == q[at + 2] {
-                xhci_trb.link(o, ring, 1, q[at + 1]);
+                xhci_trb.link(o, ring + off, 1, q[at + 1]);
                 xhci.put_trb(xh, ring + q[at + 2] * 16, o);
                 q[at] = 0;
                 q[at + 1] = 1 - q[at + 1];
@@ -177,7 +177,7 @@ fn give[&mx, &q](xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41
 }
 
 // A payload of `n` bytes in a TD's buffer at `from`: copied out, its header read, counted in c from `ca`.
-fn payload[&mx, &c, &b](xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), from: int, n: int, c: &!c [int], ca: int, src: &!b [byte]) -> [mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
+fn payload[&mx, &c, &b](xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000,0x1f00200000..0x1f0020d000,0x1f00300000..0x1f0030d000"), from: int, n: int, c: &!c [int], ca: int, src: &!b [byte]) -> [mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000,0x1f00200000..0x1f0020d000,0x1f00300000..0x1f0030d000")] int {
     var i = 0;
     while i < n && i < len(src) {
         let w = xhci.read32(xh, from + i);
@@ -323,7 +323,7 @@ fn owner[&g](g: &g [int], many: int, slot: int, dci: int) -> [] int {
 // the camera's picture in its `p` with its state block in `sb` (uvc_frame's five words); each picture delivered is
 // judged as `uvc_check.judge` would, less its CRC-32 (`markers_only`), and written in `held`, and the loop ends once every camera has `want` that passed. Each
 // that passed is copied to the camera's `k` (the next is built over it), so `k` holds its last that passed.
-fn pump[&f, &mx, &s, &g, &c, &t, &b, &e, &p0, &p1, &p2, &k0, &k1, &k2](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), st: &!s [int], g: &g [int], many: int, c: &!c [int], t: &!t [int], us: int, p0: &!p0 [byte], p1: &!p1 [byte], p2: &!p2 [byte], k0: &!k0 [byte], k1: &!k1 [byte], k2: &!k2 [byte], sb: &!b [int], held: &!e [int], want: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
+fn pump[&f, &mx, &s, &g, &c, &t, &b, &e, &p0, &p1, &p2, &k0, &k1, &k2](cpu: &!f Cpu, xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000,0x1f00200000..0x1f0020d000,0x1f00300000..0x1f0030d000"), st: &!s [int], g: &g [int], many: int, c: &!c [int], t: &!t [int], us: int, p0: &!p0 [byte], p1: &!p1 [byte], p2: &!p2 [byte], k0: &!k0 [byte], k1: &!k1 [byte], k2: &!k2 [byte], sb: &!b [int], held: &!e [int], want: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000,0x1f00200000..0x1f0020d000,0x1f00300000..0x1f0030d000")] int {
     let ev = st[6] + 0x2000;
     region r {
         let q = alloc_slice[r](5 * most(), 0);
@@ -346,7 +346,7 @@ fn pump[&f, &mx, &s, &g, &c, &t, &b, &e, &p0, &p1, &p2, &k0, &k1, &k2](cpu: &!f 
             q[5 * i + 4] = g[gi + 2];
             var j = 0;
             while j < g[gi] - 1 {
-                give(xh, g[gi + 4], g[gi + 5], g[gi + 3], q, 5 * i);
+                give(xh, g[gi + 4], g[gi + 5], g[gi + 3], q, 5 * i, st[26]);
                 j = j + 1;
             }
             i = i + 1;
@@ -383,8 +383,8 @@ fn pump[&f, &mx, &s, &g, &c, &t, &b, &e, &p0, &p1, &p2, &k0, &k1, &k2](cpu: &!f 
                     st[2] = 0;
                     st[3] = 1 - st[3];
                 }
-                xhci.write32(xh, st[7] + st[9] + 0x38, ((ev + st[2] * 16) & 0xffffffff) | 8);
-                xhci.write32(xh, st[7] + st[9] + 0x3c, 0);
+                xhci.write32(xh, st[7] + st[9] + 0x38, ((ev + st[2] * 16 + st[26]) & 0xffffffff) | 8);
+                xhci.write32(xh, st[7] + st[9] + 0x3c, (ev + st[2] * 16 + st[26]) >> 32);
                 burst = burst + 1;
                 if burst > t[1] {
                     t[1] = burst;
@@ -403,7 +403,7 @@ fn pump[&f, &mx, &s, &g, &c, &t, &b, &e, &p0, &p1, &p2, &k0, &k1, &k2](cpu: &!f 
                     let bell = st[7] + st[10] + g[gs + 6] * 4;
                     let dci = g[gs + 7];
                     let code = xhci_trb.completion_code(e);
-                    let a = xhci_iso.event_intervals(code, xhci_trb.residual(e), xhci_trb.pointer_of(e), ring, tds, x[2 * s], g[gs + 3], x[2 * s + 1], w);
+                    let a = xhci_iso.event_intervals(code, xhci_trb.residual(e), xhci_trb.pointer_of(e) - st[26], ring, tds, x[2 * s], g[gs + 3], x[2 * s + 1], w);
                     if a < 0 {
                         c[ca + 14] = c[ca + 14] + 1;
                         c[ca + 16] = code;
@@ -464,7 +464,7 @@ fn pump[&f, &mx, &s, &g, &c, &t, &b, &e, &p0, &p1, &p2, &k0, &k1, &k2](cpu: &!f 
                             if q[5 * s] != place {
                                 c[ca + 17] = c[ca + 17] + 1;
                             }
-                            give(xh, ring, g[gs + 5], g[gs + 3], q, 5 * s);
+                            give(xh, ring, g[gs + 5], g[gs + 3], q, 5 * s, st[26]);
                             j = j + 1;
                         }
                         xhci.write32(xh, bell, dci);
@@ -536,7 +536,7 @@ fn report[&mc, &s, &c](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f2010
 
 // Opens stream `i` (M2: the controller first, then the device). Answers 0, or the refusal (printed): -8 no bandwidth,
 // -2 the endpoint not taken, -3 SET_INTERFACE refused.
-fn start_one[&f, &mc, &mx, &s, &t, &g](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), k: &!s [int], st: &!t [int], g: &g [int], i: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
+fn start_one[&f, &mc, &mx, &s, &t, &g](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000,0x1f00200000..0x1f0020d000,0x1f00300000..0x1f0030d000"), k: &!s [int], st: &!t [int], g: &g [int], i: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000,0x1f00200000..0x1f0020d000,0x1f00300000..0x1f0030d000")] int {
     let gi = stride() * i;
     let slot = g[gi + 6];
     let dci = g[gi + 7];
@@ -581,7 +581,7 @@ fn start_one[&f, &mc, &mx, &s, &t, &g](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..
 // The `many` streams (1 to most()), each opened, run together for `us` microseconds, counted and stopped. `g` is their
 // geometry with words 6 and 8 to 13 filled (see `stride`); `line` and `pl` name them. All open or none: a refusal closes
 // those opened before it. Answers 0 when they ran and stopped, or a refusal (printed).
-pub fn run[&f, &mc, &mx, &s, &g, &l, &pp, &p0, &p1, &p2, &k0, &k1, &k2, &e](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000"), k: &!s [int], g: &!g [int], many: int, line: &l [byte], pl: &pp [int], us: int, p0: &!p0 [byte], p1: &!p1 [byte], p2: &!p2 [byte], k0: &!k0 [byte], k1: &!k1 [byte], k2: &!k2 [byte], held: &!e [int], want: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000")] int {
+pub fn run[&f, &mc, &mx, &s, &g, &l, &pp, &p0, &p1, &p2, &k0, &k1, &k2, &e](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), xh: &!mx Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000,0x1f00200000..0x1f0020d000,0x1f00300000..0x1f0030d000"), k: &!s [int], g: &!g [int], many: int, line: &l [byte], pl: &pp [int], us: int, p0: &!p0 [byte], p1: &!p1 [byte], p2: &!p2 [byte], k0: &!k0 [byte], k1: &!k1 [byte], k2: &!k2 [byte], held: &!e [int], want: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000,0x1f00200000..0x1f0020d000,0x1f00300000..0x1f0030d000")] int {
     if many < 1 || many > most() || len(g) < stride() * many || len(held) < held_size() * many {
         return base.puts(con, k, "refused: one to three cameras\r\n");
     }
