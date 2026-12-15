@@ -41,6 +41,10 @@ SECTIONS {
     /* what cancho's runtime takes its region chunks from: the rest of the RAM the kernel maps */
     __mapped_start = RAM_BASE + 0x1000;
     __copier = RAM_BASE + 0x2000;
+    /* cores 1 to 3 (docs/cores.md, 7.1): the landing page, where a core waits when it runs no cancho code, and their stacks,
+       64 KB each; their mailboxes are at 0x4000. Core 0's stack is what is left below the image, 256 KB. */
+    __landing = RAM_BASE + 0x1000;
+    __cancho_core_stacks = RAM_BASE + 0x10000;
     __cancho_heap_start = ALIGN(4096);
     __cancho_heap_end = RAM_BASE + 0x2a100000;
     /* 256 MB above the heap where programs run, four blocks of 64 MB (`progs` in src/kernel.cho, docs/programs.md

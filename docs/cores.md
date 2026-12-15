@@ -8,8 +8,9 @@ share the kernel's state; in this shape they do not.
 ## 1. What there is today
 
 The Pi 4 has four Cortex-A72 cores; the firmware parks three of them in a loop that waits for an address (the "spin
-table" at 0xd8..0xf0) and the kernel never gives one. Everything runs on core 0: the kernel's loop, the network, every
-program in turns of 10 ms. Two programs that compute (two `hash`es) take twice as long as one.
+table" at 0xd8..0xf0). Since step 1 (section 7) the kernel gives that address, and cores 1 to 3 wake, turn their MMU on
+and wait for work; none is given work yet. Everything runs on core 0: the kernel's loop, the network, every program in
+turns of 10 ms. Two programs that compute (two `hash`es) take twice as long as one.
 
 ## 2. The rule
 
@@ -64,3 +65,105 @@ Depends on docs/loaded-programs.md slice 2 (a program at EL0 whose calls are `sv
 - Calls do not get faster: every call still goes through core 0, one at a time. Programs that compute gain; programs that
   mostly ask the kernel (a listing, a copy) gain little.
 - Not real-time: core 0 answers in its loop, after the network and the sessions it serves.
+
+## 6. What the compiler gives (2026-12-15)
+
+The owner chose, on 2026-12-15, to change the compiler first, rather than keep cores 1 to 3 safe by rules nothing checks.
+What was found: a kernel built with `--target aarch64-none-elf` keeps some of cancho's run-time state in single
+variables of the image, one copy for every core (in the compiler, `compiler/runtime/bare.ll` and `syscode.cho`):
+
+- the allocator's record (`cancho_bare_own`, reached through `cancho_bare_arena`), which every `box`, region and static uses;
+- the end of the stack that every function checks first (`cancho_stack_end`), which is 0 for the kernel and a block's
+  end while core 0 runs a program in a block;
+- why the last trap was taken (`cancho_sys_why`), and what a trap does (`cancho_sys_on`, `cancho_runs_hook`).
+
+A second core running cancho code would share all of these with core 0. With it, core 1 traps on its next call, or
+allocates from inside a program's block. So the compiler gives the following, in edition 17.
+
+**6.1 A record per core.** Each of cores 1 to 3 has its own copy of those words, and `tpidr_el1` holds its address. On
+core 0 `tpidr_el1` is 0, which means today's variables; `main` sets it so first. The stack check, the
+allocator and the trap read the register first. That costs core 0 one `mrs` and one comparison per function. A core's
+allocator has no memory at all: anything that would allocate there traps, and the trap ends that core alone (6.5).
+
+**6.2 Waking: `cpu_core_start(cpu, "core", n, f, m)`.** Core 0 gives core `n` (1 to 3) a function and an `Mmio` `m`, moved to it.
+Core `n` runs `f(its own Cpu, m)`. `f` must be a function's name written there, not a variable, so `cancho authority` follows it and
+counts its row. The builtin writes the function, the core's stack (the `n`th 64 KB above `__cancho_core_stacks`, which the link provides)
+and its record into the core's slot; cleans the slot out of core 0's cache; writes "started" last; and wakes the core (`sev`). Cores 1 to 3
+wait in `cancho_core_wait`, a function the compiler writes. The kernel's boot code branches there with x0 holding the core's number and the
+top of the core's stack in `sp`, after the core is powered on: PSCI's `CPU_ON` on QEMU's virt, the spin table on a Pi 3 and a Pi 4. There
+the core waits for "started", takes its stack, sets `tpidr_el1` and calls `f`. A core is started once and never comes back; a second
+start of the same core traps.
+
+**6.3 A shared piece: `share(m) -> (Mmio, Mmio)`.** A mailbox is memory both sides read, and today's rule is that no two capabilities hold
+the same address (`narrow` refuses an overlap). `share` is the one exception: it turns a piece `main` cut into two capabilities with the same
+bound, one for each side. The `Mmio` of `split`, every address, cannot be shared. It changes types only. The order of a hand-over is the
+kernel's to write, with the next point.
+
+**6.4 Three instructions.** `cpu_do(cpu, "wfe")`, `"sev"` and `"dmb_ish"`. The writer puts the data in the mailbox, then `dmb_ish`, then
+sets the flag; the reader reads the flag, then `dmb_ish`, then the data. That is the release and acquire of section 2.
+
+**6.5 A trap on another core.** A trap on core N goes to the kernel's vector, as on core 0. The boot code's fault entry reads `mpidr_el1`;
+on cores 1 to 3 it parks the core rather than entering `main` again, since `main` is core 0's. Core 0 sees the core stop answering in its
+mailbox (step 4 of section 4).
+
+The compiler's side is cancho's `docs/cores.md` (edition 17). It was booted on QEMU's virt with four processors on both backends:
+cores 1 to 3 each ran a function beside core 0, and the third, calling until its stack ran out, was stopped by its own check.
+
+**What this leaves out:** no core but 0 runs `main` or holds the kernel's capabilities; a core holds only its own processor
+and the piece it was given. Locks are not added: nothing is written by two cores at once, and the barriers
+make the hand-over between them ordered.
+
+## 7. Step 1: waking the cores, and giving them back (2026-12-15)
+
+The owner's choice, on 2026-12-15: a kernel that replaces itself (`load`, docs/load.md; `try`, docs/successor.md) first
+takes cores 1 to 3 out of its image, and the kernel it starts wakes them again. The other way, refusing `load` and `try`
+while the cores are awake, would stop the way kernels reach the boards.
+
+**7.1 Where things are.** Counted from where RAM starts (0 on a Pi, 1 GB on QEMU's virt), in the half megabyte below the
+image that only the stack had:
+
+| | | |
+|---|---|---|
+| 0x1000 .. 0x2000 | the landing page: where a core waits when it is not running cancho code | device memory in the map |
+| 0x2000 | the copier, as before | |
+| 0x4000 .. 0x7000 | the mailboxes, a page each for cores 1, 2 and 3 | |
+| 0x10000 .. 0x40000 | the stacks of cores 1, 2 and 3, 64 KB each (`__cancho_core_stacks`) | |
+| 0x40000 .. 0x80000 | core 0's stack, 256 KB | measured: 45 KB in an SSH session and a TLS fetch |
+
+The landing page and the mailboxes are one capability, `cores`, cut in `main` like the others, and `share`d: core 0 keeps
+one, and each core is given one with the same bound. Each word has one writer, as section 2 says.
+
+**7.2 Waking** (board/boot.S, once core 0 has emptied `.bss`, so a core can never read the record of the kernel before):
+
+- the landing page's code is written there (the same bytes from every kernel, so a core already waiting in it is not
+  disturbed), and each core's entry word there is set to `_start`;
+- on QEMU's virt, PSCI's `CPU_ON` for cores 1 to 3 (a core already on, waiting in the landing page, answers "already on"
+  and takes its entry instead);
+- on a Pi 3 or a Pi 4 (the processor says which: Cortex-A53 or A72), the firmware's spin table at 0xe0, 0xe8 and 0xf0,
+  then `sev`;
+- a Pi 5 is not woken: its firmware's way (PSCI through `smc`) is not one QEMU can show.
+
+A core that enters `_start` drops to EL1 and sets its vectors as core 0 does; it does not empty the caches (the shared
+levels are core 0's), and goes to `cancho_core_wait` on its own stack. Then `main`, once its MMU is on, starts each
+core with `cpu_core_start` on the core's runner (`src/cores.cho`). The runner turns its MMU on with the kernel's tables
+(the same `mmu_on`), writes "up" in its mailbox, and waits (`wfe`); each time it wakes it counts it, and looks whether
+core 0 asked for the core back.
+
+**7.3 Giving back.** Before `load` or `try` starts another kernel, core 0 asks each core that is up for itself back (a
+word in its mailbox, then `sev`) and waits, for at most a second, until the landing page says the core is there. The
+runner then traps on purpose (`trap()`), and the trap goes where any trap of another core goes: board/boot.S's fault
+entry sees a core that is not 0, cleans and empties that core's own first-level cache, turns its MMU and caches off, and
+jumps to the landing page. There the core writes which vector brought it (its status word), clears its entry, and waits
+for an entry with `wfe`. Nothing it runs is in the image any more, so the copy of the next kernel cannot reach it. A
+fault of a core while it runs (section 6.5) goes the same way: the core stops, and core 0 sees why.
+
+A core given back stays in the landing page until a kernel starts: the compiler starts a core once (section 6.2), so a
+`try` that is refused after the cores were given back leaves them there until the next start.
+
+**7.4 `cores`**, a command: for each of cores 1 to 3, what its mailbox and the landing page say: running with its MMU on
+(and how many times it woke, after core 0 sends an event), stopped by a fault (which vector), or not started.
+
+**7.5 What shows it**, in QEMU's virt (`-smp 4`, now on every run of test.sh), raspi3b and raspi4b, both backends:
+`cores` says three cores up with their MMU on, and each count rises between two `cores`; after `try` of the same image,
+`cores` in the started kernel says the three are up again (try.sh, case 2). Each of those hand-backs is a runner's trap
+taken by the fault entry, so the way a core that faults leaves this image is the one the test goes through.

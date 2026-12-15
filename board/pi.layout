@@ -32,6 +32,8 @@ symbol __xhci           # 512 KB after the stage: a USB controller's rings and i
 skip 0x80000
 symbol __mapped_start = 0x1000
 symbol __copier = 0x2000
+symbol __landing = 0x1000            # cores 1 to 3 (docs/cores.md, 7.1): where a core waits when it runs no cancho code
+symbol __cancho_core_stacks = 0x10000  # and their stacks, 64 KB each; core 0's is what is left below the image
 align 4096
 symbol __cancho_heap_start
 symbol __cancho_heap_end = 0x2a100000

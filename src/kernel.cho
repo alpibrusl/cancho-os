@@ -50,6 +50,8 @@ import tool_rows;
 import boot;
 import who;
 import trial;
+import shellwords;
+import cores;
 import shell;
 import std.buffer;
 import std.json;
@@ -447,7 +449,9 @@ fn memory_map[&mc, &mt, &mx, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000
     let image = k[14] + 0x80000;
     let code_end = mmio_read64(code, image + 0x10);
     let const_end = mmio_read64(code, image + 0x18);
-    var bad = range(con, tab, k, apply, "stack", k[14] + 4096, image, 2);
+    // where cores 1 to 3 wait when they run no cancho code: device memory, so core 0 reads what they wrote there with theirs off
+    var bad = range(con, tab, k, apply, "the cores' landing page", k[14] + 0x1000, k[14] + 0x2000, 3);
+    bad = bad + range(con, tab, k, apply, "stacks and mailboxes", k[14] + 0x2000, image, 2);
     bad = bad + range(con, tab, k, apply, "kernel code", image, code_end, 0);
     bad = bad + range(con, tab, k, apply, "kernel constants", code_end, const_end, 1);
     // the first 960 MB: present on every board, below the GPU's share
@@ -497,18 +501,6 @@ fn memory_map[&mc, &mt, &mx, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000
     return bad;
 }
 
-// Translation and the caches on. From here an access outside the map is a fault,
-// and so is a write to code or constants, or a jump into data (WXN).
-fn mmu_on[&f](cpu: &!f Cpu, ram: int) -> [cpu("mair_el1"), cpu("sctlr_el1"), cpu("tcr_el1"), cpu("tlbi_vmalle1"), cpu("ttbr0_el1")] int {
-    // attribute 0: normal memory, write-back; attribute 1: device
-    cpu_write(cpu, "mair_el1", 0xff | 4 << 8);
-    // 39-bit addresses; cacheable, inner-shareable table walks; no upper half yet; 40-bit physical
-    cpu_write(cpu, "tcr_el1", 25 | 1 << 8 | 1 << 10 | 3 << 12 | 1 << 23 | 2 << 32);
-    cpu_write(cpu, "ttbr0_el1", ram + 0x800000);
-    cpu_do(cpu, "tlbi_vmalle1");
-    // the bits that must be one, then MMU, data cache, instruction cache, WXN
-    return cpu_write(cpu, "sctlr_el1", 0x30d00800 | 1 | 1 << 2 | 1 << 12 | 1 << 19);
-}
 
 // ---- faults -------------------------------------------------------------------
 // board/boot.S records an exception and calls main again; this is what main does then.
@@ -564,26 +556,12 @@ fn report_fault[&f, &mc, &mx, &mq, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..
 }
 
 // ---- shell --------------------------------------------------------------------
-fn same[&r, &s](line: &r [byte], n: int, word: &s [byte]) -> [] bool {
-    if n != len(word) {
-        return false;
-    }
-    var i = 0;
-    while i < n {
-        if int_of(line[i]) != int_of(word[i]) {
-            return false;
-        }
-        i = i + 1;
-    }
-    return true;
-}
-
-fn run[&mwl, &mkk, &mxh, &f, &mc, &mu, &mt, &mx, &mz, &s, &r, &nv, &nd, &nn, &na, &nb, &nw, &nt, &ng, &nh](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c"), pulse: &!mkk Mmio("0x3f200008..0x3f20000c,0x3f20001c..0x3f200020,0x3f200028..0x3f20002c,0x3f200034..0x3f200038,0xfe200008..0xfe20000c,0xfe20001c..0xfe200020,0xfe200028..0xfe20002c,0xfe200034..0xfe200038"), tab: &!mt Mmio("0x800000..0x808000,0x809000..0x810000,0x40800000..0x40808000,0x40809000..0x40810000"), code: &mx Mmio("0x80001..0x800000,0x40080001..0x40800000"), probe: &!mz Mmio("0x0..0x1,0x80000..0x80001,0x40080000..0x40080001"), xh: &!mxh Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000,0x1f00200000..0x1f0020d000,0x1f00300000..0x1f0030d000"), k: &!s [int], line: &r [byte], n: int, vio: &!nv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!nd Mmio("0x810000..0x820000,0x40810000..0x40820000"), ns: &!nn [int], nframe: &!na [byte], nreply: &!nb [byte], nwire: &!nw [byte], ntcp: &!nt [int], nbufs: &!ng [byte], ninbox: &!nh [byte]) -> [cpu("cntfrq_el0"), cpu("cntv_ctl_el0"), cpu("cntv_cval_el0"), cpu("cntvct_el0"), mmio("0x3f200008..0x3f20000c,0x3f20001c..0x3f200020,0x3f200028..0x3f20002c,0x3f200034..0x3f200038,0xfe200008..0xfe20000c,0xfe20001c..0xfe200020,0xfe200028..0xfe20002c,0xfe200034..0xfe200038"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x800000..0x808000,0x809000..0x810000,0x40800000..0x40808000,0x40809000..0x40810000"), mmio("0x80001..0x800000,0x40080001..0x40800000"), mmio("0x0..0x1,0x80000..0x80001,0x40080000..0x40080001"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000,0x1f00200000..0x1f0020d000,0x1f00300000..0x1f0030d000")] int {
+fn run[&mcb, &mwl, &mkk, &mxh, &f, &mc, &mu, &mt, &mx, &mz, &s, &r, &nv, &nd, &nn, &na, &nb, &nw, &nt, &ng, &nh](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c"), pulse: &!mkk Mmio("0x3f200008..0x3f20000c,0x3f20001c..0x3f200020,0x3f200028..0x3f20002c,0x3f200034..0x3f200038,0xfe200008..0xfe20000c,0xfe20001c..0xfe200020,0xfe200028..0xfe20002c,0xfe200034..0xfe200038"), tab: &!mt Mmio("0x800000..0x808000,0x809000..0x810000,0x40800000..0x40808000,0x40809000..0x40810000"), code: &mx Mmio("0x80001..0x800000,0x40080001..0x40800000"), probe: &!mz Mmio("0x0..0x1,0x80000..0x80001,0x40080000..0x40080001"), xh: &!mxh Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000,0x1f00200000..0x1f0020d000,0x1f00300000..0x1f0030d000"), k: &!s [int], line: &r [byte], n: int, vio: &!nv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!nd Mmio("0x810000..0x820000,0x40810000..0x40820000"), ns: &!nn [int], nframe: &!na [byte], nreply: &!nb [byte], nwire: &!nw [byte], ntcp: &!nt [int], nbufs: &!ng [byte], ninbox: &!nh [byte], boxes: &!mcb Mmio("0x1000..0x2000,0x4000..0x7000,0x40001000..0x40002000,0x40004000..0x40007000")) -> [cpu("sev"), mmio("0x1000..0x2000,0x4000..0x7000,0x40001000..0x40002000,0x40004000..0x40007000"), cpu("cntfrq_el0"), cpu("cntv_ctl_el0"), cpu("cntv_cval_el0"), cpu("cntvct_el0"), mmio("0x3f200008..0x3f20000c,0x3f20001c..0x3f200020,0x3f200028..0x3f20002c,0x3f200034..0x3f200038,0xfe200008..0xfe20000c,0xfe20001c..0xfe200020,0xfe200028..0xfe20002c,0xfe200034..0xfe200038"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x800000..0x808000,0x809000..0x810000,0x40800000..0x40808000,0x40809000..0x40810000"), mmio("0x80001..0x800000,0x40080001..0x40800000"), mmio("0x0..0x1,0x80000..0x80001,0x40080000..0x40080001"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000,0x1f00200000..0x1f0020d000,0x1f00300000..0x1f0030d000")] int {
     if n == 0 {
         return 0;
     }
-    if same(line, n, "help") {
-        base.puts(con, k, "commands: help, about, echo <text>, uptime, ticks, mem, board, random [n], now, fetch <host> <port> [path], fetch https://<host>[:<port>][/<path>] --roots <file> (TLS in the program: docs/tls.md), disk, ls [path], cat <path>, sum <path> (list, peek and hash, in text), copy <from> <to>, remove <name>, mkdir <path>, ls <path>, versions, purge <number>, record, put <name> <bytes> <sha256> (over SSH), restart, restart try (a Pi 5: tryboot.txt once, docs/pi5-switch.md), ssd (a Pi 5: its NVMe drive's link, read: docs/pi5-ssd.md), heap, tell <words>, check <files> and authority <files> (cancho check and cancho authority, docs/compile.md), build <args> (cancho build of an image, docs/build.md; @NAME: a file's words), agent [--format text] <address> <port> <model> <question> (a model on the network asked, which may read this disk: docs/agent.md), <NAME.ELF> [words] (a program file of the card, kept apart by the processor: docs/loaded-programs.md), undo <line> (a change the record has, put back: docs/undo.md), runs [first], runs <n> --lines, undo run <n> (what each run did, and a run put back: docs/runs.md), asks, yes <n>, no <n> (what waits for a person's yes: docs/asks.md), install <path> <sha256> (a file made the kernel the board starts from: docs/build.md), try <path> <sha256> (a kernel started once, and kept only if it comes up: docs/successor.md), approve [NAME.ELF [digits]] and approve --no NAME.ELF (what a program file wants, and the yes to it: docs/manifest.md), issuer (the key that will sign the board's runs' logins elsewhere: docs/ssh-certificates.md), known [<host>[:<port>] [SHA256:...]] and known --no <host>[:<port>] (the hosts the board's client trusts: docs/ssh-client.md), ssh <host>[:<port>] <user> --key-in [--] <command> (a command run on a host KNOWN.TXT trusts, the key the input's first line), fail trap|spin|memory|deep|wait|busy <n>|draft, start <line>, programs, end <n>, said <n>, watch on|off and timer stop (at the console), net [up|down|eth|dhcp], wifi join <name> and wifi keep <name> (at the console, the passphrase typed; keep: kept on the card), net wifi join <name> (with the kept passphrase: docs/pi5-wifi.md), net ssh [on|off], net time <address> [port] [back], time, lookup <name>, ping <address or name>, http <address or name> <port>, servo via <address> <port>|off, servo scan, servo pos, servo temp (each servo's temperature, supply and load: docs/servo-temp.md), arm zero, arm pose, arm check <5 angles>, arm step <5 angles>, arm hold, arm rest (docs/demo-arm.md), arm power on|off (docs/kick.md), temp, temp bound <c> (the board's temperature and supply, and the bound over which nothing moves: docs/temperature.md), crash [null|write], load <bytes>\r\n");
+    if shellwords.same(line, n, "help") {
+        base.puts(con, k, "commands: help, about, echo <text>, uptime, ticks, mem, board, cores, random [n], now, fetch <host> <port> [path], fetch https://<host>[:<port>][/<path>] --roots <file> (TLS in the program: docs/tls.md), disk, ls [path], cat <path>, sum <path> (list, peek and hash, in text), copy <from> <to>, remove <name>, mkdir <path>, ls <path>, versions, purge <number>, record, put <name> <bytes> <sha256> (over SSH), restart, restart try (a Pi 5: tryboot.txt once, docs/pi5-switch.md), ssd (a Pi 5: its NVMe drive's link, read: docs/pi5-ssd.md), heap, tell <words>, check <files> and authority <files> (cancho check and cancho authority, docs/compile.md), build <args> (cancho build of an image, docs/build.md; @NAME: a file's words), agent [--format text] <address> <port> <model> <question> (a model on the network asked, which may read this disk: docs/agent.md), <NAME.ELF> [words] (a program file of the card, kept apart by the processor: docs/loaded-programs.md), undo <line> (a change the record has, put back: docs/undo.md), runs [first], runs <n> --lines, undo run <n> (what each run did, and a run put back: docs/runs.md), asks, yes <n>, no <n> (what waits for a person's yes: docs/asks.md), install <path> <sha256> (a file made the kernel the board starts from: docs/build.md), try <path> <sha256> (a kernel started once, and kept only if it comes up: docs/successor.md), approve [NAME.ELF [digits]] and approve --no NAME.ELF (what a program file wants, and the yes to it: docs/manifest.md), issuer (the key that will sign the board's runs' logins elsewhere: docs/ssh-certificates.md), known [<host>[:<port>] [SHA256:...]] and known --no <host>[:<port>] (the hosts the board's client trusts: docs/ssh-client.md), ssh <host>[:<port>] <user> --key-in [--] <command> (a command run on a host KNOWN.TXT trusts, the key the input's first line), fail trap|spin|memory|deep|wait|busy <n>|draft, start <line>, programs, end <n>, said <n>, watch on|off and timer stop (at the console), net [up|down|eth|dhcp], wifi join <name> and wifi keep <name> (at the console, the passphrase typed; keep: kept on the card), net wifi join <name> (with the kept passphrase: docs/pi5-wifi.md), net ssh [on|off], net time <address> [port] [back], time, lookup <name>, ping <address or name>, http <address or name> <port>, servo via <address> <port>|off, servo scan, servo pos, servo temp (each servo's temperature, supply and load: docs/servo-temp.md), arm zero, arm pose, arm check <5 angles>, arm step <5 angles>, arm hold, arm rest (docs/demo-arm.md), arm power on|off (docs/kick.md), temp, temp bound <c> (the board's temperature and supply, and the bound over which nothing moves: docs/temperature.md), crash [null|write], load <bytes>\r\n");
         // the tools are not listed by hand: their names, and which of them change a file, are the compiler's word
         base.puts(con, k, "tools, of cancho-tools (each says how it is used if it is run with nothing):");
         var t = 0;
@@ -614,61 +592,63 @@ fn run[&mwl, &mkk, &mxh, &f, &mc, &mu, &mt, &mx, &mz, &s, &r, &nv, &nd, &nn, &na
                 i = i + 1;
             }
         }
-    } else if same(line, n, "ticks") {
+    } else if shellwords.same(line, n, "cores") {
+        cores.say(cpu, con, boxes, k);
+    } else if shellwords.same(line, n, "ticks") {
         timer.say(cpu, con, k);
-    } else if same(line, n, "mem") {
+    } else if shellwords.same(line, n, "mem") {
         memory_map(con, tab, code, k, false);
-    } else if k[9] == 0 && same(line, n, "net up") {
+    } else if k[9] == 0 && shellwords.same(line, n, "net up") {
         if k[15] != 0 {
             k[10] = 2;
         }
         network.put_net(con, k);
-    } else if k[9] == 0 && k[4262] == 0 && usb_dev.bus(xh, k) == 0 && (same(line, n, "servo scan") || same(line, n, "servo pos") || same(line, n, "servo temp") || same(line, n, "arm pose") || n > 10 && same(line, 10, "arm check ") || n > 9 && same(line, 9, "arm step ") || same(line, n, "arm hold") || same(line, n, "arm rest")) {
+    } else if k[9] == 0 && k[4262] == 0 && usb_dev.bus(xh, k) == 0 && (shellwords.same(line, n, "servo scan") || shellwords.same(line, n, "servo pos") || shellwords.same(line, n, "servo temp") || shellwords.same(line, n, "arm pose") || n > 10 && shellwords.same(line, 10, "arm check ") || n > 9 && shellwords.same(line, 9, "arm step ") || shellwords.same(line, n, "arm hold") || shellwords.same(line, n, "arm rest")) {
         base.puts(con, k, "this board has no second serial port\r\n");
-    } else if same(line, n, "net up") {
+    } else if shellwords.same(line, n, "net up") {
         k[10] = 1;
         network.put_net(con, k);
-    } else if same(line, n, "net down") {
+    } else if shellwords.same(line, n, "net down") {
         k[10] = 0;
         network.put_net(con, k);
-    } else if same(line, n, "net") {
+    } else if shellwords.same(line, n, "net") {
         network.put_net(con, k);
-    } else if k[4262] == 0 && k[10] == 1 && usb_dev.bus(xh, k) == 0 && (same(line, n, "servo scan") || same(line, n, "servo pos") || same(line, n, "servo temp") || same(line, n, "arm pose") || n > 10 && same(line, 10, "arm check ") || n > 9 && same(line, 9, "arm step ") || same(line, n, "arm hold") || same(line, n, "arm rest")) {
+    } else if k[4262] == 0 && k[10] == 1 && usb_dev.bus(xh, k) == 0 && (shellwords.same(line, n, "servo scan") || shellwords.same(line, n, "servo pos") || shellwords.same(line, n, "servo temp") || shellwords.same(line, n, "arm pose") || n > 10 && shellwords.same(line, 10, "arm check ") || n > 9 && shellwords.same(line, 9, "arm step ") || shellwords.same(line, n, "arm hold") || shellwords.same(line, n, "arm rest")) {
         base.puts(con, k, "the second serial port is the network link: `net down` first\r\n");
-    } else if same(line, n, "servo scan") {
+    } else if shellwords.same(line, n, "servo scan") {
         arm.servo_list(cpu, con, bus, wl,xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, 0);
-    } else if same(line, n, "servo pos") {
+    } else if shellwords.same(line, n, "servo pos") {
         arm.servo_list(cpu, con, bus, wl,xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, 1);
-    } else if same(line, n, "servo temp") {
+    } else if shellwords.same(line, n, "servo temp") {
         arm.servo_list(cpu, con, bus, wl,xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, 2);
-    } else if same(line, n, "arm zero") {
+    } else if shellwords.same(line, n, "arm zero") {
         arm_zero(con, k);
-    } else if same(line, n, "arm pose") {
+    } else if shellwords.same(line, n, "arm pose") {
         arm.arm_pose(cpu, con, bus, wl,xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox);
-    } else if n > 10 && same(line, 10, "arm check ") {
+    } else if n > 10 && shellwords.same(line, 10, "arm check ") {
         arm.arm_check(cpu, con, bus, wl,xh, k, line, 10, n, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox);
-    } else if n > 9 && same(line, 9, "arm step ") {
+    } else if n > 9 && shellwords.same(line, 9, "arm step ") {
         arm.arm_step(cpu, con, bus, wl, pulse, xh, k, line, 9, n, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, false);
-    } else if same(line, n, "arm hold") {
+    } else if shellwords.same(line, n, "arm hold") {
         arm.arm_step(cpu, con, bus, wl, pulse, xh, k, line, 8, n, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox, true);
-    } else if same(line, n, "arm power on") || same(line, n, "arm power off") {
+    } else if shellwords.same(line, n, "arm power on") || shellwords.same(line, n, "arm power off") {
         // the arm's supply asked for or given up (docs/training.md, 5.1): the pin that a stop outside this machine watches
-        if kick.ask(pulse, k, same(line, n, "arm power on")) == 0 {
+        if kick.ask(pulse, k, shellwords.same(line, n, "arm power on")) == 0 {
             base.puts(con, k, "this board has no pin for it\r\n");
         } else if kick.asked(pulse, k) {
             base.puts(con, k, "the arm's supply is asked for: pin 16 changes every 250 ms while this loop is alive\r\n");
         } else {
             base.puts(con, k, "the arm's supply is not asked for: pin 16 is still\r\n");
         }
-    } else if same(line, n, "arm rest") {
+    } else if shellwords.same(line, n, "arm rest") {
         arm.arm_rest(cpu, con, bus, wl, pulse, xh, k, vio, dma, ns, nframe, nreply, nwire, ntcp, nbufs, ninbox);
-    } else if same(line, n, "crash null") {
+    } else if shellwords.same(line, n, "crash null") {
         // page 0 is not mapped
         mmio_read8(probe, 0);
-    } else if same(line, n, "crash write") {
+    } else if shellwords.same(line, n, "crash write") {
         // the kernel's own code is mapped read+execute
         mmio_write8(probe, k[14] + 0x80000, 0);
-    } else if same(line, n, "crash") {
+    } else if shellwords.same(line, n, "crash") {
         // Read past the end of the line buffer: cancho's bounds check traps, and
         // the exception vector reports it instead of the machine hanging silently.
         base.putc(con, k, int_of(line[n + 4096]));
@@ -726,91 +706,6 @@ fn load_keys[&mv, &md, &s, &x](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..
     return k[4164];
 }
 
-// The shell's short names for programs (docs/tools.md): `ls [path]`, `cat <path>` and `sum <path>` are cancho-tools'
-// `list`, `peek` and `hash`, asked to answer in text for a person; `check ...` and `authority ...` are the compiler's,
-// `cancho check ...` and `cancho authority ...` with nothing added (docs/compile.md). The line is written out in full where it stands,
-// and what runs is the tool: there is one program that lists a directory, and it is the one that asks about grants.
-// The line's new length; the line as it was if there is no room for it written out.
-fn short(which: int) -> [] &static [byte] {
-    if which == 1 {
-        return "list --long --format text ";
-    }
-    if which == 2 {
-        return "peek --format text --lines 1: --max-bytes 16777216 ";
-    }
-    if which == 4 {
-        return "cancho check ";
-    }
-    if which == 5 {
-        return "cancho authority ";
-    }
-    if which == 6 {
-        return "cancho build ";
-    }
-    return "hash --format text ";
-}
-
-fn alias[&r](line: &!r [byte], n: int) -> [] int {
-    var which = 0;
-    var cut = 0;
-    if same(line, n, "ls") {
-        which = 1;
-        cut = 2;
-    } else if n > 3 && same(line, 3, "ls ") {
-        which = 1;
-        cut = 3;
-    } else if n > 4 && same(line, 4, "cat ") {
-        which = 2;
-        cut = 4;
-    } else if n > 4 && same(line, 4, "sum ") {
-        which = 3;
-        cut = 4;
-    } else if same(line, n, "check") || same(line, n, "authority") {
-        // (alone: the compiler says what it lacks)
-        which = 4 + n / 9;
-        cut = n;
-    } else if n > 6 && same(line, 6, "check ") {
-        which = 4;
-        cut = 6;
-    } else if n > 10 && same(line, 10, "authority ") {
-        which = 5;
-        cut = 10;
-    } else if n > 6 && same(line, 6, "build ") {
-        // `cancho build ...`, the board's build of an image (docs/build.md)
-        which = 6;
-        cut = 6;
-    } else {
-        return n;
-    }
-    let full = short(which);
-    var rest = n - cut;
-    // (`ls` alone is the top directory)
-    let top = rest == 0 && which == 1;
-    if top {
-        rest = 1;
-    }
-    if len(full) + rest > len(line) {
-        return n;
-    }
-    var i = rest;
-    while i > 0 && !top {
-        i = i - 1;
-        line[len(full) + i] = line[cut + i];
-    }
-    if top {
-        line[len(full)] = byte_of('.');
-    }
-    i = 0;
-    while i < len(full) {
-        line[i] = full[i];
-        i = i + 1;
-    }
-    if rest == 0 {
-        // (and `check` alone, its last space)
-        return len(full) - 1;
-    }
-    return len(full) + rest;
-}
 
 // What the key that logged in is granted, read from KEYS.TXT as it is now into k[4280..] (`keys.grants_for`): asked
 // before each line an agent's session runs, so that a line taken out of the file is a grant taken away at once.
@@ -1130,7 +1025,7 @@ fn put_host_key[&mc, &s, &x, &w](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000
 // length in front), with their Adler-32 checksum (RFC 1950) said back. `go <checksum>`
 // from the sender, who has the same file, and the kernel faults on purpose: the boot
 // stub finds the mark and starts what was loaded. Anything else forgets it.
-fn load[&f, &mc, &mg, &mz, &s, &r](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), stage: &!mg Mmio("0x820000..0x1020000,0x40820000..0x41020000"), probe: &!mz Mmio("0x0..0x1,0x80000..0x80001,0x40080000..0x40080001"), k: &!s [int], line: &r [byte], n: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), mmio("0x0..0x1,0x80000..0x80001,0x40080000..0x40080001")] int {
+fn load[&mcb, &f, &mc, &mg, &mz, &s, &r](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), stage: &!mg Mmio("0x820000..0x1020000,0x40820000..0x41020000"), probe: &!mz Mmio("0x0..0x1,0x80000..0x80001,0x40080000..0x40080001"), k: &!s [int], line: &r [byte], n: int, boxes: &!mcb Mmio("0x1000..0x2000,0x4000..0x7000,0x40001000..0x40002000,0x40004000..0x40007000")) -> [cpu("sev"), mmio("0x1000..0x2000,0x4000..0x7000,0x40001000..0x40002000,0x40004000..0x40007000"), cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), mmio("0x0..0x1,0x80000..0x80001,0x40080000..0x40080001")] int {
     var want = 0;
     var i = 5;
     while i < n && want >= 0 {
@@ -1235,6 +1130,8 @@ fn load[&f, &mc, &mg, &mz, &s, &r](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x90
     // let the last of that leave the port (its flags: bit 7, nothing left to send; bit 3, still sending)
     while mmio_read32(con, uart + 0x18) & 0x88 != 0x80 {
     }
+    // cores 1 to 3 out of this image first, into the landing page, where the started kernel wakes them (docs/cores.md, 7.3)
+    cores.give_back(cpu, boxes, k);
     mmio_write64(stage, at + 8, got);
     mmio_write64(stage, at, 0x6f6863616e6163);
     // not a crash: the way to the boot stub (page 0 is not mapped)
@@ -1244,7 +1141,7 @@ fn load[&f, &mc, &mg, &mz, &s, &r](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x90
 
 // The shell, with the connections' table on the heap: with thirty-two places (docs/programs.md, 14c) its buffers are more
 // than a region's chunk of 64 KiB holds, which would trap.
-fn shell[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk, &mpp, &hp, &oi, &oa, &hd, &of, &ck, &no, &ps, &mpc, &mxh, &mwl, &mkk, &mpx](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), irq: &!mi Mmio("0x8000000..0x8000420,0x8010000..0x8010014,0x40000040..0x40000064,0xff841000..0xff842014,0x107fff9000..0x107fffa014"), bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), rng: &!mr Mmio("0x3f104000..0x3f10400c,0xfe104000..0xfe104028,0x107d208000..0x107d208028"), fw: &!mw Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4,0x107c013880..0x107c0138a4"), pm: &!mk Mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028,0x107d20001c..0x107d200028"), pins: &!mpp Mmio("0x3f200004..0x3f200008,0xfe200004..0xfe200008,0x1000114068..0x100011406c,0x1000120004..0x1000120008,0x1000120018..0x1000120024,0x100012400c..0x1000124014,0x1000124034..0x100012403c,0x1000124068..0x1000124074,0x1000124080..0x1000124088,0x10001240b4..0x10001240bc,0x1000128000..0x100012801c,0x1000129000..0x1000129004,0x1000fff444..0x1000fff448,0x107c119508..0x107c11950c,0x107d517c04..0x107d517c0c,0x1f00018054..0x1f00018074,0x1f00018134..0x1f00018144,0x1f00020000..0x1f00020018,0x1f000d0024..0x1f000d0030,0x1f000d4024..0x1f000d4028,0x1f000e4000..0x1f000e4008,0x1f000f0014..0x1f000f001c,0x1f000f4014..0x1f000f4018"), stage: &!mg Mmio("0x820000..0x1020000,0x40820000..0x41020000"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), tab: &!mt Mmio("0x800000..0x808000,0x809000..0x810000,0x40800000..0x40808000,0x40809000..0x40810000"), code: &mx Mmio("0x80001..0x800000,0x40080001..0x40800000"), probe: &!mz Mmio("0x0..0x1,0x80000..0x80001,0x40080000..0x40080001"), k: &!s [int], heap: &!hp Heap, io: &!oi Io, args: &oa Args, hd: &!hd [int], fs: &of Fs(""), clk: &ck Clock, up: &no Out(""), progs: &!ps Mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), pc: &!mpc Mmio("0x10004000..0x2a100000,0x3a100000..0x3c000000,0xfd500000..0xfd509310,0x4010000000..0x4020000000"), xh: &!mxh Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000,0x1f00200000..0x1f0020d000,0x1f00300000..0x1f0030d000"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c"), pulse: &!mkk Mmio("0x3f200008..0x3f20000c,0x3f20001c..0x3f200020,0x3f200028..0x3f20002c,0x3f200034..0x3f200038,0xfe200008..0xfe20000c,0xfe20001c..0xfe200020,0xfe200028..0xfe20002c,0xfe200034..0xfe200038"), px: &!mpx Mmio("0x3c000000..0x3eff0000,0x3f400000..0x40000000")) -> [mmio("0x3f200004..0x3f200008,0xfe200004..0xfe200008,0x1000114068..0x100011406c,0x1000120004..0x1000120008,0x1000120018..0x1000120024,0x100012400c..0x1000124014,0x1000124034..0x100012403c,0x1000124068..0x1000124074,0x1000124080..0x1000124088,0x10001240b4..0x10001240bc,0x1000128000..0x100012801c,0x1000129000..0x1000129004,0x1000fff444..0x1000fff448,0x107c119508..0x107c11950c,0x107d517c04..0x107d517c0c,0x1f00018054..0x1f00018074,0x1f00018134..0x1f00018144,0x1f00020000..0x1f00020018,0x1f000d0024..0x1f000d0030,0x1f000d4024..0x1f000d4028,0x1f000e4000..0x1f000e4008,0x1f000f0014..0x1f000f001c,0x1f000f4014..0x1f000f4018"), mmio("0x3f200008..0x3f20000c,0x3f20001c..0x3f200020,0x3f200028..0x3f20002c,0x3f200034..0x3f200038,0xfe200008..0xfe20000c,0xfe20001c..0xfe200020,0xfe200028..0xfe20002c,0xfe200034..0xfe200038"), mmio("0x3c000000..0x3eff0000,0x3f400000..0x40000000"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000,0x1f00200000..0x1f0020d000,0x1f00300000..0x1f0030d000"), mmio("0x10004000..0x2a100000,0x3a100000..0x3c000000,0xfd500000..0xfd509310,0x4010000000..0x4020000000"), cpu("cntv_cval_el0"), mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), heap, cpu("el0"), cpu("tlbi_vmalle1"), cpu("cntfrq_el0"), cpu("cntv_ctl_el0"), cpu("cntvct_el0"), cpu("wfi"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x8000000..0x8000420,0x8010000..0x8010014,0x40000040..0x40000064,0xff841000..0xff842014,0x107fff9000..0x107fffa014"), mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x800000..0x808000,0x809000..0x810000,0x40800000..0x40808000,0x40809000..0x40810000"), mmio("0x80001..0x800000,0x40080001..0x40800000"), mmio("0x0..0x1,0x80000..0x80001,0x40080000..0x40080001"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), mmio("0x3f104000..0x3f10400c,0xfe104000..0xfe104028,0x107d208000..0x107d208028"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4,0x107c013880..0x107c0138a4"), mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028,0x107d20001c..0x107d200028"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c")] int {
+fn shell[&mcb, &f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk, &mpp, &hp, &oi, &oa, &hd, &of, &ck, &no, &ps, &mpc, &mxh, &mwl, &mkk, &mpx](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), irq: &!mi Mmio("0x8000000..0x8000420,0x8010000..0x8010014,0x40000040..0x40000064,0xff841000..0xff842014,0x107fff9000..0x107fffa014"), bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), rng: &!mr Mmio("0x3f104000..0x3f10400c,0xfe104000..0xfe104028,0x107d208000..0x107d208028"), fw: &!mw Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4,0x107c013880..0x107c0138a4"), pm: &!mk Mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028,0x107d20001c..0x107d200028"), pins: &!mpp Mmio("0x3f200004..0x3f200008,0xfe200004..0xfe200008,0x1000114068..0x100011406c,0x1000120004..0x1000120008,0x1000120018..0x1000120024,0x100012400c..0x1000124014,0x1000124034..0x100012403c,0x1000124068..0x1000124074,0x1000124080..0x1000124088,0x10001240b4..0x10001240bc,0x1000128000..0x100012801c,0x1000129000..0x1000129004,0x1000fff444..0x1000fff448,0x107c119508..0x107c11950c,0x107d517c04..0x107d517c0c,0x1f00018054..0x1f00018074,0x1f00018134..0x1f00018144,0x1f00020000..0x1f00020018,0x1f000d0024..0x1f000d0030,0x1f000d4024..0x1f000d4028,0x1f000e4000..0x1f000e4008,0x1f000f0014..0x1f000f001c,0x1f000f4014..0x1f000f4018"), stage: &!mg Mmio("0x820000..0x1020000,0x40820000..0x41020000"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), tab: &!mt Mmio("0x800000..0x808000,0x809000..0x810000,0x40800000..0x40808000,0x40809000..0x40810000"), code: &mx Mmio("0x80001..0x800000,0x40080001..0x40800000"), probe: &!mz Mmio("0x0..0x1,0x80000..0x80001,0x40080000..0x40080001"), k: &!s [int], heap: &!hp Heap, io: &!oi Io, args: &oa Args, hd: &!hd [int], fs: &of Fs(""), clk: &ck Clock, up: &no Out(""), progs: &!ps Mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), pc: &!mpc Mmio("0x10004000..0x2a100000,0x3a100000..0x3c000000,0xfd500000..0xfd509310,0x4010000000..0x4020000000"), xh: &!mxh Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000,0x1f00200000..0x1f0020d000,0x1f00300000..0x1f0030d000"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c"), pulse: &!mkk Mmio("0x3f200008..0x3f20000c,0x3f20001c..0x3f200020,0x3f200028..0x3f20002c,0x3f200034..0x3f200038,0xfe200008..0xfe20000c,0xfe20001c..0xfe200020,0xfe200028..0xfe20002c,0xfe200034..0xfe200038"), px: &!mpx Mmio("0x3c000000..0x3eff0000,0x3f400000..0x40000000"), boxes: &!mcb Mmio("0x1000..0x2000,0x4000..0x7000,0x40001000..0x40002000,0x40004000..0x40007000")) -> [cpu("sev"), mmio("0x1000..0x2000,0x4000..0x7000,0x40001000..0x40002000,0x40004000..0x40007000"), mmio("0x3f200004..0x3f200008,0xfe200004..0xfe200008,0x1000114068..0x100011406c,0x1000120004..0x1000120008,0x1000120018..0x1000120024,0x100012400c..0x1000124014,0x1000124034..0x100012403c,0x1000124068..0x1000124074,0x1000124080..0x1000124088,0x10001240b4..0x10001240bc,0x1000128000..0x100012801c,0x1000129000..0x1000129004,0x1000fff444..0x1000fff448,0x107c119508..0x107c11950c,0x107d517c04..0x107d517c0c,0x1f00018054..0x1f00018074,0x1f00018134..0x1f00018144,0x1f00020000..0x1f00020018,0x1f000d0024..0x1f000d0030,0x1f000d4024..0x1f000d4028,0x1f000e4000..0x1f000e4008,0x1f000f0014..0x1f000f001c,0x1f000f4014..0x1f000f4018"), mmio("0x3f200008..0x3f20000c,0x3f20001c..0x3f200020,0x3f200028..0x3f20002c,0x3f200034..0x3f200038,0xfe200008..0xfe20000c,0xfe20001c..0xfe200020,0xfe200028..0xfe20002c,0xfe200034..0xfe200038"), mmio("0x3c000000..0x3eff0000,0x3f400000..0x40000000"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000,0x1f00200000..0x1f0020d000,0x1f00300000..0x1f0030d000"), mmio("0x10004000..0x2a100000,0x3a100000..0x3c000000,0xfd500000..0xfd509310,0x4010000000..0x4020000000"), cpu("cntv_cval_el0"), mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), heap, cpu("el0"), cpu("tlbi_vmalle1"), cpu("cntfrq_el0"), cpu("cntv_ctl_el0"), cpu("cntvct_el0"), cpu("wfi"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x8000000..0x8000420,0x8010000..0x8010014,0x40000040..0x40000064,0xff841000..0xff842014,0x107fff9000..0x107fffa014"), mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x800000..0x808000,0x809000..0x810000,0x40800000..0x40808000,0x40809000..0x40810000"), mmio("0x80001..0x800000,0x40080001..0x40800000"), mmio("0x0..0x1,0x80000..0x80001,0x40080000..0x40080001"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), mmio("0x3f104000..0x3f10400c,0xfe104000..0xfe104028,0x107d208000..0x107d208028"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4,0x107c013880..0x107c0138a4"), mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028,0x107d20001c..0x107d200028"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c")] int {
     var tb = box_slice(heap, 32 * inet.tcp_conn(), 0);
     var bb = box_slice(heap, 32 * inet.tcp_segment_max(), byte_of(0));
     var ib = box_slice(heap, 32 * inet.tcp_inbox(), byte_of(0));
@@ -1252,7 +1149,7 @@ fn shell[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk, &mp
     borrow mut tb as &!tw in {
         borrow mut bb as &!bw in {
             borrow mut ib as &!iw in {
-                r = shell_with(cpu, con, irq, bus, rng, fw, pm, pins, stage, vio, dma, tab, code, probe, k, heap, io, args, hd, fs, clk, up, progs, pc, xh, wl, pulse, px, contents(tw), contents(bw), contents(iw));
+                r = shell_with(cpu, con, irq, bus, rng, fw, pm, pins, stage, vio, dma, tab, code, probe, k, heap, io, args, hd, fs, clk, up, progs, pc, xh, wl, pulse, px, contents(tw), contents(bw), contents(iw), boxes);
             }
         }
     }
@@ -1262,7 +1159,7 @@ fn shell[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk, &mp
     return r;
 }
 
-fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk, &mpp, &hp, &oi, &oa, &hd, &of, &ck, &no, &ps, &tb, &bb, &ib, &mpc, &mxh, &mwl, &mkk, &mpx](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), irq: &!mi Mmio("0x8000000..0x8000420,0x8010000..0x8010014,0x40000040..0x40000064,0xff841000..0xff842014,0x107fff9000..0x107fffa014"), bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), rng: &!mr Mmio("0x3f104000..0x3f10400c,0xfe104000..0xfe104028,0x107d208000..0x107d208028"), fw: &!mw Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4,0x107c013880..0x107c0138a4"), pm: &!mk Mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028,0x107d20001c..0x107d200028"), pins: &!mpp Mmio("0x3f200004..0x3f200008,0xfe200004..0xfe200008,0x1000114068..0x100011406c,0x1000120004..0x1000120008,0x1000120018..0x1000120024,0x100012400c..0x1000124014,0x1000124034..0x100012403c,0x1000124068..0x1000124074,0x1000124080..0x1000124088,0x10001240b4..0x10001240bc,0x1000128000..0x100012801c,0x1000129000..0x1000129004,0x1000fff444..0x1000fff448,0x107c119508..0x107c11950c,0x107d517c04..0x107d517c0c,0x1f00018054..0x1f00018074,0x1f00018134..0x1f00018144,0x1f00020000..0x1f00020018,0x1f000d0024..0x1f000d0030,0x1f000d4024..0x1f000d4028,0x1f000e4000..0x1f000e4008,0x1f000f0014..0x1f000f001c,0x1f000f4014..0x1f000f4018"), stage: &!mg Mmio("0x820000..0x1020000,0x40820000..0x41020000"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), tab: &!mt Mmio("0x800000..0x808000,0x809000..0x810000,0x40800000..0x40808000,0x40809000..0x40810000"), code: &mx Mmio("0x80001..0x800000,0x40080001..0x40800000"), probe: &!mz Mmio("0x0..0x1,0x80000..0x80001,0x40080000..0x40080001"), k: &!s [int], heap: &!hp Heap, io: &!oi Io, args: &oa Args, hd: &!hd [int], fs: &of Fs(""), clk: &ck Clock, up: &no Out(""), progs: &!ps Mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), pc: &!mpc Mmio("0x10004000..0x2a100000,0x3a100000..0x3c000000,0xfd500000..0xfd509310,0x4010000000..0x4020000000"), xh: &!mxh Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000,0x1f00200000..0x1f0020d000,0x1f00300000..0x1f0030d000"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c"), pulse: &!mkk Mmio("0x3f200008..0x3f20000c,0x3f20001c..0x3f200020,0x3f200028..0x3f20002c,0x3f200034..0x3f200038,0xfe200008..0xfe20000c,0xfe20001c..0xfe200020,0xfe200028..0xfe20002c,0xfe200034..0xfe200038"), px: &!mpx Mmio("0x3c000000..0x3eff0000,0x3f400000..0x40000000"), tcp: &!tb [int], bufs: &!bb [byte], inbox: &!ib [byte]) -> [mmio("0x3f200004..0x3f200008,0xfe200004..0xfe200008,0x1000114068..0x100011406c,0x1000120004..0x1000120008,0x1000120018..0x1000120024,0x100012400c..0x1000124014,0x1000124034..0x100012403c,0x1000124068..0x1000124074,0x1000124080..0x1000124088,0x10001240b4..0x10001240bc,0x1000128000..0x100012801c,0x1000129000..0x1000129004,0x1000fff444..0x1000fff448,0x107c119508..0x107c11950c,0x107d517c04..0x107d517c0c,0x1f00018054..0x1f00018074,0x1f00018134..0x1f00018144,0x1f00020000..0x1f00020018,0x1f000d0024..0x1f000d0030,0x1f000d4024..0x1f000d4028,0x1f000e4000..0x1f000e4008,0x1f000f0014..0x1f000f001c,0x1f000f4014..0x1f000f4018"), mmio("0x3f200008..0x3f20000c,0x3f20001c..0x3f200020,0x3f200028..0x3f20002c,0x3f200034..0x3f200038,0xfe200008..0xfe20000c,0xfe20001c..0xfe200020,0xfe200028..0xfe20002c,0xfe200034..0xfe200038"), mmio("0x3c000000..0x3eff0000,0x3f400000..0x40000000"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000,0x1f00200000..0x1f0020d000,0x1f00300000..0x1f0030d000"), mmio("0x10004000..0x2a100000,0x3a100000..0x3c000000,0xfd500000..0xfd509310,0x4010000000..0x4020000000"), cpu("cntv_cval_el0"), mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), heap, cpu("el0"), cpu("tlbi_vmalle1"), cpu("cntfrq_el0"), cpu("cntv_ctl_el0"), cpu("cntvct_el0"), cpu("wfi"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x8000000..0x8000420,0x8010000..0x8010014,0x40000040..0x40000064,0xff841000..0xff842014,0x107fff9000..0x107fffa014"), mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x800000..0x808000,0x809000..0x810000,0x40800000..0x40808000,0x40809000..0x40810000"), mmio("0x80001..0x800000,0x40080001..0x40800000"), mmio("0x0..0x1,0x80000..0x80001,0x40080000..0x40080001"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), mmio("0x3f104000..0x3f10400c,0xfe104000..0xfe104028,0x107d208000..0x107d208028"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4,0x107c013880..0x107c0138a4"), mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028,0x107d20001c..0x107d200028"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c")] int {
+fn shell_with[&mcb, &f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk, &mpp, &hp, &oi, &oa, &hd, &of, &ck, &no, &ps, &tb, &bb, &ib, &mpc, &mxh, &mwl, &mkk, &mpx](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), irq: &!mi Mmio("0x8000000..0x8000420,0x8010000..0x8010014,0x40000040..0x40000064,0xff841000..0xff842014,0x107fff9000..0x107fffa014"), bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), rng: &!mr Mmio("0x3f104000..0x3f10400c,0xfe104000..0xfe104028,0x107d208000..0x107d208028"), fw: &!mw Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4,0x107c013880..0x107c0138a4"), pm: &!mk Mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028,0x107d20001c..0x107d200028"), pins: &!mpp Mmio("0x3f200004..0x3f200008,0xfe200004..0xfe200008,0x1000114068..0x100011406c,0x1000120004..0x1000120008,0x1000120018..0x1000120024,0x100012400c..0x1000124014,0x1000124034..0x100012403c,0x1000124068..0x1000124074,0x1000124080..0x1000124088,0x10001240b4..0x10001240bc,0x1000128000..0x100012801c,0x1000129000..0x1000129004,0x1000fff444..0x1000fff448,0x107c119508..0x107c11950c,0x107d517c04..0x107d517c0c,0x1f00018054..0x1f00018074,0x1f00018134..0x1f00018144,0x1f00020000..0x1f00020018,0x1f000d0024..0x1f000d0030,0x1f000d4024..0x1f000d4028,0x1f000e4000..0x1f000e4008,0x1f000f0014..0x1f000f001c,0x1f000f4014..0x1f000f4018"), stage: &!mg Mmio("0x820000..0x1020000,0x40820000..0x41020000"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), tab: &!mt Mmio("0x800000..0x808000,0x809000..0x810000,0x40800000..0x40808000,0x40809000..0x40810000"), code: &mx Mmio("0x80001..0x800000,0x40080001..0x40800000"), probe: &!mz Mmio("0x0..0x1,0x80000..0x80001,0x40080000..0x40080001"), k: &!s [int], heap: &!hp Heap, io: &!oi Io, args: &oa Args, hd: &!hd [int], fs: &of Fs(""), clk: &ck Clock, up: &no Out(""), progs: &!ps Mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), pc: &!mpc Mmio("0x10004000..0x2a100000,0x3a100000..0x3c000000,0xfd500000..0xfd509310,0x4010000000..0x4020000000"), xh: &!mxh Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000,0x1f00200000..0x1f0020d000,0x1f00300000..0x1f0030d000"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c"), pulse: &!mkk Mmio("0x3f200008..0x3f20000c,0x3f20001c..0x3f200020,0x3f200028..0x3f20002c,0x3f200034..0x3f200038,0xfe200008..0xfe20000c,0xfe20001c..0xfe200020,0xfe200028..0xfe20002c,0xfe200034..0xfe200038"), px: &!mpx Mmio("0x3c000000..0x3eff0000,0x3f400000..0x40000000"), tcp: &!tb [int], bufs: &!bb [byte], inbox: &!ib [byte], boxes: &!mcb Mmio("0x1000..0x2000,0x4000..0x7000,0x40001000..0x40002000,0x40004000..0x40007000")) -> [cpu("sev"), mmio("0x1000..0x2000,0x4000..0x7000,0x40001000..0x40002000,0x40004000..0x40007000"), mmio("0x3f200004..0x3f200008,0xfe200004..0xfe200008,0x1000114068..0x100011406c,0x1000120004..0x1000120008,0x1000120018..0x1000120024,0x100012400c..0x1000124014,0x1000124034..0x100012403c,0x1000124068..0x1000124074,0x1000124080..0x1000124088,0x10001240b4..0x10001240bc,0x1000128000..0x100012801c,0x1000129000..0x1000129004,0x1000fff444..0x1000fff448,0x107c119508..0x107c11950c,0x107d517c04..0x107d517c0c,0x1f00018054..0x1f00018074,0x1f00018134..0x1f00018144,0x1f00020000..0x1f00020018,0x1f000d0024..0x1f000d0030,0x1f000d4024..0x1f000d4028,0x1f000e4000..0x1f000e4008,0x1f000f0014..0x1f000f001c,0x1f000f4014..0x1f000f4018"), mmio("0x3f200008..0x3f20000c,0x3f20001c..0x3f200020,0x3f200028..0x3f20002c,0x3f200034..0x3f200038,0xfe200008..0xfe20000c,0xfe20001c..0xfe200020,0xfe200028..0xfe20002c,0xfe200034..0xfe200038"), mmio("0x3c000000..0x3eff0000,0x3f400000..0x40000000"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000,0x1f00200000..0x1f0020d000,0x1f00300000..0x1f0030d000"), mmio("0x10004000..0x2a100000,0x3a100000..0x3c000000,0xfd500000..0xfd509310,0x4010000000..0x4020000000"), cpu("cntv_cval_el0"), mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), heap, cpu("el0"), cpu("tlbi_vmalle1"), cpu("cntfrq_el0"), cpu("cntv_ctl_el0"), cpu("cntvct_el0"), cpu("wfi"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x8000000..0x8000420,0x8010000..0x8010014,0x40000040..0x40000064,0xff841000..0xff842014,0x107fff9000..0x107fffa014"), mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x800000..0x808000,0x809000..0x810000,0x40800000..0x40808000,0x40809000..0x40810000"), mmio("0x80001..0x800000,0x40080001..0x40800000"), mmio("0x0..0x1,0x80000..0x80001,0x40080000..0x40080001"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), mmio("0x3f104000..0x3f10400c,0xfe104000..0xfe104028,0x107d208000..0x107d208028"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4,0x107c013880..0x107c0138a4"), mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028,0x107d20001c..0x107d200028"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c")] int {
     base.puts(con, k, "\r\ncancho-os booted. type `help`.\r\n");
     region r {
         // (128 bytes are typed; the rest is room for a short name written out: `alias`)
@@ -1288,7 +1185,7 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
         k[4177] = (1 << k[4180]) - 1;
         // a try the record asks for is made before anything else (the kept kernel), or a kernel on trial starts its
         // clock (docs/successor.md)
-        trial.start(cpu, con, vio, dma, stage, pm, probe, k);
+        trial.start(cpu, con, vio, dma, stage, pm, probe, k, boxes);
         // BOOT.TXT (docs/boot.md): the lines the board types to itself at its start, if the card has the file. A
         // key pressed at the console in the first second stops it: the way out of a file that was a mistake.
         let bootq = alloc_slice[r](boot.most() * (boot.longest() + 1), byte_of(0));
@@ -1439,7 +1336,7 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                     // asked what any key may ask, the way a typed line is, before it is kept: a kernel that faults
                     // answering goes back (docs/successor.md, section 10)
                     base.puts(con, k, "\r\non trial, and up: `about` is asked of it before it is kept\r\n");
-                    run(cpu, con, bus, wl, pulse, tab, code, probe, xh, k, "about", 5, vio, dma, ns, frame, reply, wire, tcp, bufs, inbox);
+                    run(cpu, con, bus, wl, pulse, tab, code, probe, xh, k, "about", 5, vio, dma, ns, frame, reply, wire, tcp, bufs, inbox, boxes);
                 }
                 trial.tick(cpu, con, vio, dma, stage, pm, probe, k);
             } else if c == -12 {
@@ -1487,20 +1384,20 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                 }
                 // `--memory <size>` first (docs/blocks.md), then the word the line's program is known by
                 k[31] = run.memory_word(k, cmd, k[31]);
-                k[31] = alias(cmd, k[31]);
+                k[31] = shellwords.alias(cmd, k[31]);
                 k[4276] = base.wall(cpu, k);
                 k[4279] = 0;
                 if k[4179] == 3 {
                     load_grants(vio, dma, k, sx);
                 }
-                if same(cmd, k[31], "exit") {
+                if shellwords.same(cmd, k[31], "exit") {
                     base.puts(con, k, "bye\r\n");
                     k[4152] = 1;
-                } else if same(cmd, k[31], "who") {
+                } else if shellwords.same(cmd, k[31], "who") {
                     who.say(con, vio, dma, k, sx);
                 } else if answers.gate(con, vio, dma, stage, pm, cpu, k, cmd, hd, io, args, fs, heap, k[31], clk, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, up, progs) != 0 {
                     load_keys(vio, dma, k, sx);
-                } else if k[4153] == 1 && k[4179] == 3 && !(run.agent_runs(cmd, k[31]) || same(cmd, k[31], "help") || same(cmd, k[31], "about") || run.table_line(cmd, k[31], true) || runs.mine(cmd, k[31]) || keys.may_put(k[4280..4280 + keys.grant_room()], cmd, k[31]) || keys.may_approve(k[4280..4280 + keys.grant_room()], cmd, k[31]) || lendcmd.mine(cmd, k[31])) {
+                } else if k[4153] == 1 && k[4179] == 3 && !(run.agent_runs(cmd, k[31]) || shellwords.same(cmd, k[31], "help") || shellwords.same(cmd, k[31], "about") || run.table_line(cmd, k[31], true) || runs.mine(cmd, k[31]) || keys.may_put(k[4280..4280 + keys.grant_room()], cmd, k[31]) || keys.may_approve(k[4280..4280 + keys.grant_room()], cmd, k[31]) || lendcmd.mine(cmd, k[31])) {
                     let ak = keys.approve_kind(cmd, k[31]);
                     if ak == 2 {
                         // docs/lending.md, section 12: a yes in APPROVED.TXT does not say whose it was
@@ -1514,7 +1411,7 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                 } else if k[4153] == 1 && k[4179] == 1 && !(run.reading(cmd, k[31]) || run.table_line(cmd, k[31], false)) {
                     base.puts(con, k, "this key may only read: that needs an owner's key\r\n");
                     k[4279] = 126;
-                } else if same(cmd, k[31], "time") {
+                } else if shellwords.same(cmd, k[31], "time") {
                     say_time(con, k);
                 } else if run.command(con, vio, dma, stage, pm, cpu, k, cmd, hd, io, args, fs, heap, clk, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, up, progs, k[31], pline) != 0 {
                     // (start, programs, end, said: run.cho)
@@ -1546,29 +1443,29 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                         }
                     }
                     k[4268] = 0;
-                } else if same(cmd, k[31], "disk speed") {
+                } else if shellwords.same(cmd, k[31], "disk speed") {
                     disk.speed(cpu, con, vio, dma, k);
-                } else if same(cmd, k[31], "heap") {
+                } else if shellwords.same(cmd, k[31], "heap") {
                     heap_try(cpu, pulse, con, k, heap);
-                } else if same(cmd, k[31], "restart") {
+                } else if shellwords.same(cmd, k[31], "restart") {
                     if restart_soon(con, vio, dma, k, 1) == 0 {
                         k[4152] = 1;
                     } else {
                         k[4279] = 1;
                     }
-                } else if same(cmd, k[31], "restart try") {
+                } else if shellwords.same(cmd, k[31], "restart try") {
                     if restart_try(con, fw, vio, dma, k, 1) == 0 {
                         k[4152] = 1;
                     } else {
                         k[4279] = 1;
                     }
-                } else if k[31] > 4 && same(cmd, 4, "put ") {
+                } else if k[31] > 4 && shellwords.same(cmd, 4, "put ") {
                     put_begin(con, k, cmd, k[31], pend);
                 } else if runs.mine(cmd, k[31]) {
                     if runs.command(con, vio, dma, k, cmd, k[31], false) != 0 {
                         load_keys(vio, dma, k, sx);
                     }
-                } else if same(cmd, k[31], "approve") || k[31] > 8 && same(cmd, 8, "approve ") {
+                } else if shellwords.same(cmd, k[31], "approve") || k[31] > 8 && shellwords.same(cmd, 8, "approve ") {
                     approved.command(con, vio, dma, stage, k, cmd, k[31]);
                 } else if lendcmd.stdin(cmd, k[31]) && k[4268] == 0 && k[4152] != 0 {
                     // the token is what the client sends: collected as a program's input is, and the line run again
@@ -1595,22 +1492,22 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                     knownhost.command(cpu, con, bus, wl, vio, dma, k, ns, frame, reply, wire, tcp, bufs, inbox, stage, cmd, k[31]);
                 } else if files.command(con, vio, dma, k, cmd, k[31], false) != 0 {
                     // (run: a command that uses the disk; one that may have changed who may log in)
-                    if k[31] > 7 && (same(cmd, 7, "remove ") || same(cmd, 5, "copy ")) {
+                    if k[31] > 7 && (shellwords.same(cmd, 7, "remove ") || shellwords.same(cmd, 5, "copy ")) {
                         load_keys(vio, dma, k, sx);
                     }
-                } else if same(cmd, k[31], "temp") {
+                } else if shellwords.same(cmd, k[31], "temp") {
                     temp.command(con, fw, dma, k, cmd, k[31], base.uptime_ms(cpu));
-                } else if k[31] > 11 && same(cmd, 11, "temp bound ") {
+                } else if k[31] > 11 && shellwords.same(cmd, 11, "temp bound ") {
                     base.puts(con, k, "the bound is lowered at the console only\r\n");
                 } else if body.mine(cmd, k[31]) {
                     // the wheels, the tower and the gripper are moved from the console only (docs/wheels-tower.md D1, docs/gripper.md G1)
                     base.puts(con, k, "the wheels, the tower and the gripper are moved at the console only\r\n");
                 } else if network.net_command(cpu, con, bus, wl, vio, dma, k, ns, frame, reply, wire, tcp, bufs, inbox, rng, fw, rline, cmd, k[31], pm) == 0 {
-                    if k[31] > 9 && same(cmd, 9, "arm step ") || same(cmd, k[31], "arm hold") {
+                    if k[31] > 9 && shellwords.same(cmd, 9, "arm step ") || shellwords.same(cmd, k[31], "arm hold") {
                         // the board asked now, for the step to read (docs/temperature.md, 4)
                         temp.refresh(fw, dma, k, base.uptime_ms(cpu));
                     }
-                    run(cpu, con, bus, wl, pulse, tab, code, probe, xh, k, cmd, k[31], vio, dma, ns, frame, reply, wire, tcp, bufs, inbox);
+                    run(cpu, con, bus, wl, pulse, tab, code, probe, xh, k, cmd, k[31], vio, dma, ns, frame, reply, wire, tcp, bufs, inbox, boxes);
                 }
                 if k[33] != 0 {
                     k[33] = 0;
@@ -1632,9 +1529,9 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
             } else if c == 13 || c == 10 {
                 base.puts(con, k, "\r\n");
                 n = run.memory_word(k, line, n);
-                n = alias(line, n);
+                n = shellwords.alias(line, n);
                 k[4276] = base.wall(cpu, k);
-                if same(line, n, "net ssh on") {
+                if shellwords.same(line, n, "net ssh on") {
                     // who may log in, and the host key if the disk has kept one, before the port opens
                     load_keys(vio, dma, k, sx);
                     if k[4160] == 0 && files.get(vio, dma, k, "HOSTKEY.BIN", sx[0..32]) == 32 {
@@ -1642,14 +1539,14 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                         k[4176] = 1;
                     }
                 }
-                if same(line, n, "time") {
+                if shellwords.same(line, n, "time") {
                     say_time(con, k);
-                } else if same(line, n, "who") {
+                } else if shellwords.same(line, n, "who") {
                     who.say(con, vio, dma, k, sx);
-                } else if same(line, n, "watch on") || same(line, n, "watch off") {
+                } else if shellwords.same(line, n, "watch on") || shellwords.same(line, n, "watch off") {
                     // whether a program that does not end is ended by the board being reset (docs/tools.md)
                     k[4274] = 0;
-                    if same(line, n, "watch on") {
+                    if shellwords.same(line, n, "watch on") {
                         k[4274] = 1;
                         if k[1] != 3 && k[1] != 4 {
                             base.puts(con, k, "this machine has no watchdog here: a program that does not end is not ended\r\n");
@@ -1668,31 +1565,31 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                         // (a file was changed: it may be the one that says who may log in)
                         load_keys(vio, dma, k, sx);
                     }
-                } else if same(line, n, "disk speed") {
+                } else if shellwords.same(line, n, "disk speed") {
                     disk.speed(cpu, con, vio, dma, k);
-                } else if same(line, n, "timer stop") {
+                } else if shellwords.same(line, n, "timer stop") {
                     // the timer as the board had it when its ticks stopped, on purpose, at the console only (timer.cho)
                     timer.stop(cpu, k);
                     base.puts(con, k, "the timer is off and its deadline an hour ahead: the count must go on\r\n");
-                } else if n > 9 && same(line, 9, "disk cut ") {
+                } else if n > 9 && shellwords.same(line, 9, "disk cut ") {
                     // a power cut made on purpose, at the console only (docs/own-files.md)
                     let cut = disk.cut_typed(k, line, n);
                     base.puts(con, k, "the power is cut after ");
                     base.put_dec(con, k, cut);
                     base.puts(con, k, " more sectors are written\r\n");
-                } else if same(line, n, "heap") {
+                } else if shellwords.same(line, n, "heap") {
                     heap_try(cpu, pulse, con, k, heap);
-                } else if n >= 6 && same(line, 6, "pixels") && (n == 6 || int_of(line[6]) == 32) {
+                } else if n >= 6 && shellwords.same(line, 6, "pixels") && (n == 6 || int_of(line[6]) == 32) {
                     // a JPEG of the disk decoded and said in numbers (campix.cho, docs/pixels.md): console and owner only
                     campix.typed(cpu, con, vio, dma, heap, k, line, n);
-                } else if n > 8 && same(line, 8, "usb cam ") {
+                } else if n > 8 && shellwords.same(line, 8, "usb cam ") {
                     // the cameras' descriptors, their probe and commit, their streams, pictures (uvc.cho, docs/uvc.md): console
                     // and owner only. uvc boxes the pictures' memory for this line alone (a region's chunk is 64 KiB)
                     uvc.typed(cpu, con, xh, heap, k, line, n);
-                } else if n >= 3 && same(line, 3, "usb") && (n == 3 || int_of(line[3]) == 32) {
+                } else if n >= 3 && shellwords.same(line, 3, "usb") && (n == 3 || int_of(line[3]) == 32) {
                     // the xHCI controller reset, and what is plugged in named (usb.cho, docs/usb.md): console and owner only
                     usb_kbd.typed(cpu, con, xh, k, pci.place(pc, k), line, n);
-                } else if n >= 4 && same(line, 4, "wifi") || n > 14 && same(line, 14, "net wifi join ") {
+                } else if n >= 4 && shellwords.same(line, 4, "wifi") || n > 14 && shellwords.same(line, 14, "net wifi join ") {
                     // the chip brought up, and an address asked for, can be more than the watchdog counts: a kernel on
                     // trial keeps it fed before each (docs/successor.md, section 9)
                     trial.alive(cpu, pm, k);
@@ -1703,7 +1600,7 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                     // and so is a chip that did not answer, took no address or did not say what it is (3 to 6: section 22)
                     // A join with the kept passphrase that the network did not take (67: event 0's status 2, the
                     // network too slow, seen once just after a restart) is done again too: nobody is asked anything
-                    let kept = n > 14 && same(line, 14, "net wifi join ");
+                    let kept = n > 14 && shellwords.same(line, 14, "net wifi join ");
                     var again = 0;
                     while again < 2 && (up >= 3 && up <= 12 && up != 9 || kept && up == 67) {
                         base.puts(con, k, "wifi: once more, from the chip's reset\r\n");
@@ -1729,24 +1626,24 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                             base.puts(con, k, "wifi: no address yet; it is asked for again in 5 s while the shell waits, then every minute\r\n");
                         }
                     }
-                } else if same(line, n, "pci") {
+                } else if shellwords.same(line, n, "pci") {
                     // the PCI bus of virt, listed, and each memory BAR given an address (pci.cho, docs/usb.md): console and owner only
                     pci.list(cpu, con, pc, stage, fw, dma, k);
-                } else if same(line, n, "ssd") {
+                } else if shellwords.same(line, n, "ssd") {
                     // the NVMe drive's link, read and said, at the console (docs/pi5-ssd.md, 3.1)
                     bcm2712_pcie.ssd_link(con, pins, k);
-                } else if same(line, n, "restart") {
+                } else if shellwords.same(line, n, "restart") {
                     restart_soon(con, vio, dma, k, 0);
-                } else if same(line, n, "restart try") {
+                } else if shellwords.same(line, n, "restart try") {
                     restart_try(con, fw, vio, dma, k, 0);
-                } else if n > 5 && same(line, 5, "load ") {
-                    load(cpu, con, stage, probe, k, line, n);
+                } else if n > 5 && shellwords.same(line, 5, "load ") {
+                    load(cpu, con, stage, probe, k, line, n, boxes);
                 } else if asks.console(cpu, con, vio, dma, stage, k, line, n) != 0 {
                 } else if runs.mine(line, n) {
                     if runs.command(con, vio, dma, k, line, n, true) != 0 {
                         load_keys(vio, dma, k, sx);
                     }
-                } else if same(line, n, "approve") || n > 8 && same(line, 8, "approve ") {
+                } else if shellwords.same(line, n, "approve") || n > 8 && shellwords.same(line, 8, "approve ") {
                     approved.command(con, vio, dma, stage, k, line, n);
                 } else if lendcmd.mine(line, n) {
                     if lendcmd.command(con, vio, dma, stage, k, line, n, sx) != 0 {
@@ -1760,18 +1657,18 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                     knownhost.command(cpu, con, bus, wl, vio, dma, k, ns, frame, reply, wire, tcp, bufs, inbox, stage, line, n);
                 } else if files.command(con, vio, dma, k, line, n, true) != 0 {
                     // (a file was changed: it may be the one that says who may log in)
-                    if n > 7 && (same(line, 7, "remove ") || same(line, 5, "copy ")) {
+                    if n > 7 && (shellwords.same(line, 7, "remove ") || shellwords.same(line, 5, "copy ")) {
                         load_keys(vio, dma, k, sx);
                     }
-                } else if same(line, n, "temp") || n > 11 && same(line, 11, "temp bound ") {
+                } else if shellwords.same(line, n, "temp") || n > 11 && shellwords.same(line, 11, "temp bound ") {
                     temp.command(con, fw, dma, k, line, n, base.uptime_ms(cpu));
                 } else if body.mine(line, n) {
                     body.command(cpu, pulse, con, fw, bus, wl, xh, k, vio, dma, ns, frame, reply, wire, tcp, bufs, inbox, line, n);
                 } else if network.net_command(cpu, con, bus, wl, vio, dma, k, ns, frame, reply, wire, tcp, bufs, inbox, rng, fw, rline, line, n, pm) == 0 {
-                    if n > 9 && same(line, 9, "arm step ") || same(line, n, "arm hold") {
+                    if n > 9 && shellwords.same(line, 9, "arm step ") || shellwords.same(line, n, "arm hold") {
                         temp.refresh(fw, dma, k, base.uptime_ms(cpu));
                     }
-                    run(cpu, con, bus, wl, pulse, tab, code, probe, xh, k, line, n, vio, dma, ns, frame, reply, wire, tcp, bufs, inbox);
+                    run(cpu, con, bus, wl, pulse, tab, code, probe, xh, k, line, n, vio, dma, ns, frame, reply, wire, tcp, bufs, inbox, boxes);
                 }
                 n = 0;
                 if k[4178] == 0 {
@@ -1798,14 +1695,14 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
 
 // The kernel's state, `k`: on the heap, since with the table of programs (ksys.cho) it is more than a region's chunk of
 // 64 KiB holds. After its 4,280 places, what an agent's key is granted (ksys.cho), then the table of programs.
-fn kernel[&f, &mc, &mp, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &mq, &mk, &hp, &oi, &oa, &of, &ck, &no, &ps, &mpc, &mxh, &mwl, &mkk, &mpx](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), pins: &!mp Mmio("0x3f200004..0x3f200008,0xfe200004..0xfe200008,0x1000114068..0x100011406c,0x1000120004..0x1000120008,0x1000120018..0x1000120024,0x100012400c..0x1000124014,0x1000124034..0x100012403c,0x1000124068..0x1000124074,0x1000124080..0x1000124088,0x10001240b4..0x10001240bc,0x1000128000..0x100012801c,0x1000129000..0x1000129004,0x1000fff444..0x1000fff448,0x107c119508..0x107c11950c,0x107d517c04..0x107d517c0c,0x1f00018054..0x1f00018074,0x1f00018134..0x1f00018144,0x1f00020000..0x1f00020018,0x1f000d0024..0x1f000d0030,0x1f000d4024..0x1f000d4028,0x1f000e4000..0x1f000e4008,0x1f000f0014..0x1f000f001c,0x1f000f4014..0x1f000f4018"), irq: &!mi Mmio("0x8000000..0x8000420,0x8010000..0x8010014,0x40000040..0x40000064,0xff841000..0xff842014,0x107fff9000..0x107fffa014"), bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), rng: &!mr Mmio("0x3f104000..0x3f10400c,0xfe104000..0xfe104028,0x107d208000..0x107d208028"), fw: &!mw Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4,0x107c013880..0x107c0138a4"), pm: &!mk Mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028,0x107d20001c..0x107d200028"), stage: &!mg Mmio("0x820000..0x1020000,0x40820000..0x41020000"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), tab: &!mt Mmio("0x800000..0x808000,0x809000..0x810000,0x40800000..0x40808000,0x40809000..0x40810000"), code: &mx Mmio("0x80001..0x800000,0x40080001..0x40800000"), probe: &!mz Mmio("0x0..0x1,0x80000..0x80001,0x40080000..0x40080001"), fault: &mq Mmio("0x808000..0x808008,0x40808000..0x40808008"), heap: &!hp Heap, io: &!oi Io, args: &oa Args, fs: &of Fs(""), clk: &ck Clock, up: &no Out(""), progs: &!ps Mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), pc: &!mpc Mmio("0x10004000..0x2a100000,0x3a100000..0x3c000000,0xfd500000..0xfd509310,0x4010000000..0x4020000000"), xh: &!mxh Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000,0x1f00200000..0x1f0020d000,0x1f00300000..0x1f0030d000"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c"), pulse: &!mkk Mmio("0x3f200008..0x3f20000c,0x3f20001c..0x3f200020,0x3f200028..0x3f20002c,0x3f200034..0x3f200038,0xfe200008..0xfe20000c,0xfe20001c..0xfe200020,0xfe200028..0xfe20002c,0xfe200034..0xfe200038"), px: &!mpx Mmio("0x3c000000..0x3eff0000,0x3f400000..0x40000000")) -> [mmio("0x3f200008..0x3f20000c,0x3f20001c..0x3f200020,0x3f200028..0x3f20002c,0x3f200034..0x3f200038,0xfe200008..0xfe20000c,0xfe20001c..0xfe200020,0xfe200028..0xfe20002c,0xfe200034..0xfe200038"), mmio("0x3c000000..0x3eff0000,0x3f400000..0x40000000"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000,0x1f00200000..0x1f0020d000,0x1f00300000..0x1f0030d000"), mmio("0x10004000..0x2a100000,0x3a100000..0x3c000000,0xfd500000..0xfd509310,0x4010000000..0x4020000000"), mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), heap, cpu("el0"), cpu("cntfrq_el0"), cpu("cntv_ctl_el0"), cpu("cntv_cval_el0"), cpu("cntvct_el0"), cpu("elr_el1"), cpu("esr_el1"), cpu("far_el1"), cpu("mair_el1"), cpu("midr_el1"), cpu("sctlr_el1"), cpu("tcr_el1"), cpu("tlbi_vmalle1"), cpu("ttbr0_el1"), cpu("wfi"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x3f200004..0x3f200008,0xfe200004..0xfe200008,0x1000114068..0x100011406c,0x1000120004..0x1000120008,0x1000120018..0x1000120024,0x100012400c..0x1000124014,0x1000124034..0x100012403c,0x1000124068..0x1000124074,0x1000124080..0x1000124088,0x10001240b4..0x10001240bc,0x1000128000..0x100012801c,0x1000129000..0x1000129004,0x1000fff444..0x1000fff448,0x107c119508..0x107c11950c,0x107d517c04..0x107d517c0c,0x1f00018054..0x1f00018074,0x1f00018134..0x1f00018144,0x1f00020000..0x1f00020018,0x1f000d0024..0x1f000d0030,0x1f000d4024..0x1f000d4028,0x1f000e4000..0x1f000e4008,0x1f000f0014..0x1f000f001c,0x1f000f4014..0x1f000f4018"), mmio("0x8000000..0x8000420,0x8010000..0x8010014,0x40000040..0x40000064,0xff841000..0xff842014,0x107fff9000..0x107fffa014"), mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x800000..0x808000,0x809000..0x810000,0x40800000..0x40808000,0x40809000..0x40810000"), mmio("0x80001..0x800000,0x40080001..0x40800000"), mmio("0x0..0x1,0x80000..0x80001,0x40080000..0x40080001"), mmio("0x808000..0x808008,0x40808000..0x40808008"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), mmio("0x3f104000..0x3f10400c,0xfe104000..0xfe104028,0x107d208000..0x107d208028"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4,0x107c013880..0x107c0138a4"), mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028,0x107d20001c..0x107d200028"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c")] int {
+fn kernel[&mcb, &f, &mc, &mp, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &mq, &mk, &hp, &oi, &oa, &of, &ck, &no, &ps, &mpc, &mxh, &mwl, &mkk, &mpx](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), pins: &!mp Mmio("0x3f200004..0x3f200008,0xfe200004..0xfe200008,0x1000114068..0x100011406c,0x1000120004..0x1000120008,0x1000120018..0x1000120024,0x100012400c..0x1000124014,0x1000124034..0x100012403c,0x1000124068..0x1000124074,0x1000124080..0x1000124088,0x10001240b4..0x10001240bc,0x1000128000..0x100012801c,0x1000129000..0x1000129004,0x1000fff444..0x1000fff448,0x107c119508..0x107c11950c,0x107d517c04..0x107d517c0c,0x1f00018054..0x1f00018074,0x1f00018134..0x1f00018144,0x1f00020000..0x1f00020018,0x1f000d0024..0x1f000d0030,0x1f000d4024..0x1f000d4028,0x1f000e4000..0x1f000e4008,0x1f000f0014..0x1f000f001c,0x1f000f4014..0x1f000f4018"), irq: &!mi Mmio("0x8000000..0x8000420,0x8010000..0x8010014,0x40000040..0x40000064,0xff841000..0xff842014,0x107fff9000..0x107fffa014"), bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), rng: &!mr Mmio("0x3f104000..0x3f10400c,0xfe104000..0xfe104028,0x107d208000..0x107d208028"), fw: &!mw Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4,0x107c013880..0x107c0138a4"), pm: &!mk Mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028,0x107d20001c..0x107d200028"), stage: &!mg Mmio("0x820000..0x1020000,0x40820000..0x41020000"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), tab: &!mt Mmio("0x800000..0x808000,0x809000..0x810000,0x40800000..0x40808000,0x40809000..0x40810000"), code: &mx Mmio("0x80001..0x800000,0x40080001..0x40800000"), probe: &!mz Mmio("0x0..0x1,0x80000..0x80001,0x40080000..0x40080001"), fault: &mq Mmio("0x808000..0x808008,0x40808000..0x40808008"), heap: &!hp Heap, io: &!oi Io, args: &oa Args, fs: &of Fs(""), clk: &ck Clock, up: &no Out(""), progs: &!ps Mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), pc: &!mpc Mmio("0x10004000..0x2a100000,0x3a100000..0x3c000000,0xfd500000..0xfd509310,0x4010000000..0x4020000000"), xh: &!mxh Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000,0x1f00200000..0x1f0020d000,0x1f00300000..0x1f0030d000"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c"), pulse: &!mkk Mmio("0x3f200008..0x3f20000c,0x3f20001c..0x3f200020,0x3f200028..0x3f20002c,0x3f200034..0x3f200038,0xfe200008..0xfe20000c,0xfe20001c..0xfe200020,0xfe200028..0xfe20002c,0xfe200034..0xfe200038"), px: &!mpx Mmio("0x3c000000..0x3eff0000,0x3f400000..0x40000000"), boxes: &!mcb Mmio("0x1000..0x2000,0x4000..0x7000,0x40001000..0x40002000,0x40004000..0x40007000")) -> [cpu("sev"), mmio("0x1000..0x2000,0x4000..0x7000,0x40001000..0x40002000,0x40004000..0x40007000"), mmio("0x3f200008..0x3f20000c,0x3f20001c..0x3f200020,0x3f200028..0x3f20002c,0x3f200034..0x3f200038,0xfe200008..0xfe20000c,0xfe20001c..0xfe200020,0xfe200028..0xfe20002c,0xfe200034..0xfe200038"), mmio("0x3c000000..0x3eff0000,0x3f400000..0x40000000"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000,0x1f00200000..0x1f0020d000,0x1f00300000..0x1f0030d000"), mmio("0x10004000..0x2a100000,0x3a100000..0x3c000000,0xfd500000..0xfd509310,0x4010000000..0x4020000000"), mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), heap, cpu("el0"), cpu("cntfrq_el0"), cpu("cntv_ctl_el0"), cpu("cntv_cval_el0"), cpu("cntvct_el0"), cpu("elr_el1"), cpu("esr_el1"), cpu("far_el1"), cpu("mair_el1"), cpu("midr_el1"), cpu("sctlr_el1"), cpu("tcr_el1"), cpu("tlbi_vmalle1"), cpu("ttbr0_el1"), cpu("wfi"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x3f200004..0x3f200008,0xfe200004..0xfe200008,0x1000114068..0x100011406c,0x1000120004..0x1000120008,0x1000120018..0x1000120024,0x100012400c..0x1000124014,0x1000124034..0x100012403c,0x1000124068..0x1000124074,0x1000124080..0x1000124088,0x10001240b4..0x10001240bc,0x1000128000..0x100012801c,0x1000129000..0x1000129004,0x1000fff444..0x1000fff448,0x107c119508..0x107c11950c,0x107d517c04..0x107d517c0c,0x1f00018054..0x1f00018074,0x1f00018134..0x1f00018144,0x1f00020000..0x1f00020018,0x1f000d0024..0x1f000d0030,0x1f000d4024..0x1f000d4028,0x1f000e4000..0x1f000e4008,0x1f000f0014..0x1f000f001c,0x1f000f4014..0x1f000f4018"), mmio("0x8000000..0x8000420,0x8010000..0x8010014,0x40000040..0x40000064,0xff841000..0xff842014,0x107fff9000..0x107fffa014"), mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x800000..0x808000,0x809000..0x810000,0x40800000..0x40808000,0x40809000..0x40810000"), mmio("0x80001..0x800000,0x40080001..0x40800000"), mmio("0x0..0x1,0x80000..0x80001,0x40080000..0x40080001"), mmio("0x808000..0x808008,0x40808000..0x40808008"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), mmio("0x3f104000..0x3f10400c,0xfe104000..0xfe104028,0x107d208000..0x107d208028"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4,0x107c013880..0x107c0138a4"), mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028,0x107d20001c..0x107d200028"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c")] int {
     var state = box_slice(heap, table.table_at() + table.table_room() + network.screen_room() + cyw43_link.state_room(), 0);
     // and what a hosted program has open (ksys.cho): with twenty-four handles, more than a chunk too (docs/programs.md, 14c)
     var open = box_slice(heap, table.handle_room(), 0);
     var r = 0;
     borrow mut state as &!kb in {
         borrow mut open as &!hb in {
-            r = kernel_with(cpu, con, pins, irq, bus, rng, fw, pm, stage, vio, dma, tab, code, probe, fault, heap, io, args, fs, clk, up, progs, pc, xh, wl, pulse, px, contents(kb), contents(hb));
+            r = kernel_with(cpu, con, pins, irq, bus, rng, fw, pm, stage, vio, dma, tab, code, probe, fault, heap, io, args, fs, clk, up, progs, pc, xh, wl, pulse, px, contents(kb), contents(hb), boxes);
         }
     }
     unbox_slice(heap, open);
@@ -1813,7 +1710,7 @@ fn kernel[&f, &mc, &mp, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &mq, &
     return r;
 }
 
-fn kernel_with[&f, &mc, &mp, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &mq, &mk, &hp, &oi, &oa, &of, &ck, &no, &ps, &s, &hb, &mpc, &mxh, &mwl, &mkk, &mpx](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), pins: &!mp Mmio("0x3f200004..0x3f200008,0xfe200004..0xfe200008,0x1000114068..0x100011406c,0x1000120004..0x1000120008,0x1000120018..0x1000120024,0x100012400c..0x1000124014,0x1000124034..0x100012403c,0x1000124068..0x1000124074,0x1000124080..0x1000124088,0x10001240b4..0x10001240bc,0x1000128000..0x100012801c,0x1000129000..0x1000129004,0x1000fff444..0x1000fff448,0x107c119508..0x107c11950c,0x107d517c04..0x107d517c0c,0x1f00018054..0x1f00018074,0x1f00018134..0x1f00018144,0x1f00020000..0x1f00020018,0x1f000d0024..0x1f000d0030,0x1f000d4024..0x1f000d4028,0x1f000e4000..0x1f000e4008,0x1f000f0014..0x1f000f001c,0x1f000f4014..0x1f000f4018"), irq: &!mi Mmio("0x8000000..0x8000420,0x8010000..0x8010014,0x40000040..0x40000064,0xff841000..0xff842014,0x107fff9000..0x107fffa014"), bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), rng: &!mr Mmio("0x3f104000..0x3f10400c,0xfe104000..0xfe104028,0x107d208000..0x107d208028"), fw: &!mw Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4,0x107c013880..0x107c0138a4"), pm: &!mk Mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028,0x107d20001c..0x107d200028"), stage: &!mg Mmio("0x820000..0x1020000,0x40820000..0x41020000"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), tab: &!mt Mmio("0x800000..0x808000,0x809000..0x810000,0x40800000..0x40808000,0x40809000..0x40810000"), code: &mx Mmio("0x80001..0x800000,0x40080001..0x40800000"), probe: &!mz Mmio("0x0..0x1,0x80000..0x80001,0x40080000..0x40080001"), fault: &mq Mmio("0x808000..0x808008,0x40808000..0x40808008"), heap: &!hp Heap, io: &!oi Io, args: &oa Args, fs: &of Fs(""), clk: &ck Clock, up: &no Out(""), progs: &!ps Mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), pc: &!mpc Mmio("0x10004000..0x2a100000,0x3a100000..0x3c000000,0xfd500000..0xfd509310,0x4010000000..0x4020000000"), xh: &!mxh Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000,0x1f00200000..0x1f0020d000,0x1f00300000..0x1f0030d000"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c"), pulse: &!mkk Mmio("0x3f200008..0x3f20000c,0x3f20001c..0x3f200020,0x3f200028..0x3f20002c,0x3f200034..0x3f200038,0xfe200008..0xfe20000c,0xfe20001c..0xfe200020,0xfe200028..0xfe20002c,0xfe200034..0xfe200038"), px: &!mpx Mmio("0x3c000000..0x3eff0000,0x3f400000..0x40000000"), k: &!s [int], hd: &!hb [int]) -> [mmio("0x3f200008..0x3f20000c,0x3f20001c..0x3f200020,0x3f200028..0x3f20002c,0x3f200034..0x3f200038,0xfe200008..0xfe20000c,0xfe20001c..0xfe200020,0xfe200028..0xfe20002c,0xfe200034..0xfe200038"), mmio("0x3c000000..0x3eff0000,0x3f400000..0x40000000"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000,0x1f00200000..0x1f0020d000,0x1f00300000..0x1f0030d000"), mmio("0x10004000..0x2a100000,0x3a100000..0x3c000000,0xfd500000..0xfd509310,0x4010000000..0x4020000000"), mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), heap, cpu("el0"), cpu("cntfrq_el0"), cpu("cntv_ctl_el0"), cpu("cntv_cval_el0"), cpu("cntvct_el0"), cpu("elr_el1"), cpu("esr_el1"), cpu("far_el1"), cpu("mair_el1"), cpu("midr_el1"), cpu("sctlr_el1"), cpu("tcr_el1"), cpu("tlbi_vmalle1"), cpu("ttbr0_el1"), cpu("wfi"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x3f200004..0x3f200008,0xfe200004..0xfe200008,0x1000114068..0x100011406c,0x1000120004..0x1000120008,0x1000120018..0x1000120024,0x100012400c..0x1000124014,0x1000124034..0x100012403c,0x1000124068..0x1000124074,0x1000124080..0x1000124088,0x10001240b4..0x10001240bc,0x1000128000..0x100012801c,0x1000129000..0x1000129004,0x1000fff444..0x1000fff448,0x107c119508..0x107c11950c,0x107d517c04..0x107d517c0c,0x1f00018054..0x1f00018074,0x1f00018134..0x1f00018144,0x1f00020000..0x1f00020018,0x1f000d0024..0x1f000d0030,0x1f000d4024..0x1f000d4028,0x1f000e4000..0x1f000e4008,0x1f000f0014..0x1f000f001c,0x1f000f4014..0x1f000f4018"), mmio("0x8000000..0x8000420,0x8010000..0x8010014,0x40000040..0x40000064,0xff841000..0xff842014,0x107fff9000..0x107fffa014"), mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x800000..0x808000,0x809000..0x810000,0x40800000..0x40808000,0x40809000..0x40810000"), mmio("0x80001..0x800000,0x40080001..0x40800000"), mmio("0x0..0x1,0x80000..0x80001,0x40080000..0x40080001"), mmio("0x808000..0x808008,0x40808000..0x40808008"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), mmio("0x3f104000..0x3f10400c,0xfe104000..0xfe104028,0x107d208000..0x107d208028"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4,0x107c013880..0x107c0138a4"), mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028,0x107d20001c..0x107d200028"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c")] int {
+fn kernel_with[&mcb, &f, &mc, &mp, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &mq, &mk, &hp, &oi, &oa, &of, &ck, &no, &ps, &s, &hb, &mpc, &mxh, &mwl, &mkk, &mpx](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), pins: &!mp Mmio("0x3f200004..0x3f200008,0xfe200004..0xfe200008,0x1000114068..0x100011406c,0x1000120004..0x1000120008,0x1000120018..0x1000120024,0x100012400c..0x1000124014,0x1000124034..0x100012403c,0x1000124068..0x1000124074,0x1000124080..0x1000124088,0x10001240b4..0x10001240bc,0x1000128000..0x100012801c,0x1000129000..0x1000129004,0x1000fff444..0x1000fff448,0x107c119508..0x107c11950c,0x107d517c04..0x107d517c0c,0x1f00018054..0x1f00018074,0x1f00018134..0x1f00018144,0x1f00020000..0x1f00020018,0x1f000d0024..0x1f000d0030,0x1f000d4024..0x1f000d4028,0x1f000e4000..0x1f000e4008,0x1f000f0014..0x1f000f001c,0x1f000f4014..0x1f000f4018"), irq: &!mi Mmio("0x8000000..0x8000420,0x8010000..0x8010014,0x40000040..0x40000064,0xff841000..0xff842014,0x107fff9000..0x107fffa014"), bus: &!mu Mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), rng: &!mr Mmio("0x3f104000..0x3f10400c,0xfe104000..0xfe104028,0x107d208000..0x107d208028"), fw: &!mw Mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4,0x107c013880..0x107c0138a4"), pm: &!mk Mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028,0x107d20001c..0x107d200028"), stage: &!mg Mmio("0x820000..0x1020000,0x40820000..0x41020000"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), tab: &!mt Mmio("0x800000..0x808000,0x809000..0x810000,0x40800000..0x40808000,0x40809000..0x40810000"), code: &mx Mmio("0x80001..0x800000,0x40080001..0x40800000"), probe: &!mz Mmio("0x0..0x1,0x80000..0x80001,0x40080000..0x40080001"), fault: &mq Mmio("0x808000..0x808008,0x40808000..0x40808008"), heap: &!hp Heap, io: &!oi Io, args: &oa Args, fs: &of Fs(""), clk: &ck Clock, up: &no Out(""), progs: &!ps Mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), pc: &!mpc Mmio("0x10004000..0x2a100000,0x3a100000..0x3c000000,0xfd500000..0xfd509310,0x4010000000..0x4020000000"), xh: &!mxh Mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000,0x1f00200000..0x1f0020d000,0x1f00300000..0x1f0030d000"), wl: &!mwl Mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c"), pulse: &!mkk Mmio("0x3f200008..0x3f20000c,0x3f20001c..0x3f200020,0x3f200028..0x3f20002c,0x3f200034..0x3f200038,0xfe200008..0xfe20000c,0xfe20001c..0xfe200020,0xfe200028..0xfe20002c,0xfe200034..0xfe200038"), px: &!mpx Mmio("0x3c000000..0x3eff0000,0x3f400000..0x40000000"), k: &!s [int], hd: &!hb [int], boxes: &!mcb Mmio("0x1000..0x2000,0x4000..0x7000,0x40001000..0x40002000,0x40004000..0x40007000")) -> [cpu("sev"), mmio("0x1000..0x2000,0x4000..0x7000,0x40001000..0x40002000,0x40004000..0x40007000"), mmio("0x3f200008..0x3f20000c,0x3f20001c..0x3f200020,0x3f200028..0x3f20002c,0x3f200034..0x3f200038,0xfe200008..0xfe20000c,0xfe20001c..0xfe200020,0xfe200028..0xfe20002c,0xfe200034..0xfe200038"), mmio("0x3c000000..0x3eff0000,0x3f400000..0x40000000"), mmio("0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000,0x1f00200000..0x1f0020d000,0x1f00300000..0x1f0030d000"), mmio("0x10004000..0x2a100000,0x3a100000..0x3c000000,0xfd500000..0xfd509310,0x4010000000..0x4020000000"), mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), heap, cpu("el0"), cpu("cntfrq_el0"), cpu("cntv_ctl_el0"), cpu("cntv_cval_el0"), cpu("cntvct_el0"), cpu("elr_el1"), cpu("esr_el1"), cpu("far_el1"), cpu("mair_el1"), cpu("midr_el1"), cpu("sctlr_el1"), cpu("tcr_el1"), cpu("tlbi_vmalle1"), cpu("ttbr0_el1"), cpu("wfi"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x3f200004..0x3f200008,0xfe200004..0xfe200008,0x1000114068..0x100011406c,0x1000120004..0x1000120008,0x1000120018..0x1000120024,0x100012400c..0x1000124014,0x1000124034..0x100012403c,0x1000124068..0x1000124074,0x1000124080..0x1000124088,0x10001240b4..0x10001240bc,0x1000128000..0x100012801c,0x1000129000..0x1000129004,0x1000fff444..0x1000fff448,0x107c119508..0x107c11950c,0x107d517c04..0x107d517c0c,0x1f00018054..0x1f00018074,0x1f00018134..0x1f00018144,0x1f00020000..0x1f00020018,0x1f000d0024..0x1f000d0030,0x1f000d4024..0x1f000d4028,0x1f000e4000..0x1f000e4008,0x1f000f0014..0x1f000f001c,0x1f000f4014..0x1f000f4018"), mmio("0x8000000..0x8000420,0x8010000..0x8010014,0x40000040..0x40000064,0xff841000..0xff842014,0x107fff9000..0x107fffa014"), mmio("0x3f215004..0x3f21506c,0xfe215004..0xfe21506c"), mmio("0x800000..0x808000,0x809000..0x810000,0x40800000..0x40808000,0x40809000..0x40810000"), mmio("0x80001..0x800000,0x40080001..0x40800000"), mmio("0x0..0x1,0x80000..0x80001,0x40080000..0x40080001"), mmio("0x808000..0x808008,0x40808000..0x40808008"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), mmio("0x3f104000..0x3f10400c,0xfe104000..0xfe104028,0x107d208000..0x107d208028"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), mmio("0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4,0x107c013880..0x107c0138a4"), mmio("0x3f10001c..0x3f100028,0xfe10001c..0xfe100028,0x107d20001c..0x107d200028"), mmio("0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c")] int {
     region r {
         // the address the kernel has until it is given another: 10.0.0.2 on a network of 256, gateway 10.0.0.1
         k[4154] = 0x0a000002;
@@ -1873,7 +1770,8 @@ fn kernel_with[&f, &mc, &mp, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &
         if memory_map(con, tab, code, k, true) != 0 {
             base.puts(con, k, "\r\nmemory map refused; running without the MMU\r\n");
         } else {
-            mmu_on(cpu, k[14]);
+            cores.mmu_on(cpu, k[14]);
+            cores.ready(cpu, boxes, k);
         }
         timer.start(cpu, irq, k, 100);
         if k[9] != 0 {
@@ -1893,7 +1791,7 @@ fn kernel_with[&f, &mc, &mp, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &
         bcm2712_led.count(cpu, pins, k, 7);
         bcm2712_led.report(cpu, pins, k);
         bcm2712_led.done(pins, k);
-        shell(cpu, con, irq, bus, rng, fw, pm, pins, stage, vio, dma, tab, code, probe, k, heap, io, args, hd, fs, clk, up, progs, pc, xh, wl, pulse, px);
+        shell(cpu, con, irq, bus, rng, fw, pm, pins, stage, vio, dma, tab, code, probe, k, heap, io, args, hd, fs, clk, up, progs, pc, xh, wl, pulse, px, boxes);
     }
     return 0;
 }
@@ -1909,11 +1807,12 @@ fn main(world: World) -> [] int {
     release(mic);
     release(speaker);
     // Every address, cut into what each driver holds. No two share one.
-    let (con, pins, irq, bus, tab, code, probe, rest) = narrow(mmio, "0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048", "0x3f200004..0x3f200008,0xfe200004..0xfe200008,0x1000114068..0x100011406c,0x1000120004..0x1000120008,0x1000120018..0x1000120024,0x100012400c..0x1000124014,0x1000124034..0x100012403c,0x1000124068..0x1000124074,0x1000124080..0x1000124088,0x10001240b4..0x10001240bc,0x1000128000..0x100012801c,0x1000129000..0x1000129004,0x1000fff444..0x1000fff448,0x107c119508..0x107c11950c,0x107d517c04..0x107d517c0c,0x1f00018054..0x1f00018074,0x1f00018134..0x1f00018144,0x1f00020000..0x1f00020018,0x1f000d0024..0x1f000d0030,0x1f000d4024..0x1f000d4028,0x1f000e4000..0x1f000e4008,0x1f000f0014..0x1f000f001c,0x1f000f4014..0x1f000f4018", "0x8000000..0x8000420,0x8010000..0x8010014,0x40000040..0x40000064,0xff841000..0xff842014,0x107fff9000..0x107fffa014", "0x3f215004..0x3f21506c,0xfe215004..0xfe21506c", "0x800000..0x808000,0x809000..0x810000,0x40800000..0x40808000,0x40809000..0x40810000", "0x80001..0x800000,0x40080001..0x40800000", "0x0..0x1,0x80000..0x80001,0x40080000..0x40080001", "0x808000..0x808008,0x810000..0x10a0000,0xa000000..0xa004000,0x10000000..0x3eff0000,0x3f00b880..0x3f00b8a4,0x3f10001c..0x3f100028,0x3f104000..0x3f10400c,0x3f200008..0x3f20000c,0x3f20001c..0x3f200020,0x3f200028..0x3f20002c,0x3f200034..0x3f200038,0x3f300000..0x3f300100,0x3f400000..0x40000000,0x40808000..0x40808008,0x40810000..0x410a0000,0x42000000..0xfc000000,0xfd500000..0xfd509310,0xfd580000..0xfd590000,0xfe00b880..0xfe00b8a4,0xfe10001c..0xfe100028,0xfe104000..0xfe104028,0xfe200008..0xfe200010,0xfe20001c..0xfe200020,0xfe200028..0xfe20002c,0xfe200034..0xfe200038,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0xfe340000..0xfe340100,0x600000000..0x600001000,0x1000fff000..0x1000fff100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107c013880..0x107c0138a4,0x107d20001c..0x107d200028,0x107d208000..0x107d208028,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c,0x1f00100000..0x1f00104000,0x1f00200000..0x1f0020d000,0x1f00300000..0x1f0030d000,0x4010000000..0x4020000000");
+    let (con, pins, irq, bus, tab, code, probe, rest) = narrow(mmio, "0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048", "0x3f200004..0x3f200008,0xfe200004..0xfe200008,0x1000114068..0x100011406c,0x1000120004..0x1000120008,0x1000120018..0x1000120024,0x100012400c..0x1000124014,0x1000124034..0x100012403c,0x1000124068..0x1000124074,0x1000124080..0x1000124088,0x10001240b4..0x10001240bc,0x1000128000..0x100012801c,0x1000129000..0x1000129004,0x1000fff444..0x1000fff448,0x107c119508..0x107c11950c,0x107d517c04..0x107d517c0c,0x1f00018054..0x1f00018074,0x1f00018134..0x1f00018144,0x1f00020000..0x1f00020018,0x1f000d0024..0x1f000d0030,0x1f000d4024..0x1f000d4028,0x1f000e4000..0x1f000e4008,0x1f000f0014..0x1f000f001c,0x1f000f4014..0x1f000f4018", "0x8000000..0x8000420,0x8010000..0x8010014,0x40000040..0x40000064,0xff841000..0xff842014,0x107fff9000..0x107fffa014", "0x3f215004..0x3f21506c,0xfe215004..0xfe21506c", "0x800000..0x808000,0x809000..0x810000,0x40800000..0x40808000,0x40809000..0x40810000", "0x80001..0x800000,0x40080001..0x40800000", "0x0..0x1,0x80000..0x80001,0x40080000..0x40080001", "0x1000..0x2000,0x4000..0x7000,0x808000..0x808008,0x810000..0x10a0000,0xa000000..0xa004000,0x10000000..0x3eff0000,0x3f00b880..0x3f00b8a4,0x3f10001c..0x3f100028,0x3f104000..0x3f10400c,0x3f200008..0x3f20000c,0x3f20001c..0x3f200020,0x3f200028..0x3f20002c,0x3f200034..0x3f200038,0x3f300000..0x3f300100,0x3f400000..0x40000000,0x40001000..0x40002000,0x40004000..0x40007000,0x40808000..0x40808008,0x40810000..0x410a0000,0x42000000..0xfc000000,0xfd500000..0xfd509310,0xfd580000..0xfd590000,0xfe00b880..0xfe00b8a4,0xfe10001c..0xfe100028,0xfe104000..0xfe104028,0xfe200008..0xfe200010,0xfe20001c..0xfe200020,0xfe200028..0xfe20002c,0xfe200034..0xfe200038,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0xfe340000..0xfe340100,0x600000000..0x600001000,0x1000fff000..0x1000fff100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107c013880..0x107c0138a4,0x107d20001c..0x107d200028,0x107d208000..0x107d208028,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c,0x1f00100000..0x1f00104000,0x1f00200000..0x1f0020d000,0x1f00300000..0x1f0030d000,0x4010000000..0x4020000000");
     // (`narrow` cuts at most eight pieces: the last is cut again)
-    let (fault, dma, vio, rng, stage, fw, pm, progs2) = narrow(rest, "0x808000..0x808008,0x40808000..0x40808008", "0x810000..0x820000,0x40810000..0x40820000", "0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000", "0x3f104000..0x3f10400c,0xfe104000..0xfe104028,0x107d208000..0x107d208028", "0x820000..0x1020000,0x40820000..0x41020000", "0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4,0x107c013880..0x107c0138a4", "0x3f10001c..0x3f100028,0xfe10001c..0xfe100028,0x107d20001c..0x107d200028", "0x1020000..0x10a0000,0x10000000..0x3eff0000,0x3f200008..0x3f20000c,0x3f20001c..0x3f200020,0x3f200028..0x3f20002c,0x3f200034..0x3f200038,0x3f400000..0x40000000,0x41020000..0x410a0000,0x42000000..0xfc000000,0xfd500000..0xfd509310,0xfe200008..0xfe200010,0xfe20001c..0xfe200020,0xfe200028..0xfe20002c,0xfe200034..0xfe200038,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x600000000..0x600001000,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c,0x1f00200000..0x1f0020d000,0x1f00300000..0x1f0030d000,0x4010000000..0x4020000000");
+    let (fault, dma, vio, rng, stage, fw, pm, progs2) = narrow(rest, "0x808000..0x808008,0x40808000..0x40808008", "0x810000..0x820000,0x40810000..0x40820000", "0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000", "0x3f104000..0x3f10400c,0xfe104000..0xfe104028,0x107d208000..0x107d208028", "0x820000..0x1020000,0x40820000..0x41020000", "0x3f00b880..0x3f00b8a4,0xfe00b880..0xfe00b8a4,0x107c013880..0x107c0138a4", "0x3f10001c..0x3f100028,0xfe10001c..0xfe100028,0x107d20001c..0x107d200028", "0x1000..0x2000,0x4000..0x7000,0x1020000..0x10a0000,0x10000000..0x3eff0000,0x3f200008..0x3f20000c,0x3f20001c..0x3f200020,0x3f200028..0x3f20002c,0x3f200034..0x3f200038,0x3f400000..0x40000000,0x40001000..0x40002000,0x40004000..0x40007000,0x41020000..0x410a0000,0x42000000..0xfc000000,0xfd500000..0xfd509310,0xfe200008..0xfe200010,0xfe20001c..0xfe200020,0xfe200028..0xfe20002c,0xfe200034..0xfe200038,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x600000000..0x600001000,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c,0x1f00200000..0x1f0020d000,0x1f00300000..0x1f0030d000,0x4010000000..0x4020000000");
     // the programs' RAM and the PCI bus are both in the last piece: cut apart here, no two sharing an address
-    let (progs, pcx, wl, pulse) = narrow(progs2, "0x2a100000..0x3a100000,0x42000000..0xfc000000", "0x1020000..0x10a0000,0x10000000..0x2a100000,0x3a100000..0x3eff0000,0x3f400000..0x40000000,0x41020000..0x410a0000,0xfd500000..0xfd509310,0x600000000..0x600001000,0x1f00200000..0x1f0020d000,0x1f00300000..0x1f0030d000,0x4010000000..0x4020000000", "0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c", "0x3f200008..0x3f20000c,0x3f20001c..0x3f200020,0x3f200028..0x3f20002c,0x3f200034..0x3f200038,0xfe200008..0xfe20000c,0xfe20001c..0xfe200020,0xfe200028..0xfe20002c,0xfe200034..0xfe200038");
+    // and the cores' landing page and mailboxes (docs/cores.md, 7.1), shared with cores 1 to 3 by `cores.start`
+    let (progs, pcx, wl, pulse, given) = narrow(progs2, "0x2a100000..0x3a100000,0x42000000..0xfc000000", "0x1020000..0x10a0000,0x10000000..0x2a100000,0x3a100000..0x3eff0000,0x3f400000..0x40000000,0x41020000..0x410a0000,0xfd500000..0xfd509310,0x600000000..0x600001000,0x1f00200000..0x1f0020d000,0x1f00300000..0x1f0030d000,0x4010000000..0x4020000000", "0xfe20000c..0xfe200010,0xfe2000ec..0xfe2000f0,0xfe300000..0xfe300100,0x1001100000..0x1001100100,0x1001100400..0x1001100404,0x1001100444..0x1001100448,0x107d504108..0x107d504110,0x107d504114..0x107d50411c,0x107d508504..0x107d50850c", "0x3f200008..0x3f20000c,0x3f20001c..0x3f200020,0x3f200028..0x3f20002c,0x3f200034..0x3f200038,0xfe200008..0xfe20000c,0xfe20001c..0xfe200020,0xfe200028..0xfe20002c,0xfe200034..0xfe200038", "0x1000..0x2000,0x4000..0x7000,0x40001000..0x40002000,0x40004000..0x40007000");
     // the xHCI controller's 16 KB (at 0x10000000, where `pci.list` puts it) is cut out of the PCI bus's pieces
     let (pc, xh, px) = narrow(pcx, "0x10004000..0x2a100000,0x3a100000..0x3c000000,0xfd500000..0xfd509310,0x4010000000..0x4020000000", "0x1020000..0x10a0000,0x10000000..0x10004000,0x41020000..0x410a0000,0x600000000..0x600001000,0x1f00200000..0x1f0020d000,0x1f00300000..0x1f0030d000", "0x3c000000..0x3eff0000,0x3f400000..0x40000000");
     var status = 0;
@@ -1942,7 +1841,7 @@ fn main(world: World) -> [] int {
                                                                                             borrow mut pc as &!xp in {
                                                                                             borrow mut xh as &!xq in {
                                                                                             borrow mut wl as &!xw in { borrow mut pulse as &!xk in { borrow mut px as &!xr in {
-                                                                                            status = kernel(r, c, p, i, u, g, m, y, w, v, d, t, x, z, q, e, o, a, b, n, h, ps, xp, xq, xw, xk, xr); } }
+                                                                                            let mine = cores.start(r, q, given); borrow mut mine as &!xc in { status = kernel(r, c, p, i, u, g, m, y, w, v, d, t, x, z, q, e, o, a, b, n, h, ps, xp, xq, xw, xk, xr, xc); } release(mine); } }
                                                                                             }
                                                                                             }
                                                                                         }
