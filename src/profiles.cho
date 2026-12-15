@@ -1,0 +1,361 @@
+edition 14;
+
+module profiles;
+
+// profiles.cho -- `PROFILE.TXT` read (docs/distribution.md, section 2). Pure, shared by the kernel's `profile` and the
+// card writer (card/card.cho): given the file's bytes it reads no disk, and no bytes make it trap. A file it cannot read
+// whole is refused whole, with the number of its first bad line: a profile read two ways would say two things.
+//
+//   profile NAME VERSION                      first, once
+//   kernel KERNEL8.IMG <sha256>               once
+//   program NAME <sha256 of NAME.ELF> <sha256 of NAME.ROW>
+//   file NAME <sha256>
+//   firmware NAME <sha256> https://...        named, not carried
+//   boot <a line of BOOT.TXT>
+//
+// Words are separated by one space; a hash is 64 lower-case hexadecimal digits; a name is a card's top directory, 8.3,
+// upper case. Lines end with LF or CR LF, the last one too.
+
+pub fn room() -> [] int {
+    return 8192;
+}
+
+pub fn most() -> [] int {
+    return 64;
+}
+
+pub fn profile() -> [] int {
+    return 1;
+}
+
+pub fn kernel() -> [] int {
+    return 2;
+}
+
+pub fn program() -> [] int {
+    return 3;
+}
+
+pub fn file() -> [] int {
+    return 4;
+}
+
+pub fn firmware() -> [] int {
+    return 5;
+}
+
+pub fn boot() -> [] int {
+    return 6;
+}
+
+// The words of an entry (`entry`): its kind, where its name is and how long, where its first hash is, its second (a
+// program's row), and where what follows is (a firmware's address, a boot line) and how long. -1 where there is none.
+pub fn facts() -> [] int {
+    return 8;
+}
+
+fn is[&t, &w](text: &t [byte], at: int, end: int, word: &w [byte]) -> [] bool {
+    if at < 0 || at + len(word) > end || end > len(text) {
+        return false;
+    }
+    var i = 0;
+    while i < len(word) {
+        if int_of(text[at + i]) != int_of(word[i]) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// Where the word that begins at `at` ends (a space or `to`).
+fn word_end[&t](text: &t [byte], at: int, to: int) -> [] int {
+    var e = at;
+    while e < to && int_of(text[e]) != 32 {
+        e = e + 1;
+    }
+    return e;
+}
+
+fn name_char(c: int) -> [] bool {
+    return c >= 65 && c <= 90 || c >= 48 && c <= 57 || c == 95 || c == 45;
+}
+
+// Is `text[from..to]` a name of a card's top directory: 1 to 8 characters, then `.` and 1 to 3, or (`bare`) only the
+// first part?
+pub fn good_name[&t](text: &t [byte], from: int, to: int, bare: bool) -> [] bool {
+    var i = from;
+    while i < to && name_char(int_of(text[i])) {
+        i = i + 1;
+    }
+    if i - from < 1 || i - from > 8 {
+        return false;
+    }
+    if bare {
+        return i == to;
+    }
+    if i == to {
+        return true;
+    }
+    if int_of(text[i]) != 46 {
+        return false;
+    }
+    let dot = i;
+    i = i + 1;
+    while i < to && name_char(int_of(text[i])) {
+        i = i + 1;
+    }
+    return i == to && i - dot - 1 >= 1 && i - dot - 1 <= 3;
+}
+
+// Names a profile never carries: what is the board's own (its keys, its record, what was approved), and the two files
+// a profile is.
+pub fn kept_name[&t](text: &t [byte], from: int, to: int) -> [] bool {
+    let n = to - from;
+    return n == 11 && (is(text, from, to, "HOSTKEY.BIN") || is(text, from, to, "PROFILE.TXT") || is(text, from, to, "PROFILE.SIG"))
+        || n == 8 && (is(text, from, to, "WIFI.BIN") || is(text, from, to, "KEYS.TXT") || is(text, from, to, "BOOT.TXT"))
+        || n == 10 && is(text, from, to, "ISSUER.BIN") || n == 7 && is(text, from, to, "LOG.TXT")
+        || n == 12 && is(text, from, to, "APPROVED.TXT") || n == 3 && is(text, from, to, "OLD");
+}
+
+fn hex(c: int) -> [] bool {
+    return c >= 48 && c <= 57 || c >= 97 && c <= 102;
+}
+
+fn good_hash[&t](text: &t [byte], from: int, to: int) -> [] bool {
+    if to - from != 64 {
+        return false;
+    }
+    var i = from;
+    while i < to {
+        if !hex(int_of(text[i])) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// Printable, no control character, at least one byte.
+fn good_text[&t](text: &t [byte], from: int, to: int) -> [] bool {
+    if to <= from {
+        return false;
+    }
+    var i = from;
+    while i < to {
+        let c = int_of(text[i]);
+        if c < 32 || c > 126 {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// The line `text[from..to]` (no line end) read into `e` (`facts()` words): its kind, or 0 when it is not a line of a
+// profile.
+pub fn line[&t, &e](text: &t [byte], from: int, to: int, e: &!e [int]) -> [] int {
+    if len(e) < facts() || from < 0 || to > len(text) || from >= to {
+        return 0;
+    }
+    var i = 0;
+    while i < facts() {
+        e[i] = -1;
+        i = i + 1;
+    }
+    if is(text, from, to, "boot ") {
+        if !good_text(text, from + 5, to) || to - from - 5 > 120 {
+            return 0;
+        }
+        e[0] = boot();
+        e[5] = from + 5;
+        e[6] = to - from - 5;
+        return boot();
+    }
+    var kind = 0;
+    var at = from;
+    if is(text, from, to, "profile ") {
+        kind = profile();
+        at = from + 8;
+    } else if is(text, from, to, "kernel ") {
+        kind = kernel();
+        at = from + 7;
+    } else if is(text, from, to, "program ") {
+        kind = program();
+        at = from + 8;
+    } else if is(text, from, to, "file ") {
+        kind = file();
+        at = from + 5;
+    } else if is(text, from, to, "firmware ") {
+        kind = firmware();
+        at = from + 9;
+    } else {
+        return 0;
+    }
+    let ne = word_end(text, at, to);
+    e[1] = at;
+    e[2] = ne - at;
+    if kind == profile() {
+        // a name of letters, digits and `-`, then a version of one to six digits, nothing after
+        if ne - at < 1 || ne - at > 32 || ne >= to {
+            return 0;
+        }
+        var j = at;
+        while j < ne {
+            let c = int_of(text[j]);
+            if !(c >= 97 && c <= 122 || c >= 48 && c <= 57 || c == 45) {
+                return 0;
+            }
+            j = j + 1;
+        }
+        let v = ne + 1;
+        if to - v < 1 || to - v > 6 {
+            return 0;
+        }
+        var version = 0;
+        j = v;
+        while j < to {
+            let c = int_of(text[j]);
+            if c < 48 || c > 57 {
+                return 0;
+            }
+            version = version * 10 + c - 48;
+            j = j + 1;
+        }
+        if version < 1 {
+            return 0;
+        }
+        e[0] = kind;
+        e[3] = version;
+        return kind;
+    }
+    if !good_name(text, at, ne, kind == program()) || ne >= to {
+        return 0;
+    }
+    if kind != program() && kept_name(text, at, ne) {
+        return 0;
+    }
+    if kind == kernel() && !is(text, at, ne, "KERNEL8.IMG") {
+        return 0;
+    }
+    let h = ne + 1;
+    let he = word_end(text, h, to);
+    if !good_hash(text, h, he) {
+        return 0;
+    }
+    e[3] = h;
+    if kind == kernel() || kind == file() {
+        if he != to {
+            return 0;
+        }
+    } else if kind == program() {
+        let h2 = he + 1;
+        if he >= to || !good_hash(text, h2, to) {
+            return 0;
+        }
+        e[4] = h2;
+    } else {
+        let u = he + 1;
+        if he >= to || !is(text, u, to, "https://") || !good_text(text, u, to) || word_end(text, u, to) != to || to - u > 200 {
+            return 0;
+        }
+        e[5] = u;
+        e[6] = to - u;
+    }
+    e[0] = kind;
+    return kind;
+}
+
+// Where the line that begins at `from` ends, its LF not included (`n` when there is none).
+pub fn line_end[&t](text: &t [byte], n: int, from: int) -> [] int {
+    var to = from;
+    while to < n && int_of(text[to]) != 10 {
+        to = to + 1;
+    }
+    return to;
+}
+
+fn same_name[&t](text: &t [byte], a: int, an: int, b: int, bn: int) -> [] bool {
+    if an != bn {
+        return false;
+    }
+    var i = 0;
+    while i < an {
+        if int_of(text[a + i]) != int_of(text[b + i]) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// The file `text[0..n]`: 0 when every line is a profile's and it is whole (a `profile` line first, one `kernel`, no
+// name twice, no more than `most()` lines, ending with a line end); otherwise the number of the first line that is not,
+// counted from 1 (and n + 1 lines' worth past the end when it is the file as a whole that is wrong: no kernel, no end).
+// The `i`th line's facts are then `entry`'s.
+pub fn check[&t](text: &t [byte], n: int) -> [] int {
+    if n < 1 || n > len(text) || n > room() || int_of(text[n - 1]) != 10 {
+        return most() + 1;
+    }
+    var bad = 0;
+    region r {
+        let e = alloc_slice[r](facts(), 0);
+        let f = alloc_slice[r](facts(), 0);
+        var number = 0;
+        var kernels = 0;
+        var from = 0;
+        while from < n && bad == 0 {
+            number = number + 1;
+            let end = line_end(text, n, from);
+            var to = end;
+            if to > from && int_of(text[to - 1]) == 13 {
+                to = to - 1;
+            }
+            let kind = line(text, from, to, e);
+            if kind == 0 || number > most() || (kind == profile()) != (number == 1) {
+                bad = number;
+            } else {
+                if kind == kernel() {
+                    kernels = kernels + 1;
+                }
+                // a name is one line's
+                if kind != profile() && kind != boot() {
+                    var j = 0;
+                    while j < from && bad == 0 {
+                        let je = line_end(text, n, j);
+                        var jt = je;
+                        if jt > j && int_of(text[jt - 1]) == 13 {
+                            jt = jt - 1;
+                        }
+                        let k = line(text, j, jt, f);
+                        if k != profile() && k != boot() && k != 0 && same_name(text, e[1], e[2], f[1], f[2]) {
+                            bad = number;
+                        }
+                        j = je + 1;
+                    }
+                }
+            }
+            from = end + 1;
+        }
+        if bad == 0 && kernels != 1 {
+            bad = most() + 1;
+        }
+    }
+    return bad;
+}
+
+// The facts of the line that begins at `from` into `e`: its kind (0 for none), and where the next line begins in
+// `e[7]`. For a file `check` passed.
+pub fn entry[&t, &e](text: &t [byte], n: int, from: int, e: &!e [int]) -> [] int {
+    if from < 0 || from >= n || n > len(text) || len(e) < facts() {
+        return 0;
+    }
+    let end = line_end(text, n, from);
+    var to = end;
+    if to > from && int_of(text[to - 1]) == 13 {
+        to = to - 1;
+    }
+    let kind = line(text, from, to, e);
+    e[7] = end + 1;
+    return kind;
+}

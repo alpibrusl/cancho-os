@@ -190,7 +190,7 @@ pub fn reading[&r](line: &r [byte], n: int) -> [] bool {
     if same(line, n, "time") || same(line, n, "help") || same(line, n, "about") || same(line, n, "uptime") || same(line, n, "ticks") || same(line, n, "mem") || same(line, n, "board") {
         return true;
     }
-    if same(line, n, "net") || same(line, n, "disk") || same(line, n, "ls") || n > 3 && same(line, 3, "ls ") || same(line, n, "versions") || same(line, n, "record") || same(line, n, "exit") || same(line, n, "arm zero") || n == 0 {
+    if same(line, n, "net") || same(line, n, "disk") || same(line, n, "ls") || n > 3 && same(line, 3, "ls ") || same(line, n, "versions") || same(line, n, "record") || same(line, n, "profile") || same(line, n, "exit") || same(line, n, "arm zero") || n == 0 {
         return true;
     }
     return n > 4 && (same(line, 4, "cat ") || same(line, 4, "sum ")) || n > 5 && same(line, 5, "echo ") || program(line, n) >= 0 && program(line, n) != 10 && !changes(program(line, n)) && !lends_write(line, n);

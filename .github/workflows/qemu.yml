@@ -147,6 +147,9 @@ jobs:
           /tmp/cancho-out/cancho test tests/manifest_test.cho src/manifest.cho src/keys.cho src/clock.cho --std
           # who may log in: lines of a keys file, with keys ssh-keygen made
           /tmp/cancho-out/cancho test tests/keys_test.cho src/keys.cho src/clock.cho --std
+          # a profile and its signature (docs/distribution.md): ssh-keygen's signatures, and every byte of them changed
+          /tmp/cancho-out/cancho test tests/sshsig_test.cho src/sshsig.cho /tmp/cancho-ssh/src/sha256.cho --std
+          /tmp/cancho-out/cancho test tests/profiles_test.cho src/profiles.cho --std
           # a lent key (docs/lending.md, section 14): cancho-token's reader at TOKEN_REF, and tokens Python's `cryptography`
           # signed, each with the answer written beside it; the cases are what tests/lent_gen.py makes
           python3 tests/lent_gen.py | cmp - tests/lent_cases.cho
@@ -488,6 +491,15 @@ jobs:
           fsck.fat -n i.img
           # the seed is in none of what was printed
           if grep -qi "$(od -An -tx1 i.bin | tr -d ' \n')" i.txt; then exit 1; fi
+      - name: a signed profile, from the publisher to a board
+        if: matrix.shard == 6
+        # docs/distribution.md: card/card.cho writes a card from a profile ssh-keygen signed, refusing each damage first;
+        # the board's `profile` says the card is the profile's, at the console and to a reader's key over SSH, and then
+        # what was changed, removed, not trusted or not signed.
+        run: |
+          mkfs.fat -F 32 -C p.img 65536
+          CANCHO=/tmp/cancho-out/cancho SSH=/tmp/cancho-ssh ./profile.sh p.img
+          fsck.fat -n p.img
       - name: long names
         if: matrix.shard == 3
         # docs/storage.md, "Long names". The volumes here were made by Linux's tools; the kernel makes files and a

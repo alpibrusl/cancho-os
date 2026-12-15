@@ -1,0 +1,289 @@
+edition 14;
+
+module profile;
+
+import approved;
+import base;
+import files;
+import keys;
+import profiles;
+import sshsig;
+
+// profile.cho -- `profile`: what the card's `PROFILE.TXT` says it holds, and whether it holds it (docs/distribution.md,
+// section 3). It checks `PROFILE.SIG` against the `publisher` lines of `KEYS.TXT`, hashes every file the profile names
+// and says, a line each, what an agent reads (`profile.v1`): which are the same, which differ, which are missing, and
+// whether a program's row was approved. It changes nothing. The reading is profiles.cho's and sshsig.cho's, which are
+// pure; this is the disk and the console.
+
+// Is `text[0..n]` the command?
+pub fn mine[&r](text: &r [byte], n: int) -> [] bool {
+    if n != 7 || len(text) < 7 {
+        return false;
+    }
+    let word = "profile";
+    var i = 0;
+    while i < 7 {
+        if int_of(text[i]) != int_of(word[i]) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// Is the SHA-256 the disk gave (`got`, 32 bytes) the 64 digits at `text[at..]`?
+fn same_hash[&t, &g](text: &t [byte], at: int, got: &g [byte]) -> [] bool {
+    if at < 0 || at + 64 > len(text) {
+        return false;
+    }
+    let digits = "0123456789abcdef";
+    var i = 0;
+    while i < 32 {
+        let b = int_of(got[i]);
+        if int_of(text[at + 2 * i]) != int_of(digits[b >> 4]) || int_of(text[at + 2 * i + 1]) != int_of(digits[b & 15]) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// 1 the same, 2 differs, 3 missing: the file `name` against the hash at `text[at..]`.
+fn state[&mv, &md, &s, &n, &t, &g](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], name: &n [byte], text: &t [byte], at: int, got: &!g [byte]) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
+    if files.digest(vio, dma, k, name, got) < 0 {
+        return 3;
+    }
+    if same_hash(text, at, got) {
+        return 1;
+    }
+    return 2;
+}
+
+fn said[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), k: &!s [int], st: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048")] int {
+    if st == 1 {
+        return base.puts(con, k, "same");
+    }
+    if st == 2 {
+        return base.puts(con, k, "differs");
+    }
+    return base.puts(con, k, "missing");
+}
+
+fn why(answer: int) -> [] &static [byte] {
+    if answer == sshsig.not_armored() {
+        return "not-a-signature";
+    }
+    if answer == sshsig.other_namespace() {
+        return "signed-for-another-use";
+    }
+    if answer == sshsig.unsupported() {
+        return "a-key-not-ed25519";
+    }
+    if answer == sshsig.bad_signature() {
+        return "bad-signature";
+    }
+    return "malformed";
+}
+
+// `profile`, at the console or under an owner's key. 0 when every file is the profile's and its publisher is trusted;
+// 1 otherwise, said.
+pub fn command[&mc, &mv, &md, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int]) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
+    var answer = 1;
+    region r {
+        let text = alloc_slice[r](profiles.room() + 1, byte_of(0));
+        let sig = alloc_slice[r](sshsig.most() * 2, byte_of(0));
+        let keyfile = alloc_slice[r](4096, byte_of(0));
+        let key = alloc_slice[r](32, byte_of(0));
+        let who = alloc_slice[r](12, byte_of(0));
+        let got = alloc_slice[r](32, byte_of(0));
+        let e = alloc_slice[r](profiles.facts(), 0);
+        let name = alloc_slice[r](12, byte_of(0));
+        let gr = alloc_slice[r](keys.grant_room(), 0);
+        let facts = alloc_slice[r](8, 0);
+        let boot = alloc_slice[r](2048, byte_of(0));
+        let n = files.get(vio, dma, k, "PROFILE.TXT", text);
+        var bad = 0;
+        if n > profiles.room() {
+            bad = profiles.most() + 1;
+        } else if n >= 0 {
+            bad = profiles.check(text, n);
+        }
+        if n < 0 {
+            base.puts(con, k, "{\"ok\":false,\"command\":\"profile\",\"schema\":\"profile.v1\",\"error\":{\"code\":\"NOT_FOUND\",\"rule\":\"profile.none\",\"message\":\"there is no PROFILE.TXT on the card\"}}\r\n");
+        } else if bad != 0 {
+            base.puts(con, k, "{\"ok\":false,\"command\":\"profile\",\"schema\":\"profile.v1\",\"error\":{\"code\":\"INVALID\",\"rule\":\"profile.malformed\",\"message\":\"PROFILE.TXT is not a profile\",\"line\":");
+            base.put_dec(con, k, bad);
+            base.puts(con, k, "}}\r\n");
+        } else {
+            // who signed it, and whether the owner trusts them
+            let sn = files.get(vio, dma, k, "PROFILE.SIG", sig);
+            var signed = false;
+            var verdict = "no-signature";
+            var wn = 0;
+            if sn >= 0 && sn < len(sig) {
+                let c = sshsig.check(sig, sn, text[0..n], "cancho-os-profile", key);
+                if c == sshsig.ok() {
+                    let kn = files.get(vio, dma, k, "KEYS.TXT", keyfile);
+                    wn = keys.publisher(keyfile, kn, key, who);
+                    if kn > 0 && kn < len(keyfile) && wn >= 0 {
+                        signed = true;
+                    } else {
+                        verdict = "not-a-publisher";
+                    }
+                } else {
+                    verdict = why(c);
+                }
+            } else if sn >= 0 {
+                verdict = "malformed";
+            }
+            profiles.entry(text, n, 0, e);
+            base.puts(con, k, "{\"type\":\"profile\",\"name\":\"");
+            base.puts(con, k, text[e[1]..e[1] + e[2]]);
+            base.puts(con, k, "\",\"version\":");
+            base.put_dec(con, k, e[3]);
+            if signed {
+                base.puts(con, k, ",\"signed\":true,\"publisher\":\"");
+                base.puts(con, k, who[0..wn]);
+                base.puts(con, k, "\"}\r\n");
+            } else {
+                base.puts(con, k, ",\"signed\":false,\"why\":\"");
+                base.puts(con, k, verdict);
+                base.puts(con, k, "\"}\r\n");
+            }
+            var same = 0;
+            var differ = 0;
+            var missing = 0;
+            var boots = 0;
+            var at = e[7];
+            while at < n {
+                let kind = profiles.entry(text, n, at, e);
+                if kind == profiles.boot() {
+                    boots = boots + 1;
+                } else if kind != 0 {
+                    var st = 0;
+                    var approved_ = 0;
+                    let nn = e[2];
+                    var i = 0;
+                    while i < nn {
+                        name[i] = text[e[1] + i];
+                        i = i + 1;
+                    }
+                    if kind == profiles.program() {
+                        let ext = ".ELF";
+                        i = 0;
+                        while i < 4 {
+                            name[nn + i] = ext[i];
+                            i = i + 1;
+                        }
+                        let a = state(vio, dma, k, name[0..nn + 4], text, e[3], got);
+                        name[nn + 1] = byte_of('R');
+                        name[nn + 2] = byte_of('O');
+                        name[nn + 3] = byte_of('W');
+                        let b = state(vio, dma, k, name[0..nn + 4], text, e[4], got);
+                        st = a;
+                        if b > st {
+                            st = b;
+                        }
+                        name[nn + 1] = byte_of('E');
+                        name[nn + 2] = byte_of('L');
+                        name[nn + 3] = byte_of('F');
+                        approved_ = approved.judge(vio, dma, k, name[0..nn + 4], gr, facts);
+                    } else {
+                        st = state(vio, dma, k, name[0..nn], text, e[3], got);
+                    }
+                    if st == 1 {
+                        same = same + 1;
+                    } else if st == 2 {
+                        differ = differ + 1;
+                    } else {
+                        missing = missing + 1;
+                    }
+                    base.puts(con, k, "{\"type\":\"entry\",\"kind\":\"");
+                    if kind == profiles.kernel() {
+                        base.puts(con, k, "kernel");
+                    } else if kind == profiles.program() {
+                        base.puts(con, k, "program");
+                    } else if kind == profiles.file() {
+                        base.puts(con, k, "file");
+                    } else {
+                        base.puts(con, k, "firmware");
+                    }
+                    base.puts(con, k, "\",\"name\":\"");
+                    base.puts(con, k, name[0..nn]);
+                    base.puts(con, k, "\",\"state\":\"");
+                    said(con, k, st);
+                    if kind == profiles.program() {
+                        if approved_ == 1 {
+                            base.puts(con, k, "\",\"approved\":true}\r\n");
+                        } else {
+                            base.puts(con, k, "\",\"approved\":false}\r\n");
+                        }
+                    } else {
+                        base.puts(con, k, "\"}\r\n");
+                    }
+                }
+                at = e[7];
+            }
+            // BOOT.TXT: the `boot` lines, in order, each ended by a line end
+            if boots > 0 {
+                let bn = files.get(vio, dma, k, "BOOT.TXT", boot);
+                var st = 3;
+                if bn >= 0 {
+                    st = 1;
+                    var w = 0;
+                    var from = 0;
+                    while from < n && st == 1 {
+                        let kind = profiles.entry(text, n, from, e);
+                        if kind == profiles.boot() {
+                            var i = 0;
+                            while i < e[6] && st == 1 {
+                                if w >= bn || int_of(boot[w]) != int_of(text[e[5] + i]) {
+                                    st = 2;
+                                }
+                                w = w + 1;
+                                i = i + 1;
+                            }
+                            if w >= bn || int_of(boot[w]) != 10 {
+                                st = 2;
+                            }
+                            w = w + 1;
+                        }
+                        from = e[7];
+                    }
+                    if st == 1 && (w != bn || bn >= len(boot)) {
+                        st = 2;
+                    }
+                }
+                if st == 1 {
+                    same = same + 1;
+                } else if st == 2 {
+                    differ = differ + 1;
+                } else {
+                    missing = missing + 1;
+                }
+                base.puts(con, k, "{\"type\":\"entry\",\"kind\":\"boot\",\"name\":\"BOOT.TXT\",\"state\":\"");
+                said(con, k, st);
+                base.puts(con, k, "\"}\r\n");
+            }
+            let whole = signed && differ == 0 && missing == 0;
+            if whole {
+                answer = 0;
+                base.puts(con, k, "{\"type\":\"end\",\"ok\":true");
+            } else {
+                base.puts(con, k, "{\"type\":\"end\",\"ok\":false");
+            }
+            base.puts(con, k, ",\"command\":\"profile\",\"schema\":\"profile.v1\",\"same\":");
+            base.put_dec(con, k, same);
+            base.puts(con, k, ",\"differ\":");
+            base.put_dec(con, k, differ);
+            base.puts(con, k, ",\"missing\":");
+            base.put_dec(con, k, missing);
+            if signed {
+                base.puts(con, k, ",\"signed\":true}\r\n");
+            } else {
+                base.puts(con, k, ",\"signed\":false}\r\n");
+            }
+        }
+    }
+    return answer;
+}
