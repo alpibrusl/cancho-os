@@ -190,6 +190,11 @@ jobs:
             set -- $(grep -o 'woken [0-9]*' cores-$m.txt | cut -d' ' -f2)
             [ "$4" -gt "$1" ] && [ "$5" -gt "$2" ] && [ "$6" -gt "$3" ]
           done
+          # a board's RAM keeps what was there before: with junk where the cores' status words are (the landing page,
+          # 0x1800), they still say they are up; on the real Pi 4 they once said "in the landing page" and a vector
+          python3 -c "import sys; open(sys.argv[1], 'wb').write(bytes([0x5a]) * 64)" junk.bin
+          MACHINE="raspi3b -device loader,file=junk.bin,addr=0x1800" ./test.sh cores > cores-junk.txt; cat cores-junk.txt
+          test "$(grep -c '^core [123]: up, its MMU on' cores-junk.txt)" = 3
       - name: boot and drive the shell
         if: matrix.shard == 1
         run: |

@@ -130,6 +130,9 @@ at_el1:
     ldr     x2, =__landing
     ldr     x3, =_start
     str     xzr, [x2, #0x800]
+    str     xzr, [x2, #0x810]         // each core's status: a board's RAM keeps what was there before (a core waiting
+    str     xzr, [x2, #0x820]         // here clears its own as it leaves, and writes it again when it comes back)
+    str     xzr, [x2, #0x830]
     str     x3, [x2, #0x818]
     str     x3, [x2, #0x828]
     str     x3, [x2, #0x838]
