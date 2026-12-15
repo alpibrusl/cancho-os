@@ -9,8 +9,8 @@ share the kernel's state; in this shape they do not.
 
 The Pi 4 has four Cortex-A72 cores; the firmware parks three of them in a loop that waits for an address (the "spin
 table" at 0xd8..0xf0). Since step 1 (section 7) the kernel gives that address, and cores 1 to 3 wake, turn their MMU on
-and wait for work; none is given work yet. Everything runs on core 0: the kernel's loop, the network, every program in
-turns of 10 ms. Two programs that compute (two `hash`es) take twice as long as one.
+and wait for work. Since step 2 (section 8) core 1 runs a program file when a line asks for it with `on 1`. Everything else
+runs on core 0: the kernel's loop, the network, every other program in turns of 10 ms.
 
 ## 2. The rule
 
@@ -38,8 +38,8 @@ holds in that sense, and the design says so rather than claiming more.
 - **Core 0's loop** (`getc`'s turn, beside the network and the sessions): for each core whose mailbox says "asked",
   answer the call as `ksys` would and set "answered"; for each that says "stopped", end or account the program; for each
   that is idle while a program waits for a core, give it one.
-- **Which core a program runs on**: a loaded program (EL0, a program file) starts on a free core of 1 to 3 if there is one,
-  else on core 0 in turns as today. Built-in programs (EL1) stay on core 0: they are not kept apart by the processor,
+- **Which core a program runs on**: a loaded program (EL0, a program file) runs on core 1 when its line asks, `on 1`
+  (section 8), else on core 0 in turns. Built-in programs (EL1) stay on core 0: they are not kept apart by the processor,
   so they never leave the core that holds the kernel.
 - **Time**: each core has its own timer. A program on core N is taken back every 10 ms by its own core's timer, only to
   see whether core 0 wants the core for something else (`end`, a fourth program waiting); otherwise it goes on at once.
@@ -127,10 +127,11 @@ image that only the stack had:
 | 0x1000 .. 0x2000 | the landing page: where a core waits when it is not running cancho code | device memory in the map |
 | 0x2000 | the copier, as before | |
 | 0x4000 .. 0x7000 | the mailboxes, a page each for cores 1, 2 and 3 | |
+| 0x7000 .. 0xd000 | each core's two translation tables, for the program it runs (section 8.1) | |
 | 0x10000 .. 0x40000 | the stacks of cores 1, 2 and 3, 64 KB each (`__cancho_core_stacks`) | |
 | 0x40000 .. 0x80000 | core 0's stack, 256 KB | measured: 45 KB in an SSH session and a TLS fetch |
 
-The landing page and the mailboxes are one capability, `cores`, cut in `main` like the others, and `share`d: core 0 keeps
+The landing page, the mailboxes and the tables are one capability, `cores`, cut in `main` like the others, and `share`d: core 0 keeps
 one, and each core is given one with the same bound. Each word has one writer, as section 2 says.
 
 **7.2 Waking** (board/boot.S, once core 0 has emptied `.bss`, so a core can never read the record of the kernel before):
@@ -170,3 +171,67 @@ A core given back stays in the landing page until a kernel starts: the compiler 
 `cores` says three cores up with their MMU on, and each count rises between two `cores`; after `try` of the same image,
 `cores` in the started kernel says the three are up again (try.sh, case 2). Each of those hand-backs is a runner's trap
 taken by the fault entry, so the way a core that faults leaves this image is the one the test goes through.
+
+## 8. Step 2: a program on core 1 (2026-12-15)
+
+The owner's choices, on 2026-12-15: a program goes to core 1 only when asked, `on 1 NAME.ELF ...` (or `start on 1 NAME.ELF ...`);
+every other program stays on core 0 in turns, as before. Core 1 has no timer until step 4, so a program there runs until it
+calls the kernel, ends or faults. And the compiler first, for two things a core needs (cancho's `docs/cores.md`, edition 17):
+the cache instructions for code one core writes and another runs (`dc_cvau`, `ic_iallu`), and a way down to a program whose
+registers are in a mailbox (`cpu_run_el0_in`), since a core has no allocator to make a slice for them.
+
+**8.1 What core 1 is given.** Two more pages for each of cores 1 to 3, after the mailboxes: a top translation table and a
+second-level one, at 0x7000 + 0x2000 (n - 1) and the page after (0x7000 .. 0xd000 in all, counted from where RAM starts).
+They are part of the `cores` capability, so a core's share reaches them; core 0 writes them and the core only walks them.
+
+- The top table is the kernel's (RAM + 0x800000) with one entry changed: the 257th gigabyte, where a program's addresses
+  are, points at the core's own second-level table rather than at the one core 0 fills for its own turns (`loaded.shared`).
+- The second-level table is the program's 512 entries, copied from its block, as a turn on core 0 copies them into the
+  shared one. The third-level tables they point at are in the block, so the core walks the program's own.
+
+So core 0 runs its own programs in turns while core 1 runs one: each core reaches a program's addresses through its own
+tables, and neither changes the other's.
+
+**8.2 The mailbox.** After step 1's words (+8 the state, +16 "give yourself back", +24 sctlr_el1, +32 the count):
+
+| word | written by | what |
+|---|---|---|
+| +40 | core 0 | how many times core 0 has said "go": the program's registers and tables are ready, or its call is answered |
+| +48 | the core | how many of those it has finished: the program left, and +56 says why |
+| +56 | the core | why the program left, as `cpu_run_el0` answers it |
+| +1024 .. +1840 | whoever holds them | the program's 102 registers |
+
+Counts, not flags, so no word is written by both: the core runs while +40 is more than +48, and core 0 touches the
+registers only while the two are equal. Each side writes its data, then `dmb_ish`, then its count, and reads the other's
+count, then `dmb_ish`, then the data (section 6.4).
+
+**8.3 The core's loop** (`cores.runner`): it waits with `wfe` for "give yourself back" or for +40 to move past +48. On a
+"go" it puts its own top table in `ttbr0_el1`, empties its TLB (`tlbi_vmalle1`) and its instruction cache (`ic_iallu`), and
+goes down with `cpu_run_el0_in(cpu, "el0", box, mailbox + 1024)`. When the program leaves, it writes why, then its count,
+then `sev`. Its virtual timer is off from the start, so nothing but the program takes the core back.
+
+**8.4 Core 0's side.** Two halves, so that each runs where its capabilities are:
+
+- `loaded.turn`, in the program's own context (its session, its handles, its row), answers it from its block exactly as it
+  answers a program on core 0: a call by the same `ksys` function, its end, or a fault, ended with the same line. A call's
+  bytes are copied in and out through the block, so core 0 needs none of core 1's tables. Until core 1 has given the
+  program back, its turn is nothing: it is "waiting", due again, as a program the timer took back is.
+- `cores.serve`, in the shell's loop, which holds both the block and the mailbox, moves the registers between them. The
+  first time, it also writes core 1's two tables and cleans each 64-byte line of the program's 60 MB out to where core 1
+  fetches instructions (`dc_cvau`). It runs once a pass while a program on core 1 is alive, and before each line.
+
+The block's words after its registers say where the program is: +2048 1 if it is core 1's, +2056 0 not begun, 1 its
+registers wait in the block for core 1, 3 core 1 has them, 2 they are back for `turn`; +2064 why it left; +2072 1 once its
+tables and code were given to core 1. The kernel's word `table.core_one_at` says what core 1 holds: -1 not up, 0 nothing,
+else the block (its address, and the power of two of its size), which no other program is given until core 1 has left it.
+
+`end` of a program on core 1 ends it in the table at once; core 1 stays its until the program next calls the kernel, and
+then is free. Refused, with what to do: `on 1` while core 1 holds a program or is not up (one processor, or a Pi 5);
+`load` and `try` while core 1 holds a program, since the core would come back into an image that is being replaced.
+`cores` says how many times core 1 was sent a program and had it back, and whether it runs one now.
+
+**8.5 What shows it** (loaded.sh, a third run, in QEMU's virt with four processors, both backends): `on 1 HELLO.ELF` prints
+what `HELLO.ELF` prints; `on 1 HASH.ELF BIG.BIN` says, byte for byte, what the built-in `hash` says, every call answered by
+core 0; `on 1 KREAD.ELF` is ended where it read the kernel's memory, with the line core 0 gives, and core 1 is free again;
+`start on 1 LOOPS.ELF` holds core 1, `on 1` is then refused and `cores` says it runs, while core 0 runs `HELLO.ELF` and
+answers; and with one processor `on 1` is refused. Then on the Pi 4.
