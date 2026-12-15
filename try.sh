@@ -46,7 +46,7 @@ volume() {
 # QEMU on a volume, its console in $D/<case>.out (added to); stopped by `stop`
 start() {
     rm -f $D/uart.in; mkfifo $D/uart.in
-    qemu-system-aarch64 -M virt -cpu cortex-a57 -smp 4 -m 3G -global virtio-mmio.force-legacy=false \
+    qemu-system-aarch64 -M virt -cpu cortex-a57 -smp 4 -accel tcg,thread=single -m 3G -global virtio-mmio.force-legacy=false \
         -netdev user,id=n0,net=10.0.0.0/24,host=10.0.0.1,hostfwd=tcp:127.0.0.1:5522-10.0.0.2:22 \
         -device virtio-net-device,netdev=n0 -device virtio-rng-device \
         -drive file=$D/$1.vol,format=raw,if=none,id=d0 -device virtio-blk-device,drive=d0 \

@@ -68,10 +68,12 @@ fi
 KERNEL=build/kernel8.img
 if [ "$MACHINE" = virt ]; then
     # QEMU's own board: one serial port (no servo bus), RAM at 1 GB. A Cortex-A57 is how the kernel knows it.
-    # Four processors, as a Pi has: cores 1 to 3 are woken at every start (docs/cores.md, section 7).
+    # Four processors, as a Pi has: cores 1 to 3 are woken at every start (docs/cores.md, section 7). On one host thread:
+    # QEMU 8.2 (CI's) takes a core's `wfe` as a yield, so a core with nothing to do spins; on one thread it gives way at
+    # once, where on its own thread it takes a host processor from core 0 (CI's try step took 10 min, not 5).
     # A network card on QEMU's own user-mode network: the host is 10.0.0.1, the kernel 10.0.0.2, and a
     # datagram sent to this machine's port 5507 reaches the kernel's port 7, and so does a connection.
-    MACHINE="virt -cpu cortex-a57 -smp 4 -m 3G -global virtio-mmio.force-legacy=false -netdev user,id=n0,net=10.0.0.0/24,host=10.0.0.1,hostfwd=udp:127.0.0.1:5507-10.0.0.2:7,hostfwd=tcp:127.0.0.1:5507-10.0.0.2:7,hostfwd=tcp:127.0.0.1:5522-10.0.0.2:22 -device virtio-net-device,netdev=n0 ${PCAP:+-object filter-dump,id=f0,netdev=n0,file=$PCAP} ${NORNG:--device virtio-rng-device} ${DISK:+-drive file=$DISK,format=raw,if=none,id=d0,readonly=on -device virtio-blk-device,drive=d0} ${DISKRW:+-drive file=$DISKRW,format=raw,if=none,id=d0 -device virtio-blk-device,drive=d0} ${DUMP:+-object filter-dump,id=f0,netdev=n0,file=$DUMP} ${XHCI:+-device qemu-xhci,id=xhci ${USBDEV:-}} ${USBKEYS:+-qmp unix:build/qmp.sock,server=on,wait=off} ${USBSERVO:+-device usb-serial,chardev=servo -chardev socket,id=servo,path=build/servo.sock,server=on,wait=off}"
+    MACHINE="virt -cpu cortex-a57 -smp 4 -accel tcg,thread=single -m 3G -global virtio-mmio.force-legacy=false -netdev user,id=n0,net=10.0.0.0/24,host=10.0.0.1,hostfwd=udp:127.0.0.1:5507-10.0.0.2:7,hostfwd=tcp:127.0.0.1:5507-10.0.0.2:7,hostfwd=tcp:127.0.0.1:5522-10.0.0.2:22 -device virtio-net-device,netdev=n0 ${PCAP:+-object filter-dump,id=f0,netdev=n0,file=$PCAP} ${NORNG:--device virtio-rng-device} ${DISK:+-drive file=$DISK,format=raw,if=none,id=d0,readonly=on -device virtio-blk-device,drive=d0} ${DISKRW:+-drive file=$DISKRW,format=raw,if=none,id=d0 -device virtio-blk-device,drive=d0} ${DUMP:+-object filter-dump,id=f0,netdev=n0,file=$DUMP} ${XHCI:+-device qemu-xhci,id=xhci ${USBDEV:-}} ${USBKEYS:+-qmp unix:build/qmp.sock,server=on,wait=off} ${USBSERVO:+-device usb-serial,chardev=servo -chardev socket,id=servo,path=build/servo.sock,server=on,wait=off}"
     KERNEL=build/kernel-virt.elf
     BUS=
 fi
