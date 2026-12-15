@@ -376,7 +376,7 @@ The robot has three cameras and needs pictures from all of them in the same seco
 works alone (docs/uvc.md section 9, three places on the Pi 4). This section is what changes so that up to three stream
 together; everything a single stream does (sections 3 to 7, 13) stays, run once per camera.
 
-- **The command.** `usb cam <place> [<place> [<place>]] [probe | stream [seconds] | picture [count]]`: one to three
+- **The command.** `usb cam <place> [<place> [<place>]] [probe | stream [seconds] | picture [count] | pixels [spot ...]]` (`pixels`: docs/pixels.md): one to three
   places, each written as `usb` prints it, no place twice. Each camera is looked at, probed and committed in turn (a
   refusal names its place and nothing streams); then all stream together for the seconds, or until every camera has
   `count` pictures that passed `uvc_check.judge`. One place is the command of before, with the same output. The
