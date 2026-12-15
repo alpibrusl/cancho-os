@@ -1,0 +1,114 @@
+import std.test;
+import profiles;
+
+// PROFILE.TXT read: a good file's every line, and the ways a file is not a profile's. No bytes make it trap.
+
+fn good() -> [] &static [byte] {
+    return "profile robot 3\nkernel KERNEL8.IMG aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nprogram HASH 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nfile CONFIG.TXT 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\nfirmware CYW43455.BIN aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa https://example.org/fw.bin\nboot net dhcp\nboot net ssh on\n";
+}
+
+fn bad(text: &static [byte]) -> [] int {
+    return profiles.check(text, len(text));
+}
+
+fn test_a_good_profile_is_read_line_by_line[&h](heap: &!h Heap) -> [heap] int {
+    test.assert_eq(bad(good()), 0);
+    var eb = box_slice(heap, profiles.facts(), 0);
+    borrow mut eb as &!ee in {
+        let e = contents(ee);
+        let t = good();
+        let n = len(t);
+        test.assert_eq(profiles.entry(t, n, 0, e), profiles.profile());
+        test.assert_eq(e[2], 5);
+        test.assert_eq(e[3], 3);
+        test.assert_eq(profiles.entry(t, n, e[7], e), profiles.kernel());
+        test.assert_eq(e[2], 11);
+        test.assert_eq(profiles.entry(t, n, e[7], e), profiles.program());
+        test.assert_eq(e[2], 4);
+        test.assert_eq(int_of(t[e[4]]), 97);
+        test.assert_eq(profiles.entry(t, n, e[7], e), profiles.file());
+        test.assert_eq(profiles.entry(t, n, e[7], e), profiles.firmware());
+        test.assert_eq(e[6], 26);
+        test.assert_eq(profiles.entry(t, n, e[7], e), profiles.boot());
+        test.assert_eq(e[6], 8);
+        test.assert_eq(profiles.entry(t, n, e[7], e), profiles.boot());
+        test.assert_eq(e[7], n);
+        test.assert_eq(profiles.entry(t, n, e[7], e), 0);
+    }
+    unbox_slice(heap, eb);
+    return 0;
+}
+
+fn test_each_wrong_line_is_named_by_its_number() -> [] int {
+    // CR LF is a line end too
+    test.assert_eq(bad("profile a 1\r\nkernel KERNEL8.IMG aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\n"), 0);
+    test.assert_eq(bad("kernel KERNEL8.IMG aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nprofile a 1\n"), 1);
+    test.assert_eq(bad("profile A 1\nkernel KERNEL8.IMG aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"), 1);
+    test.assert_eq(bad("profile a 0\nkernel KERNEL8.IMG aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"), 1);
+    test.assert_eq(bad("profile a 1234567\nkernel KERNEL8.IMG aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"), 1);
+    test.assert_eq(bad("profile a 1\nkernel KERNEL8.IMG AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n"), 2);
+    test.assert_eq(bad("profile a 1\nkernel KERNEL7.IMG aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"), 2);
+    test.assert_eq(bad("profile a 1\nkernel KERNEL8.IMG aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nfile config.txt aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"), 3);
+    test.assert_eq(bad("profile a 1\nkernel KERNEL8.IMG aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nfile LONGNAMES.TXT aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"), 3);
+    test.assert_eq(bad("profile a 1\nkernel KERNEL8.IMG aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nfile A.TXT aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \n"), 3);
+    test.assert_eq(bad("profile a 1\nkernel KERNEL8.IMG aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nfile A.TXT  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"), 3);
+    test.assert_eq(bad("profile a 1\nkernel KERNEL8.IMG aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nprogram HASH.ELF aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"), 3);
+    test.assert_eq(bad("profile a 1\nkernel KERNEL8.IMG aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nprogram HASH aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"), 3);
+    test.assert_eq(bad("profile a 1\nkernel KERNEL8.IMG aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nfirmware A.BIN aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa http://example.org/a\n"), 3);
+    test.assert_eq(bad("profile a 1\nkernel KERNEL8.IMG aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nfirmware A.BIN aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"), 3);
+    test.assert_eq(bad("profile a 1\nkernel KERNEL8.IMG aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nboot \n"), 3);
+    test.assert_eq(bad("profile a 1\nkernel KERNEL8.IMG aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nboot net\tdhcp\n"), 3);
+    test.assert_eq(bad("profile a 1\nkernel KERNEL8.IMG aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nmystery A.TXT aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"), 3);
+    test.assert_eq(bad("profile a 1\nkernel KERNEL8.IMG aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n\n"), 3);
+    test.assert_eq(bad("profile a 1\nprofile a 2\nkernel KERNEL8.IMG aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"), 2);
+    return 0;
+}
+
+fn test_what_is_the_boards_own_is_never_a_profiles() -> [] int {
+    test.assert_eq(bad("profile a 1\nkernel KERNEL8.IMG aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nfile HOSTKEY.BIN aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"), 3);
+    test.assert_eq(bad("profile a 1\nkernel KERNEL8.IMG aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nfile WIFI.BIN aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"), 3);
+    test.assert_eq(bad("profile a 1\nkernel KERNEL8.IMG aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nfile KEYS.TXT aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"), 3);
+    test.assert_eq(bad("profile a 1\nkernel KERNEL8.IMG aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nfile LOG.TXT aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"), 3);
+    test.assert_eq(bad("profile a 1\nkernel KERNEL8.IMG aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nfirmware APPROVED.TXT aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa https://a\n"), 3);
+    test.assert_eq(bad("profile a 1\nkernel KERNEL8.IMG aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nfile PROFILE.SIG aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"), 3);
+    return 0;
+}
+
+fn test_the_file_as_a_whole() -> [] int {
+    let past = profiles.most() + 1;
+    // no kernel, two kernels, a name twice, no last line end, nothing
+    test.assert_eq(bad("profile a 1\nfile A.TXT aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"), past);
+    test.assert_eq(bad("profile a 1\nkernel KERNEL8.IMG aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nkernel KERNEL8.IMG 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n"), 3);
+    test.assert_eq(bad("profile a 1\nkernel KERNEL8.IMG aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nfile A.TXT aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nfirmware A.TXT 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef https://a\n"), 4);
+    test.assert_eq(bad("profile a 1\nkernel KERNEL8.IMG aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), past);
+    test.assert_eq(bad(""), past);
+    return 0;
+}
+
+// every byte of a good profile changed to each of six others, in turn: never a trap, and a file still read whole only
+// where the change leaves a profile's line
+fn test_no_byte_makes_it_trap[&h](heap: &!h Heap) -> [heap] int {
+    var tb = box_slice(heap, len(good()), byte_of(0));
+    borrow mut tb as &!tt in {
+        let t = contents(tt);
+        let with = "\n\r A=0";
+        var i = 0;
+        while i < len(t) {
+            var j = 0;
+            while j < len(with) {
+                var c = 0;
+                while c < len(t) {
+                    t[c] = good()[c];
+                    c = c + 1;
+                }
+                t[i] = with[j];
+                let b = profiles.check(t, len(t));
+                test.assert(b >= 0 && b <= profiles.most() + 1);
+                j = j + 1;
+            }
+            i = i + 1;
+        }
+    }
+    unbox_slice(heap, tb);
+    return 0;
+}

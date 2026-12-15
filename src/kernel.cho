@@ -8,6 +8,7 @@ import inet;
 import approved;
 import lendcmd;
 import issuer;
+import profile;
 import knownhost;
 import arm;
 import body;
@@ -1588,6 +1589,8 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                     k[4268] = 0;
                 } else if issuer.mine(cmd, k[31]) {
                     issuer.command(con, vio, dma, k);
+                } else if profile.mine(cmd, k[31]) {
+                    profile.command(con, vio, dma, k);
                 } else if knownhost.mine(cmd, k[31]) {
                     knownhost.command(cpu, con, bus, wl, vio, dma, k, ns, frame, reply, wire, tcp, bufs, inbox, stage, cmd, k[31]);
                 } else if files.command(con, vio, dma, k, cmd, k[31], false) != 0 {
@@ -1751,6 +1754,8 @@ fn shell_with[&f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &s, &mk
                     }
                 } else if issuer.mine(line, n) {
                     issuer.command(con, vio, dma, k);
+                } else if profile.mine(line, n) {
+                    profile.command(con, vio, dma, k);
                 } else if knownhost.mine(line, n) {
                     knownhost.command(cpu, con, bus, wl, vio, dma, k, ns, frame, reply, wire, tcp, bufs, inbox, stage, line, n);
                 } else if files.command(con, vio, dma, k, line, n, true) != 0 {

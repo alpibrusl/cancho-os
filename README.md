@@ -119,7 +119,7 @@ board/put.sh cancho@<address> build/kernel8.img KERNEL8.IMG && ssh cancho@<addre
 | The tools and the compiler on the board | [tools.md](docs/tools.md), [compile.md](docs/compile.md), [build.md](docs/build.md) |
 | Storage and the SD card | [storage.md](docs/storage.md), [sdcard.md](docs/sdcard.md), [own-files.md](docs/own-files.md) |
 | The network, SSH, TLS | [network.md](docs/network.md), [genet.md](docs/genet.md), [wifi.md](docs/wifi.md), [ssh.md](docs/ssh.md), [sessions.md](docs/sessions.md), [tls.md](docs/tls.md) |
-| Updating and restarting a board | [update.md](docs/update.md), [restart.md](docs/restart.md), [boot.md](docs/boot.md) |
+| A card from a signed profile; updating and restarting a board | [distribution.md](docs/distribution.md), [update.md](docs/update.md), [restart.md](docs/restart.md), [boot.md](docs/boot.md) |
 | The boards | [pi4.md](docs/pi4.md), [pi5.md](docs/pi5.md), [pi5-ethernet.md](docs/pi5-ethernet.md), [pi5-wifi.md](docs/pi5-wifi.md), [pi5-card.md](docs/pi5-card.md), [drivers.md](docs/drivers.md), [usb.md](docs/usb.md), [screen.md](docs/screen.md), [memory.md](docs/memory.md), [x86.md](docs/x86.md) |
 | The arms, read through another machine | [netbus.md](docs/netbus.md) |
 | Decisions and order | [ROADMAP.md](docs/ROADMAP.md) |

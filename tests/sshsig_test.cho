@@ -1,0 +1,122 @@
+import std.test;
+import sshsig;
+
+// Signatures `ssh-keygen -Y sign` (OpenSSH 10) made of one message with a key made for this test, and every damage to
+// them: none is taken for good, and none traps.
+
+fn message() -> [] &static [byte] {
+    return "profile test 1\nkernel KERNEL8.IMG 0000000000000000000000000000000000000000000000000000000000000000\n";
+}
+
+// -n cancho-os-profile, the hash SHA-512 (ssh-keygen's own)
+fn good() -> [] &static [byte] {
+    return "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgcN4UX12FXFOg7+F2sNu+bxZeNP\nB0feB1S6+XFptaIv8AAAARY2FuY2hvLW9zLXByb2ZpbGUAAAAAAAAABnNoYTUxMgAAAFMA\nAAALc3NoLWVkMjU1MTkAAABAkhVQ7iGp80so0a0gHvZ2d9n+VHLK2sfF8rUrfAXrYrYyks\nr+ksfQneSMU/denCuC4/A34A6mWZshQZZKzUrJBQ==\n-----END SSH SIGNATURE-----\n";
+}
+
+// the same, -O hashalg=sha256
+fn good256() -> [] &static [byte] {
+    return "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgcN4UX12FXFOg7+F2sNu+bxZeNP\nB0feB1S6+XFptaIv8AAAARY2FuY2hvLW9zLXByb2ZpbGUAAAAAAAAABnNoYTI1NgAAAFMA\nAAALc3NoLWVkMjU1MTkAAABAJOXVt8fj/V/Clam3Q6mLA6MUGWQ2Q0+ioi+ZQHijbciXhs\nzkHlnUgWafqcyC0Mkg/rqFmigvQwOYz0wBTu0WBA==\n-----END SSH SIGNATURE-----\n";
+}
+
+// the same key, -n file
+fn other_use() -> [] &static [byte] {
+    return "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgcN4UX12FXFOg7+F2sNu+bxZeNP\nB0feB1S6+XFptaIv8AAAAEZmlsZQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQyNTUx\nOQAAAEBuC9AhRWycoEm2SlFKZBZ94dP0reS1ifK3UhIbMQWBJlSGbmiRml82xWbAKQgXIK\n0hKdAWYQHRc6lKHa28VwYG\n-----END SSH SIGNATURE-----\n";
+}
+
+// an ECDSA key's
+fn ecdsa() -> [] &static [byte] {
+    return "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAAGgAAAATZWNkc2Etc2hhMi1uaXN0cDI1NgAAAAhuaXN0cDI1NgAAAE\nEEa6HWLjuJZFYK98C40aZ1Xz2rQg/wJH5zCwpqmPFuHdtE/jOuvuDe4YFUm8t57A0uyVpD\nMLgWuL7ojwnAMfEPZgAAABFjYW5jaG8tb3MtcHJvZmlsZQAAAAAAAAAGc2hhNTEyAAAAZA\nAAABNlY2RzYS1zaGEyLW5pc3RwMjU2AAAASQAAACAgeTrh4mOvl4F/Y2fPvQaQhmj5XVRO\nVbhVu6Lw/3gzXQAAACEAztgP/CZBBpEiw3mFoF0wD/cCWvIUHFZZPVvDcF6kjnk=\n-----END SSH SIGNATURE-----\n";
+}
+
+// its public key, as hexadecimal
+fn signer(i: int) -> [] int {
+    let hex = "70de145f5d855c53a0efe176b0dbbe6f165e34f0747de0754baf97169b5a22ff";
+    return digit(int_of(hex[2 * i])) * 16 + digit(int_of(hex[2 * i + 1]));
+}
+
+fn digit(c: int) -> [] int {
+    if c >= 97 {
+        return c - 87;
+    }
+    return c - 48;
+}
+
+fn copy[&a, &b](from: &a [byte], to: &!b [byte]) -> [] int {
+    var i = 0;
+    while i < len(from) {
+        to[i] = from[i];
+        i = i + 1;
+    }
+    return 0;
+}
+
+fn test_a_good_signature_is_good_and_says_its_key[&h](heap: &!h Heap) -> [heap] int {
+    var kb = box_slice(heap, 32, byte_of(0));
+    borrow mut kb as &!kk in {
+        let key = contents(kk);
+        test.assert_eq(sshsig.check(good(), len(good()), message(), "cancho-os-profile", key), sshsig.ok());
+        var i = 0;
+        while i < 32 {
+            test.assert_eq(int_of(key[i]), signer(i));
+            i = i + 1;
+        }
+        test.assert_eq(sshsig.check(good256(), len(good256()), message(), "cancho-os-profile", key), sshsig.ok());
+    }
+    unbox_slice(heap, kb);
+    return 0;
+}
+
+fn test_another_message_namespace_or_kind_is_refused_as_such[&h](heap: &!h Heap) -> [heap] int {
+    var kb = box_slice(heap, 32, byte_of(0));
+    borrow mut kb as &!kk in {
+        let key = contents(kk);
+        test.assert_eq(sshsig.check(good(), len(good()), "profile test 2\n", "cancho-os-profile", key), sshsig.bad_signature());
+        test.assert_eq(sshsig.check(other_use(), len(other_use()), message(), "cancho-os-profile", key), sshsig.other_namespace());
+        test.assert_eq(sshsig.check(good(), len(good()), message(), "file", key), sshsig.other_namespace());
+        test.assert_eq(sshsig.check(ecdsa(), len(ecdsa()), message(), "cancho-os-profile", key), sshsig.unsupported());
+        test.assert_eq(sshsig.check(message(), len(message()), message(), "cancho-os-profile", key), sshsig.not_armored());
+        test.assert_eq(sshsig.check(good(), 0, message(), "cancho-os-profile", key), sshsig.not_armored());
+        test.assert_eq(sshsig.check(good(), len(good()) + 1, message(), "cancho-os-profile", key), sshsig.not_armored());
+    }
+    unbox_slice(heap, kb);
+    return 0;
+}
+
+// every byte of the text changed, in turn, to each of four others; and the text cut at every length
+fn test_no_damage_is_good_and_none_traps[&h](heap: &!h Heap) -> [heap] int {
+    var kb = box_slice(heap, 32, byte_of(0));
+    var tb = box_slice(heap, len(good()), byte_of(0));
+    borrow mut kb as &!kk in {
+        borrow mut tb as &!tt in {
+            let key = contents(kk);
+            let text = contents(tt);
+            let with = "A/=\n";
+            var i = 0;
+            while i < len(text) {
+                var j = 0;
+                while j < 4 {
+                    copy(good(), text);
+                    if int_of(text[i]) != int_of(with[j]) {
+                        text[i] = byte_of(int_of(with[j]));
+                        let a = sshsig.check(text, len(text), message(), "cancho-os-profile", key);
+                        // a line end added inside the base64, or one changed to another, leaves the same bytes
+                        if !(int_of(with[j]) == 10 && (i < 29 || i >= len(text) - 28 || int_of(good()[i]) == 10)) {
+                            test.assert(a != sshsig.ok());
+                        }
+                    }
+                    j = j + 1;
+                }
+                i = i + 1;
+            }
+            copy(good(), text);
+            var n = 0;
+            while n < len(text) - 1 {
+                test.assert(sshsig.check(text, n, message(), "cancho-os-profile", key) != sshsig.ok());
+                n = n + 1;
+            }
+        }
+    }
+    unbox_slice(heap, tb);
+    unbox_slice(heap, kb);
+    return 0;
+}

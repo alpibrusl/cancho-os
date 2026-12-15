@@ -1195,3 +1195,36 @@ fn test_no_damage_to_an_issuers_line_makes_it_trap() -> [] int {
     }
     return 0;
 }
+
+// A publisher's line (docs/distribution.md, 2): a key whose signature on a profile the board trusts. No key that logs in,
+// and its name is one line's in the whole file, as an issuer's is.
+fn test_a_publishers_line_is_no_login_key_and_says_its_name() -> [] int {
+    region a {
+        let key = alloc_slice[a](32, byte_of(0));
+        let table = alloc_slice[a](32 * 8, byte_of(0));
+        let roles = alloc_slice[a](8, 0);
+        let skipped = alloc_slice[a](1, 0);
+        let out = alloc_slice[a](12, byte_of(0));
+        let f = "owner ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGMWNj3sFySrryCSjZvn0dvpRf0Si+unjANlZd87qhEp a person\npublisher acme ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ9IxfNjM2SnUvQB+IWaJ0yLTkq0mozBPdgGMSd8GJ0F\npublisher acme ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJzKJticikISXfccz/mM7nngFA54aE1jFKivDTiOue1T\n";
+        let l = "publisher acme ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ9IxfNjM2SnUvQB+IWaJ0yLTkq0mozBPdgGMSd8GJ0F";
+        test.assert_eq(keys.line(l, 0, len(l), key), 0);
+        test.assert(keys.publisher_line(l, 0, len(l), key));
+        test.assert(is_key(key, 0, second()));
+        test.assert(!keys.issuer_line(l, 0, len(l), key));
+        // the owner alone logs in, and no line is counted as one that could not be read
+        test.assert_eq(keys.load(f, len(f), table, roles, 0, skipped), 1);
+        test.assert_eq(skipped[0], 0);
+        // the second line's key is the publisher `acme`; the third repeats the name, so its key is nobody's
+        test.assert_eq(keys.publisher(f, len(f), key, out), 4);
+        test.assert_eq(int_of(out[0]), 97);
+        let again = "publisher acme ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJzKJticikISXfccz/mM7nngFA54aE1jFKivDTiOue1T";
+        test.assert(keys.publisher_line(again, 0, len(again), key));
+        test.assert_eq(keys.publisher(f, len(f), key, out), -1);
+        // an owner's key is no publisher's, and an owner's line is no publisher's line
+        test.assert_eq(keys.publisher(f, len(f), table[0..32], out), -1);
+        let o = "owner ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGMWNj3sFySrryCSjZvn0dvpRf0Si+unjANlZd87qhEp";
+        test.assert(!keys.publisher_line(o, 0, len(o), key));
+        test.assert_eq(keys.publisher(f, len(f) + 1, key, out), -1);
+    }
+    return 0;
+}

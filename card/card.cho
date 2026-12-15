@@ -1,0 +1,422 @@
+edition 14;
+
+module card;
+
+import keys;
+import profiles;
+import ssh_sha256 as sha;
+import sshsig;
+import std.io;
+
+// card.cho -- a card's files written from a signed profile (docs/distribution.md, section 4), on the machine that
+// writes the card:
+//
+//   card PROFILE-FOLDER OUT-FOLDER --publisher NAME KEY.pub --owner KEY.pub [--firmware FOLDER]
+//
+// It checks `PROFILE.SIG` against the publisher's key, and every file the profile names against its hash: those it
+// carries in PROFILE-FOLDER, its `firmware` in FOLDER. If all are the profile's and none of the files is already in
+// OUT-FOLDER, it writes them there, with `PROFILE.TXT`, `PROFILE.SIG`, `BOOT.TXT` of the `boot` lines and `KEYS.TXT`
+// with the owner's line and the publisher's. Otherwise it writes nothing. It fetches nothing: a missing firmware file is
+// said with where it is published. It says what it did a line each (`card.v1`), and answers 0 when the card was
+// written. The reading is the kernel's own (profiles.cho, sshsig.cho, keys.cho), so the card and the board agree.
+
+// The largest file a profile carries: a kernel is about 6 MB.
+fn most() -> [] int {
+    return 64 * 1024 * 1024;
+}
+
+fn path_room() -> [] int {
+    return 4096;
+}
+
+fn put_at[&a, &o](from: &a [byte], to: &!o [byte], at: int) -> [] int {
+    var i = 0;
+    while i < len(from) && at + i < len(to) {
+        to[at + i] = from[i];
+        i = i + 1;
+    }
+    return at + i;
+}
+
+// `dir/name` into `out`: how long.
+fn path_join[&d, &n, &o](dir: &d [byte], name: &n [byte], out: &!o [byte]) -> [] int {
+    var at = put_at(dir, out, 0);
+    at = put_at("/", out, at);
+    return put_at(name, out, at);
+}
+
+// Is the SHA-256 of `data` the 64 digits at `text[at..]`?
+fn hashes_to[&d, &t](data: &d [byte], text: &t [byte], at: int) -> [] bool {
+    let digits = "0123456789abcdef";
+    var same = at >= 0 && at + 64 <= len(text);
+    region r {
+        let st = alloc_slice[r](sha.state_len(), 0);
+        let h = alloc_slice[r](32, byte_of(0));
+        sha.init(st);
+        sha.update(st, data);
+        sha.final(st, h);
+        var i = 0;
+        while i < 32 && same {
+            let b = int_of(h[i]);
+            same = int_of(text[at + 2 * i]) == int_of(digits[b >> 4]) && int_of(text[at + 2 * i + 1]) == int_of(digits[b & 15]);
+            i = i + 1;
+        }
+    }
+    return same;
+}
+
+// The first two words of an OpenSSH public key file (`ssh-ed25519 AAAA...`), after `role` and a space, into `out`:
+// how long the line is; -1 when the file does not begin so.
+fn key_line[&r, &f, &o](role: &r [byte], file: &f [byte], n: int, out: &!o [byte]) -> [] int {
+    var at = put_at(role, out, 0);
+    var spaces = 0;
+    var i = 0;
+    while i < n && i < len(file) && int_of(file[i]) != 10 && int_of(file[i]) != 13 {
+        if int_of(file[i]) == 32 {
+            spaces = spaces + 1;
+        }
+        if spaces >= 2 {
+            return at;
+        }
+        if at >= len(out) {
+            return -1;
+        }
+        out[at] = file[i];
+        at = at + 1;
+        i = i + 1;
+    }
+    return at;
+}
+
+fn say[&i, &a](io: &!i Io, text: &a [byte]) -> [io_write] int {
+    return io.write_all(io, text);
+}
+
+fn said[&i](io: &!i Io, kind: &static [byte], name: &static [byte], state: &static [byte]) -> [io_write] int {
+    say(io, "{\"type\":\"file\",\"kind\":\"");
+    say(io, kind);
+    say(io, "\",\"name\":\"");
+    say(io, name);
+    say(io, "\",\"state\":\"");
+    say(io, state);
+    return say(io, "\"}\n");
+}
+
+fn refused[&i](io: &!i Io, rule: &static [byte], message: &static [byte]) -> [io_write] int {
+    say(io, "{\"ok\":false,\"command\":\"card\",\"schema\":\"card.v1\",\"error\":{\"code\":\"INVALID\",\"rule\":\"");
+    say(io, rule);
+    say(io, "\",\"message\":\"");
+    say(io, message);
+    say(io, "\"}}\n");
+    return 1;
+}
+
+// One file the profile names: read from `dir`, checked against the hash at `text[at..]`, and, when `write` and it is
+// the profile's, written to `out_dir` under the same name. 1 the profile's, 2 another file, 3 not there, 4 already in
+// `out_dir` (asked when not `write`), 5 not written.
+fn one[&i, &f, &d, &o, &n, &t, &b, &p](io: &!i Io, fs: &f Fs(""), dir: &d [byte], out_dir: &o [byte], name: &n [byte], text: &t [byte], at: int, buf: &!b [byte], path: &!p [byte], write: bool) -> [io_write, fs_read(""), fs_write("")] int {
+    let pn = path_join(dir, name, path);
+    let got = fs_read(fs, path[0..pn], buf);
+    if got < 0 {
+        return 3;
+    }
+    if got >= len(buf) || !hashes_to(buf[0..got], text, at) {
+        return 2;
+    }
+    let qn = path_join(out_dir, name, path);
+    if !write {
+        let there = fs_read(fs, path[0..qn], buf[0..1]);
+        if there >= 0 {
+            return 4;
+        }
+        return 1;
+    }
+    if fs_write(fs, path[0..qn], buf[0..got]) != got {
+        return 5;
+    }
+    return 1;
+}
+
+fn state_word(st: int) -> [] &static [byte] {
+    if st == 1 {
+        return "same";
+    }
+    if st == 2 {
+        return "differs";
+    }
+    if st == 3 {
+        return "missing";
+    }
+    if st == 4 {
+        return "already-there";
+    }
+    return "not-written";
+}
+
+fn kind_word(kind: int) -> [] &static [byte] {
+    if kind == profiles.kernel() {
+        return "kernel";
+    }
+    if kind == profiles.program() {
+        return "program";
+    }
+    if kind == profiles.firmware() {
+        return "firmware";
+    }
+    return "file";
+}
+
+// Every file of the profile `text[0..n]` checked (`write` false) or written: how many were not the profile's.
+fn files[&i, &f, &d, &w, &o, &t, &b, &p](io: &!i Io, fs: &f Fs(""), dir: &d [byte], fw: &w [byte], out_dir: &o [byte], text: &t [byte], n: int, buf: &!b [byte], path: &!p [byte], write: bool) -> [io_write, fs_read(""), fs_write("")] int {
+    var bad = 0;
+    region r {
+        let e = alloc_slice[r](profiles.facts(), 0);
+        let name = alloc_slice[r](12, byte_of(0));
+        profiles.entry(text, n, 0, e);
+        var at = e[7];
+        while at < n {
+            let kind = profiles.entry(text, n, at, e);
+            if kind != 0 && kind != profiles.boot() {
+                let nn = e[2];
+                var i = 0;
+                while i < nn {
+                    name[i] = text[e[1] + i];
+                    i = i + 1;
+                }
+                var st = 0;
+                if kind == profiles.program() {
+                    put_at(".ELF", name, nn);
+                    st = one(io, fs, dir, out_dir, name[0..nn + 4], text, e[3], buf, path, write);
+                    if st == 1 {
+                        put_at(".ROW", name, nn);
+                        st = one(io, fs, dir, out_dir, name[0..nn + 4], text, e[4], buf, path, write);
+                    }
+                } else if kind == profiles.firmware() {
+                    if len(fw) == 0 {
+                        st = 3;
+                    } else {
+                        st = one(io, fs, fw, out_dir, name[0..nn], text, e[3], buf, path, write);
+                    }
+                } else {
+                    st = one(io, fs, dir, out_dir, name[0..nn], text, e[3], buf, path, write);
+                }
+                if st != 1 {
+                    bad = bad + 1;
+                }
+                say(io, "{\"type\":\"file\",\"kind\":\"");
+                say(io, kind_word(kind));
+                say(io, "\",\"name\":\"");
+                say(io, text[e[1]..e[1] + nn]);
+                if write && st == 1 {
+                    say(io, "\",\"state\":\"written");
+                } else {
+                    say(io, "\",\"state\":\"");
+                    say(io, state_word(st));
+                }
+                if kind == profiles.firmware() && st == 3 {
+                    say(io, "\",\"from\":\"");
+                    say(io, text[e[5]..e[5] + e[6]]);
+                }
+                say(io, "\"}\n");
+            }
+            at = e[7];
+        }
+    }
+    return bad;
+}
+
+// The card's own four files: PROFILE.TXT and PROFILE.SIG as they were read, BOOT.TXT of the `boot` lines, KEYS.TXT of
+// the owner's line and the publisher's. With `write` false, only whether any is already in `out_dir`: how many are.
+fn own[&f, &o, &t, &s, &k, &b, &p](fs: &f Fs(""), out_dir: &o [byte], text: &t [byte], n: int, sig: &s [byte], keysfile: &k [byte], buf: &!b [byte], path: &!p [byte], write: bool) -> [fs_read(""), fs_write("")] int {
+    var bad = 0;
+    var bn = 0;
+    region r {
+        let e = alloc_slice[r](profiles.facts(), 0);
+        let boot = alloc_slice[r](profiles.room(), byte_of(0));
+        var from = 0;
+        while from < n {
+            if profiles.entry(text, n, from, e) == profiles.boot() {
+                bn = put_at(text[e[5]..e[5] + e[6]], boot, bn);
+                bn = put_at("\n", boot, bn);
+            }
+            from = e[7];
+        }
+        var w = 0;
+        while w < 4 {
+            var name = "PROFILE.TXT";
+            if w == 1 {
+                name = "PROFILE.SIG";
+            } else if w == 2 {
+                name = "BOOT.TXT";
+            } else if w == 3 {
+                name = "KEYS.TXT";
+            }
+            let qn = path_join(out_dir, name, path);
+            if !write {
+                if fs_read(fs, path[0..qn], buf[0..1]) >= 0 {
+                    bad = bad + 1;
+                }
+            } else if w == 0 {
+                if fs_write(fs, path[0..qn], text[0..n]) != n {
+                    bad = bad + 1;
+                }
+            } else if w == 1 {
+                if fs_write(fs, path[0..qn], sig) != len(sig) {
+                    bad = bad + 1;
+                }
+            } else if w == 2 {
+                if bn > 0 && fs_write(fs, path[0..qn], boot[0..bn]) != bn {
+                    bad = bad + 1;
+                }
+            } else if fs_write(fs, path[0..qn], keysfile) != len(keysfile) {
+                bad = bad + 1;
+            }
+            w = w + 1;
+        }
+    }
+    return bad;
+}
+
+fn same_arg[&a](a: &a [byte], word: &static [byte]) -> [] bool {
+    if len(a) != len(word) {
+        return false;
+    }
+    var i = 0;
+    while i < len(a) {
+        if int_of(a[i]) != int_of(word[i]) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn run[&i, &f, &h, &g](io: &!i Io, fs: &f Fs(""), heap: &!h Heap, g: &g Args) -> [io_write, err_write, fs_read(""), fs_write(""), heap, args] int {
+    let count = arg_count(g);
+    var pub_at = 0;
+    var owner_at = 0;
+    var fw_at = 0;
+    var a = 3;
+    var usage = count < 3;
+    while a < count && !usage {
+        if same_arg(arg(g, a), "--publisher") && a + 2 < count {
+            pub_at = a + 1;
+            a = a + 3;
+        } else if same_arg(arg(g, a), "--owner") && a + 1 < count {
+            owner_at = a + 1;
+            a = a + 2;
+        } else if same_arg(arg(g, a), "--firmware") && a + 1 < count {
+            fw_at = a + 1;
+            a = a + 2;
+        } else {
+            usage = true;
+        }
+    }
+    if usage || pub_at == 0 || owner_at == 0 {
+        io.error_all(io, "card PROFILE-FOLDER OUT-FOLDER --publisher NAME KEY.pub --owner KEY.pub [--firmware FOLDER]\n");
+        return 2;
+    }
+    let dir = arg(g, 1);
+    let out_dir = arg(g, 2);
+    var fw = "";
+    if fw_at > 0 {
+        fw = arg(g, fw_at);
+    }
+    var status = 1;
+    var bufb = box_slice(heap, most() + 1, byte_of(0));
+    borrow mut bufb as &!bb in {
+        let buf = contents(bb);
+        region r {
+            let path = alloc_slice[r](path_room(), byte_of(0));
+            let text = alloc_slice[r](profiles.room() + 1, byte_of(0));
+            let sig = alloc_slice[r](sshsig.most() * 2, byte_of(0));
+            let signer = alloc_slice[r](32, byte_of(0));
+            let named = alloc_slice[r](32, byte_of(0));
+            let file = alloc_slice[r](1024, byte_of(0));
+            let keysfile = alloc_slice[r](1024, byte_of(0));
+            var pn = path_join(dir, "PROFILE.TXT", path);
+            let n = fs_read(fs, path[0..pn], text);
+            pn = path_join(dir, "PROFILE.SIG", path);
+            let sn = fs_read(fs, path[0..pn], sig);
+            let pf = fs_read(fs, arg(g, pub_at + 1), file);
+            // the publisher's line, as KEYS.TXT will hold it
+            var kn = put_at("publisher ", keysfile, 0);
+            kn = put_at(arg(g, pub_at), keysfile, kn);
+            kn = put_at(" ", keysfile, kn);
+            let pl = key_line("", file, pf, keysfile[kn..len(keysfile)]);
+            if n < 0 {
+                refused(io, "card.no-profile", "PROFILE-FOLDER has no PROFILE.TXT");
+            } else if n > profiles.room() || profiles.check(text, n) != 0 {
+                refused(io, "profile.malformed", "PROFILE.TXT is not a profile");
+            } else if sn < 0 || sn >= len(sig) {
+                refused(io, "card.no-signature", "PROFILE-FOLDER has no PROFILE.SIG");
+            } else if pf < 0 || pl < 0 || !keys.publisher_line(keysfile, 0, kn + pl, named) {
+                refused(io, "card.no-publisher", "the publisher's key file is not an Ed25519 public key");
+            } else if sshsig.check(sig, sn, text[0..n], "cancho-os-profile", signer) != sshsig.ok() {
+                refused(io, "card.bad-signature", "PROFILE.SIG is not a good signature of PROFILE.TXT");
+            } else if !same_key(signer, named) {
+                refused(io, "card.not-the-publisher", "PROFILE.TXT was signed by another key than the publisher's");
+            } else {
+                kn = kn + pl;
+                kn = put_at("\n", keysfile, kn);
+                let of = fs_read(fs, arg(g, owner_at), file);
+                let start = kn;
+                kn = put_at("owner ", keysfile, kn);
+                let ol = key_line("", file, of, keysfile[kn..len(keysfile)]);
+                if of < 0 || ol < 0 || keys.line(keysfile, start, kn + ol, named) != keys.owner() {
+                    refused(io, "card.no-owner", "the owner's key file is not an Ed25519 public key");
+                } else {
+                    kn = put_at("\n", keysfile, kn + ol);
+                    let bad = files(io, fs, dir, fw, out_dir, text, n, buf, path, false);
+                    let there = own(fs, out_dir, text, n, sig[0..sn], keysfile[0..kn], buf, path, false);
+                    if bad == 0 && there == 0 {
+                        let wrong = files(io, fs, dir, fw, out_dir, text, n, buf, path, true) + own(fs, out_dir, text, n, sig[0..sn], keysfile[0..kn], buf, path, true);
+                        if wrong == 0 {
+                            status = 0;
+                            say(io, "{\"type\":\"end\",\"ok\":true,\"command\":\"card\",\"schema\":\"card.v1\",\"written\":true}\n");
+                        } else {
+                            say(io, "{\"type\":\"end\",\"ok\":false,\"command\":\"card\",\"schema\":\"card.v1\",\"written\":\"in-part\"}\n");
+                        }
+                    } else {
+                        if there > 0 {
+                            said(io, "card", "PROFILE.TXT, PROFILE.SIG, BOOT.TXT or KEYS.TXT", "already-there");
+                        }
+                        say(io, "{\"type\":\"end\",\"ok\":false,\"command\":\"card\",\"schema\":\"card.v1\",\"written\":false}\n");
+                    }
+                }
+            }
+        }
+    }
+    unbox_slice(heap, bufb);
+    return status;
+}
+
+fn same_key[&a, &b](a: &a [byte], b: &b [byte]) -> [] bool {
+    var i = 0;
+    var same = len(a) >= 32 && len(b) >= 32;
+    while i < 32 && same {
+        same = int_of(a[i]) == int_of(b[i]);
+        i = i + 1;
+    }
+    return same;
+}
+
+fn main(world: World) -> [] int {
+    let Split { io, ffi, fs, heap, args, out, ports, clock, signals, exec, tty, camera, mic, speaker, mmio, cpu } = split(world);
+    release(ffi); release(out); release(ports); release(clock); release(signals); release(exec); release(tty); release(camera); release(mic); release(speaker); release(mmio); release(cpu);
+    var status = 1;
+    borrow mut io as &!i in {
+        borrow fs as &f in {
+            borrow mut heap as &!h in {
+                borrow args as &g in {
+                    status = run(i, f, h, g);
+                }
+            }
+        }
+    }
+    release(args);
+    release(heap);
+    release(fs);
+    release(io);
+    return status;
+}
