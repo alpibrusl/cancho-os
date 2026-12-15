@@ -120,6 +120,12 @@ at_el1:
     // yet, and each core's entry is this kernel's start: a core waiting in the landing page, given back by the kernel
     // before, takes it. Then QEMU's virt is asked to power each core on (PSCI), and a Pi 3's or a Pi 4's firmware is given
     // the same address in its spin table. A Pi 5 (a Cortex-A76) is not woken.
+    // Not on a Pi 5 (a Cortex-A76): its firmware's secure monitor (BL31) is in the low pages, where the landing page
+    // would be, and its cores are not woken. Nothing below the image is written there.
+    mrs     x0, midr_el1
+    ubfx    x0, x0, #4, #12
+    cmp     x0, #0xd0b
+    b.eq    8f
     adr     x0, landing
     adr     x1, landing_end
     ldr     x2, =__landing
