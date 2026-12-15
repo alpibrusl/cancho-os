@@ -24,7 +24,10 @@
 #   ROUNDS  where the rounds are kept (default build/rounds)
 #   TRAIN   arguments for the trainer (default: start from the round before's policy, `--held`, 400 updates, on a
 #           family of models: every round's model so far and 5 moved a step from them, cancho-rl `reach_ppo family`;
-#           docs/rounds.md, "Training"). The two seeds train at the same time, about half an hour.
+#           docs/rounds.md, "Training"). The two seeds train at the same time.
+#   THREADS the threads each of the two trainings shares its forward passes over (default 4; 0 for none, to 8). The
+#           policy trained is the same file whatever the number (cancho-rl's design, section 59); only the time
+#           changes: about 7 minutes for the 400 updates with 4, about 12 with none.
 #   BOARD, SSH_OPTS, SAY   as train/bench.sh: the board's SSH address and options, and a command that types a line at
 #           its console and prints what came back. SAY is asked for nothing while another program sends a kernel.
 #   REPLAY  a folder of episodes already recorded (<name>.EP): the arm is not used, and the round is computed from
@@ -43,6 +46,14 @@ if [ ! -f "$before/policy.f64" ]; then
   echo "round.sh: $before/policy.f64 is missing" >&2; exit 2
 fi
 [ -x "$RL/build/reach_ppo" ] || { echo "round.sh: $RL/build/reach_ppo is not built (cancho-rl scripts/build_reach_ppo.sh)" >&2; exit 2; }
+THREADS=${THREADS:-4}
+threads=""
+if [ "$THREADS" != 0 ]; then
+  # a trainer built before cancho-rl had threads would stop a round after the arm has already moved: asked now
+  "$RL/build/reach_ppo" train "$ROUNDS" --seed 0 --threads 9 2>&1 | grep -q -e "--threads is" || { echo "round.sh: $RL/build/reach_ppo has no --threads: build cancho-rl again (scripts/build_reach_ppo.sh), or say THREADS=0" >&2; exit 2; }
+  case "$THREADS" in [1-8]) ;; *) echo "round.sh: THREADS is 0 to 8" >&2; exit 2 ;; esac
+  threads="--threads $THREADS"
+fi
 mkdir -p "$here"
 model=""
 [ -f "$before/model.txt" ] && model=$(cat "$before/model.txt")
@@ -170,7 +181,7 @@ for t in 1 2; do
   mkdir -p "$here/train$t"
   [ -n "${REPLAY:-}" ] && [ -f "$REPLAY/policy$t.f64" ] && { cp "$REPLAY/policy$t.f64" "$here/train$t/policy.f64"; cp "$REPLAY/eval$t.txt" "$here/train$t/eval.txt"; continue; }
   # shellcheck disable=SC2086
-  "$RL/build/reach_ppo" train "$here/train$t" --seed "$t" ${model:+--model "$model"} \
+  "$RL/build/reach_ppo" train "$here/train$t" --seed "$t" $threads ${model:+--model "$model"} \
     ${TRAIN:---init $before/policy.f64 --held --updates 400 --models $here/family.txt} > "$here/train$t.log" 2>&1 &
 done
 wait
