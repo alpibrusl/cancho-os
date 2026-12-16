@@ -1908,5 +1908,19 @@ pub fn serve_core[&f, &m, &mt, &ps, &s](cpu: &!f Cpu, box: &!m Mmio("0x1000..0x2
         moved = moved + cores.serve(cpu, box, tab, progs, k, n, code, loaded.tables(at) - loaded.memory(at));
         n = n + 1;
     }
+    // a core whose program was ended while it ran there is free once the program is back, within the core's tick (docs/cores.md
+    // 10.1): the line after `end` waits for that, up to 50 ms, rather than find the core still held (on the Pi 4 and in a
+    // run of loaded.sh, `on 1` right after `end` was refused)
+    n = 1;
+    while n <= 3 {
+        let at = table.core_block(k, n);
+        if at != 0 && !table.runs_in(k, at) {
+            let until = base.uptime_ms(cpu) + 50;
+            while table.core_block(k, n) == at && base.uptime_ms(cpu) < until {
+                moved = moved + cores.serve(cpu, box, tab, progs, k, n, loaded.memory(at), loaded.tables(at) - loaded.memory(at));
+            }
+        }
+        n = n + 1;
+    }
     return moved;
 }

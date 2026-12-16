@@ -195,6 +195,20 @@ pub fn core_size[&s](k: &!s [int], n: int) -> [] int {
 }
 
 // Whether any of cores 1 to 3 holds a block.
+// Whether a program of the table that runs (state 1) has its block at `at` (docs/cores.md 10.1: a core's program ended by
+// `end` frees its core on this, not on the block's own word).
+pub fn runs_in[&s](k: &!s [int], at: int) -> [] bool {
+    var slot = 0;
+    while slot < entries() {
+        let e = entry_at(slot);
+        if k[e] == 1 && k[block_of(e)] == at {
+            return true;
+        }
+        slot = slot + 1;
+    }
+    return false;
+}
+
 pub fn cores_hold[&s](k: &!s [int]) -> [] bool {
     return core_block(k, 1) != 0 || core_block(k, 2) != 0 || core_block(k, 3) != 0;
 }

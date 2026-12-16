@@ -114,10 +114,10 @@ TCG=multi SMP=4 MACHINE=virt DISK="$DISK" SETTLE=300 ./test.sh 'net up' 'on 1 HE
     'on 2 HELLO.ELF' 'on 3 HELLO.ELF' 'on 3 HASH.ELF BIG.BIN' \
     'start on 1 HASH.ELF BIG.BIN' 'start on 2 HASH.ELF NOTE.TXT' 'start on 3 HASH.ELF WORK/COPY.TXT' 'hash NOTE.TXT' 'hash WORK/COPY.TXT' \
     'fail wait 20000' 'programs' 'said 8' 'said 9' 'said 10' \
-    'start on 1 LOOPS.ELF' 'fail wait 10000' 'on 1 HELLO.ELF' 'cores' 'HELLO.ELF' 'end 14' 'fail wait 2000' 'on 1 HELLO.ELF' \
+    'start on 1 LOOPS.ELF' 'fail wait 10000' 'on 1 HELLO.ELF' 'cores' 'HELLO.ELF' 'end 14' 'on 1 HELLO.ELF' \
     'start on 1 LOOPS.ELF' 'start on 2 LOOPS.ELF' 'start on 3 LOOPS.ELF' 'fail wait 10000' 'cores' 'on 2 HELLO.ELF' 'HELLO.ELF' \
-    'end 19' 'end 20' 'fail wait 2000' 'on 1 HELLO.ELF' 'on 2 HELLO.ELF' 'cores deaf 3' 'fail wait 3000' 'cores' 'on 3 HELLO.ELF' \
-    'on 1 HELLO.ELF' 'programs' 'echo and the kernel went on' | tr -d '\r' > $D/core1.txt
+    'end 18' 'end 19' 'on 1 HELLO.ELF' 'on 2 HELLO.ELF' 'cores deaf 3' 'fail wait 3000' 'cores' 'on 3 HELLO.ELF' \
+    'on 1 HELLO.ELF' 'cores deaf 2' 'on 2 HELLO.ELF' 'on 1 HELLO.ELF' 'programs' 'echo and the kernel went on' | tr -d '\r' > $D/core1.txt
 if command -v fsck.fat > /dev/null; then fsck.fat -n "$DISK" > $D/checker.txt 2>&1; echo "checker $?" >> $D/checker.txt
 else fsck_msdos -n "$DISK" > $D/checker.txt 2>&1; echo "checker $?" >> $D/checker.txt; fi
 python3 -I - $D/console.txt $D/deaf-answers.txt $D <<'PY'
@@ -249,7 +249,7 @@ body, objs = after('HELLO.ELF', 0)
 held('and core 0 runs HELLO meanwhile', body == want, body)
 e, eo = after('end 14')
 body, objs = after('on 1 HELLO.ELF', 2)
-held('`end` of LOOPS, which asks nothing: core 1 takes it back at its tick, and HELLO runs there after (docs/cores.md 10.1)', eo and eo[-1].get('ok') is True and body == want, [e, body])
+held('`end` of LOOPS, which asks nothing: core 1 takes it back at its tick, and HELLO runs there on the next line (docs/cores.md 10.1)', eo and eo[-1].get('ok') is True and body == want, [e, body])
 body, objs = after('on 2 HELLO.ELF', 0)
 held('HELLO on core 2: its two lines', body == want, body)
 body, objs = after('on 3 HELLO.ELF', 0)
@@ -274,7 +274,7 @@ body, objs = after('HELLO.ELF', 1)
 held('and core 0 runs HELLO while all three are held', body == want, body)
 # step 4 (docs/cores.md 10): `end` of the programs on cores 1 and 2, each taken back by its core's tick; and core 3 asked
 # to answer nothing, which core 0 sees a second after it sent its program down
-for n, p in ((1, 19), (2, 20)):
+for n, p in ((1, 18), (2, 19)):
     e, eo = after('end %d' % p)
     body, objs = after('on %d HELLO.ELF' % n, 3 if n == 1 else 2)
     held('`end %d` of LOOPS on core %d: ended, and HELLO runs on core %d after' % (p, n, n), eo and eo[-1].get('ok') is True and body == want, [e, body])
@@ -287,8 +287,13 @@ body, objs = after('on 3 HELLO.ELF', 1)
 held('`on 3` is refused: core 3 does not answer', objs and objs[-1].get('error', {}).get('rule') == 'cores.core-deaf', body)
 body, objs = after('on 1 HELLO.ELF', 4)
 held('and core 1 still runs HELLO', body == want, body)
-c = next((o for o in after('programs', 1)[1] if o.get('program') == 21), {})
-held('LOOPS on core 3 is still running: its registers are on the core that does not answer', c.get('state') == 'running', c)
+c = next((o for o in after('programs', 1)[1] if o.get('program') == 20), {})
+held('LOOPS on core 3 is ended: its core does not answer', c.get('state') not in (None, 'running'), c)
+body, objs = after('on 2 HELLO.ELF', 3)
+held('`cores deaf 2` while core 2 is free, then `on 2 HELLO.ELF`: the program is ended a second later and the console answers',
+     objs and objs[-1].get('error', {}).get('rule') == 'cores.core-deaf' and 'hello' not in body, body)
+body, objs = after('on 1 HELLO.ELF', 5)
+held('and core 1 still runs HELLO after', body == want, body)
 held('after all of it the kernel answers', '> echo and the kernel went on\nand the kernel went on\n' in text and 'halted' not in text and 'cancho trap' not in text, text[-400:])
 checker = open(d + '/checker.txt').read()
 held("another system's checker finds nothing wrong with the disk", checker.strip().endswith('checker 0'), checker[-300:])

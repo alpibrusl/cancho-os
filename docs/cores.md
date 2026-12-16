@@ -300,15 +300,20 @@ changes hands; the controller's shared registers (the distributor's control) are
 
 A program taken back by its core's tick comes back as one taken back by core 0's: why it left is 1, its turn is counted, and
 core 0 sends it down again at its next pass. Between the two, `end` ends it. So a program on a core that loops is ended
-within a tick of `end`, and its core is free for the next.
+within a tick of `end`, and its core is free for the next. Whether it was ended is read from the kernel's table of programs,
+not from the block's first word alone. Core 0 waits for that tick (up to 50 ms) before the next line, so `end 14` and
+then `on 1 HELLO.ELF` runs HELLO on core 1 (before the wait, that line was refused on the Pi 4 and in QEMU).
 
 **10.2 A core that does not answer.** Core 0 writes the counter into the mailbox (+64) when it says "go". A core whose
 program has not come back a second after that, when it has a tick, has stopped answering: `cores` says so, with how long it
-has been, and `on N` is refused for it (`cores.core-deaf`). Its program stays as it was, since its registers are on that core.
-Nothing a program does at EL0 can stop its core's tick, so this is shown with `cores deaf N`, at the console only: core 0
-asks core N (+72) to stop answering, and it waits with its timer off.
+has been, and `on N` is refused for it (`cores.core-deaf`). Its program is ended at core 0's next pass, so that a line
+waiting for it (`on N` in front) is answered; the program's block stays the core's until a restart, since the core may still
+be using it. Nothing a program does at EL0 can stop its core's tick, so this is shown with `cores deaf N`, at the console
+only: core 0 asks core N (+72) to stop answering, and it waits with its timer off. On the Pi 4 (2026-12-16), before the
+program was ended, `cores deaf 3` of a free core and then `on 3 HELLO.ELF` held the console until the board was started again.
 
 **10.3 What shows it.** In loaded.sh's run on four processors: LOOPS.ELF on core 1, then `end` of it, then HELLO.ELF on core
 1 again, which step 3 refused; the same on cores 2 and 3 at once; and `cores deaf 3`, after which `cores` names core 3 and
-`on 3 HELLO.ELF` is refused while cores 1 and 2 still run programs. On the Pi 4: LOOPS on a core, `end` of it, and HELLO.ELF
+`on 3 HELLO.ELF` is refused while cores 1 and 2 still run programs; and `cores deaf 2` of a free core, after which
+`on 2 HELLO.ELF` is ended a second later and the console answers. On the Pi 4: LOOPS on a core, `end` of it, and HELLO.ELF
 on that core after.

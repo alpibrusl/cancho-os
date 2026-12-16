@@ -193,6 +193,9 @@ pub fn serve[&f, &m, &mt, &ps, &s](cpu: &!f Cpu, box: &!m Mmio("0x1000..0x2000,0
     cpu_do(cpu, "dmb_ish");
     let place = mmio_read64(progs, at + 2056);
     let state = mmio_read64(progs, at);
+    // whether a program of the table that runs owns this block: `end` says so in the table for certain, where the block's
+    // own word was found 4 again after `end` had emptied it (2026-12-16, a run of loaded.sh: the core held for ever)
+    let alive = table.runs_in(k, at);
     var i = 0;
     if place == 3 {
         // it left: its registers and why, back in the block, for its next turn
@@ -202,9 +205,14 @@ pub fn serve[&f, &m, &mt, &ps, &s](cpu: &!f Cpu, box: &!m Mmio("0x1000..0x2000,0
         }
         mmio_write64(progs, at + 2064, mmio_read64(box, mb + 56));
         mmio_write64(progs, at + 2056, 2);
+        if !alive || state != 1 && state != 4 {
+            // ended (by `end`) while it was down there: the core is free in this pass, not at the next, which may be a line
+            // away when nothing else runs (on the Pi 4, `on 1` right after `end` was refused)
+            k[table.core_at(n)] = 0;
+        }
         return 1;
     }
-    if place == 1 && (state == 1 || state == 4) {
+    if place == 1 && alive && (state == 1 || state == 4) {
         if mmio_read64(progs, at + 2072) == 0 {
             // its tables (the kernel's, and the program's gigabyte through the core's own second-level table), and its code cleaned
             // out to where the core fetches instructions
@@ -229,8 +237,10 @@ pub fn serve[&f, &m, &mt, &ps, &s](cpu: &!f Cpu, box: &!m Mmio("0x1000..0x2000,0
         cpu_do(cpu, "sev");
         return 1;
     }
-    if place != 1 && state != 1 && state != 4 {
-        // ended, by itself, by a fault or by `end`: the core is free
+    if place != 3 && (!alive || state != 1 && state != 4) {
+        // ended, by itself, by a fault or by `end`, and not on its core (its registers back in the block, or waiting there for
+        // a "go" that will not come): the core is free. (Until 2026-12-16 this was `place != 1`, and a program ended while it
+        // waited to go down again held its core for ever; on the Pi 4 that was `end` and then `on 1` refused.)
         k[table.core_at(n)] = 0;
     }
     return 0;
