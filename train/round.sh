@@ -27,7 +27,7 @@
 #           docs/rounds.md, "Training"). The two seeds train at the same time.
 #   THREADS the threads each of the two trainings shares its forward passes over (default 4; 0 for none, to 8). The
 #           policy trained is the same file whatever the number (cancho-rl's design, section 59); only the time
-#           changes: about 7 minutes for the 400 updates with 4, about 12 with none.
+#           changes: the 400 updates of both seeds took 8 minutes with 4 and 12 with none (docs/rounds.md).
 #   BOARD, SSH_OPTS, SAY   as train/bench.sh: the board's SSH address and options, and a command that types a line at
 #           its console and prints what came back. SAY is asked for nothing while another program sends a kernel.
 #   REPLAY  a folder of episodes already recorded (<name>.EP): the arm is not used, and the round is computed from
