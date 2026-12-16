@@ -21,6 +21,7 @@
 #   each of the four with its row, approved at the console (docs/manifest.md); before the yes HASH does not run;
 #   PEEK   of HOSTKEY.BIN: refused, as it is to everything; WRITE, which has no row: lent nothing of the disk;
 #   CLOCK  asks the time twice; DIAL asks for a connection and is answered -13;
+#   WORK   computes and asks nothing meanwhile (docs/cores.md 11): on core 1, the line Python works out;
 #   RANDOM random bytes, operation 37 (docs/random-call.md): two draws of 32 that differ, 256 answered, 257 refused with
 #          nothing written; and `/dev/urandom`, a path its row does not lend it (it has no row), refused;
 #   FUZZ   3,000 calls with the arguments likeliest to be believed by mistake: it ends, the kernel goes on, and
@@ -46,7 +47,7 @@ for t in hash list peek seek; do
         | sed -n -e 's/.*{ "name": "\([a-z_]*\)", "argument": null,.*/\1/p' -e 's/.*{ "name": "\([a-z_]*\)", "argument": \("[^"]*"\),.*/\1 \2/p' > $D/$(echo $t | tr a-z A-Z).ROW
     [ -s $D/$(echo $t | tr a-z A-Z).ROW ] || { echo "loaded.sh: no row could be read for $t" >&2; exit 1; }
 done
-for t in hello loops reach clock random; do
+for t in hello loops reach clock random work; do
     "$CANCHO" build tests/loaded/$t.cho --std --target aarch64-none-elf --program --emit obj -o $D/$t.o || exit 1
     ld.lld -T board/program.ld $D/$t.o -o $D/$(echo $t | tr a-z A-Z).ELF || exit 1
 done
@@ -117,7 +118,7 @@ TCG=multi SMP=4 MACHINE=virt DISK="$DISK" SETTLE=300 ./test.sh 'net up' 'on 1 HE
     'start on 1 LOOPS.ELF' 'fail wait 10000' 'on 1 HELLO.ELF' 'cores' 'HELLO.ELF' 'end 14' 'on 1 HELLO.ELF' \
     'start on 1 LOOPS.ELF' 'start on 2 LOOPS.ELF' 'start on 3 LOOPS.ELF' 'fail wait 10000' 'cores' 'on 2 HELLO.ELF' 'HELLO.ELF' \
     'end 18' 'end 19' 'on 1 HELLO.ELF' 'on 2 HELLO.ELF' 'cores deaf 3' 'fail wait 3000' 'cores' 'on 3 HELLO.ELF' \
-    'on 1 HELLO.ELF' 'cores deaf 2' 'on 2 HELLO.ELF' 'on 1 HELLO.ELF' 'programs' 'echo and the kernel went on' | tr -d '\r' > $D/core1.txt
+    'on 1 HELLO.ELF' 'cores deaf 2' 'on 2 HELLO.ELF' 'on 1 HELLO.ELF' 'on 1 WORK.ELF 10' 'programs' 'echo and the kernel went on' | tr -d '\r' > $D/core1.txt
 if command -v fsck.fat > /dev/null; then fsck.fat -n "$DISK" > $D/checker.txt 2>&1; echo "checker $?" >> $D/checker.txt
 else fsck_msdos -n "$DISK" > $D/checker.txt 2>&1; echo "checker $?" >> $D/checker.txt; fi
 python3 -I - $D/console.txt $D/deaf-answers.txt $D <<'PY'
@@ -294,6 +295,8 @@ held('`cores deaf 2` while core 2 is free, then `on 2 HELLO.ELF`: the program is
      objs and objs[-1].get('error', {}).get('rule') == 'cores.core-deaf' and 'hello' not in body, body)
 body, objs = after('on 1 HELLO.ELF', 5)
 held('and core 1 still runs HELLO after', body == want, body)
+body, objs = after('on 1 WORK.ELF 10')
+held('WORK on core 1, a program that only computes (docs/cores.md 11): the line every core gives', body.strip() == 'work 10 million: 893153735', body)
 held('after all of it the kernel answers', '> echo and the kernel went on\nand the kernel went on\n' in text and 'halted' not in text and 'cancho trap' not in text, text[-400:])
 checker = open(d + '/checker.txt').read()
 held("another system's checker finds nothing wrong with the disk", checker.strip().endswith('checker 0'), checker[-300:])

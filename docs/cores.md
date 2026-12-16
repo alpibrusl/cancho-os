@@ -64,7 +64,7 @@ Depends on docs/loaded-programs.md slice 2 (a program at EL0 whose calls are `sv
 ## 5. What this is not
 
 - Not a kernel on every core: the owner chose against it, and the kernel's code keeps its single-core rule.
-- Calls do not get faster: every call still goes through core 0, one at a time. Programs that compute gain; programs that
+- Calls do not get faster: every call still goes through core 0, one at a time. Programs that compute gain (section 11); programs that
   mostly ask the kernel (a listing, a copy) gain little.
 - Not real-time: core 0 answers in its loop, after the network and the sessions it serves.
 
@@ -317,3 +317,26 @@ program was ended, `cores deaf 3` of a free core and then `on 3 HELLO.ELF` held 
 `on 3 HELLO.ELF` is refused while cores 1 and 2 still run programs; and `cores deaf 2` of a free core, after which
 `on 2 HELLO.ELF` is ended a second later and the console answers. On the Pi 4: LOOPS on a core, `end` of it, and HELLO.ELF
 on that core after.
+
+## 11. A program that only computes, timed (2026-12-16)
+
+Section 9.3 timed HASH, which reads its file through core 0 a call at a time: three on three cores took as long as three
+on one. WORK.ELF (tests/loaded/work.cho) is the other kind: `WORK.ELF N` steps Park and Miller's generator N million times
+and asks the kernel nothing until it says where it ended, so core 0 answers no call between its first line and its last.
+Every core gives the same line (`work 10 million: 893153735`, `work 500 million: 936925694`), which Python works out too.
+
+`WORK.ELF 500` with `start`, `programs` after each run, in QEMU's virt machine with four processors on this machine's
+(TCG=multi, one host thread a processor):
+
+| run | `for_ms` of each |
+|---|---|
+| one alone on core 0 | 1,714 |
+| one alone on core 1 | 2,002 |
+| three on core 0, in turns | 4,873, 5,069, 4,974 |
+| three on cores 1, 2 and 3 | 2,032, 2,088, 1,947 |
+
+Three that compute take as long on three cores as one does on one: 1.04 times one on core 1, and 1.22 times one on core 0,
+where three on core 0 take 2.9 times. A program on core 1 takes 17 percent longer than on core 0: at each tick its core
+gives it back (10.1), and it waits for core 0's next pass to be sent down again.
+
+loaded.sh runs `on 1 WORK.ELF 10` and checks its line; the times are this machine's and are not checked.
