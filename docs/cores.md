@@ -9,8 +9,8 @@ share the kernel's state; in this shape they do not.
 
 The Pi 4 has four Cortex-A72 cores; the firmware parks three of them in a loop that waits for an address (the "spin
 table" at 0xd8..0xf0). Since step 1 (section 7) the kernel gives that address, and cores 1 to 3 wake, turn their MMU on
-and wait for work. Since step 2 (section 8) core 1 runs a program file when a line asks for it with `on 1`. Everything else
-runs on core 0: the kernel's loop, the network, every other program in turns of 10 ms.
+and wait for work. Since steps 2 and 3 (sections 8 and 9) core N, 1 to 3, runs a program file when a line asks for it with `on N`.
+Everything else runs on core 0: the kernel's loop, the network, every other program in turns of 10 ms.
 
 ## 2. The rule
 
@@ -217,12 +217,12 @@ then `sev`. Its virtual timer is off from the start, so nothing but the program 
   bytes are copied in and out through the block, so core 0 needs none of core 1's tables. Until core 1 has given the
   program back, its turn is nothing: it is "waiting", due again, as a program the timer took back is.
 - `cores.serve` (through `run.serve_core`), in the shell's loop, which holds both the block and the mailbox, moves the registers between them. The
-  first time, it also writes core 1's two tables and cleans each 64-byte line of the program's 60 MB out to where core 1
-  fetches instructions (`dc_cvau`). It runs once a pass while a program on core 1 is alive, and before each line.
+  first time, it also writes core 1's two tables and cleans each 64-byte line of the program's code out to where core 1
+  fetches instructions (`dc_cvau`): the pages its tables let it execute, not its heap and stack. It runs once a pass while a program on core 1 is alive, and before each line.
 
 The block's words after its registers say where the program is: +2048 1 if it is core 1's, +2056 0 not begun, 1 its
 registers wait in the block for core 1, 3 core 1 has them, 2 they are back for `turn`; +2064 why it left; +2072 1 once its
-tables and code were given to core 1. The kernel's word `table.core_one_at` says what core 1 holds: -1 not up, 0 nothing,
+tables and code were given to core 1. The kernel's word `table.core_at(1)` says what core 1 holds: -1 not up, 0 nothing,
 else the block (its address, and the power of two of its size), which no other program is given until core 1 has left it.
 
 `end` of a program on core 1 ends it in the table at once; core 1 stays its until the program next calls the kernel, and
@@ -235,3 +235,33 @@ what `HELLO.ELF` prints; `on 1 HASH.ELF BIG.BIN` says, byte for byte, what the b
 core 0; `on 1 KREAD.ELF` is ended where it read the kernel's memory, with the line core 0 gives, and core 1 is free again;
 `start on 1 LOOPS.ELF` holds core 1, `on 1` is then refused and `cores` says it runs, while core 0 runs `HELLO.ELF` and
 answers; and with one processor `on 1` is refused. Then on the Pi 4.
+
+## 9. Step 3: programs on cores 2 and 3, three at once (2026-12-16)
+
+Step 2's shape, for each of the three cores: `on 1`, `on 2` or `on 3` before a program file's name (and `start on N`) runs it
+on that core; every other program stays on core 0 in turns. Each core runs one program at a time, so three program files
+run at once, each on its own core, while core 0 answers their calls and the lines typed meanwhile.
+
+**9.1 What changes.** What section 8 says of core 1 holds for each core N, with N where it said 1:
+
+- The kernel's words: `table.core_at(n)`, running_at() + 6 + n (core 1's stays at +7; cores 2 and 3 at +8 and +9, before
+  the shell's saved words, which move up two). Each is -1 not up, 0 free, else the block of the program core N holds.
+- The block's word +2048 is the number of the core its program runs on (0: core 0, in turns).
+- `cores.serve` moves one core's program between its block and its mailbox, with that core's two tables; `run.serve_core`
+  calls it for cores 1, 2 and 3 in turn, once a pass and before each line, as it did for core 1.
+- A block no core has left yet is given to no other program, and a new block may begin where it ends (an ended program's
+  block a core still holds is not free, and is not in the way either); `load` and `try` are refused while any core holds one.
+- Refused, with what to do: `on N` while core N holds a program or is not up (one processor, or a Pi 5), and `on` with a
+  number that is not 1, 2 or 3, which is no command.
+- `cores` gives each core's counts: how many times it was sent a program, how many it gave back, and whether it runs one now.
+
+**9.2 What shows it** (loaded.sh's third run, QEMU's virt with four processors, both backends): `on 2 HELLO.ELF` and
+`on 3 HELLO.ELF` print what `HELLO.ELF` prints; `on 3 HASH.ELF BIG.BIN` says what the built-in `hash` says; with
+`LOOPS.ELF` started on each of cores 1 to 3, `cores` says all three run, `on 2` is refused, and core 0 still runs
+`HELLO.ELF` and answers; then three `HASH.ELF`s of three files, started on cores 1, 2 and 3 one after another, each say
+what the built-in `hash` says of its file.
+
+**9.3 Three at once, timed.** `programs` gives an ended program's `for_ms`, from its start to its end, measured by core 0.
+Three `start HASH.ELF` lines of three files of the same size, run on core 0 in turns, then the same three with `on 1`,
+`on 2` and `on 3`, then one alone, and `programs` after each: the time three take against one. QEMU's processors are not
+the board's, so it is measured on the Pi 4.

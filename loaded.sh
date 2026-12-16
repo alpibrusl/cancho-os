@@ -106,9 +106,14 @@ MACHINE=virt DISKRW="$DISK" SETTLE=240 ./test.sh 'HASH.ELF BIG.BIN' 'approve HAS
     'CLOCK.ELF' 'RANDOM.ELF' 'start DIAL.ELF' 'start FUZZ.ELF' 'fail wait 15000' 'programs' 'list .' 'echo and the kernel went on' | tr -d '\r' > $D/calls.txt
 taken $D/after || exit 1
 mcopy -o -i "$DISK" ::LOG.TXT $D/log.txt || exit 1
-# the third run: four processors, and programs on core 1 (docs/cores.md 8), the disk read only; the yeses of the second are on it
-SMP=4 MACHINE=virt DISK="$DISK" SETTLE=240 ./test.sh 'net up' 'on 1 HELLO.ELF' 'cores' 'on 1 HASH.ELF BIG.BIN' 'hash BIG.BIN' 'on 1 KREAD.ELF' \
-    'start on 1 LOOPS.ELF' 'on 1 HELLO.ELF' 'cores' 'HELLO.ELF' 'end 1' 'on 1 HELLO.ELF' 'echo and the kernel went on' | tr -d '\r' > $D/core1.txt
+# the third run: four processors, and programs on cores 1 to 3 (docs/cores.md 8 and 9), the disk read only; the yeses of the
+# second are on it; a host thread for each processor, since programs loop on cores 1 to 3 while core 0 works (test.sh)
+TCG=multi SMP=4 MACHINE=virt DISK="$DISK" SETTLE=300 ./test.sh 'net up' 'on 1 HELLO.ELF' 'cores' 'on 1 HASH.ELF BIG.BIN' 'hash BIG.BIN' 'on 1 KREAD.ELF' \
+    'on 2 HELLO.ELF' 'on 3 HELLO.ELF' 'on 3 HASH.ELF BIG.BIN' \
+    'start on 1 HASH.ELF BIG.BIN' 'start on 2 HASH.ELF NOTE.TXT' 'start on 3 HASH.ELF WORK/COPY.TXT' 'hash NOTE.TXT' 'hash WORK/COPY.TXT' \
+    'programs' 'said 8' 'said 9' 'said 10' \
+    'start on 1 LOOPS.ELF' 'on 1 HELLO.ELF' 'cores' 'HELLO.ELF' 'end 13' 'on 1 HELLO.ELF' \
+    'start on 2 LOOPS.ELF' 'start on 3 LOOPS.ELF' 'cores' 'on 2 HELLO.ELF' 'HELLO.ELF' 'echo and the kernel went on' | tr -d '\r' > $D/core1.txt
 if command -v fsck.fat > /dev/null; then fsck.fat -n "$DISK" > $D/checker.txt 2>&1; echo "checker $?" >> $D/checker.txt
 else fsck_msdos -n "$DISK" > $D/checker.txt 2>&1; echo "checker $?" >> $D/checker.txt; fi
 python3 -I - $D/console.txt $D/deaf-answers.txt $D <<'PY'
@@ -217,9 +222,9 @@ held('the disk is as it was: the same names, no NEW.TXT, and the five files look
      and all(filecmp.cmp('%s/before/%s' % (d, f), '%s/after/%s' % (d, f), shallow=False) for f in ('BIG.BIN', 'NOTE.TXT', 'COPY.TXT', 'HASH.ELF', 'FUZZ.ELF')), names)
 text = open(sys.argv[1]).read()
 body, objs = after('on 1 HELLO.ELF', 0)
-held('one processor: `on 1` is refused, core 1 is not up', objs and objs[-1].get('error', {}).get('rule') == 'cores.core-one' and 'not up' in objs[-1]['error']['message'], body)
+held('one processor: `on 1` is refused, core 1 is not up', objs and objs[-1].get('error', {}).get('rule') == 'cores.core-busy' and 'not up' in objs[-1]['error']['message'], body)
 
-# ---- programs on core 1 (the third run, docs/cores.md 8) ----
+# ---- programs on cores 1 to 3 (the third run, docs/cores.md 8 and 9) ----
 text = open(d + '/core1.txt').read()
 body, objs = after('on 1 HELLO.ELF', 0)
 held('HELLO on core 1: its two lines', body == want, body)
@@ -231,15 +236,38 @@ held('HASH on core 1 says, byte for byte, what the hash built into the kernel sa
 body, objs = after('on 1 KREAD.ELF')
 held("KREAD on core 1: reading the kernel's memory ends it, as a fault, where it read", objs and objs[-1].get('error', {}).get('rule') == 'programs.fault' and objs[-1]['error']['at'] == '0x4000000008', body)
 body, objs = after('start on 1 LOOPS.ELF')
-held('LOOPS started on core 1', objs and objs[-1].get('ok') is True, body)
+held('LOOPS started on core 1, as program 13', objs and objs[-1].get('ok') is True and objs[-1]['data']['program'] == 13, body)
 body, objs = after('on 1 HELLO.ELF', 1)
-held('while LOOPS has core 1, `on 1` is refused', objs and objs[-1].get('error', {}).get('rule') == 'cores.core-one' and 'already' in objs[-1]['error']['message'], body)
+held('while LOOPS has core 1, `on 1` is refused', objs and objs[-1].get('error', {}).get('rule') == 'cores.core-busy' and 'already' in objs[-1]['error']['message'], body)
 body, objs = after('cores', 1)
 held('`cores` says core 1 is running it', re.search(r'^core 1: up, .*, running now$', body, re.M) is not None, body)
 body, objs = after('HELLO.ELF', 0)
 held('and core 0 runs HELLO meanwhile', body == want, body)
+e, eo = after('end 13')
 body, objs = after('on 1 HELLO.ELF', 2)
-held('`end` of LOOPS, which asks nothing: core 1 stays its until it calls, and `on 1` is still refused', objs and objs[-1].get('error', {}).get('rule') == 'cores.core-one', body)
+held('`end` of LOOPS, which asks nothing: it is ended, core 1 stays its until it calls, and `on 1` is still refused', eo and eo[-1].get('ok') is True and objs and objs[-1].get('error', {}).get('rule') == 'cores.core-busy', [e, body])
+body, objs = after('on 2 HELLO.ELF', 0)
+held('HELLO on core 2: its two lines', body == want, body)
+body, objs = after('on 3 HELLO.ELF', 0)
+held('HELLO on core 3: its two lines', body == want, body)
+b, bo = after('on 3 HASH.ELF BIG.BIN')
+held('HASH on core 3 says what the built-in hash says', a == b and bo and bo[-1].get('ok') is True, b[-300:])
+# three at once, on cores 1, 2 and 3 (docs/cores.md 9.2): what each said, read back with `said`, is what core 0's own hash
+# says of the same file
+# (the numbers are those `start` gives them: each line run counts one, so they are 8 to 10 here)
+for n, f in ((1, 'BIG.BIN'), (2, 'NOTE.TXT'), (3, 'WORK/COPY.TXT')):
+    body, objs = after('start on %d HASH.ELF %s' % (n, f))
+    held('HASH of %s started on core %d, as program %d' % (f, n, 7 + n), objs and objs[-1].get('ok') is True and objs[-1]['data']['program'] == 7 + n, body)
+    mine, mo = after('hash ' + f)
+    said, so = after('said %d' % (7 + n))
+    want_hex = mo and mo[0].get('hex')
+    held('HASH of %s, run beside the other two, says the hash core 0 gives it' % f, bool(want_hex) and ('"hex":"%s"' % want_hex) in said, [want_hex, said[-600:]])
+body, objs = after('cores', 2)
+held('LOOPS on each of cores 1 to 3: `cores` says all three run', len(re.findall(r'^core [123]: up, .*, running now$', body, re.M)) == 3, body)
+body, objs = after('on 2 HELLO.ELF', 1)
+held('while LOOPS has core 2, `on 2` is refused', objs and objs[-1].get('error', {}).get('rule') == 'cores.core-busy' and 'core 2 runs' in objs[-1]['error']['message'], body)
+body, objs = after('HELLO.ELF', 1)
+held('and core 0 runs HELLO while all three are held', body == want, body)
 held('after all of it the kernel answers', '> echo and the kernel went on\nand the kernel went on\n' in text and 'halted' not in text and 'cancho trap' not in text, text[-400:])
 checker = open(d + '/checker.txt').read()
 held("another system's checker finds nothing wrong with the disk", checker.strip().endswith('checker 0'), checker[-300:])

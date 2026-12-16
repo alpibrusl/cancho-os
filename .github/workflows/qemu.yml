@@ -1480,15 +1480,16 @@ jobs:
         # were and fsck.fat finding nothing; what it was refused is in the record, sixteen lines at most (docs/refused.md).
         # And random bytes (docs/random-call.md): operation 37 answers two draws that differ and 256 bytes, the compiler
         # refuses 257 before it asks, and `/dev/urandom` is refused to a program whose row lends no file.
-        # And a program on core 1 (docs/cores.md, section 8), with four processors: `on 1 HELLO.ELF` prints what HELLO prints,
-        # `on 1 HASH.ELF` says what the built-in hash says (every call answered by core 0), KREAD is ended where it read, and
-        # LOOPS holds core 1 while core 0 runs HELLO and answers; with one processor `on 1` is refused, core 1 not being up.
-        # Fifty checks.
+        # And programs on cores 1 to 3 (docs/cores.md, sections 8 and 9), with four processors: `on N HELLO.ELF` prints what
+        # HELLO prints on each, `on N HASH.ELF` says what the built-in hash says (every call answered by core 0), KREAD is ended
+        # where it read, three HASHes started on cores 1 to 3 at once each say what core 0's hash says of its file, and LOOPS
+        # holds each core while core 0 runs HELLO and answers; with one processor `on 1` is refused, core 1 not being up.
+        # Sixty-two checks.
         run: |
           rm -f user.img; mkfs.fat -F 16 -C user.img 16384 > /dev/null
           CANCHO=/tmp/cancho-out/cancho TOOLS=/tmp/cancho-tools ./loaded.sh user.img > loaded.txt 2>&1 || { cat loaded.txt; cat build/loaded/console.txt build/loaded/calls.txt | cut -c1-300; exit 1; }
           cat loaded.txt
-          test "$(grep -c '^ok' loaded.txt)" = 50
+          test "$(grep -c '^ok' loaded.txt)" = 62
       - name: "approve the manifest, not the code: a program file is lent what its row says, once a person said yes"
         if: matrix.shard == 5
         # docs/manifest.md (#107). cancho-tools' write, peek and hash as program files with the rows `cancho authority` gives

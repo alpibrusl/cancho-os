@@ -360,10 +360,10 @@ pub fn turn[&mwl, &cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &c
             return 2;
         }
     }
-    // A program on core 1 (docs/cores.md 8): run there, and answered here only once it has left and `cores.serve` has put its
-    // registers back in the block; until then its turn is nothing, and it is due again, as one the timer took back is.
-    // Just begun, its registers wait for core 1.
-    let one = mmio_read64(progs, at + 2048) == 1;
+    // A program on cores 1 to 3 (docs/cores.md 8 and 9): run there, and answered here only once it has left and `cores.serve`
+    // has put its registers back in the block; until then its turn is nothing, and it is due again, as one the timer took back is.
+    // Just begun, its registers wait for its core.
+    let one = mmio_read64(progs, at + 2048) != 0;
     if one && mmio_read64(progs, at + 2056) != 2 {
         if mmio_read64(progs, at + 2056) == 0 {
             mmio_write64(progs, at + 2056, 1);
@@ -397,7 +397,7 @@ pub fn turn[&mwl, &cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &c
             regs[i] = mmio_read64(progs, at + 1024 + i * 8);
             i = i + 1;
         }
-        // the program's addresses are its own, for as long as it is inside (on core 0: core 1 has its own tables)
+        // the program's addresses are its own, for as long as it is inside (on core 0: cores 1 to 3 have their own tables)
         let l2 = shared(k);
         i = 0;
         while i < 512 && !one {
@@ -414,7 +414,7 @@ pub fn turn[&mwl, &cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &c
         if !one {
             cpu_write(cpu, "cntv_cval_el0", cpu_read(cpu, "cntvct_el0") + k[4]);
         }
-        // (on core 1: once, with why it left there)
+        // (on cores 1 to 3: once, with why it left there)
         while state == 1 && !(one && passes > 0) {
             passes = passes + 1;
             var why = 0;
@@ -679,7 +679,7 @@ pub fn turn[&mwl, &cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &c
             i = i + 1;
         }
         if one && (state == 1 || state == 4) {
-            // answered: back to core 1 (`cores.serve`), and due again here (a wait it was told to wait for stays one)
+            // answered: back to its core (`cores.serve`), and due again here (a wait it was told to wait for stays one)
             mmio_write64(progs, at + 2056, 1);
             if state == 1 {
                 ksys.took(cpu, k);
