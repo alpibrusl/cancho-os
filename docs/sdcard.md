@@ -130,6 +130,38 @@ lines follow. In QEMU a window is slower than single reads (83 against 46 us a s
 card's: the CI's steps on a Pi 3's card (read, write over a file, copy, remove, read back; `fsck.fat` and `mcopy` the
 judges) go through the windows.
 
+## Speed, the second step: a read as long as the file's run (design, 2026-12-16)
+
+**Where the time goes now.** A program's read of 64 KB (HASH asks in 64 KB) is walked a sector at a time
+(`ksys.cho`, the file's clusters in turn, the FAT's sector between two), each sector through the four windows above. On
+the Pi 4's card a cluster is one sector, so 64 KB is 128 sectors, eight windows, eight CMD18s, and the card's wait
+(about 800 us) is paid eight times: about 8 x (800 + 16 x 41) us, 12 ms, of the 21 ms a 64 KB call took in
+docs/cores.md 9.3 (8,000,000 bytes in 2,697 ms). The windows are 16 sectors because they live in the kernel's state.
+
+**Three steps, each measured on the Pi 4 before the next.** QEMU's card says nothing about a card's time (above), so
+every number here is the board's; QEMU and the Pi 3's card in CI judge only that the bytes are the same.
+
+1. **The model first.** `disk speed N` (console only) reads 256 sectors from the start in CMD18s of N sectors
+   (1, 16, 64, 128), timed from the counter. If the wait is paid once a command, as section "Speed" found, 128
+   sectors take about 800 + 128 x 41 us, 6 ms: 10.8 MB/s, against 4 MB/s with 16. If not, the steps below change.
+2. **A run, read in one command.** Where a file's clusters follow each other on the card, a read of many sectors is
+   one CMD18 of the whole run, up to the end of what was asked and at most 128 sectors, straight into a run buffer of
+   64 KB (`disk.read_run`, kept apart from the four windows, which go on serving the FAT, directories and single
+   sectors). The file's walk finds the run as it goes: it reads the FAT's sector anyway, and stops the run at the
+   first cluster that does not follow. A run that fails is read again sector by sector, as a window that fails is.
+   Expected: 64 KB of a file in one piece in about 6 ms, against 12 to 21 ms; HASH of 8,000,000 bytes in about 1 s.
+3. **The card's high-speed mode.** CMD6 asks the card whether it can run at 50 MHz and switches it; the controller's
+   divider goes from 4 to 2. A block's data time is halved (41 to 21 us on four lines): 64 KB in about 3.5 ms. A card
+   that says no stays at 25 MHz, and `disk` says which it is at.
+
+**What shows each step.** On the Pi 4: `disk speed N` before and after, the SHA-256 of an 8,000,000-byte file the same as
+this machine's, and section 9.3's table of docs/cores.md again, one HASH and three. In CI: the Pi 3 card steps as today
+(read, write, copy, remove, read back, `fsck.fat` and `mcopy` the judges), and loaded.sh's HASH lines.
+
+**Later, if the numbers ask for it: DMA.** The controller can move the blocks itself (SDMA, or ADMA2's list), so that
+core 0 does not wait on the data port while the card sends; with programs on cores 1 to 3 that is time core 0 could
+answer them. It changes what the kernel may touch (the controller writing RAM), so it is its own design.
+
 ## A full card
 
 **Found (2026-12-13)** on the bench Pi 4, whose volume of 252 MB held 22 kernels in `OLD`. Every change adds its line to the
@@ -157,8 +189,6 @@ record's checker.
 
 - **No command writes a kernel to the card.** The kernel the board boots from was put there by another machine.
 - **One card.** Cards differ, above all in how long they take to become ready and to store a block.
-- **It is slow**, by choice: one data line and one block a command. Four lines and many blocks a command
-  would be several times faster, and are not built.
 - **A real Pi 3** has its card on a third controller (`sdhost`); only QEMU's Pi 3 was tried.
 - **The Pi 5** has another controller again, and is not attempted (docs/pi5.md).
 - **A card taken out** while the kernel runs is not noticed until a command fails.
