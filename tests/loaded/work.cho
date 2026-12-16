@@ -1,0 +1,73 @@
+edition 6;
+
+// work.cho -- a program that computes and asks the kernel nothing while it does (docs/cores.md 11): `WORK.ELF N` steps
+// Park and Miller's generator N million times from 1 and says where it ended. The same N gives the same line on every core;
+// its `for_ms` in `programs` is the time, with no call for core 0 to answer between the first line and the last.
+
+fn millions[&a](a: &a Args) -> [args] int {
+    if arg_count(a) < 2 {
+        return 10;
+    }
+    let w = arg(a, 1);
+    var n = 0;
+    var i = 0;
+    while i < len(w) && int_of(w[i]) >= '0' && int_of(w[i]) <= '9' && n < 100000 {
+        n = 10 * n + (int_of(w[i]) - '0');
+        i = i + 1;
+    }
+    if n == 0 {
+        return 10;
+    }
+    return n;
+}
+
+fn digits[&o](o: &!o Io, v: int) -> [io_write] int {
+    var scale = 1;
+    while v / scale >= 10 {
+        scale = scale * 10;
+    }
+    var rest = v;
+    while scale > 0 {
+        let d = rest / scale;
+        write_bytes(o, "0123456789"[d..d + 1]);
+        rest = rest - d * scale;
+        scale = scale / 10;
+    }
+    return 0;
+}
+
+fn main(world: World) -> [] int {
+    let Split { io, ffi, fs, heap, args, net, clock, signals } = split(world);
+    release(signals);
+    release(ffi);
+    release(heap);
+    release(net);
+    release(clock);
+    release(fs);
+    var n = 10;
+    borrow args as &a in {
+        n = millions(a);
+    }
+    release(args);
+    var x = 1;
+    var m = 0;
+    while m < n {
+        var k = 0;
+        while k < 1000000 {
+            x = x * 48271 % 2147483647;
+            k = k + 1;
+        }
+        m = m + 1;
+    }
+    var out = io;
+    borrow mut out as &!o in {
+        write_bytes(o, "work ");
+        digits(o, n);
+        write_bytes(o, " million: ");
+        digits(o, x);
+        write_bytes(o, "\n");
+        flush_out(o);
+    }
+    release(out);
+    return 0;
+}
