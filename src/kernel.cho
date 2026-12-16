@@ -1126,9 +1126,9 @@ fn load[&mcb, &f, &mc, &mg, &mz, &s, &r](cpu: &!f Cpu, con: &!mc Mmio("0x9000000
     if !ok || typed != 11 {
         return base.puts(con, k, "forgotten\r\n");
     }
-    if table.core_block(k) != 0 {
+    if table.cores_hold(k) {
         // the core would come back into an image that is being replaced (docs/cores.md 8.4)
-        return base.puts(con, k, "core 1 runs a program: nothing was started (`end` it; it ends when it next calls the kernel)\r\n");
+        return base.puts(con, k, "a core runs a program: nothing was started (`cores` says which; `end` it, and it ends when it next calls the kernel)\r\n");
     }
     base.puts(con, k, "starting it\r\n");
     // let the last of that leave the port (its flags: bit 7, nothing left to send; bit 3, still sending)
@@ -1329,7 +1329,7 @@ fn shell_with[&mcb, &f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &
             } else if c == -8 {
                 // what a model asked of the arm is done first, here, where the servo bus is (docs/demo-arm.md, 11)
                 armserve.serve(cpu, con, bus, wl, pulse, xh, k, vio, dma, ns, frame, reply, wire, tcp, bufs, inbox);
-                // a program on core 1: its registers between its block and the core's mailbox (docs/cores.md 8.4)
+                // programs on cores 1 to 3: their registers between their blocks and the cores' mailboxes (docs/cores.md 8.4)
                 run.serve_core(cpu, boxes, tab, progs, k);
                 if run.go_on(con, vio, dma, stage, pm, cpu, k, cmd, hd, io, args, fs, heap, clk, bus, wl, ns, frame, reply, wire, tcp, bufs, inbox, si, sb, up, progs) == 3 {
                     // a line's program that may have changed files has ended
@@ -1391,7 +1391,7 @@ fn shell_with[&mcb, &f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &
                 // `--memory <size>` first (docs/blocks.md), then the word the line's program is known by
                 k[31] = run.memory_word(k, cmd, k[31]);
                 k[31] = run.core_word(k, cmd, k[31]);
-                // what core 1 is doing, before a line may ask for it (docs/cores.md 8.4)
+                // what cores 1 to 3 are doing, before a line may ask for one (docs/cores.md 8.4)
                 run.serve_core(cpu, boxes, tab, progs, k);
                 k[31] = shellwords.alias(cmd, k[31]);
                 k[4276] = base.wall(cpu, k);

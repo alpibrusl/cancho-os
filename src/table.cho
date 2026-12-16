@@ -161,30 +161,36 @@ pub fn arm_at() -> [] int {
     return running_at() + 5;
 }
 
-// Whether the line being run asked for core 1 (`on 1`, docs/cores.md 8): 1 yes, 0 no; taken by the program it starts.
+// Which core the line being run asked for (`on N`, docs/cores.md 8 and 9): 1 to 3, or 0; taken by the program it starts.
 pub fn core_asked_at() -> [] int {
     return running_at() + 6;
 }
 
-// Core 1 (docs/cores.md 8): -1 not up, 0 free, else the block of the program it holds, until it has left that program: the
-// block's address (a whole megabyte, as every block's is) plus the power of two of its size.
-pub fn core_one_at() -> [] int {
-    return running_at() + 7;
+// Core `n`, 1 to 3 (docs/cores.md 8 and 9): -1 not up, 0 free, else the block of the program it holds, until it has left that
+// program: the block's address (a whole megabyte, as every block's is) plus the power of two of its size. In the last of the
+// sixteen words kept for the shell's saved state (`saved_at`, of which it uses eleven), so that `k` is no larger.
+pub fn core_at(n: int) -> [] int {
+    return saved_at() + 11 + n;
 }
 
-// The block core 1 holds, from that word: where it is and how large (0 and 0 when it holds none).
-pub fn core_block[&s](k: &!s [int]) -> [] int {
-    if k[core_one_at()] <= 0 {
+// The block core `n` holds, from that word: where it is and how large (0 and 0 when it holds none).
+pub fn core_block[&s](k: &!s [int], n: int) -> [] int {
+    if k[core_at(n)] <= 0 {
         return 0;
     }
-    return k[core_one_at()] & (0 - 1048576);
+    return k[core_at(n)] & (0 - 1048576);
 }
 
-pub fn core_size[&s](k: &!s [int]) -> [] int {
-    if k[core_one_at()] <= 0 {
+pub fn core_size[&s](k: &!s [int], n: int) -> [] int {
+    if k[core_at(n)] <= 0 {
         return 0;
     }
-    return 1 << (k[core_one_at()] & 63);
+    return 1 << (k[core_at(n)] & 63);
+}
+
+// Whether any of cores 1 to 3 holds a block.
+pub fn cores_hold[&s](k: &!s [int]) -> [] bool {
+    return core_block(k, 1) != 0 || core_block(k, 2) != 0 || core_block(k, 3) != 0;
 }
 
 pub fn saved_at() -> [] int {

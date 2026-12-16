@@ -287,9 +287,9 @@ pub fn start[&mcb, &f, &mc, &mv, &md, &mg, &mk, &mz, &s](cpu: &!f Cpu, con: &!mc
             base.puts(con, k, "TRY8.IMG is not the kernel the record's `try` names: it was not started\r\n");
             return 0;
         }
-        if table.core_block(k) != 0 {
+        if table.cores_hold(k) {
             // the core would come back into an image that is being replaced (docs/cores.md 8.4)
-            base.puts(con, k, "core 1 runs a program: nothing was tried (`end` it; it ends when it next calls the kernel)\r\n");
+            base.puts(con, k, "a core runs a program: nothing was tried (`cores` says which; `end` it, and it ends when it next calls the kernel)\r\n");
             return 0;
         }
         base.puts(con, k, "trying ");
