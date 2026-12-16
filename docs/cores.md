@@ -216,7 +216,7 @@ then `sev`. Its virtual timer is off from the start, so nothing but the program 
   answers a program on core 0: a call by the same `ksys` function, its end, or a fault, ended with the same line. A call's
   bytes are copied in and out through the block, so core 0 needs none of core 1's tables. Until core 1 has given the
   program back, its turn is nothing: it is "waiting", due again, as a program the timer took back is.
-- `cores.serve`, in the shell's loop, which holds both the block and the mailbox, moves the registers between them. The
+- `cores.serve` (through `run.serve_core`), in the shell's loop, which holds both the block and the mailbox, moves the registers between them. The
   first time, it also writes core 1's two tables and cleans each 64-byte line of the program's 60 MB out to where core 1
   fetches instructions (`dc_cvau`). It runs once a pass while a program on core 1 is alive, and before each line.
 

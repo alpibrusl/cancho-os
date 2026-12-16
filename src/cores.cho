@@ -3,9 +3,7 @@ edition 17;
 module cores;
 
 import base;
-import loaded;
 import table;
-import user;
 
 // cores.cho -- cores 1 to 3 (docs/cores.md, section 7): what they run, and how core 0 starts them, takes them back and says
 // what they are doing. The landing page (RAM + 0x1000) is board/boot.S's: a core waits there when it is not running cancho
@@ -129,8 +127,9 @@ pub fn start[&f, &q](cpu: &!f Cpu, fault: &q Mmio("0x808000..0x808008,0x40808000
 // answers the program from its block, and this moves the registers between the block and the mailbox. The block's words, after
 // its registers (`run.on_core`): +2048 1 if its program is core 1's, +2056 where it is (0 not begun, 1 its registers wait in the
 // block for core 1, 3 core 1 has them, 2 they are back in the block for `turn`), +2064 why it left, +2072 1 once its tables and
-// code were given to core 1. Core 1 is let go once its program has left and is no longer running in the table.
-pub fn serve[&f, &m, &mt, &ps, &s](cpu: &!f Cpu, box: &!m Mmio("0x1000..0x2000,0x4000..0xd000,0x40001000..0x40002000,0x40004000..0x4000d000"), tab: &!mt Mmio("0x800000..0x808000,0x809000..0x810000,0x40800000..0x40808000,0x40809000..0x40810000"), progs: &!ps Mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), k: &!s [int]) -> [cpu("sev"), cpu("dmb_ish"), cpu("dc_cvau"), mmio("0x1000..0x2000,0x4000..0xd000,0x40001000..0x40002000,0x40004000..0x4000d000"), mmio("0x800000..0x808000,0x809000..0x810000,0x40800000..0x40808000,0x40809000..0x40810000"), mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000")] int {
+// code were given to core 1. `code` is where the program's memory is in the kernel's addresses and `room` how much of it
+// there is (`run.serve_core` gives them: this module is built in places that have no `loaded`). Core 1 is let go once its program has left and is no longer running in the table.
+pub fn serve[&f, &m, &mt, &ps, &s](cpu: &!f Cpu, box: &!m Mmio("0x1000..0x2000,0x4000..0xd000,0x40001000..0x40002000,0x40004000..0x4000d000"), tab: &!mt Mmio("0x800000..0x808000,0x809000..0x810000,0x40800000..0x40808000,0x40809000..0x40810000"), progs: &!ps Mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), k: &!s [int], code: int, room: int) -> [cpu("sev"), cpu("dmb_ish"), cpu("dc_cvau"), mmio("0x1000..0x2000,0x4000..0xd000,0x40001000..0x40002000,0x40004000..0x4000d000"), mmio("0x800000..0x808000,0x809000..0x810000,0x40800000..0x40808000,0x40809000..0x40810000"), mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000")] int {
     if k[1] == 5 {
         k[table.core_one_at()] = 0 - 1;
         return 0;
@@ -175,12 +174,12 @@ pub fn serve[&f, &m, &mt, &ps, &s](cpu: &!f Cpu, box: &!m Mmio("0x1000..0x2000,0
             // out to where core 1 fetches instructions
             while i < 512 {
                 mmio_write64(box, top(ram, 1) + i * 8, mmio_read64(tab, ram + 0x800000 + i * 8));
-                mmio_write64(box, second(ram, 1) + i * 8, mmio_read64(progs, loaded.tables(at) + i * 8));
+                mmio_write64(box, second(ram, 1) + i * 8, mmio_read64(progs, code + room + i * 8));
                 i = i + 1;
             }
             mmio_write64(box, top(ram, 1) + 256 * 8, second(ram, 1) | 3);
-            var line = loaded.memory(at);
-            while line < loaded.memory(at) + user.room() {
+            var line = code;
+            while line < code + room {
                 cpu_write(cpu, "dc_cvau", line);
                 line = line + 64;
             }
