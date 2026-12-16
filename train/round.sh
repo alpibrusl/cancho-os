@@ -21,6 +21,11 @@
 #   HELD    the stage 0 episode held out, which a new model must still pass (docs/stage0.md)
 #   SEEDS   the seeds of the round's targets, six a seed (default: eight seeds from 10000 * round, 48 targets)
 #   SPANS   the arm's ten ticks of range, as `arm pose` gives them (default: the left arm's on 2026-12-09)
+#   BOX     the ten whole degrees every request stays in, the least and the most of each joint (default: the
+#           simulator's for these targets, cancho-robot `reach.least` and `reach.most`). REACH.ELF reads them from
+#           TRAIN/IN/BOX.TXT; the round puts them there when the card holds others, because the policy leans on them:
+#           with round 6's wider box on the card, round 5's policy asked the wrist 70 degrees ahead of where it was
+#           and was refused at cycle 45, twice, on 2026-12-16 (docs/rounds.md, round 9).
 #   ROUNDS  where the rounds are kept (default build/rounds)
 #   TRAIN   arguments for the trainer (default: start from the round before's policy, `--held`, 400 updates, on a
 #           family of models: every round's model so far and 5 moved a step from them, cancho-rl `reach_ppo family`;
@@ -60,6 +65,7 @@ model=""
 SEEDS=${SEEDS:-$(awk -v r="$round" 'BEGIN { for (i = 0; i < 8; i++) printf "%d ", 10000 * r + 100 * i }')}
 SPANS=${SPANS:-771 3065 428 2752 836 3053 896 3206 448 3648}
 REST="4 -101 96 -95 8"
+BOX=${BOX:--3 18 -102 -80 75 97 -95 -74 -20 40}
 log() { echo "$*" | tee -a "$here/log.txt"; }
 
 # A policy's weights on the card as TRAIN/IN/<name>.TXT, in the shape REACH.ELF reads (cancho-rl `reach_ppo weights`).
@@ -69,6 +75,43 @@ weights() {
   [ -n "${REPLAY:-}" ] && return 0
   # shellcheck disable=SC2086
   board/put.sh ${SSH_OPTS:-} "$BOARD" "$here/$name.TXT" "TRAIN/IN/$name.TXT" | tail -1
+}
+
+# The round's box on the card, written only when the card holds another.
+box() {
+  [ -n "${REPLAY:-}" ] && return 0
+  # shellcheck disable=SC2086
+  have=$(ssh ${SSH_OPTS:-} "$BOARD" "cat TRAIN/IN/BOX.TXT" < /dev/null 2> /dev/null | tr -d '\r' | grep "^[0-9][0-9]*	" | cut -f2- | grep -v "^#" | tr '\n' ' ' | sed 's/ $//')
+  [ "$have" = "$BOX" ] && return 0
+  { echo "# the least and the most each joint may be asked, in degrees: train/round.sh's, the box the simulator keeps a request in (cancho-robot reach.least, reach.most); the safety core judges every request all the same"
+    echo "$BOX" | awk '{ for (i = 1; i < 10; i += 2) print $i, $(i + 1) }'; } > "$here/BOX.TXT"
+  # shellcheck disable=SC2086
+  board/put.sh ${SSH_OPTS:-} "$BOARD" "$here/BOX.TXT" "TRAIN/IN/BOX.TXT" | tail -1
+  log "the card's box was \"$have\": the round's is put there"
+}
+
+# After a stretch of runs the arm holds a few degrees from rest with its torque on. Brought to rest by the kernel's
+# own `arm step`, which the safety core judges, and only from within 15 degrees of it; then `arm rest`, torque off.
+# 1 when the arm is left holding: a person brings it to rest.
+home() {
+  [ -n "${REPLAY:-}" ] && return 0
+  $SAY "arm power on" > /dev/null
+  where=$($SAY "arm pose" | tr -d '\r' | awk -v rest="$REST" 'BEGIN { split(rest, r, " ") }
+    /^joint [1-5]: / { j = $2 + 0; d = $3 / 1000 - r[j]; if (d < 0) d = -d; if (d > 15) far = 1; n++ }
+    END { print (n != 5) ? "not read" : far ? "far from rest" : "near" }')
+  there=0; tries=0; off=no
+  while [ "$where" = near ] && [ $there -lt 2 ] && [ $tries -lt 8 ]; do
+    tries=$((tries + 1))
+    said=$($SAY "arm step $REST" | tr -d '\r')
+    if echo "$said" | grep -q "^there"; then there=$((there + 1)); else there=0; fi
+    if echo "$said" | grep -q "^refused"; then where="refused on the way to rest"; fi
+  done
+  if [ $there = 2 ] && $SAY "arm rest" | tr -d '\r' | grep -q "^torque off"; then off=yes; fi
+  $SAY "arm power off" > /dev/null
+  [ $off = yes ] && return 0
+  [ "$where" = near ] && where="not there after $tries steps"
+  log "the arm is not at rest and its torque is on ($where): a person brings it there"
+  return 1
 }
 
 # One run on the arm: REACH.ELF with weights $1 on the targets file $2, its file brought back and held to the card's
@@ -92,6 +135,8 @@ episode() {
     want=$(ssh ${SSH_OPTS:-} "$BOARD" "sum TRAIN/EP/$name.EP" < /dev/null 2> /dev/null | tr -d '\r' | tail -1 | cut -c1-64)
     if command -v sha256sum > /dev/null 2>&1; then have=$(sha256sum "$here/$name.EP" | cut -d' ' -f1); else have=$(shasum -a 256 "$here/$name.EP" | cut -d' ' -f1); fi
     [ "$have" = "$want" ] || { log "episode $name: the file brought back is not the card's"; exit 1; }
+    grep -q "^box $BOX\$" "$here/$name.EP" || { log "episode $name: it ran in \"$(grep "^box" "$here/$name.EP")\", not the round's box"; exit 1; }
+    tail -1 "$here/$name.EP" | grep -q "^end targets-end" || { log "episode $name: $(tail -1 "$here/$name.EP"); the arm holds where it stopped, its torque on"; exit 1; }
   fi
   tail -1 "$here/$name.EP" | grep -q "^end targets-end" || { log "episode $name: $(tail -1 "$here/$name.EP")"; exit 1; }
   awk '/^target / { print $2, $4, $5, $6, $7, 0 }' "$here/$name.EP" > "$here/$name.targets"
@@ -152,9 +197,11 @@ fi
 
 # 1. Measure: the policy, closed loop, on the round's targets.
 targets
+box
 weights "$before/policy.f64" "A$round"
 k=0
 for s in $SEEDS; do k=$((k + 1)); episode "A$round" "T$round$k" "P$round$k"; done
+home || exit 1
 set -- $(score P "$model"); p_real=$1; apart_before=$2; p_near=$3; n=$4
 k_real=-
 log "measured: policy $p_real mm ($p_near of $n within 1 cm); the simulator $apart_before mm from the arm"
@@ -195,6 +242,7 @@ log "trained: seed $best ends closer in the simulator ($(awk '/^policy/ { f += $
 weights "$here/train$best/policy.f64" "B$round"
 k=0
 for s in $SEEDS; do k=$((k + 1)); episode "B$round" "T$round$k" "N$round$k"; done
+at_rest=0; home || at_rest=1
 set -- $(score N "$model"); n_real=$1; n_near=$3
 per P "$model" 3 > "$here/real-before.txt"; per N "$model" 3 > "$here/real-new.txt"
 if better "$here/real-before.txt" "$here/real-new.txt" > "$here/gate-policy.txt"; then cp "$here/train$best/policy.f64" "$here/policy.f64"; kept_policy=yes; else cp "$before/policy.f64" "$here/policy.f64"; kept_policy=no; fi
@@ -205,3 +253,4 @@ log "new policy: $n_real mm ($n_near of $n within 1 cm) against $p_real (paired:
 printf "%s\t%s\t%s/%s\t%s\t%s\t%s\t%s\t%s\t%s/%s\t%s\n" "$round" "$p_real" "$p_near" "$n" "$k_real" "$apart_before" "$apart_after" "$kept_model" "$n_real" "$n_near" "$n" "$kept_policy" >> "$ROUNDS/table.tsv"
 ls "$here"/P*.EP "$here"/N*.EP > "$here/fit-next.txt"
 tail -1 "$ROUNDS/table.tsv"
+exit $at_rest

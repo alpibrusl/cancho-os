@@ -349,4 +349,40 @@ Tried on round 5's recorded runs (`REPLAY`, no arm), from round 4's policy conve
   the family the first trial used (Python's), both seeds' `policy.f64` are byte for byte the ones kept from that
   trial. On the family `reach_ppo family` draws, the seeds ended 1.99 and 3.45 mm in the simulator: the second
   ended worse than the 1.65 mm it started from, which is why two are trained.
-- Not done: a round on the arm with this trainer. The gate on the arm decides whether a policy is kept, as before.
+- On the arm: round 9, below.
+
+## Round 9, 2026-12-16: the first round with the trainer in cancho
+
+The owner at the power. `train/round.sh` as it is on main, from round 5's policy and model (the policy round 4
+trained, converted once with cancho-rl's `scripts/c2_convert.py`; its weights file is byte for byte the `A5.TXT`
+round 5 ran), 48 new targets (seeds 90000 to 90700), kept in a folder of its own beside the basket's rounds. No
+Python ran, and no torch: the trainer was cancho-rl's `reach_ppo` with four threads a seed.
+
+| round | policy before | within 1 cm | the simulator apart | candidate model | kept | new policy | within 1 cm | kept |
+|---|---|---|---|---|---|---|---|---|
+| 9 | 1.8 mm | 48 / 48 | 0.9 mm | 1.4 mm | no | 2.0 mm | 48 / 48 | no |
+
+- Sixteen runs of six targets, 924 cycles each, none refused.
+- The fit on 35 episode files (stage 0's two and rounds 1 to 5's) passed stage 0 and was further from the arm than
+  the model in use (paired +0.5 mm, t +6.6): not kept.
+- The two seeds ended 1.88 and 1.28 mm from the targets in the simulator, where the policy they start from ends
+  about 1.6 mm. The second went to the arm and ended 2.0 mm against 1.8 mm (paired +0.3 mm, t +1.9): not kept. Round 5
+  with torch read the same way, 2.1 mm against 1.9 mm. So at this distance, near the arm's floor, a seed that is
+  closer in the simulator is not closer on the arm, with either trainer.
+
+**Two rounds stopped before it, and why.** The same script, first from round 6's policy and then from round 5's,
+stopped in its first run at cycles 49 and 45: `ik.jump` on the wrist, three requests in a row. `TRAIN/IN/BOX.TXT`
+on the card was still round 6's box, in which the wrist may be asked −95 to 100 degrees. The policy leans on the box
+of rounds 1 to 5, where the wrist's request stays at −74: with the wide one it asked on to −5, 70 degrees ahead of
+the wrist, and the safety core refused it. The simulator keeps a request in the narrow box for these targets and
+showed nothing. An episode that ends refused leaves the arm where it stopped with its torque on; both times it was
+walked back to rest with `arm step`, at the owner's word.
+
+**What changed in the script after it.** A round puts its own box on the card when the card holds another (`BOX`,
+by default the simulator's for these targets) and refuses an episode that ran in another box. After each stretch
+of runs it brings the arm to rest with `arm step` and turns its torque off (`arm rest`), only from within 15
+degrees of rest; otherwise it says that a person brings it there. Before, the last run left the arm a few degrees
+from rest with its torque on. `tests/round_home.sh` tries both with a console that is a script (18 checks; 13
+faults planted in the script, each failing one). The walk to rest has not run on the arm from the script: the same
+lines typed by hand did it three times that day. A round over the basket needs round 6's box back:
+`BOX="-3 30 -102 -54 0 97 -95 100 -20 40"`.
