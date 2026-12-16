@@ -29,7 +29,7 @@ both: `0x800000..0x808000,0x40800000..0x40808000` is the tables on a Pi and on v
 |---|---|---|
 | page 0 | unmapped (a null dereference faults) | the same |
 | the stack, down from the image; `__mapped_start` 0x1000, `__copier` 0x2000 | 0x1000 .. 0x80000 | the same |
-| since cores 1 to 3 run (docs/cores.md, 7.1): their landing page (`__landing`, device memory), the copier, their mailboxes, their stacks (`__cancho_core_stacks`), and core 0's stack, 256 KB down from the image | | 0x1000 .. 0x2000, 0x2000, 0x4000 .. 0x7000, 0x10000 .. 0x40000, 0x40000 .. 0x80000 |
+| since cores 1 to 3 run (docs/cores.md, 7.1): their landing page (`__landing`, device memory), the copier, their mailboxes, their translation tables (two pages each, docs/cores.md 8.1), their stacks (`__cancho_core_stacks`), and core 0's stack, 256 KB down from the image | | 0x1000 .. 0x2000, 0x2000, 0x4000 .. 0x7000, 0x7000 .. 0xd000, 0x10000 .. 0x40000, 0x40000 .. 0x80000 |
 | the image: code, constants, data, `.bss` (`code` reads 0x80001 ..) | 0x80000 .. at most **0x200000** (1.5 MB) | 0x80000 .. at most **0x800000** (7.5 MB) |
 | eight translation tables (`tab`) | 0x200000 .. 0x208000 | 0x800000 .. 0x808000 |
 | the fault note, its first word (`fault`, board/boot.S) | 0x208000 .. 0x208008 | 0x808000 .. 0x808008 |

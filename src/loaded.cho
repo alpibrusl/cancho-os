@@ -79,11 +79,11 @@ fn random[&s, &t](k: &!s [int], into: &!t [byte]) -> [] int {
     return 0;
 }
 
-fn memory(at: int) -> [] int {
+pub fn memory(at: int) -> [] int {
     return user.placed(at);
 }
 
-fn tables(at: int) -> [] int {
+pub fn tables(at: int) -> [] int {
     return memory(at) + user.room();
 }
 
@@ -360,8 +360,21 @@ pub fn turn[&mwl, &cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &c
             return 2;
         }
     }
+    // A program on core 1 (docs/cores.md 8): run there, and answered here only once it has left and `cores.serve` has put its
+    // registers back in the block; until then its turn is nothing, and it is due again, as one the timer took back is.
+    // Just begun, its registers wait for core 1.
+    let one = mmio_read64(progs, at + 2048) == 1;
+    if one && mmio_read64(progs, at + 2056) != 2 {
+        if mmio_read64(progs, at + 2056) == 0 {
+            mmio_write64(progs, at + 2056, 1);
+        }
+        ksys.took(cpu, k);
+        mmio_write64(progs, at, 4);
+        return 4;
+    }
     mmio_write64(progs, at, 1);
     var state = 1;
+    var passes = 0;
     region r {
         let regs = alloc_slice[r](102, 0);
         let buf = alloc_slice[r](32768, byte_of(0));
@@ -384,21 +397,32 @@ pub fn turn[&mwl, &cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &c
             regs[i] = mmio_read64(progs, at + 1024 + i * 8);
             i = i + 1;
         }
-        // the program's addresses are its own, for as long as it is inside
+        // the program's addresses are its own, for as long as it is inside (on core 0: core 1 has its own tables)
         let l2 = shared(k);
         i = 0;
-        while i < 512 {
+        while i < 512 && !one {
             mmio_write64(stage, l2 + i * 8, mmio_read64(progs, tables(at) + i * 8));
             i = i + 1;
         }
-        cpu_do(cpu, "tlbi_vmalle1");
+        if !one {
+            cpu_do(cpu, "tlbi_vmalle1");
+        }
         // A turn is a whole tick: the timer's time is moved on before the program is entered. The shell's loop wakes at a
         // tick and may enter a program before it has moved it (the tick itself is counted from the counter: timer.cho);
         // the program would then be taken back before its first instruction, and one that had just waited would ask
         // its wait again from the start, at every tick, for ever (the fuzzing file found that).
-        cpu_write(cpu, "cntv_cval_el0", cpu_read(cpu, "cntvct_el0") + k[4]);
-        while state == 1 {
-            let why = cpu_run_el0(cpu, "el0", regs);
+        if !one {
+            cpu_write(cpu, "cntv_cval_el0", cpu_read(cpu, "cntvct_el0") + k[4]);
+        }
+        // (on core 1: once, with why it left there)
+        while state == 1 && !(one && passes > 0) {
+            passes = passes + 1;
+            var why = 0;
+            if one {
+                why = mmio_read64(progs, at + 2064);
+            } else {
+                why = cpu_run_el0(cpu, "el0", regs);
+            }
             if why == 1 {
                 // The timer: its line is taken down by moving the time it waits for (the shell's loop counts the tick, from
                 // the counter: timer.cho), and the program has had its turn: it is due again at once, and counted.
@@ -642,15 +666,25 @@ pub fn turn[&mwl, &cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &c
             }
         }
         i = 0;
-        while i < 512 {
+        while i < 512 && !one {
             mmio_write64(stage, l2 + i * 8, 0);
             i = i + 1;
         }
-        cpu_do(cpu, "tlbi_vmalle1");
+        if !one {
+            cpu_do(cpu, "tlbi_vmalle1");
+        }
         i = 0;
         while i < 102 {
             mmio_write64(progs, at + 1024 + i * 8, regs[i]);
             i = i + 1;
+        }
+        if one && (state == 1 || state == 4) {
+            // answered: back to core 1 (`cores.serve`), and due again here (a wait it was told to wait for stays one)
+            mmio_write64(progs, at + 2056, 1);
+            if state == 1 {
+                ksys.took(cpu, k);
+                state = 4;
+            }
         }
     }
     mmio_write64(progs, at, state);
