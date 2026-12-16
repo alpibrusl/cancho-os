@@ -262,6 +262,17 @@ run at once, each on its own core, while core 0 answers their calls and the line
 what the built-in `hash` says of its file.
 
 **9.3 Three at once, timed.** `programs` gives an ended program's `for_ms`, from its start to its end, measured by core 0.
-Three `start HASH.ELF` lines of three files of the same size, run on core 0 in turns, then the same three with `on 1`,
-`on 2` and `on 3`, then one alone, and `programs` after each: the time three take against one. QEMU's processors are not
-the board's, so it is measured on the Pi 4.
+Three `start HASH.ELF` lines, run on core 0 in turns, then the same three with `on 1`, `on 2` and `on 3`, then one alone,
+and `programs` after each. On the Pi 4 (2026-12-16, main at 85b5f01, the SHA-256 of one 8,000,000-byte file on the card,
+each line a second apart):
+
+| run | `for_ms` of each |
+|---|---|
+| one alone on core 0 | 2,697 |
+| one alone on core 1 | 2,857 |
+| three on core 0, in turns | 7,864, 7,792, 6,907 |
+| three on cores 1, 2 and 3 | 7,734, 7,580, 6,736 |
+
+Three take as long on three cores as on one. HASH reads its file in 64 KB calls, about 125 a file, and core 0 answers
+every call and reads the card for it: the card's reads are the time, and core 0 does all of them. QEMU's virt machine
+with 32 MB files shows the same (about 17 s each for three, 6.5 s for one).
