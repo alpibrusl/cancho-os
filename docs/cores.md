@@ -244,8 +244,8 @@ run at once, each on its own core, while core 0 answers their calls and the line
 
 **9.1 What changes.** What section 8 says of core 1 holds for each core N, with N where it said 1:
 
-- The kernel's words: `table.core_at(n)`, running_at() + 6 + n (core 1's stays at +7; cores 2 and 3 at +8 and +9, before
-  the shell's saved words, which move up two). Each is -1 not up, 0 free, else the block of the program core N holds.
+- The kernel's words: `table.core_at(n)`, three of the five spare words after the shell's saved ones, so the kernel's state
+  is no larger. Each is -1 not up, 0 free, else the block of the program core N holds.
 - The block's word +2048 is the number of the core its program runs on (0: core 0, in turns).
 - `cores.serve` moves one core's program between its block and its mailbox, with that core's two tables; `run.serve_core`
   calls it for cores 1, 2 and 3 in turn, once a pass and before each line, as it did for core 1.

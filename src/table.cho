@@ -167,9 +167,10 @@ pub fn core_asked_at() -> [] int {
 }
 
 // Core `n`, 1 to 3 (docs/cores.md 8 and 9): -1 not up, 0 free, else the block of the program it holds, until it has left that
-// program: the block's address (a whole megabyte, as every block's is) plus the power of two of its size.
+// program: the block's address (a whole megabyte, as every block's is) plus the power of two of its size. In the last of the
+// sixteen words kept for the shell's saved state (`saved_at`, of which it uses eleven), so that `k` is no larger.
 pub fn core_at(n: int) -> [] int {
-    return running_at() + 6 + n;
+    return saved_at() + 11 + n;
 }
 
 // The block core `n` holds, from that word: where it is and how large (0 and 0 when it holds none).
@@ -193,7 +194,7 @@ pub fn cores_hold[&s](k: &!s [int]) -> [] bool {
 }
 
 pub fn saved_at() -> [] int {
-    return running_at() + 10;
+    return running_at() + 8;
 }
 
 // What waits for a person's yes (docs/asks.md, asks.cho): after what the shell's own were while a program is entered.
@@ -213,7 +214,7 @@ pub fn asks_at() -> [] int {
 }
 
 pub fn table_room() -> [] int {
-    return entries() * entry_size() + 10 + 16 + keys.grant_room() + asks_room() + disk.cut_room() + timer.room() + temp.room() + disk.cache_room() + network.listen_room() + sshd.store_room() + splice_room() + kbd_drive.room() + trial_room();
+    return entries() * entry_size() + 8 + 16 + keys.grant_room() + asks_room() + disk.cut_room() + timer.room() + temp.room() + disk.cache_room() + network.listen_room() + sshd.store_room() + splice_room() + kbd_drive.room() + trial_room();
 }
 
 // The words of the file a line's `@NAME` named (docs/build.md, 3b): one program's at a time. At `splice_at`: the number of
