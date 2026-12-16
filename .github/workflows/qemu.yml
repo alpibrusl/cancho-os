@@ -380,14 +380,18 @@ jobs:
           test "$(grep -c '^ok' fullcard.txt)" = 8
       - name: an SD card
         if: matrix.shard == 2
-        # docs/sdcard.md. The same volumes as a Pi 3's card (this runner's QEMU has no Pi 4): read, then
+        # docs/sdcard.md. The same volumes as a Pi 3's card (this runner's QEMU has no Pi 4): timed with `disk speed N`, read, then
         # written, and the written image judged by fsck.fat, mcopy and the record's checker.
         run: |
           want=$(sha256sum big.bin | cut -d' ' -f1)
           for img in fat32 fat16; do
             cp $img.img sd-$img.img
-            SD=sd-$img.img ./test.sh disk 'sum BIG.BIN' 'write --create --stdin A.TXT' one '^D' "write --if-sha256 $(printf 'one\n' | sha256sum | cut -d' ' -f1) --stdin A.TXT" two '^D' 'copy BIG.BIN C.BIN' 'remove BIG.BIN' 'sum OLD/00000002.V' record > sd-$img.txt; cat sd-$img.txt
+            SD=sd-$img.img ./test.sh disk 'disk speed 16' 'disk speed 128' 'sum BIG.BIN' 'write --create --stdin A.TXT' one '^D' "write --if-sha256 $(printf 'one\n' | sha256sum | cut -d' ' -f1) --stdin A.TXT" two '^D' 'copy BIG.BIN C.BIN' 'remove BIG.BIN' 'sum OLD/00000002.V' record > sd-$img.txt; cat sd-$img.txt
             grep -q "^an SD card of " sd-$img.txt
+            # `disk speed N` (docs/sdcard.md, the second step) reads with commands of 16 and of 128 blocks, none failed, and
+            # the card is read the same after
+            grep "^256 sectors (128 KB) in [0-9]* us, 16 a command: [0-9]* KB/s, [0-9]* us a sector" sd-$img.txt | grep -q -v failed
+            grep "^256 sectors (128 KB) in [0-9]* us, 128 a command: [0-9]* KB/s, [0-9]* us a sector" sd-$img.txt | grep -q -v failed
             test "$(grep -c "^$want  " sd-$img.txt)" = 2
             grep -q '"path":"A.TXT","changed":true,"created":false,"bytes":4' sd-$img.txt
             grep -q "^the record: 4 lines, each following from the one before" sd-$img.txt
