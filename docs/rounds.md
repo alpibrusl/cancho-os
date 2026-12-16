@@ -340,7 +340,13 @@ Tried on round 5's recorded runs (`REPLAY`, no arm), from round 4's policy conve
   binary64, so the precision is not the cause; what is, is not known.
 - Time: each training shares its forward passes over `THREADS` threads (default 4; cancho-rl's design, section 59),
   and the policy is the same file whatever the number. cancho-rl measured 200 updates from nothing at 215 s with
-  eight threads, where they took 820 to 870 s when this was first tried, and torch 107 s. A round's own 400
-  updates on a family have not been timed since. An old `reach_ppo` with no `--threads` is refused before
-  anything moves, unless `THREADS=0`.
+  eight threads, where they took 820 to 870 s when this was first tried, and torch 107 s. An old `reach_ppo` with
+  no `--threads` is refused before anything moves, unless `THREADS=0`.
+- A round's own training timed, 2026-12-16: round 5 replayed with its 400 updates on the family, both seeds at once,
+  took 498 s with `THREADS=4`, 730 s with none and 526 s with 6, about 8 s of each being the round's other steps;
+  it was 28 minutes when first tried. Another program held four of the machine's twelve cores throughout, so these
+  are a shared machine's times. The three wrote the same two policies and the same log. Trained with four threads on
+  the family the first trial used (Python's), both seeds' `policy.f64` are byte for byte the ones kept from that
+  trial. On the family `reach_ppo family` draws, the seeds ended 1.99 and 3.45 mm in the simulator: the second
+  ended worse than the 1.65 mm it started from, which is why two are trained.
 - Not done: a round on the arm with this trainer. The gate on the arm decides whether a policy is kept, as before.
