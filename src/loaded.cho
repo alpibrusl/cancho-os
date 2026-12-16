@@ -428,7 +428,10 @@ pub fn turn[&mwl, &cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &c
                 // the counter: timer.cho), and the program has had its turn: it is due again at once, and counted.
                 // Not while it has a draft: the draft's bytes are in the staging memory, which another program may need
                 // (ksys.cho, `turn`), so it goes on until the draft is stored or dropped.
-                cpu_write(cpu, "cntv_cval_el0", cpu_read(cpu, "cntvct_el0") + k[4]);
+                // (a program on another core was taken back by that core's own tick: core 0's is not moved)
+                if !one {
+                    cpu_write(cpu, "cntv_cval_el0", cpu_read(cpu, "cntvct_el0") + k[4]);
+                }
                 if h[table.draft()] == 0 {
                     ksys.took(cpu, k);
                     state = 4;

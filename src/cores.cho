@@ -55,7 +55,7 @@ fn ram_base[&f](cpu: &!f Cpu) -> [cpu("midr_el1")] int {
 
 // What cores 1 to 3 run, given by `start`. Core 0's tables are waited for with the MMU still off, so the word is read from
 // memory, where core 0 writes it through the landing page's device mapping.
-fn runner(cpu: Cpu, box: Mmio("0x1000..0x2000,0x4000..0xd000,0x40001000..0x40002000,0x40004000..0x4000d000")) -> [cpu("midr_el1"), cpu("mpidr_el1"), cpu("wfe"), cpu("el0"), cpu("ic_iallu"), cpu("cntv_ctl_el0"), cpu("dmb_ish"), cpu("mair_el1"), cpu("sctlr_el1"), cpu("tcr_el1"), cpu("tlbi_vmalle1"), cpu("ttbr0_el1"), mmio("0x1000..0x2000,0x4000..0xd000,0x40001000..0x40002000,0x40004000..0x4000d000"), cpu("sev")] int {
+fn runner(cpu: Cpu, box: Mmio("0x1000..0x2000,0x4000..0xd000,0x8000000..0x8000420,0x8010000..0x8010014,0x40000040..0x40000064,0x40001000..0x40002000,0x40004000..0x4000d000,0xff841000..0xff842014,0x107fff9000..0x107fffa014")) -> [cpu("midr_el1"), cpu("mpidr_el1"), cpu("wfe"), cpu("el0"), cpu("ic_iallu"), cpu("cntv_ctl_el0"), cpu("cntv_cval_el0"), cpu("cntvct_el0"), cpu("cntfrq_el0"), cpu("dmb_ish"), cpu("mair_el1"), cpu("sctlr_el1"), cpu("tcr_el1"), cpu("tlbi_vmalle1"), cpu("ttbr0_el1"), mmio("0x1000..0x2000,0x4000..0xd000,0x8000000..0x8000420,0x8010000..0x8010014,0x40000040..0x40000064,0x40001000..0x40002000,0x40004000..0x4000d000,0xff841000..0xff842014,0x107fff9000..0x107fffa014"), cpu("sev")] int {
     borrow mut cpu as &!p in {
         borrow mut box as &!b in {
             let n = cpu_read(p, "mpidr_el1") & 3;
@@ -65,21 +65,52 @@ fn runner(cpu: Cpu, box: Mmio("0x1000..0x2000,0x4000..0xd000,0x40001000..0x40002
                 cpu_do(p, "wfe");
             }
             mmu_on(p, ram);
-            // nothing but its program takes this core back (step 4 gives it a timer)
+            // its program is taken back by its own tick (section 10.1): the timer off until a program is entered, and its
+            // interrupt let through to this core by the controller's registers that are this core's own
             cpu_write(p, "cntv_ctl_el0", 0);
+            let tick = cpu_read(p, "cntfrq_el0") / 100;
+            let chip = cpu_read(p, "midr_el1") >> 4 & 0xfff;
+            var gicd = 0;
+            if chip == 0xd07 {
+                gicd = 0x8000000;
+            } else if chip == 0xd08 {
+                gicd = 0xff841000;
+            }
+            if gicd != 0 {
+                // private interrupt 27, the virtual timer: its priority and its enable, then the CPU interface (gicd + 0x1000
+                // on the Pi 4, + 0x10000 on virt) let through every priority, on
+                var gicc = gicd + 0x1000;
+                if chip == 0xd07 {
+                    gicc = gicd + 0x10000;
+                }
+                let prio = mmio_read32(b, gicd + 0x400 + 24) & 0xffffff;
+                mmio_write32(b, gicd + 0x400 + 24, prio | 0xa0 << 24);
+                mmio_write32(b, gicd + 0x100, 1 << 27);
+                mmio_write32(b, gicc + 4, 0xff);
+                mmio_write32(b, gicc, 1);
+            } else if chip == 0xd03 {
+                // the Pi 3's per-core block: this core's timer control word, the virtual timer's interrupt
+                mmio_write32(b, 0x40000040 + n * 4, 8);
+            }
             mmio_write64(b, at + 24, cpu_read(p, "sctlr_el1"));
             cpu_do(p, "dmb_ish");
             mmio_write64(b, at + 8, 1);
             while mmio_read64(b, at + 16) == 0 {
                 let go = mmio_read64(b, at + 40);
-                if go > mmio_read64(b, at + 48) {
+                if mmio_read64(b, at + 72) != 0 {
+                    // `cores deaf` (section 10.2): it answers nothing, its timer off, until it is given back
+                    cpu_do(p, "wfe");
+                } else if go > mmio_read64(b, at + 48) {
                     // a program's registers and tables are ready (section 8.3): its addresses through this core's own tables, and
                     // its code fetched anew, then down to it, until it calls, ends or faults
                     cpu_do(p, "dmb_ish");
                     cpu_write(p, "ttbr0_el1", top(ram, n));
                     cpu_do(p, "tlbi_vmalle1");
                     cpu_do(p, "ic_iallu");
+                    cpu_write(p, "cntv_cval_el0", cpu_read(p, "cntvct_el0") + tick);
+                    cpu_write(p, "cntv_ctl_el0", 1);
                     let why = cpu_run_el0_in(p, "el0", b, at + 1024);
+                    cpu_write(p, "cntv_ctl_el0", 0);
                     mmio_write64(b, at + 56, why);
                     cpu_do(p, "dmb_ish");
                     mmio_write64(b, at + 48, go);
@@ -101,7 +132,7 @@ fn runner(cpu: Cpu, box: Mmio("0x1000..0x2000,0x4000..0xd000,0x40001000..0x40002
 
 // Cores 1 to 3 started by `main`, each with a share of the mailboxes; core 0's share back. Not when `main` is entered again
 // for a fault (the fault note says one), since a core is started once; and a Pi 5's cores are not woken (section 7.2).
-pub fn start[&f, &q](cpu: &!f Cpu, fault: &q Mmio("0x808000..0x808008,0x40808000..0x40808008"), box: Mmio("0x1000..0x2000,0x4000..0xd000,0x40001000..0x40002000,0x40004000..0x4000d000")) -> [cpu("core"), cpu("midr_el1"), cpu("mpidr_el1"), cpu("wfe"), cpu("dmb_ish"), cpu("mair_el1"), cpu("sctlr_el1"), cpu("tcr_el1"), cpu("tlbi_vmalle1"), cpu("ttbr0_el1"), mmio("0x808000..0x808008,0x40808000..0x40808008"), mmio("0x1000..0x2000,0x4000..0xd000,0x40001000..0x40002000,0x40004000..0x4000d000"), cpu("el0"), cpu("ic_iallu"), cpu("cntv_ctl_el0"), cpu("sev")] Mmio("0x1000..0x2000,0x4000..0xd000,0x40001000..0x40002000,0x40004000..0x4000d000") {
+pub fn start[&f, &q](cpu: &!f Cpu, fault: &q Mmio("0x808000..0x808008,0x40808000..0x40808008"), box: Mmio("0x1000..0x2000,0x4000..0xd000,0x8000000..0x8000420,0x8010000..0x8010014,0x40000040..0x40000064,0x40001000..0x40002000,0x40004000..0x4000d000,0xff841000..0xff842014,0x107fff9000..0x107fffa014")) -> [cpu("core"), cpu("midr_el1"), cpu("mpidr_el1"), cpu("wfe"), cpu("dmb_ish"), cpu("mair_el1"), cpu("sctlr_el1"), cpu("tcr_el1"), cpu("tlbi_vmalle1"), cpu("ttbr0_el1"), mmio("0x808000..0x808008,0x40808000..0x40808008"), mmio("0x1000..0x2000,0x4000..0xd000,0x8000000..0x8000420,0x8010000..0x8010014,0x40000040..0x40000064,0x40001000..0x40002000,0x40004000..0x4000d000,0xff841000..0xff842014,0x107fff9000..0x107fffa014"), cpu("el0"), cpu("ic_iallu"), cpu("cntv_ctl_el0"), cpu("cntv_cval_el0"), cpu("cntvct_el0"), cpu("cntfrq_el0"), cpu("sev")] Mmio("0x1000..0x2000,0x4000..0xd000,0x8000000..0x8000420,0x8010000..0x8010014,0x40000040..0x40000064,0x40001000..0x40002000,0x40004000..0x4000d000,0xff841000..0xff842014,0x107fff9000..0x107fffa014") {
     let ram = ram_base(cpu);
     if mmio_read64(fault, ram + 0x808000) >= 0 || cpu_read(cpu, "midr_el1") >> 4 & 0xfff == 0xd0b {
         return box;
@@ -130,7 +161,7 @@ pub fn start[&f, &q](cpu: &!f Cpu, fault: &q Mmio("0x808000..0x808008,0x40808000
 // +2064 why it left, +2072 1 once its tables and code were given to the core. `code` is where the program's memory is in the
 // kernel's addresses and `room` how much of it there is (`run.serve_core` gives them: this module is built in places that have
 // no `loaded`). The core is let go once its program has left and is no longer running in the table.
-pub fn serve[&f, &m, &mt, &ps, &s](cpu: &!f Cpu, box: &!m Mmio("0x1000..0x2000,0x4000..0xd000,0x40001000..0x40002000,0x40004000..0x4000d000"), tab: &!mt Mmio("0x800000..0x808000,0x809000..0x810000,0x40800000..0x40808000,0x40809000..0x40810000"), progs: &!ps Mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), k: &!s [int], n: int, code: int, room: int) -> [cpu("sev"), cpu("dmb_ish"), cpu("dc_cvau"), mmio("0x1000..0x2000,0x4000..0xd000,0x40001000..0x40002000,0x40004000..0x4000d000"), mmio("0x800000..0x808000,0x809000..0x810000,0x40800000..0x40808000,0x40809000..0x40810000"), mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000")] int {
+pub fn serve[&f, &m, &mt, &ps, &s](cpu: &!f Cpu, box: &!m Mmio("0x1000..0x2000,0x4000..0xd000,0x40001000..0x40002000,0x40004000..0x4000d000"), tab: &!mt Mmio("0x800000..0x808000,0x809000..0x810000,0x40800000..0x40808000,0x40809000..0x40810000"), progs: &!ps Mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), k: &!s [int], n: int, code: int, room: int) -> [cpu("sev"), cpu("cntfrq_el0"), cpu("cntvct_el0"), cpu("dmb_ish"), cpu("dc_cvau"), mmio("0x1000..0x2000,0x4000..0xd000,0x40001000..0x40002000,0x40004000..0x4000d000"), mmio("0x800000..0x808000,0x809000..0x810000,0x40800000..0x40808000,0x40809000..0x40810000"), mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000")] int {
     if k[1] == 5 {
         k[table.core_at(n)] = 0 - 1;
         return 0;
@@ -152,9 +183,13 @@ pub fn serve[&f, &m, &mt, &ps, &s](cpu: &!f Cpu, box: &!m Mmio("0x1000..0x2000,0
     }
     let go = mmio_read64(box, mb + 40);
     if go > mmio_read64(box, mb + 48) {
-        // the core runs it
+        // the core runs it; with its tick it is back within one, so one not back a second after "go" does not answer (10.2)
+        if cpu_read(cpu, "cntvct_el0") - mmio_read64(box, mb + 64) > cpu_read(cpu, "cntfrq_el0") {
+            k[table.deaf_at()] = k[table.deaf_at()] | 1 << n;
+        }
         return 0;
     }
+    k[table.deaf_at()] = k[table.deaf_at()] & ~(1 << n);
     cpu_do(cpu, "dmb_ish");
     let place = mmio_read64(progs, at + 2056);
     let state = mmio_read64(progs, at);
@@ -188,6 +223,7 @@ pub fn serve[&f, &m, &mt, &ps, &s](cpu: &!f Cpu, box: &!m Mmio("0x1000..0x2000,0
             i = i + 1;
         }
         mmio_write64(progs, at + 2056, 3);
+        mmio_write64(box, mb + 64, cpu_read(cpu, "cntvct_el0"));
         cpu_do(cpu, "dmb_ish");
         mmio_write64(box, mb + 40, go + 1);
         cpu_do(cpu, "sev");
@@ -229,6 +265,18 @@ fn clean_code[&f, &ps](cpu: &!f Cpu, progs: &!ps Mmio("0x2a100000..0x3a100000,0x
         i = i + 1;
     }
     return pages;
+}
+
+// `cores deaf N`, at the console (section 10.2): core n is asked to stop answering, so that what core 0 does about a core that
+// does not answer can be shown. Nothing a program does can do this; the core answers again only after a restart.
+pub fn deafen[&f, &m, &s](cpu: &!f Cpu, box: &!m Mmio("0x1000..0x2000,0x4000..0xd000,0x40001000..0x40002000,0x40004000..0x4000d000"), k: &!s [int], n: int) -> [cpu("sev"), cpu("dmb_ish"), mmio("0x1000..0x2000,0x4000..0xd000,0x40001000..0x40002000,0x40004000..0x4000d000")] int {
+    if n < 1 || n > 3 || k[1] == 5 {
+        return 0;
+    }
+    mmio_write64(box, mailbox(k[14], n) + 72, 1);
+    cpu_do(cpu, "dmb_ish");
+    cpu_do(cpu, "sev");
+    return 1;
 }
 
 // Core 0's tables are made and its MMU is on: the cores may turn theirs on.
@@ -311,8 +359,17 @@ pub fn say[&f, &mc, &m, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0
                 base.put_dec(con, k, mmio_read64(box, at + 40));
                 base.puts(con, k, " times, back ");
                 base.put_dec(con, k, mmio_read64(box, at + 48));
-                if mmio_read64(box, at + 40) > mmio_read64(box, at + 48) {
-                    base.puts(con, k, ", running now");
+                if mmio_read64(box, at + 40) > mmio_read64(box, at + 48) || table.core_block(k, n) != 0 {
+                    // (held: on its core, or back for a call or its tick and due down again)
+                    let late = (cpu_read(cpu, "cntvct_el0") - mmio_read64(box, at + 64)) * 1000 / cpu_read(cpu, "cntfrq_el0");
+                    if late > 1000 && mmio_read64(box, at + 40) > mmio_read64(box, at + 48) {
+                        // with its tick it is back within one (section 10.2)
+                        base.puts(con, k, ", and it does not answer: sent down ");
+                        base.put_dec(con, k, late);
+                        base.puts(con, k, " ms ago, not back");
+                    } else {
+                        base.puts(con, k, ", running now");
+                    }
                 }
             }
         } else {

@@ -166,6 +166,12 @@ pub fn core_asked_at() -> [] int {
     return running_at() + 6;
 }
 
+// The cores that do not answer (docs/cores.md 10.2): bit n for core n, set by `cores.serve` when a core's program has not come
+// back a second after core 0 sent it down, and cleared when it comes back.
+pub fn deaf_at() -> [] int {
+    return running_at() + 7;
+}
+
 // Core `n`, 1 to 3 (docs/cores.md 8 and 9): -1 not up, 0 free, else the block of the program it holds, until it has left that
 // program: the block's address (a whole megabyte, as every block's is) plus the power of two of its size. In the last of the
 // sixteen words kept for the shell's saved state (`saved_at`, of which it uses eleven), so that `k` is no larger.

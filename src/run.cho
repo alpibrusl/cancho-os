@@ -589,14 +589,21 @@ fn asked_core[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f2010
     if asked < 1 || asked > 3 {
         return 0;
     }
-    if k[table.core_at(asked)] == 0 {
+    let deaf = k[table.deaf_at()] >> asked & 1 == 1;
+    if k[table.core_at(asked)] == 0 && !deaf {
         return asked;
     }
     base.puts(con, k, "{\"ok\":false,\"command\":\"");
     base.puts(con, k, command);
-    base.puts(con, k, "\",\"schema\":\"program.v1\",\"error\":{\"code\":\"BUSY\",\"rule\":\"cores.core-busy\",\"message\":\"core ");
+    if deaf {
+        base.puts(con, k, "\",\"schema\":\"program.v1\",\"error\":{\"code\":\"BUSY\",\"rule\":\"cores.core-deaf\",\"message\":\"core ");
+    } else {
+        base.puts(con, k, "\",\"schema\":\"program.v1\",\"error\":{\"code\":\"BUSY\",\"rule\":\"cores.core-busy\",\"message\":\"core ");
+    }
     base.put_dec(con, k, asked);
-    if k[table.core_at(asked)] < 0 {
+    if deaf {
+        base.puts(con, k, " does not answer (docs/cores.md 10.2)");
+    } else if k[table.core_at(asked)] < 0 {
         base.puts(con, k, " is not up");
     } else {
         base.puts(con, k, " runs a program already");
@@ -1889,7 +1896,7 @@ fn bad_memory[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f2010
 
 // Core 0's side of the programs on cores 1 to 3 (docs/cores.md 8.4 and 9): `cores.serve` for each, given where the program it
 // holds has its memory.
-pub fn serve_core[&f, &m, &mt, &ps, &s](cpu: &!f Cpu, box: &!m Mmio("0x1000..0x2000,0x4000..0xd000,0x40001000..0x40002000,0x40004000..0x4000d000"), tab: &!mt Mmio("0x800000..0x808000,0x809000..0x810000,0x40800000..0x40808000,0x40809000..0x40810000"), progs: &!ps Mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), k: &!s [int]) -> [cpu("sev"), cpu("dmb_ish"), cpu("dc_cvau"), mmio("0x1000..0x2000,0x4000..0xd000,0x40001000..0x40002000,0x40004000..0x4000d000"), mmio("0x800000..0x808000,0x809000..0x810000,0x40800000..0x40808000,0x40809000..0x40810000"), mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000")] int {
+pub fn serve_core[&f, &m, &mt, &ps, &s](cpu: &!f Cpu, box: &!m Mmio("0x1000..0x2000,0x4000..0xd000,0x40001000..0x40002000,0x40004000..0x4000d000"), tab: &!mt Mmio("0x800000..0x808000,0x809000..0x810000,0x40800000..0x40808000,0x40809000..0x40810000"), progs: &!ps Mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), k: &!s [int]) -> [cpu("sev"), cpu("cntfrq_el0"), cpu("cntvct_el0"), cpu("dmb_ish"), cpu("dc_cvau"), mmio("0x1000..0x2000,0x4000..0xd000,0x40001000..0x40002000,0x40004000..0x4000d000"), mmio("0x800000..0x808000,0x809000..0x810000,0x40800000..0x40808000,0x40809000..0x40810000"), mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000")] int {
     var n = 1;
     var moved = 0;
     while n <= 3 {
