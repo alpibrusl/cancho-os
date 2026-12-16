@@ -364,6 +364,14 @@ pub fn turn[&mwl, &cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &c
     // has put its registers back in the block; until then its turn is nothing, and it is due again, as one the timer took back is.
     // Just begun, its registers wait for its core.
     let one = mmio_read64(progs, at + 2048) != 0;
+    if one && k[table.deaf_at()] >> mmio_read64(progs, at + 2048) & 1 == 1 {
+        // its core does not answer (docs/cores.md 10.2): the program is ended here, so that a line waiting for it is
+        // answered; its block stays the core's (`run.held_by_a_core`), since the core may still be using it
+        refused(con, k, "UNAVAILABLE", "cores.core-deaf", "its core does not answer: the program is ended, its memory kept until a restart");
+        mmio_write64(progs, at + 8, 1);
+        mmio_write64(progs, at, 2);
+        return 2;
+    }
     if one && mmio_read64(progs, at + 2056) != 2 {
         if mmio_read64(progs, at + 2056) == 0 {
             mmio_write64(progs, at + 2056, 1);
@@ -428,7 +436,10 @@ pub fn turn[&mwl, &cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &c
                 // the counter: timer.cho), and the program has had its turn: it is due again at once, and counted.
                 // Not while it has a draft: the draft's bytes are in the staging memory, which another program may need
                 // (ksys.cho, `turn`), so it goes on until the draft is stored or dropped.
-                cpu_write(cpu, "cntv_cval_el0", cpu_read(cpu, "cntvct_el0") + k[4]);
+                // (a program on another core was taken back by that core's own tick: core 0's is not moved)
+                if !one {
+                    cpu_write(cpu, "cntv_cval_el0", cpu_read(cpu, "cntvct_el0") + k[4]);
+                }
                 if h[table.draft()] == 0 {
                     ksys.took(cpu, k);
                     state = 4;

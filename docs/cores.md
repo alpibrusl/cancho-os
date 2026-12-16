@@ -9,8 +9,10 @@ share the kernel's state; in this shape they do not.
 
 The Pi 4 has four Cortex-A72 cores; the firmware parks three of them in a loop that waits for an address (the "spin
 table" at 0xd8..0xf0). Since step 1 (section 7) the kernel gives that address, and cores 1 to 3 wake, turn their MMU on
-and wait for work. Since steps 2 and 3 (sections 8 and 9) core N, 1 to 3, runs a program file when a line asks for it with `on N`.
-Everything else runs on core 0: the kernel's loop, the network, every other program in turns of 10 ms.
+and wait for work. Since steps 2 and 3 (sections 8 and 9) core N, 1 to 3, runs a program file when a line asks for it with `on N`;
+since step 4 (section 10) each core takes its program back at its own tick, so `end` ends it within one, and a core that stops
+answering is named by `cores` and given no more programs. Everything else runs on core 0: the kernel's loop, the network, every
+other program in turns of 10 ms.
 
 ## 2. The rule
 
@@ -175,8 +177,8 @@ taken by the fault entry, so the way a core that faults leaves this image is the
 ## 8. Step 2: a program on core 1 (2026-12-15)
 
 The owner's choices, on 2026-12-15: a program goes to core 1 only when asked, `on 1 NAME.ELF ...` (or `start on 1 NAME.ELF ...`);
-every other program stays on core 0 in turns, as before. Core 1 has no timer until step 4, so a program there runs until it
-calls the kernel, ends or faults. And the compiler first, for two things a core needs (cancho's `docs/cores.md`, edition 17):
+every other program stays on core 0 in turns, as before. Core 1 had no timer until step 4 (section 10), so a program there
+ran until it called the kernel, ended or faulted. And the compiler first, for two things a core needs (cancho's `docs/cores.md`, edition 17):
 the cache instructions for code one core writes and another runs (`dc_cvau`, `ic_iallu`), and a way down to a program whose
 registers are in a mailbox (`cpu_run_el0_in`), since a core has no allocator to make a slice for them.
 
@@ -276,3 +278,42 @@ each line a second apart):
 Three take as long on three cores as on one. HASH reads its file in 64 KB calls, about 125 a file, and core 0 answers
 every call and reads the card for it: the card's reads are the time, and core 0 does all of them. QEMU's virt machine
 with 32 MB files shows the same (about 17 s each for three, 6.5 s for one).
+
+## 10. Step 4: stopping a program on a core, and a core that does not answer (2026-12-16)
+
+Until this step a program on cores 1 to 3 went back to core 0 only when it called the kernel, ended or faulted: `end` of one
+that loops without calling waited for ever, and its core with it. Core 0's programs are taken back by its timer, a tick each
+(docs/programs.md); this gives cores 1 to 3 the same.
+
+**10.1 A tick on each core.** Before a core goes down to its program it sets its own virtual timer a tick ahead (the
+counter's frequency over 100, as core 0's tick), and turns it off when the program is back. The timer's interrupt reaches
+the core through the interrupt controller, as core 0's does, so each core enables it in the controller's registers that are
+its own:
+
+- the Pi 4's GIC-400 and QEMU's virt GIC: the enable bit and the priority of private interrupt 27, and the CPU interface's
+  control and priority mask, which each core has its own copy of at the same address;
+- the Pi 3's per-core block: the core's own timer control word, 0x40000040 + 4 n, set to the virtual timer.
+
+So the cores' capability (`cores.start`'s `Mmio`) holds the interrupt controller's addresses as well as the landing page and
+the mailboxes, and core 0 cuts its own share of it into the two it had before: `irq` and the mailboxes. No other address
+changes hands; the controller's shared registers (the distributor's control) are written by core 0 alone.
+
+A program taken back by its core's tick comes back as one taken back by core 0's: why it left is 1, its turn is counted, and
+core 0 sends it down again at its next pass. Between the two, `end` ends it. So a program on a core that loops is ended
+within a tick of `end`, and its core is free for the next. Whether it was ended is read from the kernel's table of programs,
+not from the block's first word alone. Core 0 waits for that tick (up to 50 ms) before the next line, so `end 14` and
+then `on 1 HELLO.ELF` runs HELLO on core 1 (before the wait, that line was refused on the Pi 4 and in QEMU).
+
+**10.2 A core that does not answer.** Core 0 writes the counter into the mailbox (+64) when it says "go". A core whose
+program has not come back a second after that, when it has a tick, has stopped answering: `cores` says so, with how long it
+has been, and `on N` is refused for it (`cores.core-deaf`). Its program is ended at core 0's next pass, so that a line
+waiting for it (`on N` in front) is answered; the program's block stays the core's until a restart, since the core may still
+be using it. Nothing a program does at EL0 can stop its core's tick, so this is shown with `cores deaf N`, at the console
+only: core 0 asks core N (+72) to stop answering, and it waits with its timer off. On the Pi 4 (2026-12-16), before the
+program was ended, `cores deaf 3` of a free core and then `on 3 HELLO.ELF` held the console until the board was started again.
+
+**10.3 What shows it.** In loaded.sh's run on four processors: LOOPS.ELF on core 1, then `end` of it, then HELLO.ELF on core
+1 again, which step 3 refused; the same on cores 2 and 3 at once; and `cores deaf 3`, after which `cores` names core 3 and
+`on 3 HELLO.ELF` is refused while cores 1 and 2 still run programs; and `cores deaf 2` of a free core, after which
+`on 2 HELLO.ELF` is ended a second later and the console answers. On the Pi 4: LOOPS on a core, `end` of it, and HELLO.ELF
+on that core after.
