@@ -1455,6 +1455,8 @@ fn shell_with[&mcb, &f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &
                     k[4268] = 0;
                 } else if shellwords.same(cmd, k[31], "disk speed") {
                     disk.speed(cpu, con, vio, dma, k);
+                } else if k[31] > 11 && shellwords.same(cmd, 11, "disk speed ") && disk.speed_count(cmd, 11, k[31]) >= 0 {
+                    disk.speed_in(cpu, con, vio, k, disk.speed_count(cmd, 11, k[31]));
                 } else if shellwords.same(cmd, k[31], "heap") {
                     heap_try(cpu, pulse, con, k, heap);
                 } else if shellwords.same(cmd, k[31], "restart") {
@@ -1579,6 +1581,8 @@ fn shell_with[&mcb, &f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &
                     }
                 } else if shellwords.same(line, n, "disk speed") {
                     disk.speed(cpu, con, vio, dma, k);
+                } else if n > 11 && shellwords.same(line, 11, "disk speed ") && disk.speed_count(line, 11, n) >= 0 {
+                    disk.speed_in(cpu, con, vio, k, disk.speed_count(line, 11, n));
                 } else if n == 12 && shellwords.same(line, 11, "cores deaf ") && int_of(line[11]) >= 49 && int_of(line[11]) <= 51 {
                     // a core that does not answer, made on purpose, at the console only (docs/cores.md 10.2)
                     if cores.deafen(cpu, boxes, k, int_of(line[11]) - 48) == 1 {
