@@ -30,6 +30,8 @@ skip 0x800000
 symbol __stage_end
 symbol __xhci           # 512 KB after the stage: a USB controller's rings and its scratchpad pages (docs/usb.md, #94), device memory as `dma` is
 skip 0x80000
+symbol __nvme           # 64 KB after them: an NVMe drive's queues and one data page (nvme.cho, docs/pi5-ssd.md 3.2), device memory too
+skip 0x10000
 symbol __mapped_start = 0x1000
 symbol __copier = 0x2000
 symbol __landing = 0x1000            # cores 1 to 3 (docs/cores.md, 7.1): where a core waits when it runs no cancho code

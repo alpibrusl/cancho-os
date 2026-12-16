@@ -818,6 +818,21 @@ jobs:
           grep -q "^no USB controller on the PCI bus" pci-none.txt
           ./test.sh pci > pci-pi.txt; cat pci-pi.txt
           grep -q "^no PCI bus on this board" pci-pi.txt
+          # an NVMe drive on virt's bus (nvme.cho, docs/pi5-ssd.md 3.2), given to QEMU read only: identified, then blocks read
+          # and their CRC-32 checked against Python's zlib over the same bytes of the image; past the end is refused
+          python3 -c "import random; random.seed(7); open('nvme.img', 'wb').write(random.randbytes(16 << 20))"
+          NVME=nvme.img MACHINE=virt ./test.sh ssd 'ssd sum 0 8' 'ssd sum 1000 300' 'ssd sum 32760 8' 'ssd sum 32766 8' > nvme-virt.txt; cat nvme-virt.txt
+          grep -q "^ssd: an NVMe drive, model QEMU NVMe Ctrl, firmware " nvme-virt.txt
+          grep -q "^ssd: namespace 1, 32768 blocks of 512 bytes (16 MB); read only" nvme-virt.txt
+          for fc in 0:8 1000:300 32760:8; do
+            want=$(python3 -c "import zlib, sys; f, c = map(int, sys.argv[1].split(':')); d = open('nvme.img', 'rb').read(); print('%08x' % zlib.crc32(d[f * 512:(f + c) * 512]))" $fc)
+            grep -q "^ssd: ${fc#*:} blocks from ${fc%:*}, crc32 $want, read in [0-9]* us" nvme-virt.txt
+          done
+          grep -q "^ssd sum FROM COUNT: blocks past the drive's end" nvme-virt.txt
+          # beside a USB controller, which keeps its place: the drive is moved to its own
+          XHCI=1 NVME=nvme.img MACHINE=virt ./test.sh pci ssd usb > nvme-xhci.txt; cat nvme-xhci.txt
+          grep -q "^ssd: namespace 1, 32768 blocks" nvme-xhci.txt
+          grep -q "^controller running" nvme-xhci.txt
           # the xHCI controller reset and started (xhci.cho, #94): the version, a reset that finished, and running. It
           # stopped with an error before it ran, until its bus-master bit was set (pci.cho, 0.0.96)
           XHCI=1 MACHINE=virt ./test.sh pci usb > usb-virt.txt; cat usb-virt.txt
