@@ -359,3 +359,35 @@ error the bus reports later than the access that caused it. Not the program's: i
 - **What it does not do.** It does not find which access raised it, and it does not stop one: an SError is reported
   too late to say. A kernel that goes on after one trusts that the access it came from was a probe; a write lost to a
   device would be lost the same way it was before.
+
+## 15. How long a start takes (2026-12-17)
+
+On the Pi 4, `start` answered about 580 ms after HASH.ELF's line ([`sdcard.md`](sdcard.md), "Before
+step 2"), and reading its file takes about 3 ms of that. Before anything is made faster, the start is timed in its parts.
+`disk time`, at the console, now says on a second line, since it was last asked:
+
+- how many programs started, and the time from the line to the first instruction;
+- of which emptying the program's memory: the 48 MB and the 12 MB of stack, written with zeros eight bytes at a time
+  (`loaded.laid`), so that no program reads what another left;
+- reading its parts from the file into that memory, a byte at a time;
+- writing its tables;
+- and what is left: finding the file, judging it against its row (`approved.judge`), and reading its head.
+
+The counts are five more words after `disk time`'s six. They change nothing a program sees. In CI, loaded.sh checks
+that no program started before the first `disk time`, and that HASH.ELF's start after it is counted, with its memory
+emptied and its parts read in. On the Pi 4: `start HASH.ELF` of the 8,000,000-byte file, then `disk time`.
+
+**Measured on the Pi 4** (2026-12-17, its card at 50 MHz; HASH.ELF of T3A.BIN, 8,000,000 bytes, on core 0; the same
+start for ROBOT.TXT, to the microsecond):
+
+| part of the start | ms |
+|---|---|
+| finding the file, judging it against its row, reading its head | 142 |
+| emptying the program's 60 MB, eight bytes at a time | 189 |
+| reading its parts into it, a byte at a time | 18 |
+| writing its tables | 0.6 |
+| the start, from the line to the first instruction | 349 |
+
+The "about 580 ms" of [`sdcard.md`](sdcard.md) was the `for_ms` that `start` answers, which also holds the program's
+first turn. Of HASH's 1,353 ms in all: the start 349, the reads of its file 472, the answers written into its memory 187,
+and about 345 its own work and its turns. So the next steps are emptying the memory (189) and judging the file (142).

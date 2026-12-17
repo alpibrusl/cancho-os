@@ -172,13 +172,16 @@ fn piece[&mv, &md, &s, &i, &b](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..
 
 // The program's memory emptied (no program reads what another left), its parts read into it from the file, and its
 // tables written. 0, or 1 if the disk failed.
-fn laid[&mv, &md, &ps, &s, &i, &b](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), progs: &!ps Mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), k: &!s [int], info: &i [int], head: &b [byte], first: int, size: int, at: int) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
+fn laid[&cq, &mv, &md, &ps, &s, &i, &b](cpu: &!cq Cpu, vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), progs: &!ps Mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), k: &!s [int], info: &i [int], head: &b [byte], first: int, size: int, at: int) -> [cpu("cntvct_el0"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
     let mem = memory(at);
+    var tick = cpu_read(cpu, "cntvct_el0");
     var a = 0;
     while a < user.room() {
         mmio_write64(progs, mem + a, 0);
         a = a + 8;
     }
+    disk.time_add(k, 8, cpu_read(cpu, "cntvct_el0") - tick);
+    tick = cpu_read(cpu, "cntvct_el0");
     var bad = 0;
     region r {
         let work = alloc_slice[r](6, 0);
@@ -210,6 +213,8 @@ fn laid[&mv, &md, &ps, &s, &i, &b](vio: &!mv Mmio("0xa000000..0xa004000,0x3f3000
             }
             p = p + 1;
         }
+        disk.time_add(k, 9, cpu_read(cpu, "cntvct_el0") - tick);
+        tick = cpu_read(cpu, "cntvct_el0");
         // the tables: the second-level one, then a third-level one for each 2 MB the file's parts are in
         let n = user.fine(head, size, work);
         let t = tables(at);
@@ -227,6 +232,7 @@ fn laid[&mv, &md, &ps, &s, &i, &b](vio: &!mv Mmio("0xa000000..0xa004000,0x3f3000
             }
             f = f + 1;
         }
+        disk.time_add(k, 10, cpu_read(cpu, "cntvct_el0") - tick);
     }
     return bad;
 }
@@ -282,7 +288,8 @@ fn refused[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,
 
 // A program just started: its file found (the line's first word), judged and laid out, its registers made. 0, or 1
 // when there is nothing to run, which has been said.
-fn begun[&mc, &mv, &md, &ps, &s, &l](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), progs: &!ps Mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), k: &!s [int], line: &l [byte], at: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
+fn begun[&cq, &mc, &mv, &md, &ps, &s, &l](cpu: &!cq Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), progs: &!ps Mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), k: &!s [int], line: &l [byte], at: int) -> [cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
+    let began = cpu_read(cpu, "cntvct_el0");
     var n = 0;
     while n < k[4266] && n < len(line) && int_of(line[n]) != ' ' {
         n = n + 1;
@@ -319,7 +326,7 @@ fn begun[&mc, &mv, &md, &ps, &s, &l](con: &!mc Mmio("0x9000000..0x9000048,0x3f20
                 refused(con, k, "FAILED", "loaded.disk", "the file could not be read");
             } else if user.judge(head[0..read], size, work) != 0 {
                 refused(con, k, "INVALID_ARGS", "loaded.not-a-program", "the file is not a program for this system");
-            } else if laid(vio, dma, progs, k, info, head[0..read], first, size, at) != 0 {
+            } else if laid(cpu, vio, dma, progs, k, info, head[0..read], first, size, at) != 0 {
                 refused(con, k, "FAILED", "loaded.disk", "the file could not be read");
             } else {
                 var i = 0;
@@ -338,6 +345,8 @@ fn begun[&mc, &mv, &md, &ps, &s, &l](con: &!mc Mmio("0x9000000..0x9000048,0x3f20
                     i = i + 1;
                 }
                 bad = 0;
+                disk.time_add(k, 6, 1);
+                disk.time_add(k, 7, cpu_read(cpu, "cntvct_el0") - began);
             }
         }
     }
@@ -354,7 +363,7 @@ pub fn turn[&mwl, &cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &c
         return 2;
     }
     if mmio_read64(progs, at) == 0 {
-        if begun(con, vio, dma, progs, k, line, at) != 0 {
+        if begun(cpu, con, vio, dma, progs, k, line, at) != 0 {
             mmio_write64(progs, at + 8, 1);
             mmio_write64(progs, at, 2);
             return 2;

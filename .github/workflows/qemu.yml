@@ -1510,12 +1510,12 @@ jobs:
         # core asked to answer nothing (`cores deaf N`) is named by `cores`, its program ended and it refused programs while
         # core 1 runs them, and WORK, which only computes, gives the same line there; with one processor `on 1` is refused, core 1 not
         # being up. And `disk time` counts and times the reads of BIG.BIN by the built-in hash and by HASH.ELF (docs/sdcard.md, "Before
-        # step 2"). Seventy-three checks.
+        # step 2"). `disk time` also times HASH.ELF's start in its parts (docs/loaded-programs.md, "How long a start takes"). Seventy-four checks.
         run: |
           rm -f user.img; mkfs.fat -F 16 -C user.img 16384 > /dev/null
           CANCHO=/tmp/cancho-out/cancho TOOLS=/tmp/cancho-tools ./loaded.sh user.img > loaded.txt 2>&1 || { cat loaded.txt; cat build/loaded/console.txt build/loaded/calls.txt | cut -c1-300; exit 1; }
           cat loaded.txt
-          test "$(grep -c '^ok' loaded.txt)" = 73
+          test "$(grep -c '^ok' loaded.txt)" = 74
       - name: "approve the manifest, not the code: a program file is lent what its row says, once a person said yes"
         if: matrix.shard == 5
         # docs/manifest.md (#107). cancho-tools' write, peek and hash as program files with the rows `cancho authority` gives

@@ -200,6 +200,12 @@ m2 = re.search(pat, after('disk time', -1)[0])
 held('`disk time`: the built-in hash of 200,000 bytes reads it in 64 KB (4 reads, none written into a program); HASH.ELF after it reads it too, timed, its answers written into it',
      bool(m1) and bool(m2) and int(m1.group(1)) == 4 and int(m1.group(7)) == 0 and int(m2.group(1)) >= 4 and int(m2.group(2)) > 0
      and int(m2.group(3)) <= int(m2.group(2)) and int(m2.group(7)) > 0, [after('disk time')[0], after('disk time', -1)[0]])
+sp = r'program starts: (\d+) in (\d+) us: (\d+) us finding the file and judging it, (\d+) us emptying its memory, (\d+) us reading its parts into it, (\d+) us writing its tables'
+s1 = re.search(sp, after('disk time')[0])
+s2 = re.search(sp, after('disk time', -1)[0])
+held('`disk time`: no program started before the first; the start of HASH.ELF after it, timed in its parts, its memory emptied and its parts read in',
+     bool(s1) and bool(s2) and int(s1.group(1)) == 0 and int(s2.group(1)) == 1 and int(s2.group(4)) > 0 and int(s2.group(5)) > 0
+     and int(s2.group(4)) + int(s2.group(5)) + int(s2.group(6)) <= int(s2.group(2)), [after('disk time')[0], after('disk time', -1)[0]])
 same('list', '.', 'the top directory')
 same('peek', 'NOTE.TXT', 'a text')
 same('seek', '399 NOTE.TXT WORK/COPY.TXT', 'a word looked for in two files, one in a directory')
