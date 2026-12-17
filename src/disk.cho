@@ -1203,7 +1203,116 @@ pub fn window() -> [] int {
 }
 
 pub fn cache_room() -> [] int {
-    return 3 * windows() + 1 + windows() * window() * 128 + 6;
+    return 3 * windows() + 1 + windows() * window() * 128 + 6 + run_most() * 128;
+}
+
+// Step 2 (docs/sdcard.md, "Step 2, as built"): a run of a file's sectors, read in one command into the run buffer after
+// `disk time`'s six counts, and copied out a word at a time. Not kept after the call.
+pub fn run_most() -> [] int {
+    return 128;
+}
+
+fn run_buf_at[&s](k: &!s [int]) -> [] int {
+    return times_at(k) + 6;
+}
+
+// The bytes of a file from byte `inside` of cluster `h[at + 4]`, at most `left` of them, into `into` from `got`: the run of
+// sectors from there, extended while the next cluster follows on the card and the run stays within `run_most()`, read
+// in one command. `h[at + 4]` and `h[at + 5]` end at the run's last cluster. The bytes copied, or -1.
+pub fn file_run[&cq, &mv, &md, &s, &b, &t, &i, &hd, &o](cpu: &!cq Cpu, vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], sec: &!b [byte], tab: &!t [byte], info: &i [int], h: &!hd [int], at: int, inside: int, left: int, into: &!o [byte], got: int) -> [cpu("cntvct_el0"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
+    let spc = info[1];
+    let first = fat.cluster_sector(info, h[at + 4]);
+    if first < 0 || left <= 0 || inside < 0 || inside >= spc * 512 {
+        return 0 - 1;
+    }
+    let skip = inside / 512;
+    let need = (inside % 512 + left + 511) / 512;
+    var count = spc - skip;
+    var ok = true;
+    while ok && count < need && count + spc <= run_most() {
+        let fs = fat.fat_sector(info, h[at + 4]);
+        ok = fs >= 0 && read(vio, dma, k, fs, tab) == 0;
+        if ok {
+            let then = fat.next(info, tab, h[at + 4]);
+            ok = then == h[at + 4] + 1;
+            if ok {
+                h[at + 4] = then;
+                h[at + 5] = h[at + 5] + 1;
+                count = count + spc;
+            }
+        }
+    }
+    if count > need {
+        count = need;
+    }
+    let a = cpu_read(cpu, "cntvct_el0");
+    let r = read_run(vio, dma, k, first + skip, count, sec);
+    time_add(k, 2, cpu_read(cpu, "cntvct_el0") - a);
+    if r != 0 {
+        return 0 - 1;
+    }
+    var n = count * 512 - inside % 512;
+    if n > left {
+        n = left;
+    }
+    return run_copy(k, inside % 512, n, into, got);
+}
+
+// Sectors `n` to `n + count - 1` into the run buffer: one CMD18 on a card; else, or if it fails, each through `read`.
+fn read_run[&mv, &md, &s, &b](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], n: int, count: int, sec: &!b [byte]) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
+    if k[4170] == 0 || n < 0 || count < 1 || count > run_most() || n + count > k[4171] || len(sec) < 512 {
+        return 1;
+    }
+    let at = run_buf_at(k);
+    if k[4170] == 2 && count >= 2 {
+        time_add(k, 4, 1);
+        time_add(k, 5, count);
+        if sdcard.read_many(vio, k, n, count, at) == 0 {
+            return 0;
+        }
+    }
+    var i = 0;
+    while i < count {
+        if read(vio, dma, k, n + i, sec) != 0 {
+            return 1;
+        }
+        let w = at + i * 128;
+        var j = 0;
+        while j < 128 {
+            k[w + j] = int_of(sec[j * 4]) | int_of(sec[j * 4 + 1]) << 8 | int_of(sec[j * 4 + 2]) << 16 | int_of(sec[j * 4 + 3]) << 24;
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
+// `n` bytes of the run buffer from byte `from`, into `into` from `got`: four from each word where they are whole. `n`.
+fn run_copy[&s, &o](k: &!s [int], from: int, n: int, into: &!o [byte], got: int) -> [] int {
+    let at = run_buf_at(k);
+    var p = from;
+    var q = got;
+    let end = from + n;
+    while p < end && p % 4 != 0 {
+        into[q] = byte_of((k[at + p / 4] >> ((p % 4) * 8)) & 255);
+        p = p + 1;
+        q = q + 1;
+    }
+    while p + 4 <= end {
+        let v = k[at + p / 4];
+        into[q] = byte_of(v & 255);
+        into[q + 1] = byte_of(v >> 8 & 255);
+        into[q + 2] = byte_of(v >> 16 & 255);
+        into[q + 3] = byte_of(v >> 24 & 255);
+        p = p + 4;
+        q = q + 4;
+    }
+    while p < end {
+        into[q] = byte_of((k[at + p / 4] >> ((p % 4) * 8)) & 255);
+        p = p + 1;
+        q = q + 1;
+    }
+    return n;
 }
 
 // `disk time` (docs/sdcard.md, "Before step 2"): six counts after the windows' words. 0 the reads of files a program
