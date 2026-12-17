@@ -691,18 +691,11 @@ pub fn read_at[&mwl, &mc, &mv, &md, &mg, &mk, &cq, &s, &l, &hd, &nu, &nn, &nf, &
                 steps = steps + 1;
             }
             while !bad && got < want && steps <= info[7] * 2 + 2 {
-                let first = fat.cluster_sector(info, h[at + 4]);
-                bad = first < 0;
-                var inside = (from + got) % each;
-                while !bad && got < want && inside < each {
-                    bad = timed_read(cpu, vio, dma, k, first + inside / 512, sec) != 0;
-                    var i = inside % 512;
-                    while !bad && i < 512 && got < want {
-                        into[got] = sec[i];
-                        got = got + 1;
-                        i = i + 1;
-                        inside = inside + 1;
-                    }
+                // a run of the file's sectors in one command (docs/sdcard.md, "Step 2, as built")
+                let n = disk.file_run(cpu, vio, dma, k, sec, tab, info, h, at, (from + got) % each, want - got, into, got);
+                bad = n <= 0;
+                if !bad {
+                    got = got + n;
                 }
                 if !bad && got < want {
                     let fs = fat.fat_sector(info, h[at + 4]);

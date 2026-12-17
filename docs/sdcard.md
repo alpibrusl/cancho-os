@@ -204,6 +204,24 @@ So the card is the largest part, and HASH's own work the smallest. Step 2 stands
 buffer into the answer as words, not bytes, so that the 499 ms of copying shrink with the 1,173 ms of the card. The
 copy into the program's memory (187 ms) and loading a program (about 600 ms) are their own steps, after it.
 
+**Step 2, as built (2026-12-17).** A read of a file (`ksys.read_at`) goes a run at a time, not a sector at a time.
+At the cluster it is in, `disk.file_run` counts the sectors the read still needs from there, and while the next cluster
+follows the one before on the card (the FAT says so, through the windows) and the run stays at most 128 sectors, it adds
+that cluster to the run. Then:
+
+- the whole run is one CMD18 into the run buffer: 128 sectors of 128 words after `disk time`'s six counts, in the
+  windows' share of the kernel's state (64 KB of the card's bytes; QEMU's virtio disk, and a command that fails, fill it
+  sector by sector through `disk.read`, as before);
+- the bytes asked are copied out of it into the answer a word at a time, four bytes from each word, not through a
+  sector's bytes first;
+- the buffer is not kept after the call: a write goes to the card before the call returns, so the next read finds it
+  there, and the four windows keep the FAT, the directories and the volume's two sectors, which the data no longer
+  pushes out of them.
+
+`disk time` counts the run's command and blocks with the windows', and its time in `disk.read`'s column.
+**What shows it**: the same bytes (loaded.sh's HASH lines, the Pi 3 card's steps in CI), and on the Pi 4 `disk time`
+after HASH.ELF of the same 8,000,000-byte file: about 245 commands for the file's reads, not 1,470.
+
 **Later, if the numbers ask for it: DMA.** The controller can move the blocks itself (SDMA, or ADMA2's list), so that
 core 0 does not wait on the data port while the card sends; with programs on cores 1 to 3 that is time core 0 could
 answer them. It changes what the kernel may touch (the controller writing RAM), so it is its own design.
