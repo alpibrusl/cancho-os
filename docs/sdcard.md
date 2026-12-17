@@ -257,6 +257,20 @@ the data lines: 1 or 4, plus 16 at high speed. `disk speed N` says the card's cl
 HASH.ELF of T3A.BIN gives the same SHA-256 as `sum` with its reads timed by `disk time`. In CI, the Pi 3 card's steps
 and loaded.sh's HASH lines, unchanged, whichever QEMU's card answers.
 
+**Step 3, measured on the Pi 4** (2026-12-17, the same card and file; the controller at 100 MHz, the card switched
+and at 50 MHz on four data lines; `hash` and `sum` of T3A.BIN give the same SHA-256 as before):
+
+| | 25 MHz (step 2) | 50 MHz |
+|---|---|---|
+| `disk speed 16`, a sector | 63 us | 40 us |
+| `disk speed 128`, a sector; 128 KB a second | 45 us; 10.9 MB/s | 24 us; 20.3 MB/s |
+| HASH.ELF of T3A.BIN, start to end (second run) | 1,804 ms | 1,351 ms |
+| its 245 reads | 806 ms | 471 ms |
+| of which `disk.read` | 764 ms | 433 ms |
+
+A block's time is about 21 us now, as the model said. Of HASH's 1,351 ms, the card is 433: loading HASH.ELF (about
+580 ms) and the copy into its memory (187 ms) are now the larger parts.
+
 **Later, if the numbers ask for it: DMA.** The controller can move the blocks itself (SDMA, or ADMA2's list), so that
 core 0 does not wait on the data port while the card sends; with programs on cores 1 to 3 that is time core 0 could
 answer them. It changes what the kernel may touch (the controller writing RAM), so it is its own design.
