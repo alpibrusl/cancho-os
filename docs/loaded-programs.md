@@ -421,3 +421,19 @@ its own design.
 
 Emptying is now near what the memory takes, so mapping memory when first touched is not needed for it. What is left of
 the start is judging the file (142 ms).
+
+### Answers written faster (2026-12-17)
+
+**Why it takes 187 ms.** A call that gives a program bytes (`read`, `read_at`, `argument`, `next`, `receive`, `peer`,
+`random`) has them in a kernel buffer first, then writes them into the program's memory one `mmio_write8` each, with its
+checks. HASH reads 8,000,000 bytes: on the Pi 4 that copy is 187 ms of its 1,184 ([`sdcard.md`](sdcard.md)), about
+23 ns a byte.
+
+**The change.** Where the program's place is a multiple of eight, eight bytes are put together into one word and
+written with one `mmio_write64`, the lowest byte first, as the processor keeps them (little-endian). The bytes before
+the first such place and after the last whole word are written one at a time, as before. Every write keeps its checks,
+the same bytes land in the same places, and a call that gives nothing writes nothing.
+
+**What shows it**: in CI, loaded.sh's checks, unchanged: HASH as a program file says byte for byte what the built-in
+hash says, and `disk time` says the answers were written. On the Pi 4, `disk time` after HASH.ELF of T3A.BIN says how
+long "writing the answers into the programs" took, against 187 ms.

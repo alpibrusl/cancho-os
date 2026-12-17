@@ -582,9 +582,27 @@ pub fn turn[&mwl, &cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &c
                         got = n;
                     }
                     let copied = cpu_read(cpu, "cntvct_el0");
+                    var m = 0;
+                    if answer != later() && got > 0 && answer >= 0 {
+                        m = got;
+                        if m > n {
+                            m = n;
+                        }
+                    }
+                    // eight bytes a write where the program's place is a multiple of eight (docs/loaded-programs.md,
+                    // "Answers written faster"); a byte at a time before it and after
+                    let dest = memory(at) + from;
                     var j = 0;
-                    while answer != later() && got > 0 && answer >= 0 && j < got && j < n {
-                        mmio_write8(progs, memory(at) + from + j, int_of(buf[j]));
+                    while j < m && (dest + j) % 8 != 0 {
+                        mmio_write8(progs, dest + j, int_of(buf[j]));
+                        j = j + 1;
+                    }
+                    while j + 8 <= m {
+                        mmio_write64(progs, dest + j, int_of(buf[j]) | int_of(buf[j + 1]) << 8 | int_of(buf[j + 2]) << 16 | int_of(buf[j + 3]) << 24 | int_of(buf[j + 4]) << 32 | int_of(buf[j + 5]) << 40 | int_of(buf[j + 6]) << 48 | int_of(buf[j + 7]) << 56);
+                        j = j + 8;
+                    }
+                    while j < m {
+                        mmio_write8(progs, dest + j, int_of(buf[j]));
                         j = j + 1;
                     }
                     if op == 9 || op == 10 {
