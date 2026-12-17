@@ -175,10 +175,19 @@ fn piece[&mv, &md, &s, &i, &b](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..
 fn laid[&cq, &mv, &md, &ps, &s, &i, &b](cpu: &!cq Cpu, vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), progs: &!ps Mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), k: &!s [int], info: &i [int], head: &b [byte], first: int, size: int, at: int) -> [cpu("cntvct_el0"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0x2a100000..0x3a100000,0x42000000..0xfc000000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
     let mem = memory(at);
     var tick = cpu_read(cpu, "cntvct_el0");
-    var a = 0;
-    while a < user.room() {
-        mmio_write64(progs, mem + a, 0);
-        a = a + 8;
+    // 64 bytes a turn of the loop (docs/loaded-programs.md, "Emptying faster"): the room is a multiple of 64
+    var a = mem;
+    let end = mem + user.room();
+    while a < end {
+        mmio_write64(progs, a, 0);
+        mmio_write64(progs, a + 8, 0);
+        mmio_write64(progs, a + 16, 0);
+        mmio_write64(progs, a + 24, 0);
+        mmio_write64(progs, a + 32, 0);
+        mmio_write64(progs, a + 40, 0);
+        mmio_write64(progs, a + 48, 0);
+        mmio_write64(progs, a + 56, 0);
+        a = a + 64;
     }
     disk.time_add(k, 8, cpu_read(cpu, "cntvct_el0") - tick);
     tick = cpu_read(cpu, "cntvct_el0");

@@ -391,3 +391,32 @@ start for ROBOT.TXT, to the microsecond):
 The "about 580 ms" of [`sdcard.md`](sdcard.md) was the `for_ms` that `start` answers, which also holds the program's
 first turn. Of HASH's 1,353 ms in all: the start 349, the reads of its file 472, the answers written into its memory 187,
 and about 345 its own work and its turns. So the next steps are emptying the memory (189) and judging the file (142).
+
+### Emptying faster (2026-12-17)
+
+**Why it takes 189 ms.** `laid` writes 7,864,320 zeros of eight bytes, and each is one `mmio_write64`. The compiler
+gives every one its checks: that the address is a multiple of eight and inside the capability's two ranges. Then the
+loop adds eight to the place, compares it with the end, and jumps back. On the Pi 4 a write and its share of the loop
+cost about 24 ns: 330 MB a second, far below what the Pi 4's memory takes.
+
+**The change.** Eight writes each time round the loop, 64 bytes, with the place counted from the memory's start, not
+added to it at each write. The room (60 MB) is a multiple of 64, so nothing is left over. Every write keeps its checks,
+and the memory is emptied as before: no program reads what another left.
+
+**What shows it**: in CI, loaded.sh's 74 checks, unchanged. On the Pi 4, `disk time` after HASH.ELF of T3A.BIN says
+how long "emptying its memory" took, against 189 ms.
+
+**If it is not enough**: a block could be emptied only where its program has touched it. That needs its 2 MB pieces
+mapped when first touched, and every way the kernel writes into a program's memory to empty the piece first. That is
+its own design.
+
+**Measured on the Pi 4** (2026-12-17, HASH.ELF of T3A.BIN, the same board and card):
+
+| | before | now |
+|---|---|---|
+| emptying the program's memory | 189 ms | 19 ms |
+| the start, from the line to the first instruction | 349 ms | 179 ms |
+| HASH, start to end | 1,353 ms | 1,184 ms |
+
+Emptying is now near what the memory takes, so mapping memory when first touched is not needed for it. What is left of
+the start is judging the file (142 ms).
