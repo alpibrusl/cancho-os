@@ -29,13 +29,13 @@ pub fn program_dir[&mv, &md, &s, &m](vio: &!mv Mmio("0xa000000..0xa004000,0x3f30
         let o = alloc_slice[r](12, 0);
         if disk.volume(vio, dma, k, sec, info) == 0 {
             let home = "PROGRAMS";
-            if disk.look(vio, dma, k, sec, tab, info, name, out, o, 0, home, 0, len(home)) == 0 && o[0] != 0 && o[8] == fat.entry_directory() && o[3] >= 2 {
+            if disk.seek(vio, dma, k, sec, tab, info, name, out, o, 0, home, 0, len(home)) == 0 && o[0] != 0 && o[8] == fat.entry_directory() && o[3] >= 2 {
                 let dir = o[3];
-                if disk.look(vio, dma, k, sec, tab, info, name, out, o, dir, wanted, 0, len(wanted)) == 0 && o[0] != 0 && o[8] == fat.entry_file() {
+                if disk.seek(vio, dma, k, sec, tab, info, name, out, o, dir, wanted, 0, len(wanted)) == 0 && o[0] != 0 && o[8] == fat.entry_file() {
                     found = dir;
                 }
             }
-            if found < 0 && disk.look(vio, dma, k, sec, tab, info, name, out, o, 0, wanted, 0, len(wanted)) == 0 && o[0] != 0 && o[8] == fat.entry_file() {
+            if found < 0 && disk.seek(vio, dma, k, sec, tab, info, name, out, o, 0, wanted, 0, len(wanted)) == 0 && o[0] != 0 && o[8] == fat.entry_file() {
                 found = 0;
             }
         }
@@ -59,7 +59,7 @@ pub fn get_in[&mv, &md, &s, &m, &d](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300
         let name = alloc_slice[r](12, byte_of(0));
         let out = alloc_slice[r](3, 0);
         let o = alloc_slice[r](12, 0);
-        if disk.volume(vio, dma, k, sec, info) == 0 && dir >= 0 && disk.look(vio, dma, k, sec, tab, info, name, out, o, dir, wanted, 0, len(wanted)) == 0 && o[0] != 0 && o[8] == fat.entry_file() {
+        if disk.volume(vio, dma, k, sec, info) == 0 && dir >= 0 && disk.seek(vio, dma, k, sec, tab, info, name, out, o, dir, wanted, 0, len(wanted)) == 0 && o[0] != 0 && o[8] == fat.entry_file() {
             var size = o[4];
             if size > len(into) {
                 size = len(into);
@@ -151,31 +151,61 @@ pub fn digest_in[&mv, &md, &s, &m, &d](vio: &!mv Mmio("0xa000000..0xa004000,0x3f
         let out = alloc_slice[r](3, 0);
         let o = alloc_slice[r](12, 0);
         let hs = alloc_slice[r](sha.state_len(), 0);
-        if disk.volume(vio, dma, k, sec, info) == 0 && dir >= 0 && disk.look(vio, dma, k, sec, tab, info, name, out, o, dir, wanted, 0, len(wanted)) == 0 && o[0] != 0 && o[8] == fat.entry_file() {
+        if disk.volume(vio, dma, k, sec, info) == 0 && dir >= 0 && disk.seek(vio, dma, k, sec, tab, info, name, out, o, dir, wanted, 0, len(wanted)) == 0 && o[0] != 0 && o[8] == fat.entry_file() {
             let size = o[4];
             sha.init(hs);
             got = 0;
             var cluster = o[3];
             var steps = 0;
             var bad = false;
+            // a run of sectors at a time, as a program's reads are (docs/loaded-programs.md, "Judging a file faster"):
+            // extended while the next cluster follows on the card, read in one command on a card, and each sector's
+            // bytes hashed in one call
             while got < size && !bad && steps <= info[7] {
-                let at = fat.cluster_sector(info, cluster);
-                bad = at < 0;
-                var n = 0;
-                while n < info[1] && got < size && !bad {
-                    bad = disk.read(vio, dma, k, at + n, sec) != 0;
-                    var i = 0;
-                    while i < 512 && got < size && !bad {
-                        sha.update_byte(hs, int_of(sec[i]));
-                        got = got + 1;
-                        i = i + 1;
-                    }
-                    n = n + 1;
-                }
-                if got < size && !bad {
+                let first = fat.cluster_sector(info, cluster);
+                bad = first < 0 || info[1] > disk.run_most();
+                let need = (size - got + 511) / 512;
+                var count = info[1];
+                var then = 0;
+                var looked = false;
+                while !bad && !looked && count < need {
                     let fs = fat.fat_sector(info, cluster);
                     bad = fs < 0 || disk.read(vio, dma, k, fs, tab) != 0;
-                    cluster = fat.next(info, tab, cluster);
+                    if !bad {
+                        then = fat.next(info, tab, cluster);
+                        if then == cluster + 1 && count + info[1] <= disk.run_most() {
+                            cluster = then;
+                            count = count + info[1];
+                            steps = steps + 1;
+                        } else {
+                            looked = true;
+                        }
+                    }
+                }
+                if count > need {
+                    count = need;
+                }
+                bad = bad || disk.read_sectors(vio, dma, k, first, count, sec) != 0;
+                var i = 0;
+                while i < count && !bad {
+                    var take = size - got;
+                    if take > 512 {
+                        take = 512;
+                    }
+                    disk.run_bytes(k, i * 512, take, sec);
+                    sha.update(hs, sec[0..take]);
+                    got = got + take;
+                    i = i + 1;
+                }
+                if got < size && !bad {
+                    if !looked {
+                        let fs = fat.fat_sector(info, cluster);
+                        bad = fs < 0 || disk.read(vio, dma, k, fs, tab) != 0;
+                        if !bad {
+                            then = fat.next(info, tab, cluster);
+                        }
+                    }
+                    cluster = then;
                     bad = bad || cluster < 0;
                 }
                 steps = steps + 1;
