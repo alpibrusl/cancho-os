@@ -1887,10 +1887,12 @@ jobs:
         # rest only from near it, torque is turned off only once it is there, and a refusal leaves it for a person.
         # A round over the basket (`ZONE=basket`): `walk_in` and `walk_out` against an arm that is a script, which moves,
         # refuses a jump, can hold short and can stay silent.
+        # `free` and `ran`: the round's episode names are not on the card before anything moves, and a file brought back
+        # names the round's weights and targets with their SHA-256 (docs/rounds.md, round 10).
         run: |
           sh tests/round_home.sh > round_home.txt 2>&1 || { cat round_home.txt; exit 1; }
           cat round_home.txt
-          test "$(grep -c '^ok' round_home.txt)" = 46
+          test "$(grep -c '^ok' round_home.txt)" = 56
       - name: "arm step: a servo is written to only what the safety core approved"
         if: matrix.shard == 5
         # docs/demo-arm.md, step 1, against the simulated servos, which take writes since 0.0.107. Every byte the board

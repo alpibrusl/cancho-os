@@ -1,5 +1,5 @@
 #!/bin/sh
-# train/round.sh's steps that touch the board outside a run, `box`, `home` and a basket round's `walk_in` and
+# train/round.sh's steps that touch the board outside a run, `box`, `home`, `free`, `ran` and a basket round's `walk_in` and
 # `walk_out`, tried with a console and a board that are scripts: no arm, no kernel. The functions are taken from round.sh's own text, so what is tried is what
 # runs. Each case says what the console was typed and what the round's log says.
 #
@@ -9,8 +9,8 @@ cd "$(dirname "$0")/.."
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
 mkdir -p "$d/bin" "$d/board" "$d/here"
-sed -n '/^box() {$/,/^}$/p; /^home() {$/,/^}$/p; /^near() {$/,/^}$/p; /^walk() {$/,/^}$/p; /^walk_in() {$/,/^}$/p; /^walk_out() {$/,/^}$/p' train/round.sh > "$d/functions.sh"
-for f in box home near walk walk_in walk_out; do grep -q "^$f() {" "$d/functions.sh" || { echo "FAILS round.sh has no $f"; exit 1; }; done
+sed -n '/^box() {$/,/^}$/p; /^home() {$/,/^}$/p; /^near() {$/,/^}$/p; /^walk() {$/,/^}$/p; /^walk_in() {$/,/^}$/p; /^walk_out() {$/,/^}$/p; /^free() {$/,/^}$/p; /^ran() {$/,/^}$/p' train/round.sh > "$d/functions.sh"
+for f in box home near walk walk_in walk_out free ran; do grep -q "^$f() {" "$d/functions.sh" || { echo "FAILS round.sh has no $f"; exit 1; }; done
 # the basket's way in and where its episodes begin, as round.sh has them
 READY=$(sed -n 's/^  basket) START="\([^"]*\)".*/\1/p' train/round.sh)
 WAY=$(sed -n 's/^    WAY_IN=\${WAY_IN:-\(.*\)}$/\1/p' train/round.sh)
@@ -57,6 +57,8 @@ EOF
 # The board over SSH: `cat TRAIN/IN/BOX.TXT` as the kernel's `cat` gives a file, a number and a tab before each line.
 cat > "$d/bin/ssh" <<'EOF'
 #!/bin/sh
+# `ls TRAIN/EP` as the kernel's `ls` gives it: a size, a time and the path, a file a line
+case "$*" in *"ls TRAIN/EP"*) for f in $(cat "$D/card-eps.txt" 2> /dev/null); do printf "82390\t315532800\tTRAIN/EP/%s\r\n" "$f"; done; exit 0 ;; esac
 awk '{ printf "%d\t%s\r\n", NR, $0 }' "$D/card-box.txt"
 EOF
 cat > "$d/board/put.sh" <<'EOF'
@@ -166,6 +168,32 @@ also "$([ "$(grep -c "^arm step" "$d/typed.txt")" = 80 ] && echo yes)" "and eigh
 ARM=moves; at "$REST"; ZONE=stage0
 try "a round of stage 0's targets: nothing is walked" walk_in 0 - -
 also "$([ ! -s "$d/typed.txt" ] && echo yes)" "and nothing was typed"
+
+# the round's episode names are free on the card, asked before anything moves
+echo "C61.EP NP71.EP P711.EP P81.EP" > "$d/card-eps.txt"
+try "the card holds none of the round's names: the round goes on" "free P71 N71 P72 N72" 0 - -
+also "$([ ! -s "$d/typed.txt" ] && echo yes)" "and nothing was typed"
+echo "C61.EP P71.EP P81.EP N72.EP" > "$d/card-eps.txt"
+try "the card holds two of them, from another try: the round stops, and the log names them" "free P71 N71 P72 N72" 1 - "the card holds P71.EP N72.EP:"
+also "$([ ! -s "$d/typed.txt" ] && echo yes)" "and nothing was typed"
+: > "$d/card-eps.txt"
+try "the card's folder is not read: the round stops" "free P71 N71" 1 - "is not read"
+
+# the file brought back is the run that was asked for
+if command -v sha256sum > /dev/null 2>&1; then sum="sha256sum"; else sum="shasum -a 256"; fi
+echo "weights of round 7" > "$d/here/A7.TXT"; echo "targets of round 7" > "$d/here/T71.TXT"
+wsum=$($sum "$d/here/A7.TXT" | cut -d' ' -f1); tsum=$($sum "$d/here/T71.TXT" | cut -d' ' -f1)
+other=$(echo "another day's targets" | $sum | cut -d' ' -f1)
+printf 'reach 1 weights A7.TXT sha256 %s targets T71.TXT sha256 %s count 6\nend targets-end\n' "$wsum" "$tsum" > "$d/here/P71.EP"
+try "the file names the round's weights and targets and their sums: it is this run's" "ran A7 T71 P71" 0 - -
+printf 'reach 1 weights A7.TXT sha256 %s targets T71.TXT sha256 %s count 6\nend refused-three-in-a-row\n' "$wsum" "$other" > "$d/here/P71.EP"
+try "the file is of other targets under the same names, as on 2026-12-17: not this run's" "ran A7 T71 P71" 1 - "is not this run's"
+printf 'reach 1 weights B7.TXT sha256 %s targets T71.TXT sha256 %s count 6\n' "$wsum" "$tsum" > "$d/here/P71.EP"
+try "the file is of the other weights file: not this run's" "ran A7 T71 P71" 1 - "is not this run's"
+printf 'reach 1 weights A7.TXT sha256 %s targets T71.TXT sha256 %s count 6\n' "$other" "$tsum" > "$d/here/P71.EP"
+try "the weights' sum is another's: not this run's" "ran A7 T71 P71" 1 - "is not this run's"
+: > "$d/here/P71.EP"
+try "the file is empty: not this run's" "ran A7 T71 P71" 1 - "is not this run's"
 
 echo "$count checks, $fails failed"
 [ "$fails" = 0 ]

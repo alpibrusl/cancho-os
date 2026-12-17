@@ -425,7 +425,7 @@ from there.
 
 ## A round over the basket from the script (2026-12-17)
 
-`ZONE=basket train/round.sh <round>` is what was done by hand above, and has not moved the arm yet.
+`ZONE=basket train/round.sh <round>` is what was done by hand above. Its first round on the arm is round 10, below.
 
 - **Targets:** the basket's, from cancho-rl's `reach_ppo targets --basket`. With round 6's seeds and model the eight
   files it writes are byte for byte round 6's `T61.TXT` to `T68.TXT`.
@@ -440,11 +440,45 @@ from there.
   closer over the basket (`reach_ppo eval --basket`), not on the trainer's own half-and-half score.
 - **A run's end is waited for:** a basket run is 972 cycles where one from rest is 924, so the file is read again
   until it has its last line, for a minute more at most.
+- **The names are free, and the file is the run's** (added after the first try on the arm, below): before anything
+  moves, the round reads the card's `TRAIN/EP` and stops when it holds any of the round's sixteen names. A file
+  brought back is taken only when its first line names the round's weights and targets files with their SHA-256.
 
 **Tried without the arm.** `tests/round_home.sh` runs the walk against an arm that is a script (it moves 20 degrees
-a line, refuses a joint asked more than 90 degrees at once, can hold short, can stay silent): 46 checks with the
-box's and the rest's, and each of 15 faults planted in the script fails at least one. The episodes of 2026-12-17,
+a line, refuses a joint asked more than 90 degrees at once, can hold short, can stay silent): 56 checks with the
+box's, the rest's and the two on an episode's file, and each of 22 faults planted in the script fails at least one. The episodes of 2026-12-17,
 replayed through the script as a round (`REPLAY`), give that day's numbers: 1.7 mm, then the seed closer over the
 basket, 1.2 mm, paired -0.5 mm (t -4.1), kept; its weights file is byte for byte the `C6.TXT` that ran.
 
 Keep basket rounds in a `ROUNDS` of their own: a round starts from the policy of the one before it.
+
+## Round 10, 2026-12-17: the script's first round over the basket on the arm
+
+The round began from the policy trained in cancho that measured 1.2 mm that afternoon (seed 7), with round 6's
+model, in a `ROUNDS` of its own. A person was at the arm's power throughout.
+
+| | on the arm | within 1 cm |
+|---|---|---|
+| the policy the round began from | **1.3 mm** | 48 / 48 |
+| the same, trained 400 more updates | 2.2 mm | 48 / 48 |
+
+- **Nothing was kept.** The new policy ended 0.9 mm further on the same 48 targets (paired, t +6.3). The model
+  fitted on the round's episodes was 2.3 mm from the arm where the one it would replace was 1.1 (paired +1.3,
+  t +11.4).
+- **The simulator did not see the difference.** Over the basket the seed that went to the arm scored 1.1 mm in the
+  simulator and the other 1.5; on the arm it gave 2.2. The policy it began from was the closest of 24 seeds, and
+  two seeds of 400 updates are a thin try against that. [derived] What the simulator misses here is not known.
+- **The arm.** 16 runs of 972 cycles, none refused. The walk from rest to ready and back was done twice by the
+  script; at 16 steps the kernel answered "not there" and the arm was read within 4 degrees of the pose, the elbow
+  holding short under its load, and the walk went on. The arm ended at rest with its torque off.
+- **The targets are another draw than that afternoon's:** the seeds follow the round's number, so 1.3 mm here and
+  1.2 mm there are the same policy on different points.
+
+**The first try was refused, and the script did not see it.** The round was first asked as round 7. The card held
+a `P71.EP` from a try on 2026-12-16, so `REACH.ELF` answered "refused, and nothing asked of the arm: TRAIN/EP has
+a file of that name". The script did not read the console's answer: it brought the old file back, held it to the
+card's hash, which it matched, and reported that file's last line, "refused-three-in-a-row", as this run's. The arm
+had been walked to ready and stood there with its torque on; it was walked back to rest by hand, and the round was
+run again as round 10, whose names the card did not hold. The two checks above are what this changed. Held to
+the files of that day, the old `P71.EP` is refused (its targets file is another's), round 10's sixteen pass, and
+a round-10 file read under the other policy's name is refused.

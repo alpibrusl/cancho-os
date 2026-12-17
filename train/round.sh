@@ -201,6 +201,32 @@ home() {
   return 1
 }
 
+# The names a round's episodes will have must be free on the card: REACH.ELF makes an episode's file once, and a name
+# the card holds is refused with nothing asked of the arm. Asked before anything moves (on 2026-12-17 a round 7 was
+# walked to ready and found P71.EP on the card, from a try the day before: docs/rounds.md).
+free() {
+  [ -n "${REPLAY:-}" ] && return 0
+  # shellcheck disable=SC2086
+  held=$(ssh ${SSH_OPTS:-} "$BOARD" "ls TRAIN/EP" < /dev/null 2> /dev/null | tr -d '\r' | awk '{ n = split($NF, part, "/"); print part[n] }')
+  [ -n "$held" ] || { log "the card's TRAIN/EP is not read: the round's names are not known free, and nothing is moved"; return 1; }
+  taken=""
+  for name in "$@"; do echo "$held" | grep -q -x "$name.EP" && taken="$taken $name.EP"; done
+  [ -z "$taken" ] && return 0
+  log "the card holds$taken: an episode's file is made once, so give the round another number (or its ROUNDS), and nothing is moved"
+  return 1
+}
+
+# The file brought back is this run's: its first line names the weights and the targets it ran with and their SHA-256,
+# and they are the round's files. A file of that name from another run, left on the card, is not taken for this one.
+ran() {
+  w=$1; targets=$2; name=$3
+  if command -v sha256sum > /dev/null 2>&1; then sum="sha256sum"; else sum="shasum -a 256"; fi
+  want=" weights $w.TXT sha256 $($sum "$here/$w.TXT" | cut -d' ' -f1) targets $targets.TXT sha256 $($sum "$here/$targets.TXT" | cut -d' ' -f1) "
+  case "$(head -1 "$here/$name.EP") " in *"$want"*) return 0 ;; esac
+  log "episode $name: the card's file is not this run's (it begins \"$(head -1 "$here/$name.EP" | cut -c1-60)\"): REACH.ELF did not run, or ran with other files"
+  return 1
+}
+
 # One run on the arm: REACH.ELF with weights $1 on the targets file $2, its file brought back and held to the card's
 # hash; then <name>.targets, a target a line as reach_real.py reads it, from the file's own `target` lines.
 episode() {
@@ -228,6 +254,7 @@ episode() {
     want=$(ssh ${SSH_OPTS:-} "$BOARD" "sum TRAIN/EP/$name.EP" < /dev/null 2> /dev/null | tr -d '\r' | tail -1 | cut -c1-64)
     if command -v sha256sum > /dev/null 2>&1; then have=$(sha256sum "$here/$name.EP" | cut -d' ' -f1); else have=$(shasum -a 256 "$here/$name.EP" | cut -d' ' -f1); fi
     [ "$have" = "$want" ] || { log "episode $name: the file brought back is not the card's"; exit 1; }
+    ran "$w" "$targets" "$name" || exit 1
     grep -q "^box $BOX\$" "$here/$name.EP" || { log "episode $name: it ran in \"$(grep "^box" "$here/$name.EP")\", not the round's box"; exit 1; }
     tail -1 "$here/$name.EP" | grep -q "^end targets-end" || { log "episode $name: $(tail -1 "$here/$name.EP"); the arm holds where it stopped, its torque on"; exit 1; }
   fi
@@ -287,6 +314,11 @@ if [ -z "${REPLAY:-}" ]; then
   read -r yes
   [ "$yes" = yes ] || { echo "round.sh: nothing moved"; exit 1; }
 fi
+
+names=""; k=0
+for s in $SEEDS; do k=$((k + 1)); names="$names P$round$k N$round$k"; done
+# shellcheck disable=SC2086
+free $names || exit 1
 
 # 1. Measure: the policy, closed loop, on the round's targets.
 targets
