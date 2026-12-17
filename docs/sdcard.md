@@ -222,6 +222,23 @@ that cluster to the run. Then:
 **What shows it**: the same bytes (loaded.sh's HASH lines, the Pi 3 card's steps in CI), and on the Pi 4 `disk time`
 after HASH.ELF of the same 8,000,000-byte file: about 245 commands for the file's reads, not 1,470.
 
+**Step 2, measured on the Pi 4** (2026-12-17, the same card and file, HASH.ELF of T3A.BIN on core 0, its second run
+after the board started; `hash` and `sum` of the file, one through the new reads and one through the old, give the same
+SHA-256):
+
+| where | ms before | ms now |
+|---|---|---|
+| HASH, start to end (`for_ms`) | 2,681 | 1,804 |
+| the 245 reads of the file | 1,672 | 806 |
+| of which `disk.read`: the card's commands, and a run's words | 1,173 | 764 |
+| of which the rest: the volume, the FAT's walk, the copy into the answer | 499 | 41 |
+| the answers written one by one into HASH's memory | 187 | 187 |
+
+The card read about 15,700 blocks for the file's 15,625 sectors (about 23,500 before) in about 255 commands (about 1,470
+before); 764 ms is near the model's 245 x 335 us + 15,625 x 41 us, 722 ms. Of the 1,804 ms, about 580 are loading
+HASH.ELF and 187 the copy into its memory: those are the next steps, with the card's high-speed mode (step 3) for the
+764.
+
 **Later, if the numbers ask for it: DMA.** The controller can move the blocks itself (SDMA, or ADMA2's list), so that
 core 0 does not wait on the data port while the card sends; with programs on cores 1 to 3 that is time core 0 could
 answer them. It changes what the kernel may touch (the controller writing RAM), so it is its own design.
