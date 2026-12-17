@@ -359,3 +359,20 @@ error the bus reports later than the access that caused it. Not the program's: i
 - **What it does not do.** It does not find which access raised it, and it does not stop one: an SError is reported
   too late to say. A kernel that goes on after one trusts that the access it came from was a probe; a write lost to a
   device would be lost the same way it was before.
+
+## 15. How long a start takes (2026-12-17)
+
+On the Pi 4, HASH.ELF takes about 580 ms from its line to its first instruction ([`sdcard.md`](sdcard.md), "Before
+step 2"), and reading its file takes about 3 ms of that. Before anything is made faster, the start is timed in its parts.
+`disk time`, at the console, now says on a second line, since it was last asked:
+
+- how many programs started, and the time from the line to the first instruction;
+- of which emptying the program's memory: the 48 MB and the 12 MB of stack, written with zeros eight bytes at a time
+  (`loaded.laid`), so that no program reads what another left;
+- reading its parts from the file into that memory, a byte at a time;
+- writing its tables;
+- and what is left: finding the file, judging it against its row (`approved.judge`), and reading its head.
+
+The counts are five more words after `disk time`'s six. They change nothing a program sees. In CI, loaded.sh checks
+that no program started before the first `disk time`, and that HASH.ELF's start after it is counted, with its memory
+emptied and its parts read in. On the Pi 4: `start HASH.ELF` of the 8,000,000-byte file, then `disk time`.
