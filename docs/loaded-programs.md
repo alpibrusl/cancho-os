@@ -470,3 +470,18 @@ line of `disk time`:
 
 The counts are six more words after the starts'. They change nothing a program sees. In CI, loaded.sh checks that no
 turn is counted before the first `disk time`, and HASH.ELF's after it. On the Pi 4: HASH.ELF of T3A.BIN, then `disk time`.
+
+**Measured on the Pi 4** (2026-12-17, HASH.ELF of T3A.BIN, the third run since the board started: 989 ms start to end):
+
+| | ms |
+|---|---|
+| the start (judging the file 138) | 175 |
+| its 64 turns | 628 |
+| of which its own code (SHA-256 of 8,000,000 bytes) | 135 |
+| of which answering its calls (the reads of its file 463, of which the card 425) | 488 |
+| of which entering and leaving | 6 |
+| the kernel's own loop between a turn and the next | 63 |
+| not counted by these: between its start and its first turn, and after it ends | about 120 |
+
+So HASH's own work is a seventh of its time; the card is still the most (425 ms), then the start (175), then the
+kernel's loop between turns (63, about 1 ms a turn), then the 120 ms these do not count yet.
