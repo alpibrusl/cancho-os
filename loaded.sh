@@ -206,6 +206,12 @@ s2 = re.search(sp, after('disk time', -1)[0])
 held('`disk time`: no program started before the first; the start of HASH.ELF after it, timed in its parts, its memory emptied and its parts read in',
      bool(s1) and bool(s2) and int(s1.group(1)) == 0 and int(s2.group(1)) == 1 and int(s2.group(4)) > 0 and int(s2.group(5)) > 0
      and int(s2.group(4)) + int(s2.group(5)) + int(s2.group(6)) <= int(s2.group(2)), [after('disk time')[0], after('disk time', -1)[0]])
+tp = r'program turns: (\d+) on core 0 in (\d+) us: (\d+) us in the programs. own code, (\d+) us answering their calls and the timer, (-?\d+) us entering and leaving; (\d+) us of the kernel.s own between them'
+u1 = re.search(tp, after('disk time')[0])
+u2 = re.search(tp, after('disk time', -1)[0])
+held('`disk time`: no turn before the first; then HASH.ELF on core 0, its turns timed: its own code, its calls, entering and leaving',
+     bool(u1) and bool(u2) and int(u1.group(1)) == 0 and int(u2.group(1)) >= 1 and int(u2.group(3)) > 0 and int(u2.group(4)) > 0
+     and int(u2.group(3)) + int(u2.group(4)) <= int(u2.group(2)), [after('disk time')[0], after('disk time', -1)[0]])
 same('list', '.', 'the top directory')
 same('peek', 'NOTE.TXT', 'a text')
 same('seek', '399 NOTE.TXT WORK/COPY.TXT', 'a word looked for in two files, one in a directory')
