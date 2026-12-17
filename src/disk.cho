@@ -609,6 +609,16 @@ pub fn put[&mv, &md, &s, &t, &i, &u, &b](vio: &!mv Mmio("0xa000000..0xa004000,0x
 //   9 how long its long name is (0: it has none)   10 11 the sector and the entry where that name's pieces begin.
 // 0, or 1 if the disk failed.
 pub fn look[&mv, &md, &s, &b, &t, &i, &m, &n, &o, &r](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], sec: &!b [byte], wt: &!t [byte], info: &i [int], name: &!m [byte], out: &!n [int], o: &!o [int], dir: int, wanted: &r [byte], from: int, to: int) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
+    return look_in(vio, dma, k, sec, wt, info, name, out, o, dir, wanted, from, to, false);
+}
+
+// The same, for a reader: it stops at the name, so `o` 5 6 and 7 (the free place, the last cluster) are not
+// known (docs/loaded-programs.md, "Judging a file faster"). Only for one who does not make a name.
+pub fn seek[&mv, &md, &s, &b, &t, &i, &m, &n, &o, &r](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], sec: &!b [byte], wt: &!t [byte], info: &i [int], name: &!m [byte], out: &!n [int], o: &!o [int], dir: int, wanted: &r [byte], from: int, to: int) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
+    return look_in(vio, dma, k, sec, wt, info, name, out, o, dir, wanted, from, to, true);
+}
+
+fn look_in[&mv, &md, &s, &b, &t, &i, &m, &n, &o, &r](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], sec: &!b [byte], wt: &!t [byte], info: &i [int], name: &!m [byte], out: &!n [int], o: &!o [int], dir: int, wanted: &r [byte], from: int, to: int, stop: bool) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
     o[0] = 0;
     o[5] = -1;
     o[7] = 0;
@@ -658,6 +668,7 @@ pub fn look[&mv, &md, &s, &b, &t, &i, &m, &n, &o, &r](vio: &!mv Mmio("0xa000000.
                         o[3] = out[1];
                         o[4] = out[2];
                         o[8] = kind;
+                        going = !stop;
                     }
                 }
                 i = i + 1;
@@ -1314,6 +1325,17 @@ fn read_run[&mv, &md, &s, &b](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0
         i = i + 1;
     }
     return 0;
+}
+
+// Sectors `n` to `n + count - 1` (`count` at most `run_most()`) into the run buffer, for a reader that is not a program's
+// call (the program-file check, `files.digest_in`): 0, or 1 if they could not be read. `run_bytes` then takes them out.
+pub fn read_sectors[&mv, &md, &s, &b](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), k: &!s [int], n: int, count: int, sec: &!b [byte]) -> [mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
+    return read_run(vio, dma, k, n, count, sec);
+}
+
+// `n` bytes of the run buffer from byte `from` into `into` from 0. `n`.
+pub fn run_bytes[&s, &o](k: &!s [int], from: int, n: int, into: &!o [byte]) -> [] int {
+    return run_copy(k, from, n, into, 0);
 }
 
 // `n` bytes of the run buffer from byte `from`, into `into` from `got`: four from each word where they are whole. `n`.

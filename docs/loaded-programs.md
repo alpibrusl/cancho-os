@@ -485,3 +485,48 @@ turn is counted before the first `disk time`, and HASH.ELF's after it. On the Pi
 
 So HASH's own work is a seventh of its time; the card is still the most (425 ms), then the start (175), then the
 kernel's loop between turns (63, about 1 ms a turn), then the 120 ms these do not count yet.
+
+### Judging a file faster (2026-12-17)
+
+**Why it took 138 ms.** Before a program file runs, the kernel finds it and hashes it (SHA-256) to check its approved
+row (`loaded.found`, `approved.judge`). On the Pi 4 that was 138 of HASH's 175 ms start. Timed part by part on the Pi 4
+(a kernel built only to measure, HASH.ELF of 213,288 bytes):
+
+| part | ms |
+|---|---|
+| finding the file (`found`) | 29 |
+| finding which directory holds it, again (`program_dir`) | 20 |
+| finding it again, reading it and hashing it (`digest_in`) | 54 |
+| finding and reading its `.ROW` | 11 |
+| finding and reading `APPROVED.TXT` | 12 |
+
+Most of it is looking names up: eight lookups for one start, four in the top directory and four in `PROGRAMS`, and each
+went through its directory to the end, even after the name, because a lookup also finds the free place and the last
+cluster that one making a name needs.
+
+**The change, in three parts.**
+
+- A reader's lookup stops at the name (`disk.seek`; `disk.look` still goes to the end, for those who make a name).
+  `program_dir`, `found`, `get_in` (and so `get`) and `digest_in` use it.
+- `digest_in` reads the file as a program's reads have since step 2 (docs/sdcard.md): a run of sectors, extended while
+  the next cluster follows on the card, up to 128, in one command (`disk.read_sectors`, the same `read_run`). Where the
+  next cluster is not the following one, the run ends and the next starts there. Without a card (virtio), a sector at a
+  time, as before.
+- Each sector's bytes go to the hash in one call, whole blocks of 64 four bytes to a word, not a byte a call.
+
+The same bytes are hashed and the same entry is found (a directory names a file once), so every judgment is the same.
+
+**Measured on the Pi 4** (HASH.ELF of T3A.BIN, not the first run since the board started):
+
+| | before | now |
+|---|---|---|
+| finding the file and judging it | 138 ms | 106 ms |
+| a program's start | 175 ms | 142 ms |
+| HASH, start to end | 989 ms | 938 ms |
+
+Of the 32 ms: the bytes a call to the hash 3, the runs 5, the lookups stopping at the name 24.
+
+**What shows it:** in CI, loaded.sh as before (a program file with a row nobody approved does not run, and `approve` shows
+the same digits for HASH as another SHA-256 implementation makes of its bytes), and the SD card step (`sum`, `hash`, files
+written, then fsck.fat, mcopy and the record's checker). By hand on the Pi 3 in QEMU: `sum` (the same `digest_in`) of a
+file in 13 pieces on a FAT16 card, of a file in one piece and of a one-cluster file, each the host's SHA-256.

@@ -103,7 +103,7 @@ fn found[&mv, &md, &s, &i, &o, &r](vio: &!mv Mmio("0xa000000..0xa004000,0x3f3000
         let short = alloc_slice[r](12, byte_of(0));
         let out = alloc_slice[r](3, 0);
         let dir = files.program_dir(vio, dma, k, name);
-        if dir >= 0 && disk.volume(vio, dma, k, sec, info) == 0 && disk.look(vio, dma, k, sec, tab, info, short, out, o, dir, name, 0, len(name)) == 0 {
+        if dir >= 0 && disk.volume(vio, dma, k, sec, info) == 0 && disk.seek(vio, dma, k, sec, tab, info, short, out, o, dir, name, 0, len(name)) == 0 {
             yes = o[0] != 0 && o[8] == fat.entry_file();
         }
     }
