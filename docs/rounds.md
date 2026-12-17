@@ -386,8 +386,7 @@ of runs it brings the arm to rest with `arm step` and turns its torque off (`arm
 degrees of rest; otherwise it says that a person brings it there. Before, the last run left the arm a few degrees
 from rest with its torque on. `tests/round_home.sh` tries both with a console that is a script (18 checks; 13
 faults planted in the script, each failing one). The walk to rest has not run on the arm from the script: the same
-lines typed by hand did it three times that day. A round over the basket needs round 6's box back:
-`BOX="-3 30 -102 -54 0 97 -95 100 -20 40"`.
+lines typed by hand did it three times that day. A round over the basket is `ZONE=basket` (below).
 
 ## The basket again, 2026-12-17: a policy trained in cancho beside torch's
 
@@ -416,10 +415,36 @@ trained with no torch reaches over the basket as round 6's does.
 - torch's policy ended 1.9 mm on these files on 2026-12-11, with 3 cycles refused; 1.7 mm and none today. The same
   policy and targets six days apart differ by 0.2 mm: that much between two rounds is no difference.
 
-**How it was run.** By hand: `train/round.sh` draws stage 0's targets and starts from rest, so it cannot run a
-basket round. Round 6's box was put on the card, and the general one put back and read back after. The arm was
+**How it was run.** By hand: `train/round.sh` drew stage 0's targets and started from rest that day (it runs a
+basket round since, below). Round 6's box was put on the card, and the general one put back and read back after. The arm was
 walked from rest to ready with `arm step`, one joint at a time by round 6's way in: the pan, the shoulder, the
 elbow to 42, the wrist to 97 in steps of 60 degrees (a step of 180 is refused, `ik.jump`), the elbow to 29. Home
 was the same walk backwards, then `arm rest`. Nothing was refused either way. Under its load the elbow stops about
 2 degrees short of 42, and `arm step` then answers "not there" after 2 s without refusing: the next joint was
 moved from there.
+
+## A round over the basket from the script (2026-12-17)
+
+`ZONE=basket train/round.sh <round>` is what was done by hand above, and has not moved the arm yet.
+
+- **Targets:** the basket's, from cancho-rl's `reach_ppo targets --basket`. With round 6's seeds and model the eight
+  files it writes are byte for byte round 6's `T61.TXT` to `T68.TXT`.
+- **Box:** round 6's, put on the card when the card holds another, as any round's.
+- **The walk:** before each stretch of runs the arm is stepped from rest to ready by `arm step`, a joint at a time by
+  the way in walked on 2026-12-17, and back the same way after; then the rest and torque off of every round. It
+  begins only within 15 degrees of rest (or of ready, for the way back). A refusal stops it, as do four lines with
+  no answer and eighty lines on one pose. A joint that holds short under its load, which the kernel reports as "not
+  there", is passed only when the arm is read within 4 degrees of the pose. Where it stops the arm holds with its
+  torque on, the log says so, and a person brings it to rest.
+- **Training:** half the targets over the basket (`--half`), as round 6's. The seed that goes to the arm is the one
+  closer over the basket (`reach_ppo eval --basket`), not on the trainer's own half-and-half score.
+- **A run's end is waited for:** a basket run is 972 cycles where one from rest is 924, so the file is read again
+  until it has its last line, for a minute more at most.
+
+**Tried without the arm.** `tests/round_home.sh` runs the walk against an arm that is a script (it moves 20 degrees
+a line, refuses a joint asked more than 90 degrees at once, can hold short, can stay silent): 46 checks with the
+box's and the rest's, and each of 15 faults planted in the script fails at least one. The episodes of 2026-12-17,
+replayed through the script as a round (`REPLAY`), give that day's numbers: 1.7 mm, then the seed closer over the
+basket, 1.2 mm, paired -0.5 mm (t -4.1), kept; its weights file is byte for byte the `C6.TXT` that ran.
+
+Keep basket rounds in a `ROUNDS` of their own: a round starts from the policy of the one before it.
