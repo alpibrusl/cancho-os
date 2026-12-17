@@ -26,6 +26,12 @@
 #           TRAIN/IN/BOX.TXT; the round puts them there when the card holds others, because the policy leans on them:
 #           with round 6's wider box on the card, round 5's policy asked the wrist 70 degrees ahead of where it was
 #           and was refused at cycle 45, twice, on 2026-12-16 (docs/rounds.md, round 9).
+#   ZONE    `basket` for a round over the basket (docs/rounds.md, round 6): its targets are the basket's (`reach_ppo
+#           targets --basket`), its box round 6's, its training half over the basket (`--half`), the seed that goes to
+#           the arm the one closer over the basket. An episode then begins and ends at the ready pose, the gripper
+#           pointing down, so before each stretch of runs the arm is walked there from rest by `arm step`, one joint
+#           at a time by round 6's way in (WAY_IN), and back the same way after. Not said: stage 0's targets, from rest.
+#           Keep a zone's rounds in a ROUNDS of their own: a round starts from the policy of the one before it.
 #   ROUNDS  where the rounds are kept (default build/rounds)
 #   TRAIN   arguments for the trainer (default: start from the round before's policy, `--held`, 400 updates, on a
 #           family of models: every round's model so far and 5 moved a step from them, cancho-rl `reach_ppo family`;
@@ -65,7 +71,18 @@ model=""
 SEEDS=${SEEDS:-$(awk -v r="$round" 'BEGIN { for (i = 0; i < 8; i++) printf "%d ", 10000 * r + 100 * i }')}
 SPANS=${SPANS:-771 3065 428 2752 836 3053 896 3206 448 3648}
 REST="4 -101 96 -95 8"
-BOX=${BOX:--3 18 -102 -80 75 97 -95 -74 -20 40}
+ZONE=${ZONE:-stage0}
+case "$ZONE" in
+  stage0) START=$REST; zone=""; half=""
+    BOX=${BOX:--3 18 -102 -80 75 97 -95 -74 -20 40} ;;
+  basket) START="19 -59 29 97 8"; zone="--basket"; half="--half"
+    BOX=${BOX:--3 30 -102 -54 0 97 -95 100 -20 40}
+    # rest to ready, a joint at a time: the pan, the shoulder, the elbow to 42, the wrist round in steps of 60 (a step
+    # of 180 is refused, ik.jump), and then the elbow to ready's 29 (docs/rounds.md: by (19, -59, 42, 85, 8), 8 mm clear)
+    WAY_IN=${WAY_IN:-19 -101 96 -95 8|19 -59 96 -95 8|19 -59 42 -95 8|19 -59 42 -35 8|19 -59 42 25 8|19 -59 42 85 8|19 -59 42 97 8}
+    "$RL/build/reach_ppo" targets 1 1 "$here/none" too many 2>&1 | grep -q -e "--basket" || { echo "round.sh: $RL/build/reach_ppo has no targets --basket: build cancho-rl again (scripts/build_reach_ppo.sh)" >&2; exit 2; } ;;
+  *) echo "round.sh: ZONE is stage0 or basket" >&2; exit 2 ;;
+esac
 log() { echo "$*" | tee -a "$here/log.txt"; }
 
 # A policy's weights on the card as TRAIN/IN/<name>.TXT, in the shape REACH.ELF reads (cancho-rl `reach_ppo weights`).
@@ -90,15 +107,85 @@ box() {
   log "the card's box was \"$have\": the round's is put there"
 }
 
+# Where the arm is against the pose $1: `near` when each of its five joints is read within $2 degrees of it, `far`,
+# or `not read`.
+near() {
+  $SAY "arm pose" | tr -d '\r' | awk -v at="$1" -v most="$2" 'BEGIN { split(at, r, " ") }
+    /^joint [1-5]: / { j = $2 + 0; d = $3 / 1000 - r[j]; if (d < 0) d = -d; if (d > most) far = 1; n++ }
+    END { print (n != 5) ? "not read" : far ? "far" : "near" }'
+}
+
+# The arm stepped to each pose given, in turn, by the kernel's own `arm step`, which the safety core judges and which
+# moves a few degrees a line: the same line again until it answers `there`. A loaded joint can hold short of its goal
+# (the elbow, 2 degrees, on 2026-12-17) and the kernel then says `not there` without refusing: after three of those
+# the walk goes on only if the arm is read within 4 degrees of the pose. 1 when it stopped on the way: the arm holds
+# there, its torque on.
+walk() {
+  for pose in "$@"; do
+    lines=0; short=0; quiet=0
+    while :; do
+      lines=$((lines + 1))
+      said=$($SAY "arm step $pose" | tr -d '\r')
+      echo "$said" | grep -q "^there" && break
+      if echo "$said" | grep -q "^refused"; then log "the walk was refused on the way to ($pose): $(echo "$said" | grep "^refused" | head -1)"; return 1; fi
+      if echo "$said" | grep -q "^not there"; then
+        short=$((short + 1))
+        if [ $short -ge 3 ]; then
+          [ "$(near "$pose" 4)" = near ] || { log "the walk stopped short of ($pose), more than 4 degrees from it"; return 1; }
+          log "the arm holds short of ($pose) under its load, within 4 degrees: the walk goes on"; break
+        fi
+      elif ! echo "$said" | grep -q "^stopped part of the way"; then
+        quiet=$((quiet + 1))
+        [ $quiet -ge 4 ] && { log "the walk got no answer on the way to ($pose)"; return 1; }
+        sleep "${QUIET:-2}"
+      fi
+      [ $lines -ge 80 ] && { log "the walk is not at ($pose) after 80 lines"; return 1; }
+    done
+  done
+  return 0
+}
+
+# A round over the basket: from rest to where its episodes begin before a stretch of runs, only from within 15 degrees
+# of rest, and back to rest after it, only from within 15 degrees of where an episode ends. 1 when the arm is left
+# holding somewhere else: a person brings it to rest.
+walk_in() {
+  [ -n "${REPLAY:-}" ] && return 0
+  [ "$ZONE" = basket ] || return 0
+  $SAY "arm power on" > /dev/null
+  where=$(near "$REST" 15); went=1
+  if [ "$where" = near ]; then
+    old=$IFS; IFS='|'; set -- $WAY_IN; IFS=$old
+    walk "$@" "$START" && went=0
+  else
+    log "the arm is not near rest ($where): the walk to the basket is not begun"
+  fi
+  $SAY "arm power off" > /dev/null
+  [ $went = 0 ] || log "the arm is not where the episodes begin, and its torque may be on: a person brings it to rest"
+  return $went
+}
+walk_out() {
+  [ -n "${REPLAY:-}" ] && return 0
+  [ "$ZONE" = basket ] || return 0
+  $SAY "arm power on" > /dev/null
+  where=$(near "$START" 15); went=1
+  if [ "$where" = near ]; then
+    old=$IFS; IFS='|'; set -- $(echo "$WAY_IN" | awk -F'|' '{ for (i = NF; i >= 1; i--) printf "%s%s", $i, (i > 1) ? "|" : "" }'); IFS=$old
+    walk "$@" "$REST" && went=0
+  else
+    log "the arm is not near where an episode ends ($where): the walk back to rest is not begun"
+  fi
+  $SAY "arm power off" > /dev/null
+  [ $went = 0 ] || log "the arm is not at rest and its torque is on: a person brings it there"
+  return $went
+}
+
 # After a stretch of runs the arm holds a few degrees from rest with its torque on. Brought to rest by the kernel's
 # own `arm step`, which the safety core judges, and only from within 15 degrees of it; then `arm rest`, torque off.
 # 1 when the arm is left holding: a person brings it to rest.
 home() {
   [ -n "${REPLAY:-}" ] && return 0
   $SAY "arm power on" > /dev/null
-  where=$($SAY "arm pose" | tr -d '\r' | awk -v rest="$REST" 'BEGIN { split(rest, r, " ") }
-    /^joint [1-5]: / { j = $2 + 0; d = $3 / 1000 - r[j]; if (d < 0) d = -d; if (d > 15) far = 1; n++ }
-    END { print (n != 5) ? "not read" : far ? "far from rest" : "near" }')
+  where=$(near "$REST" 15); [ "$where" = far ] && where="far from rest"
   there=0; tries=0; off=no
   while [ "$where" = near ] && [ $there -lt 2 ] && [ $tries -lt 8 ]; do
     tries=$((tries + 1))
@@ -128,9 +215,15 @@ episode() {
     sleep 3
     $SAY "REACH.ELF $w.TXT $targets.TXT $name.EP" > /dev/null
     sleep $((count * 8 + 8))
+    # a run over the basket takes a few seconds more (972 cycles for six targets, 924 from rest): the file is read
+    # again until it has its last line, for a minute at most
+    for again in 1 2 3 4 5 6; do
+      # shellcheck disable=SC2086
+      ssh ${SSH_OPTS:-} "$BOARD" "cat TRAIN/EP/$name.EP" < /dev/null 2> /dev/null | tr -d '\r' | grep "^[0-9][0-9]*	" | cut -f2- > "$here/$name.EP"
+      tail -1 "$here/$name.EP" | grep -q "^end " && break
+      sleep 10
+    done
     $SAY "arm power off" > /dev/null
-    # shellcheck disable=SC2086
-    ssh ${SSH_OPTS:-} "$BOARD" "cat TRAIN/EP/$name.EP" < /dev/null 2> /dev/null | tr -d '\r' | grep "^[0-9][0-9]*	" | cut -f2- > "$here/$name.EP"
     # shellcheck disable=SC2086
     want=$(ssh ${SSH_OPTS:-} "$BOARD" "sum TRAIN/EP/$name.EP" < /dev/null 2> /dev/null | tr -d '\r' | tail -1 | cut -c1-64)
     if command -v sha256sum > /dev/null 2>&1; then have=$(sha256sum "$here/$name.EP" | cut -d' ' -f1); else have=$(shasum -a 256 "$here/$name.EP" | cut -d' ' -f1); fi
@@ -153,8 +246,8 @@ targets() {
     k=$((k + 1))
     [ -n "${REPLAY:-}" ] && continue
     # shellcheck disable=SC2086
-    "$RL/build/reach_ppo" targets "$s" 6 "$here/D$round$k.targets" ${model:+--model "$model"}
-    { echo "# round $round, seed $s"; echo "rest $REST"; echo "spans $SPANS"; awk '{ print $3, $4, $5 }' "$here/D$round$k.targets"; } > "$here/T$round$k.TXT"
+    "$RL/build/reach_ppo" targets "$s" 6 "$here/D$round$k.targets" ${model:+--model "$model"} $zone
+    { echo "# round $round, seed $s${zone:+, over the basket}"; echo "rest $START"; echo "spans $SPANS"; awk '{ print $3, $4, $5 }' "$here/D$round$k.targets"; } > "$here/T$round$k.TXT"
   done
 }
 
@@ -200,7 +293,9 @@ targets
 box
 weights "$before/policy.f64" "A$round"
 k=0
+walk_in || exit 1
 for s in $SEEDS; do k=$((k + 1)); episode "A$round" "T$round$k" "P$round$k"; done
+walk_out || exit 1
 home || exit 1
 set -- $(score P "$model"); p_real=$1; apart_before=$2; p_near=$3; n=$4
 k_real=-
@@ -229,20 +324,31 @@ for t in 1 2; do
   [ -n "${REPLAY:-}" ] && [ -f "$REPLAY/policy$t.f64" ] && { cp "$REPLAY/policy$t.f64" "$here/train$t/policy.f64"; cp "$REPLAY/eval$t.txt" "$here/train$t/eval.txt"; continue; }
   # shellcheck disable=SC2086
   "$RL/build/reach_ppo" train "$here/train$t" --seed "$t" $threads ${model:+--model "$model"} \
-    ${TRAIN:---init $before/policy.f64 --held --updates 400 --models $here/family.txt} > "$here/train$t.log" 2>&1 &
+    ${TRAIN:---init $before/policy.f64 --held $half --updates 400 --models $here/family.txt} > "$here/train$t.log" 2>&1 &
 done
 wait
 for t in 1 2; do
   grep -c "^policy ppo seed" "$here/train$t/eval.txt" 2> /dev/null | grep -q "^3$" || { log "training seed $t did not end: $(tail -1 "$here/train$t.log")"; exit 1; }
 done
-best=$(for t in 1 2; do awk -v t=$t '/^policy/ { f += $12; n++ } END { print f / n, t }' "$here/train$t/eval.txt"; done | sort -n | head -1 | cut -d' ' -f2)
-log "trained: seed $best ends closer in the simulator ($(awk '/^policy/ { f += $12; n++ } END { printf "%.1f", f / n / 1000 }' "$here/train$best/eval.txt") mm)"
+# a round over the basket is judged over the basket: the trainer's own eval.txt is of half and half
+judged=eval.txt
+if [ "$ZONE" = basket ]; then
+  judged=eval-basket.txt
+  for t in 1 2; do
+    # shellcheck disable=SC2086
+    "$RL/build/reach_ppo" eval "$here/train$t/policy.f64" ${model:+--model "$model"} --basket > "$here/train$t/$judged"
+    grep -c "^policy ppo seed" "$here/train$t/$judged" | grep -q "^3$" || { log "training seed $t was not scored over the basket"; exit 1; }
+  done
+fi
+best=$(for t in 1 2; do awk -v t=$t '/^policy/ { f += $12; n++ } END { print f / n, t }' "$here/train$t/$judged"; done | sort -n | head -1 | cut -d' ' -f2)
+log "trained: seed $best ends closer in the simulator ($(awk '/^policy/ { f += $12; n++ } END { printf "%.1f", f / n / 1000 }' "$here/train$best/$judged") mm)"
 
 # 4. Measure the new policy on the same targets, and keep it only if it ends closer on the arm.
 weights "$here/train$best/policy.f64" "B$round"
 k=0
+walk_in || exit 1
 for s in $SEEDS; do k=$((k + 1)); episode "B$round" "T$round$k" "N$round$k"; done
-at_rest=0; home || at_rest=1
+at_rest=0; { walk_out && home; } || at_rest=1
 set -- $(score N "$model"); n_real=$1; n_near=$3
 per P "$model" 3 > "$here/real-before.txt"; per N "$model" 3 > "$here/real-new.txt"
 if better "$here/real-before.txt" "$here/real-new.txt" > "$here/gate-policy.txt"; then cp "$here/train$best/policy.f64" "$here/policy.f64"; kept_policy=yes; else cp "$before/policy.f64" "$here/policy.f64"; kept_policy=no; fi
