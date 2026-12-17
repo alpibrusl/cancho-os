@@ -20,6 +20,7 @@
 #   MACHINE=virt DISKRW=image SSHKEY=key SSHPUT=file:NAME SSHAFTER='sum NAME' ./test.sh 'net up' 'net ssh on'
 #                                        (after the second line given here), and what it answered
 #   XHCI=1 MACHINE=virt ./test.sh pci    with a USB host controller (qemu-xhci) on the PCI bus (pci.cho, docs/usb.md)
+#   NVME=image MACHINE=virt ./test.sh ssd 'ssd sum 0 8'    with an NVMe drive (read only) on it (nvme.cho, docs/pi5-ssd.md)
 #   XHCI=1 USBDEV='-device usb-kbd' MACHINE=virt ./test.sh pci usb    and with those devices plugged into it
 #   XHCI=1 USBDEV='-device usb-kbd' USBKEYS='a b' MACHINE=virt ./test.sh pci usb 'usb read 6 3'
 #                                        those keys pressed on QEMU's keyboard half a second after each `usb read`
@@ -73,7 +74,7 @@ if [ "$MACHINE" = virt ]; then
     # network (a check that the network is answered within a second failed): four only where the cores are the test,
     # and on one host thread. TCG=multi gives each processor its own host thread, where a program loops on a core
     # (docs/cores.md 9.2): on one thread a looping core takes QEMU's whole slice each time core 0 waits.
-    MACHINE="virt -cpu cortex-a57 -smp ${SMP:-1} -accel tcg,thread=${TCG:-single} -m 3G -global virtio-mmio.force-legacy=false -netdev user,id=n0,net=10.0.0.0/24,host=10.0.0.1,hostfwd=udp:127.0.0.1:5507-10.0.0.2:7,hostfwd=tcp:127.0.0.1:5507-10.0.0.2:7,hostfwd=tcp:127.0.0.1:5522-10.0.0.2:22 -device virtio-net-device,netdev=n0 ${PCAP:+-object filter-dump,id=f0,netdev=n0,file=$PCAP} ${NORNG:--device virtio-rng-device} ${DISK:+-drive file=$DISK,format=raw,if=none,id=d0,readonly=on -device virtio-blk-device,drive=d0} ${DISKRW:+-drive file=$DISKRW,format=raw,if=none,id=d0 -device virtio-blk-device,drive=d0} ${DUMP:+-object filter-dump,id=f0,netdev=n0,file=$DUMP} ${XHCI:+-device qemu-xhci,id=xhci ${USBDEV:-}} ${USBKEYS:+-qmp unix:build/qmp.sock,server=on,wait=off} ${USBSERVO:+-device usb-serial,chardev=servo -chardev socket,id=servo,path=build/servo.sock,server=on,wait=off}"
+    MACHINE="virt -cpu cortex-a57 -smp ${SMP:-1} -accel tcg,thread=${TCG:-single} -m 3G -global virtio-mmio.force-legacy=false -netdev user,id=n0,net=10.0.0.0/24,host=10.0.0.1,hostfwd=udp:127.0.0.1:5507-10.0.0.2:7,hostfwd=tcp:127.0.0.1:5507-10.0.0.2:7,hostfwd=tcp:127.0.0.1:5522-10.0.0.2:22 -device virtio-net-device,netdev=n0 ${PCAP:+-object filter-dump,id=f0,netdev=n0,file=$PCAP} ${NORNG:--device virtio-rng-device} ${DISK:+-drive file=$DISK,format=raw,if=none,id=d0,readonly=on -device virtio-blk-device,drive=d0} ${DISKRW:+-drive file=$DISKRW,format=raw,if=none,id=d0 -device virtio-blk-device,drive=d0} ${DUMP:+-object filter-dump,id=f0,netdev=n0,file=$DUMP} ${XHCI:+-device qemu-xhci,id=xhci ${USBDEV:-}} ${NVME:+-drive file=$NVME,format=raw,if=none,id=nv,readonly=on -device nvme,drive=nv,serial=cancho-test} ${USBKEYS:+-qmp unix:build/qmp.sock,server=on,wait=off} ${USBSERVO:+-device usb-serial,chardev=servo -chardev socket,id=servo,path=build/servo.sock,server=on,wait=off}"
     KERNEL=build/kernel-virt.elf
     BUS=
 fi

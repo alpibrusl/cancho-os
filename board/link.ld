@@ -38,6 +38,9 @@ SECTIONS {
        docs/usb.md, #94). Device memory, as `dma` is, so a controller reads and writes it on its own; the heap starts after it. */
     __xhci = .;
     . += 0x80000;
+    /* 64 KB after them: an NVMe drive's queues and one data page (src/nvme.cho, docs/pi5-ssd.md 3.2), device memory too */
+    __nvme = .;
+    . += 0x10000;
     /* what cancho's runtime takes its region chunks from: the rest of the RAM the kernel maps */
     __mapped_start = RAM_BASE + 0x1000;
     __copier = RAM_BASE + 0x2000;

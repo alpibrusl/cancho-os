@@ -36,7 +36,8 @@ both: `0x800000..0x808000,0x40800000..0x40808000` is the tables on a Pi and on v
 | `dma`, mapped as device memory | 0x210000 .. 0x220000 | 0x810000 .. 0x820000 |
 | `stage` | 0x220000 .. 0x420000 (**2 MB**) | 0x820000 .. 0x1020000 (**8 MB**) |
 | the controller's rings and its scratchpad pages (`__xhci`, 256 KB since 0.0.96, 512 KB since #198 for a camera's stream: docs/usb-isoch.md D1; device memory, docs/usb.md, #94) | none | 0x1020000 .. 0x10a0000 |
-| the heap (`__cancho_heap_start` .. `_end`) | 0x420000 .. 0x3c000000 (1,002,307,584 bytes) | 0x10a0000 .. 0x3c000000 (989,200,384 bytes) |
+| an NVMe drive's queues and one data page (`__nvme`, 64 KB since 2026-12-17; device memory; [`pi5-ssd.md`](pi5-ssd.md), 3.2) | none | 0x10a0000 .. 0x10b0000 |
+| the heap (`__cancho_heap_start` .. `_end`) | 0x420000 .. 0x3c000000 (1,002,307,584 bytes) | 0x10b0000 .. 0x3c000000 (989,134,848 bytes) |
 | the peripherals | as before | as before |
 
 `mem` prints the map the kernel made. In QEMU (raspi3b), for the image of 0.0.55 built by cancho's own backend

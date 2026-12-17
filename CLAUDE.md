@@ -75,6 +75,9 @@ Rules of the road
   QEMU and a checker have passed it, and never write `KERNEL8.IMG` or the firmware's files in a test.
   Reads go through four windows of 16 sectors in `k` (`disk.cached`, one CMD18 each: docs/sdcard.md, "Speed"); a
   write updates a window that holds its sector (`disk.written`): any new way of writing the card must go through `disk.write`.
+- The NVMe drive (docs/pi5-ssd.md, 3.2): `src/nvme.cho` reads and never writes (the owner's decision 1: the bench Pi 5's
+  SSD is its Linux). It runs on virt only so far (`NVME=image MACHINE=virt ./test.sh ssd`); its queues and its own words
+  are `__nvme`, 64 KB of device memory (`nq`), never `k`. A write command is a decision, not a convenience.
 - Who may do what (docs/permissions.md): a session's role is k[4179] (2 an owner's key, 1 a reader's); a
   new shell command must be put on the reader's list in `reading` (kernel.cho) only if it changes nothing
   and reaches nowhere. `HOSTKEY.BIN` and `ISSUER.BIN` (the board's CA, `issuer`: docs/ssh-certificates.md 7.1) are never shown, copied or changed by the shell (`secret` in files.cho).

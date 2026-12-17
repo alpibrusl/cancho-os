@@ -13,7 +13,7 @@
   - on a Pi 5, to RP1 (`bcm2712_pcie.cho`): opened as Linux leaves it, never reset.
 - **A disk is one at a time** (`disk.cho`): `k[4170]` says which (virtio-blk, or the SD card). Everything above it
   (`fat.cho`, the files, the record, `BOOT.TXT`, `KEYS.TXT`) reads that one disk.
-- **No NVMe driver and no ext4 reader.**
+- **An NVMe driver that reads, tried in QEMU** (`nvme.cho`, 3.2), and no ext4 reader.
 
 ## 2. The facts
 
@@ -124,7 +124,25 @@ reads and writes blocks:
 Everything is polled, as the card and the network are: no interrupts and no MSI.
 
 **Memory.** The queues and one data page come to 20 KB: admin and I/O queues of 4 KB each, plus a page for the data.
-`dma` (64 KB, uncached) is mostly taken on a Pi 5 by the Ethernet's rings. Where they go is decision 4.
+`dma` (64 KB, uncached) is mostly taken on a Pi 5 by the Ethernet's rings, so they have 64 KB of their own (decision 4):
+`__nvme`, right after the xHCI's rings ([`memory.md`](memory.md)). Right after `dma` would have moved the stage; here
+only the heap's start moves, by 64 KB.
+
+**Built in QEMU (2026-12-17).** `src/nvme.cho`, 350 lines, on QEMU's `virt` with `-device nvme`:
+- **Found on the PCI bus by its class** (`0x010802`, `pci.open_class`), and its registers put at `0x10100000`, inside
+  virt's PCI window and clear of where `pci` puts an xHCI controller. Memory and bus-master are then switched on.
+- **Brought up once**, at the first `ssd`: the controller disabled, its queues emptied, the admin queue given, enabled
+  (NVM commands, 4 KB pages); namespace 1 identified; one I/O queue pair of 64 entries made. Every wait is bounded by the
+  controller's own timeout (CAP.TO), and a command by a second.
+- **The driver's own words are in `__nvme`** (its last page), not in `k`: the queues' heads, tails and phases, the
+  next command's number, the doorbells' stride, the namespace's size and block size.
+- **Reads only**: a read is one command of at most a 4 KB page (one PRP entry). There is no write command in the file.
+- **At the console** (on virt; a Pi 5 still gets the link reader of 3.1):
+  - `ssd` says the model, the firmware and namespace 1's size. The serial number is never said;
+  - `ssd sum FROM COUNT` reads COUNT blocks from block FROM and says their CRC-32 and the time the reads took.
+- **Tried**: CI gives QEMU a 16 MB image of random bytes, read only, and checks three sums against Python's `zlib` over
+  the same bytes of the image, a read past the end refused, and the drive beside an xHCI controller that still runs.
+  On the Mac, 300 blocks read in about 1.3 ms in QEMU (a measure of QEMU, not of a drive).
 
 ### 3.3 A second disk
 
@@ -188,8 +206,8 @@ ext4 later; the console only; the queues in a second uncached area after `dma`.
 
 1. **Linux's steps** for `brcm,bcm2712-pcie` read from `pcie-brcmstb.c`, and written into section 2 (done,
    2026-12-09).
-2. **QEMU `virt` with `-device nvme`**, through `virt`'s ECAM: `nvme.cho` identifies the drive and reads a FAT image,
-   on both backends.
+2. **QEMU `virt` with `-device nvme`**, through `virt`'s ECAM: `nvme.cho` identifies the drive and reads blocks, on both
+   backends (done, 2026-12-17, 3.2); a FAT image comes with the second disk (3.3).
 3. **On the Pi 5, from the card**:
    - `ssd` says whether the link was up at start, then the model and 256 GB;
    - `ssd ls` lists `/boot/firmware`'s files.
