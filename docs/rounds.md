@@ -416,12 +416,12 @@ trained with no torch reaches over the basket as round 6's does.
   policy and targets six days apart differ by 0.2 mm: that much between two rounds is no difference.
 
 **How it was run.** By hand: `train/round.sh` drew stage 0's targets and started from rest that day (it runs a
-basket round since, below). Round 6's box was put on the card, and the general one put back and read back after. The arm was
-walked from rest to ready with `arm step`, one joint at a time by round 6's way in: the pan, the shoulder, the
-elbow to 42, the wrist to 97 in steps of 60 degrees (a step of 180 is refused, `ik.jump`), the elbow to 29. Home
-was the same walk backwards, then `arm rest`. Nothing was refused either way. Under its load the elbow stops about
-2 degrees short of 42, and `arm step` then answers "not there" after 2 s without refusing: the next joint was
-moved from there.
+basket round since, below). Round 6's box was put on the card, and the general one put back and read back after. The
+arm was walked from rest to ready with `arm step`, one joint at a time by round 6's way in: the pan, the shoulder,
+the elbow to 42, the wrist to 97 in steps of 60 degrees (a step of 180 is refused, `ik.jump`), the elbow to 29. Home
+was the same walk backwards, then `arm rest`. Nothing was refused either way. Under its load the elbow stops about 2
+degrees short of 42, and `arm step` then answers "not there" after 2 s without refusing: the next joint was moved
+from there.
 
 ## A round over the basket from the script (2026-12-17)
 
