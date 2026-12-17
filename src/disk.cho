@@ -1124,8 +1124,21 @@ pub fn time_show[&f, &mc, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048
     base.puts(con, k, " us reading its parts into it, ");
     base.put_dec(con, k, k[t + 10] * 1000 / khz);
     base.puts(con, k, " us writing its tables\r\n");
+    base.puts(con, k, "program turns: ");
+    base.put_dec(con, k, k[t + 11]);
+    base.puts(con, k, " on core 0 in ");
+    base.put_dec(con, k, k[t + 12] * 1000 / khz);
+    base.puts(con, k, " us: ");
+    base.put_dec(con, k, k[t + 13] * 1000 / khz);
+    base.puts(con, k, " us in the programs' own code, ");
+    base.put_dec(con, k, k[t + 14] * 1000 / khz);
+    base.puts(con, k, " us answering their calls and the timer, ");
+    base.put_dec(con, k, (k[t + 12] - k[t + 13] - k[t + 14]) * 1000 / khz);
+    base.puts(con, k, " us entering and leaving; ");
+    base.put_dec(con, k, k[t + 15] * 1000 / khz);
+    base.puts(con, k, " us of the kernel's own between them\r\n");
     var i = 0;
-    while i < 11 {
+    while i < 17 {
         k[t + i] = 0;
         i = i + 1;
     }
@@ -1219,7 +1232,7 @@ pub fn window() -> [] int {
 }
 
 pub fn cache_room() -> [] int {
-    return 3 * windows() + 1 + windows() * window() * 128 + 11 + run_most() * 128;
+    return 3 * windows() + 1 + windows() * window() * 128 + 17 + run_most() * 128;
 }
 
 // Step 2 (docs/sdcard.md, "Step 2, as built"): a run of a file's sectors, read in one command into the run buffer after
@@ -1229,7 +1242,7 @@ pub fn run_most() -> [] int {
 }
 
 fn run_buf_at[&s](k: &!s [int]) -> [] int {
-    return times_at(k) + 11;
+    return times_at(k) + 17;
 }
 
 // The bytes of a file from byte `inside` of cluster `h[at + 4]`, at most `left` of them, into `into` from `got`: the run of
@@ -1335,9 +1348,21 @@ fn run_copy[&s, &o](k: &!s [int], from: int, n: int, into: &!o [byte], got: int)
 // asked, 1 the counter's ticks in them, 2 of which in `disk.read`, 3 the ticks writing the answers into the programs'
 // memory, 4 the card's commands, 5 the blocks they read. Then five for programs' starts (docs/loaded-programs.md, "How
 // long a start takes"): 6 the starts, 7 their ticks from the line to the first instruction, of which 8 emptying the
-// program's memory, 9 reading its parts into it, 10 writing its tables.
+// program's memory, 9 reading its parts into it, 10 writing its tables. Then six for programs' turns on core 0 (docs/
+// loaded-programs.md, "Where a program's time goes"): 11 the turns, 12 their ticks, of which 13 in the programs' own code
+// and 14 answering their calls and the timer; 15 the kernel's own ticks between a turn and the next; 16 when the last turn
+// ended, if its program was due again (else 0).
 fn times_at[&s](k: &!s [int]) -> [] int {
     return cache_at(k) + 3 * windows() + 1 + windows() * window() * 128;
+}
+
+pub fn time_word[&s](k: &!s [int], i: int) -> [] int {
+    return k[times_at(k) + i];
+}
+
+pub fn time_set[&s](k: &!s [int], i: int, v: int) -> [] int {
+    k[times_at(k) + i] = v;
+    return 0;
 }
 
 pub fn time_add[&s](k: &!s [int], i: int, v: int) -> [] int {

@@ -399,6 +399,12 @@ pub fn turn[&mwl, &cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &c
         return 4;
     }
     mmio_write64(progs, at, 1);
+    // `disk time`'s turns (docs/loaded-programs.md, "Where a program's time goes"), on core 0
+    let t_in = cpu_read(cpu, "cntvct_el0");
+    if !one && disk.time_word(k, 16) > 0 {
+        disk.time_add(k, 15, t_in - disk.time_word(k, 16));
+    }
+    var mark = 0;
     var state = 1;
     var passes = 0;
     region r {
@@ -443,11 +449,17 @@ pub fn turn[&mwl, &cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &c
         // (on cores 1 to 3: once, with why it left there)
         while state == 1 && !(one && passes > 0) {
             passes = passes + 1;
+            if mark > 0 {
+                disk.time_add(k, 14, cpu_read(cpu, "cntvct_el0") - mark);
+            }
             var why = 0;
             if one {
                 why = mmio_read64(progs, at + 2064);
             } else {
+                let e0 = cpu_read(cpu, "cntvct_el0");
                 why = cpu_run_el0(cpu, "el0", regs);
+                mark = cpu_read(cpu, "cntvct_el0");
+                disk.time_add(k, 13, mark - e0);
             }
             if why == 1 {
                 // The timer: its line is taken down by moving the time it waits for (the shell's loop counts the tick, from
@@ -716,6 +728,9 @@ pub fn turn[&mwl, &cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &c
                 state = 3;
             }
         }
+        if mark > 0 {
+            disk.time_add(k, 14, cpu_read(cpu, "cntvct_el0") - mark);
+        }
         i = 0;
         while i < 512 && !one {
             mmio_write64(stage, l2 + i * 8, 0);
@@ -736,6 +751,16 @@ pub fn turn[&mwl, &cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &c
                 ksys.took(cpu, k);
                 state = 4;
             }
+        }
+    }
+    if !one {
+        let t_out = cpu_read(cpu, "cntvct_el0");
+        disk.time_add(k, 11, 1);
+        disk.time_add(k, 12, t_out - t_in);
+        if state == 4 {
+            disk.time_set(k, 16, t_out);
+        } else {
+            disk.time_set(k, 16, 0);
         }
     }
     mmio_write64(progs, at, state);

@@ -448,3 +448,40 @@ gives):
 
 Of the 1,003 ms: the start 179 (of which judging the file 142), the reads of the file 471 (the card 433), the answers 15,
 and about 340 HASH's own work and its turns.
+
+### Where a program's time goes (2026-12-17)
+
+On the Pi 4, HASH of 8,000,000 bytes takes 1,003 ms: its start 179, the reads of its file 471, its answers 15. Nothing
+measures the other 340: its own work (SHA-256), and the time it is not inside at all.
+
+**How a program on core 0 runs.** A turn enters it (its registers and its tables put in place), runs its code until
+it calls or the timer's tick comes, answers a call at once and goes back in, and ends at the tick, or at a call made
+when it has been inside 10 ms or more (`ksys.turn`: the call is asked again at its next turn). Between two turns the
+kernel's own loop runs: the console, the network, the other programs.
+
+**What is counted** (core 0 only; a program on cores 1 to 3 runs on its own core, docs/cores.md), and said on a third
+line of `disk time`:
+
+- the turns, and their time from entering to leaving;
+- of which in the program's own code (`cpu_run_el0`, from going in to coming out);
+- of which answering its calls and the timer's ticks;
+- what is left of the turns: entering and leaving (the registers, the 512 words of its tables, the TLB);
+- the kernel's own time between a turn that left its program due again and the next turn.
+
+The counts are six more words after the starts'. They change nothing a program sees. In CI, loaded.sh checks that no
+turn is counted before the first `disk time`, and HASH.ELF's after it. On the Pi 4: HASH.ELF of T3A.BIN, then `disk time`.
+
+**Measured on the Pi 4** (2026-12-17, HASH.ELF of T3A.BIN, the third run since the board started: 989 ms start to end):
+
+| | ms |
+|---|---|
+| the start (judging the file 138) | 175 |
+| its 64 turns | 628 |
+| of which its own code (SHA-256 of 8,000,000 bytes) | 135 |
+| of which answering its calls (the reads of its file 463, of which the card 425) | 488 |
+| of which entering and leaving | 6 |
+| the kernel's own loop between a turn and the next | 63 |
+| not counted by these: between its start and its first turn, and after it ends | about 120 |
+
+So HASH's own work is a seventh of its time; the card is still the most (425 ms), then the start (175), then the
+kernel's loop between turns (63, about 1 ms a turn), then the 120 ms these do not count yet.
