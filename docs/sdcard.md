@@ -239,6 +239,24 @@ before); 764 ms is near the model's 245 x 335 us + 15,625 x 41 us, 722 ms. Of th
 HASH.ELF and 187 the copy into its memory: those are the next steps, with the card's high-speed mode (step 3) for the
 764.
 
+**Step 3, as built (2026-12-17): the card's high-speed mode.** After the card has its four data lines and before its
+clock goes up, `sdcard.start` asks it with CMD6 (SWITCH_FUNC, the SD Physical Layer Specification, 4.3.10):
+
+- first in mode 0, which only asks: argument 0x00fffff1, function 1 of group 1 (high speed), the other groups as they
+  are. The card answers 64 bytes on the data lines. Bit 401 says whether it has high speed, and bits 379..376 the
+  function it would choose.
+- if it would choose 1, again in mode 1, argument 0x80fffff1, which switches it; its answer's bits 379..376 must be 1
+  again.
+- then the controller's high-speed bit (bit 2 of +0x28, the host control register), and the clock at 50 MHz, or the
+  nearest below it the divider gives (the Pi 4's controller runs at 100 MHz: its divider goes from 4 to 2).
+
+A card that says no, or a CMD6 that fails, is left at 25 MHz, as before. The kernel keeps which it is in k[4183] with
+the data lines: 1 or 4, plus 16 at high speed. `disk speed N` says the card's clock.
+
+**What shows it**: on the Pi 4, `disk speed N` says 50,000,000 Hz, a block's time falls from 41 to about 21 us, and
+HASH.ELF of T3A.BIN gives the same SHA-256 as `sum` with its reads timed by `disk time`. In CI, the Pi 3 card's steps
+and loaded.sh's HASH lines, unchanged, whichever QEMU's card answers.
+
 **Later, if the numbers ask for it: DMA.** The controller can move the blocks itself (SDMA, or ADMA2's list), so that
 core 0 does not wait on the data port while the card sends; with programs on cores 1 to 3 that is time core 0 could
 answer them. It changes what the kernel may touch (the controller writing RAM), so it is its own design.
