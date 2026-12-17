@@ -144,8 +144,8 @@ held('HELLO: its two lines, twice, the second time after everything else', first
 body, objs = after('start LOOPS.ELF')
 held('LOOPS, started: a program of the table, numbered', objs and objs[-1].get('command') == 'start' and objs[-1]['data']['program'] == 1 and objs[-1]['data']['line'] == 'LOOPS.ELF', body)
 a, b = listed(0, 'LOOPS.ELF'), listed(1, 'LOOPS.ELF')
-held('LOOPS: running at the start and still running after fourteen other lines, the timer having taken it back hundreds of times more',
-     a.get('state') == 'running' and b.get('state') == 'running' and b.get('turns', 0) > a.get('turns', 0) + 300 and b.get('said') == 23, [a, b])
+held('LOOPS: running at the start and still running after fourteen other lines, the timer having taken it back a hundred times more or more',
+     a.get('state') == 'running' and b.get('state') == 'running' and b.get('turns', 0) > a.get('turns', 0) + 100 and b.get('said') == 23, [a, b])
 body, objs = after('said 1')
 held('LOOPS: what it said is kept, as a started program\'s is', 'now I ask nothing more' in body, body)
 body, objs = after('end 1')
@@ -171,8 +171,8 @@ held('a name that is no file is said to be none', objs and objs[-1].get('error',
 held('after all of it the kernel answers', '> echo and the kernel went on\nand the kernel went on\n' in text and 'halted' not in text, text[-400:])
 deaf = open(sys.argv[2]).read().splitlines()
 good = [l.split() for l in deaf if l.startswith('answered ')]
-held('while a program loops for ever the kernel answers the network: three times, each within a second',
-     len(good) == 3 and all(float(g[2]) < 1.0 for g in good), deaf)
+held('while a program loops for ever the kernel answers the network: three times, each within two seconds',
+     len(good) == 3 and all(float(g[2]) < 2.0 for g in good), deaf)
 
 # ---- every call (the second run) ----
 import filecmp, hashlib

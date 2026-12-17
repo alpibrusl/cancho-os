@@ -191,7 +191,8 @@ After all of it the first program runs again with the same bytes, and the kernel
 
 **And the board is not deaf meanwhile (#114, its first half).** While `LOOPS.ELF` loops, another machine speaks to the
 kernel's echo port three times: each answer comes within a hundredth of a second (0.008 s, 0.001 s, 0.007 s in QEMU), the
-program still running. At each tick taken from a program the kernel turns the network (`network.net_pump`) before it
+program still running. (loaded.sh allows two seconds, and a hundred more turns of LOOPS where it saw hundreds: a slow CI
+runner gave 194 turns and one answer in 1.2 s on 2026-12-17, the kernel unchanged.) At each tick taken from a program the kernel turns the network (`network.net_pump`) before it
 gives the processor back. A built-in program that computes still keeps the processor to itself: on the real Pi 4 the
 compiler made the board unreachable for minutes (docs/build.md, section 8). That stays so until the compiler is a
 program file too.
@@ -243,7 +244,7 @@ waited, counted ticks to five seconds, and turned the network at each. Section 1
   (`ksys.out`, `err`, `flush`, `arguments`, `argument`), so what it says goes where a program's goes: to its session, or
   kept for `said`. The bytes are copied, 4 KB at most a call.
 
-Shown: `LOOPS.ELF` started, listed as running, still running fourteen lines later with hundreds more turns, what it said
+Shown: `LOOPS.ELF` started, listed as running, still running fourteen lines later with a hundred more turns or more, what it said
 kept, ended by `end`; `HELLO.ELF` run twice beside it; the nine files that misbehave each ended as section 10 has them,
 now as `programs.stack` and `programs.fault`; the kernel's echo port answered within 0.02 s while it all runs.
 
