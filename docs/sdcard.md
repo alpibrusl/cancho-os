@@ -132,11 +132,10 @@ judges) go through the windows.
 
 ## Speed, the second step: a read as long as the file's run (design, 2026-12-16)
 
-**Where the time goes now.** A program's read of 64 KB (HASH asks in 64 KB) is walked a sector at a time
+**Where the time goes now.** A program's read of 32 KB (HASH asks in 32 KB) is walked a sector at a time
 (`ksys.cho`, the file's clusters in turn, the FAT's sector between two), each sector through the four windows above. On
-the Pi 4's card a cluster is one sector, so 64 KB is 128 sectors, eight windows, eight CMD18s, and the card's wait
-(about 800 us) is paid eight times: about 8 x (800 + 16 x 41) us, 12 ms, of the 21 ms a 64 KB call took in
-docs/cores.md 9.3 (8,000,000 bytes in 2,697 ms). The windows are 16 sectors because they live in the kernel's state.
+the Pi 4's card a cluster is one sector, so 32 KB is 64 sectors, four windows, four CMD18s, and the card's wait is paid
+four times, of the 11 ms a 32 KB call took in docs/cores.md 9.3 (8,000,000 bytes in 2,697 ms, 245 calls). The windows are 16 sectors because they live in the kernel's state.
 
 **Three steps, each measured on the Pi 4 before the next.** QEMU's card says nothing about a card's time (above), so
 every number here is the board's; QEMU and the Pi 3's card in CI judge only that the bytes are the same.
@@ -149,14 +148,61 @@ every number here is the board's; QEMU and the Pi 3's card in CI judge only that
    64 KB (`disk.read_run`, kept apart from the four windows, which go on serving the FAT, directories and single
    sectors). The file's walk finds the run as it goes: it reads the FAT's sector anyway, and stops the run at the
    first cluster that does not follow. A run that fails is read again sector by sector, as a window that fails is.
-   Expected: 64 KB of a file in one piece in about 6 ms, against 12 to 21 ms; HASH of 8,000,000 bytes in about 1 s.
+   Expected: 32 KB of a file in one piece in about 3 ms (335 + 64 x 41 us), against the 4.8 ms `disk.read` takes now.
 3. **The card's high-speed mode.** CMD6 asks the card whether it can run at 50 MHz and switches it; the controller's
-   divider goes from 4 to 2. A block's data time is halved (41 to 21 us on four lines): 64 KB in about 3.5 ms. A card
+   divider goes from 4 to 2. A block's data time is halved (41 to 21 us on four lines): 32 KB in about 2 ms. A card
    that says no stays at 25 MHz, and `disk` says which it is at.
 
 **What shows each step.** On the Pi 4: `disk speed N` before and after, the SHA-256 of an 8,000,000-byte file the same as
 this machine's, and section 9.3's table of docs/cores.md again, one HASH and three. In CI: the Pi 3 card steps as today
 (read, write, copy, remove, read back, `fsck.fat` and `mcopy` the judges), and loaded.sh's HASH lines.
+
+**Step 1, measured on the Pi 4** (2026-12-17, its own 59,376 MB card, FAT32, 25 MHz on four data lines), `disk speed N`:
+
+| commands of | a sector | 128 KB |
+|---|---|---|
+| 1 block | 376 us | 1,326 KB/s |
+| 16 blocks | 63 us | 7.9 MB/s |
+| 64 blocks | 49 us | 10.2 MB/s |
+| 128 blocks | 45 us | 10.9 MB/s |
+
+The wait is paid once a command, as the model said, but it is shorter than section "Speed" found: about 335 us a command
+and 41 us a block. So the card should be about 1 s of the 2.7 s HASH took of 8,000,000 bytes, and step 2 save about 0.3 s
+of it. Where the rest goes is measured next.
+
+**Before step 2: where HASH's time goes, measured.** Core 0 counts, for every read of a file through the kernel's
+calls (a program's, or a tool's built into the kernel):
+
+- the time in `disk.read` (the card's commands, and a window's words copied out into a sector);
+- the time of the whole call (`disk.read`, the FAT's walk, and the sector's bytes copied one by one into the answer);
+- the time the answer's bytes are written one by one into a program's memory (none for a built-in tool);
+- the card's commands and the blocks they read.
+
+The program's own time (HASH's SHA-256, and its waits for core 0) is what is left of its `for_ms`. `disk time`, at the
+console, says the counts since it was last asked and sets them to none. The counts are six words at the end of the
+windows' share of the kernel's state. They change no byte read: in CI, loaded.sh's HASH lines and the Pi 3 card's steps
+stay as they are, and `disk time` after the built-in `hash` and after HASH.ELF says the calls were counted. On
+the Pi 4: `disk time`, `start HASH.ELF` of the 8,000,000-byte file, `programs`, `disk time` again.
+
+**Measured on the Pi 4** (2026-12-17, the same card; HASH.ELF of T3A.BIN, 8,000,000 bytes, on core 0, its second run
+after the board started; the first took 3,753 ms, of which 1,653 before HASH's first instruction). HASH asks in 32 KB:
+245 reads.
+
+| where | ms of 2,681 |
+|---|---|
+| loading HASH.ELF, before its first instruction (a file of a few bytes: 627 ms in all, one read of 3 ms) | about 600 |
+| `disk.read`: the card's commands and a window's words copied out | 1,173 |
+| the rest of the reads: the volume and the FAT's walk each call, a sector's bytes copied one by one into the answer | 499 |
+| the answers' bytes written one by one into HASH's memory | 187 |
+| what is left: HASH's own work (SHA-256) and its turns | about 220 |
+
+The reads' counts were the same in both runs, to the millisecond. The card's commands were about 1,470 of 16 blocks
+for the reads (1,793 in all, about 323 of them loading HASH.ELF): about 23,500 blocks for a file of 15,625 sectors,
+so some sectors are read from the card more than once.
+
+So the card is the largest part, and HASH's own work the smallest. Step 2 stands, with one change: a run is copied from its
+buffer into the answer as words, not bytes, so that the 499 ms of copying shrink with the 1,173 ms of the card. The
+copy into the program's memory (187 ms) and loading a program (about 600 ms) are their own steps, after it.
 
 **Later, if the numbers ask for it: DMA.** The controller can move the blocks itself (SDMA, or ADMA2's list), so that
 core 0 does not wait on the data port while the card sends; with programs on cores 1 to 3 that is time core 0 could
