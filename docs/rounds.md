@@ -337,7 +337,9 @@ Tried on round 5's recorded runs (`REPLAY`, no arm), from round 4's policy conve
   trainer improved on a policy this good in the simulator, and this one's seeds ended about 0.3 mm behind torch's.
   cancho-rl's design, sections 55 and 57, has twelve seeds from nothing: this trainer equals torch run in float64,
   and torch in float32, as it was used, ends 9% closer. Trained in binary32 this trainer ends where it does in
-  binary64, so the precision is not the cause; what is, is not known.
+  binary64, so the precision is not the cause; what is, is not known. **Corrected 2026-12-17:** cancho-rl's design,
+  sections 61 and 62, trained round 6's 24 seeds each way: over the basket the three are not told apart, torch in
+  float32 is behind torch in float64 there by as much as it was ahead here, and the 9% was chance.
 - Time: each training shares its forward passes over `THREADS` threads (default 4; cancho-rl's design, section 59),
   and the policy is the same file whatever the number. cancho-rl measured 200 updates from nothing at 215 s with
   eight threads, where they took 820 to 870 s when this was first tried, and torch 107 s. An old `reach_ppo` with
@@ -386,3 +388,38 @@ from rest with its torque on. `tests/round_home.sh` tries both with a console th
 faults planted in the script, each failing one). The walk to rest has not run on the arm from the script: the same
 lines typed by hand did it three times that day. A round over the basket needs round 6's box back:
 `BOX="-3 30 -102 -54 0 97 -95 100 -20 40"`.
+
+## The basket again, 2026-12-17: a policy trained in cancho beside torch's
+
+The owner at the power; the Pi 4 on the card's kernel, 0.0.118. Not a round: no fit, nothing kept or dropped. Two
+policies ran round 6's 48 basket targets (`T61.TXT` to `T68.TXT`, six each) on the arm, to see whether a policy
+trained with no torch reaches over the basket as round 6's does.
+
+- **torch's:** round 6's policy, `B6.TXT`, as it ran on 2026-12-11.
+- **cancho's:** round 6's training repeated with cancho-rl's `reach_ppo` (from the policy before round 6, `--held
+  --half`, 400 updates, round 6's family and model), seed 7: of twelve seeds the one that ended closest over the
+  basket in the simulator, 0.93 mm. Its weights file is `C6.TXT`, written by `reach_ppo weights`.
+
+| policy, on the arm over the basket | mean final distance | the worst | within 1 cm | refused cycles | the simulator apart |
+|---|---|---|---|---|---|
+| torch's, round 6's | 1.7 mm | 3.4 mm | 48 / 48 | 0 of 7,776 | 1.1 mm |
+| cancho's, seed 7 | **1.2 mm** | 2.2 mm | 48 / 48 | 0 of 7,776 | 1.1 mm |
+
+- Sixteen runs, 972 cycles each, in round 6's box. The two policies took turns at who ran a target file first;
+  the first to run ended 0.16 mm further than the second (t +1.2), so the order is not what tells them apart.
+- Paired by target, cancho's less torch's: −0.49 mm (sd 0.84, t −4.1). The simulator said 1.56 against 1.83 mm for
+  the same runs.
+- **What it shows, and what not.** A policy trained by the trainer in cancho reaches over the basket on the real
+  arm, and this one closer than round 6's. It is two policies, one picked from twelve seeds by the simulator and
+  one from two: it does not say that trainer is the better one. In the simulator, over 24 seeds each, the two are
+  not told apart (cancho-rl's design, sections 61 and 62).
+- torch's policy ended 1.9 mm on these files on 2026-12-11, with 3 cycles refused; 1.7 mm and none today. The same
+  policy and targets six days apart differ by 0.2 mm: that much between two rounds is no difference.
+
+**How it was run.** By hand: `train/round.sh` draws stage 0's targets and starts from rest, so it cannot run a
+basket round. Round 6's box was put on the card, and the general one put back and read back after. The arm was
+walked from rest to ready with `arm step`, one joint at a time by round 6's way in: the pan, the shoulder, the
+elbow to 42, the wrist to 97 in steps of 60 degrees (a step of 180 is refused, `ik.jump`), the elbow to 29. Home
+was the same walk backwards, then `arm rest`. Nothing was refused either way. Under its load the elbow stops about
+2 degrees short of 42, and `arm step` then answers "not there" after 2 s without refusing: the next joint was
+moved from there.
