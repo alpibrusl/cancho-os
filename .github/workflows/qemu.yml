@@ -387,10 +387,12 @@ jobs:
           want=$(sha256sum big.bin | cut -d' ' -f1)
           for img in fat32 fat16; do
             cp $img.img sd-$img.img
-            SD=sd-$img.img ./test.sh disk 'disk speed 16' 'disk speed 128' 'sum BIG.BIN' 'hash BIG.BIN' 'write --create --stdin A.TXT' one '^D' "write --if-sha256 $(printf 'one\n' | sha256sum | cut -d' ' -f1) --stdin A.TXT" two '^D' 'copy BIG.BIN C.BIN' 'remove BIG.BIN' 'sum OLD/00000002.V' record > sd-$img.txt; cat sd-$img.txt
+            SD=sd-$img.img ./test.sh disk 'disk speed' 'disk speed 16' 'disk speed 128' 'sum BIG.BIN' 'hash BIG.BIN' 'write --create --stdin A.TXT' one '^D' "write --if-sha256 $(printf 'one\n' | sha256sum | cut -d' ' -f1) --stdin A.TXT" two '^D' 'copy BIG.BIN C.BIN' 'remove BIG.BIN' 'sum OLD/00000002.V' record > sd-$img.txt; cat sd-$img.txt
             grep -q "^an SD card of " sd-$img.txt
             # `disk speed N` (docs/sdcard.md, the second step) reads with commands of 16 and of 128 blocks, none failed, and
             # the card is read the same after
+            # the card was asked for high speed with CMD6 and switched (docs/sdcard.md, "Step 3, as built")
+            grep -q "on 4 data lines, switched to high speed$" sd-$img.txt
             grep "^256 sectors (128 KB) in [0-9]* us, 16 a command: [0-9]* KB/s, [0-9]* us a sector" sd-$img.txt | grep -q -v failed
             grep "^256 sectors (128 KB) in [0-9]* us, 128 a command: [0-9]* KB/s, [0-9]* us a sector" sd-$img.txt | grep -q -v failed
             test "$(grep -c "^$want  " sd-$img.txt)" = 2
