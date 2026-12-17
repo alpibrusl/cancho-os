@@ -437,3 +437,14 @@ the same bytes land in the same places, and a call that gives nothing writes not
 **What shows it**: in CI, loaded.sh's checks, unchanged: HASH as a program file says byte for byte what the built-in
 hash says, and `disk time` says the answers were written. On the Pi 4, `disk time` after HASH.ELF of T3A.BIN says how
 long "writing the answers into the programs" took, against 187 ms.
+
+**Measured on the Pi 4** (2026-12-17, HASH.ELF of T3A.BIN; the digest it says, `said`, is the one the built-in `hash`
+gives):
+
+| | before | now |
+|---|---|---|
+| the answers written into HASH's memory | 187 ms | 15 ms |
+| HASH, start to end (runs after the first since the board started) | 1,184 ms | 1,003 ms |
+
+Of the 1,003 ms: the start 179 (of which judging the file 142), the reads of the file 471 (the card 433), the answers 15,
+and about 340 HASH's own work and its turns.
