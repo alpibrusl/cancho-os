@@ -190,7 +190,7 @@ after the board started; the first took 3,753 ms, of which 1,653 before HASH's f
 
 | where | ms of 2,681 |
 |---|---|
-| loading HASH.ELF, before its first instruction (a file of a few bytes: 627 ms in all, one read of 3 ms) | about 600 |
+| `start`'s answer: loading HASH.ELF and its first turn (the start alone is 349 ms: [`loaded-programs.md`](loaded-programs.md), section 15) | about 600 |
 | `disk.read`: the card's commands and a window's words copied out | 1,173 |
 | the rest of the reads: the volume and the FAT's walk each call, a sector's bytes copied one by one into the answer | 499 |
 | the answers' bytes written one by one into HASH's memory | 187 |
@@ -202,7 +202,7 @@ so some sectors are read from the card more than once.
 
 So the card is the largest part, and HASH's own work the smallest. Step 2 stands, with one change: a run is copied from its
 buffer into the answer as words, not bytes, so that the 499 ms of copying shrink with the 1,173 ms of the card. The
-copy into the program's memory (187 ms) and loading a program (about 600 ms) are their own steps, after it.
+copy into the program's memory (187 ms) and starting a program (349 ms, [`loaded-programs.md`](loaded-programs.md), section 15) are their own steps, after it.
 
 **Step 2, as built (2026-12-17).** A read of a file (`ksys.read_at`) goes a run at a time, not a sector at a time.
 At the cluster it is in, `disk.file_run` counts the sectors the read still needs from there, and while the next cluster
@@ -235,7 +235,7 @@ SHA-256):
 | the answers written one by one into HASH's memory | 187 | 187 |
 
 The card read about 15,700 blocks for the file's 15,625 sectors (about 23,500 before) in about 255 commands (about 1,470
-before); 764 ms is near the model's 245 x 335 us + 15,625 x 41 us, 722 ms. Of the 1,804 ms, about 580 are loading
+before); 764 ms is near the model's 245 x 335 us + 15,625 x 41 us, 722 ms. Of the 1,804 ms, about 350 are starting
 HASH.ELF and 187 the copy into its memory: those are the next steps, with the card's high-speed mode (step 3) for the
 764.
 
@@ -268,8 +268,8 @@ and at 50 MHz on four data lines; `hash` and `sum` of T3A.BIN give the same SHA-
 | its 245 reads | 806 ms | 471 ms |
 | of which `disk.read` | 764 ms | 433 ms |
 
-A block's time is about 21 us now, as the model said. Of HASH's 1,351 ms, the card is 433: loading HASH.ELF (about
-580 ms) and the copy into its memory (187 ms) are now the larger parts.
+A block's time is about 21 us now, as the model said. Of HASH's 1,351 ms, the card is 433: the program's start (349 ms,
+[`loaded-programs.md`](loaded-programs.md), section 15) and the copy into its memory (187 ms) are the other large parts.
 
 **Later, if the numbers ask for it: DMA.** The controller can move the blocks itself (SDMA, or ADMA2's list), so that
 core 0 does not wait on the data port while the card sends; with programs on cores 1 to 3 that is time core 0 could
