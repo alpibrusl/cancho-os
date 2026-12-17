@@ -1455,6 +1455,8 @@ fn shell_with[&mcb, &f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &
                         }
                     }
                     k[4268] = 0;
+                } else if shellwords.same(cmd, k[31], "disk time") {
+                    disk.time_show(cpu, con, k);
                 } else if shellwords.same(cmd, k[31], "disk speed") {
                     disk.speed(cpu, con, vio, dma, k);
                 } else if k[31] > 11 && shellwords.same(cmd, 11, "disk speed ") && disk.speed_count(cmd, 11, k[31]) >= 0 {
@@ -1581,6 +1583,8 @@ fn shell_with[&mcb, &f, &mc, &mi, &mu, &mr, &mg, &mw, &mv, &md, &mt, &mx, &mz, &
                         // (a file was changed: it may be the one that says who may log in)
                         load_keys(vio, dma, k, sx);
                     }
+                } else if shellwords.same(line, n, "disk time") {
+                    disk.time_show(cpu, con, k);
                 } else if shellwords.same(line, n, "disk speed") {
                     disk.speed(cpu, con, vio, dma, k);
                 } else if n > 11 && shellwords.same(line, 11, "disk speed ") && disk.speed_count(line, 11, n) >= 0 {

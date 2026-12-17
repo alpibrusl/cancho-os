@@ -102,7 +102,7 @@ cat $D/deaf-answers.txt
 taken() { mkdir -p "$1"; for f in BIG.BIN NOTE.TXT WORK/COPY.TXT HASH.ELF FUZZ.ELF; do mcopy -o -i "$DISK" "::$f" "$1/$(basename $f)" || return 1; done; mdir -b -/ -i "$DISK" :: | grep -v -e 'LOG.TXT' -e 'APPROVED.TXT' -e '/OLD' | sort > "$1/names.txt"; }
 taken $D/before || exit 1
 python3 -I tests/approval.py $D/HASH.ELF $D/HASH.ROW | cut -c1-16 > $D/hash.digits
-MACHINE=virt DISKRW="$DISK" SETTLE=240 ./test.sh 'HASH.ELF BIG.BIN' 'approve HASH.ELF' "$(yes HASH)" "$(yes LIST)" "$(yes PEEK)" "$(yes SEEK)" "$(yes FUZZ)" 'approve' 'hash BIG.BIN' 'HASH.ELF BIG.BIN' 'list .' 'LIST.ELF .' 'peek NOTE.TXT' 'PEEK.ELF NOTE.TXT' \
+MACHINE=virt DISKRW="$DISK" SETTLE=240 ./test.sh 'HASH.ELF BIG.BIN' 'approve HASH.ELF' "$(yes HASH)" "$(yes LIST)" "$(yes PEEK)" "$(yes SEEK)" "$(yes FUZZ)" 'approve' 'hash BIG.BIN' 'disk time' 'HASH.ELF BIG.BIN' 'disk time' 'list .' 'LIST.ELF .' 'peek NOTE.TXT' 'PEEK.ELF NOTE.TXT' \
     'seek 399 NOTE.TXT WORK/COPY.TXT' 'SEEK.ELF 399 NOTE.TXT WORK/COPY.TXT' 'PEEK.ELF HOSTKEY.BIN' 'WRITE.ELF --create --stdin NEW.TXT' 'made by a program of the card' '^D' \
     'CLOCK.ELF' 'RANDOM.ELF' 'start DIAL.ELF' 'start FUZZ.ELF' 'fail wait 15000' 'programs' 'list .' 'echo and the kernel went on' | tr -d '\r' > $D/calls.txt
 taken $D/after || exit 1
@@ -194,6 +194,12 @@ def same(tool, words, what):
     return ao
 ao = same('hash', 'BIG.BIN', '200,000 bytes read, and hashed')
 held('HASH: and the hash is the one Python gives the same bytes', ao and ao[0].get('hex') == hashlib.sha256(open(d + '/big.bin', 'rb').read()).hexdigest(), ao[:1])
+pat = r'disk time: (\d+) reads of files in (\d+) us: (\d+) us in disk.read \((\d+) commands, (\d+) blocks\), (\d+) us in the rest; (\d+) us writing'
+m1 = re.search(pat, after('disk time')[0])
+m2 = re.search(pat, after('disk time', -1)[0])
+held('`disk time`: the built-in hash of 200,000 bytes reads it in 64 KB (4 reads, none written into a program); HASH.ELF after it reads it too, timed, its answers written into it',
+     bool(m1) and bool(m2) and int(m1.group(1)) == 4 and int(m1.group(7)) == 0 and int(m2.group(1)) >= 4 and int(m2.group(2)) > 0
+     and int(m2.group(3)) <= int(m2.group(2)) and int(m2.group(7)) > 0, [after('disk time')[0], after('disk time', -1)[0]])
 same('list', '.', 'the top directory')
 same('peek', 'NOTE.TXT', 'a text')
 same('seek', '399 NOTE.TXT WORK/COPY.TXT', 'a word looked for in two files, one in a directory')

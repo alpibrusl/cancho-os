@@ -563,10 +563,14 @@ pub fn turn[&mwl, &cq, &mc, &mv, &md, &mg, &mk, &s, &l, &hd, &i, &g, &f, &hp, &c
                     } else if op == 37 && answer == 0 {
                         got = n;
                     }
+                    let copied = cpu_read(cpu, "cntvct_el0");
                     var j = 0;
                     while answer != later() && got > 0 && answer >= 0 && j < got && j < n {
                         mmio_write8(progs, memory(at) + from + j, int_of(buf[j]));
                         j = j + 1;
+                    }
+                    if op == 9 || op == 10 {
+                        disk.time_add(k, 3, cpu_read(cpu, "cntvct_el0") - copied);
                     }
                 } else if pr >= 0 {
                     // bytes from the program

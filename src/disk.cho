@@ -1086,6 +1086,36 @@ pub fn speed[&f, &mc, &mv, &md, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9
 }
 
 
+// `disk time`, at the console: the six counts, the ticks said in us, then set to none.
+pub fn time_show[&f, &mc, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), k: &!s [int]) -> [cpu("cntfrq_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048")] int {
+    let t = times_at(k);
+    let khz = cpu_read(cpu, "cntfrq_el0") / 1000;
+    if khz <= 0 {
+        return base.puts(con, k, "disk time: no counter\r\n");
+    }
+    base.puts(con, k, "disk time: ");
+    base.put_dec(con, k, k[t]);
+    base.puts(con, k, " reads of files in ");
+    base.put_dec(con, k, k[t + 1] * 1000 / khz);
+    base.puts(con, k, " us: ");
+    base.put_dec(con, k, k[t + 2] * 1000 / khz);
+    base.puts(con, k, " us in disk.read (");
+    base.put_dec(con, k, k[t + 4]);
+    base.puts(con, k, " commands, ");
+    base.put_dec(con, k, k[t + 5]);
+    base.puts(con, k, " blocks), ");
+    base.put_dec(con, k, (k[t + 1] - k[t + 2]) * 1000 / khz);
+    base.puts(con, k, " us in the rest; ");
+    base.put_dec(con, k, k[t + 3] * 1000 / khz);
+    base.puts(con, k, " us writing the answers into the programs\r\n");
+    var i = 0;
+    while i < 6 {
+        k[t + i] = 0;
+        i = i + 1;
+    }
+    return 0;
+}
+
 // `disk speed N` (docs/sdcard.md, "Speed, the second step"): the same 256 sectors, read with commands of N blocks (1 to 128), each block
 // over the one before in the first window, which only the card's time is wanted of; the windows are emptied after.
 pub fn speed_in[&f, &mc, &mv, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), k: &!s [int], count: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
@@ -1173,7 +1203,20 @@ pub fn window() -> [] int {
 }
 
 pub fn cache_room() -> [] int {
-    return 3 * windows() + 1 + windows() * window() * 128;
+    return 3 * windows() + 1 + windows() * window() * 128 + 6;
+}
+
+// `disk time` (docs/sdcard.md, "Before step 2"): six counts after the windows' words. 0 the reads of files a program
+// asked, 1 the counter's ticks in them, 2 of which in `disk.read`, 3 the ticks writing the answers into the programs'
+// memory, 4 the card's commands, 5 the blocks they read.
+fn times_at[&s](k: &!s [int]) -> [] int {
+    return cache_at(k) + 3 * windows() + 1 + windows() * window() * 128;
+}
+
+pub fn time_add[&s](k: &!s [int], i: int, v: int) -> [] int {
+    let t = times_at(k) + i;
+    k[t] = k[t] + v;
+    return 0;
 }
 
 pub fn cache_at[&s](k: &!s [int]) -> [] int {
@@ -1205,7 +1248,13 @@ fn cached[&mv, &s, &b](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f3001
         count = k[4171] - n;
     }
     k[c + oldest * 3 + 1] = 0;
+    if count >= 2 {
+        time_add(k, 4, 1);
+        time_add(k, 5, count);
+    }
     if count < 2 || sdcard.read_many(vio, k, n, count, uses + 1 + oldest * window() * 128) != 0 {
+        time_add(k, 4, 1);
+        time_add(k, 5, 1);
         return sdcard.read(vio, k, n, into);
     }
     k[c + oldest * 3] = n;

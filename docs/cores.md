@@ -275,7 +275,7 @@ each line a second apart):
 | three on core 0, in turns | 7,864, 7,792, 6,907 |
 | three on cores 1, 2 and 3 | 7,734, 7,580, 6,736 |
 
-Three take as long on three cores as on one. HASH reads its file in 64 KB calls, about 125 a file, and core 0 answers
+Three take as long on three cores as on one. HASH reads its file in 32 KB calls, 245 a file, and core 0 answers
 every call and reads the card for it: the card's reads are the time, and core 0 does all of them. QEMU's virt machine
 with 32 MB files shows the same (about 17 s each for three, 6.5 s for one).
 
