@@ -130,7 +130,10 @@ ssd sum FROM COUNT: blocks past the drive's end
 - **The size is Linux's**: `/sys/block/nvme0n1/size` says 500,118,192 blocks. The first partition starts at block 16,384,
   as Linux says too.
 - **1 MB in about 5 ms**, a command of 4 KB at a time, polled: about 200 MB/s.
-- **The sums are not yet compared with Linux's**: reading the drive under Linux needs the `disk` group or root.
+- **The reads are byte-exact**: the same runs read by `dd` under Linux, as root, give the same CRC-32s. Block 0 is
+  `1a197ced` and the last eight blocks are `c71c0011` in both. The two runs from block 16,384 match once one bit is
+  cleared: Linux, running from this drive, mounts the FAT partition as `/boot/firmware` and sets its "dirty" bit at
+  byte `0x41` of the partition's first block. cancho-os read it after Linux's clean unmount, with that bit clear.
 - **Linux came back** with `restart` each time, the card left in.
 
 ### 3.2 The drive (`nvme.cho`, new)
