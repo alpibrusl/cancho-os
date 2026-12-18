@@ -1,6 +1,8 @@
 # Secrets the card does not give away
 
-> **Status: design only (2026-12-03). Nothing here is built, in QEMU or anywhere.** Asked by the owner after
+> **Status: design, its five decisions taken as recommended by the owner (2026-12-18, with docs/budgets-secrets.md, which
+> replaces section 5's "opened into the program's block": the kernel uses a secret and no program is given it). Nothing
+> here is built, in QEMU or anywhere.** Asked by the owner after
 > docs/agent.md, section 11, decided that a hosted model's API key is a file of the card: a card that is taken out is
 > read by any machine. This says what can be done about that on a Pi 4, what cannot, and in what order. Section 8 is
 > what the owner has to decide before any code.
@@ -160,7 +162,9 @@ Not designed here; named so that section 3 is not mistaken for the whole answer.
   kernel must be given it in the clear all the same. It buys a limit on tries and a PIN, for a driver, a protocol and
   a part on every board. Last.
 
-## 8. What the owner has to decide
+## 8. What the owner decided
+
+All five as recommended, on 2026-12-18.
 
 1. **Is a board that waits for a person after every start acceptable?** If the board must come back by itself,
    section 3 is the wrong first step and section 7's first point comes first, with what it does not hold.
@@ -171,7 +175,7 @@ Not designed here; named so that section 3 is not mistaken for the whole answer.
    (section 7). The console needs a person at the cable after every start.
 5. **`HOSTKEY.BIN` stays in the clear for now.** It cannot be under the owner's unlock: it is needed before it.
 
-## 9. The order of work, once decided
+## 9. The order of work
 
 1. `src/sealed.cho` and `tests/sealed_test.cho`: the format, vectors from Python, each refusal, noise that must not
    trap. No kernel in it.
