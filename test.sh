@@ -36,6 +36,9 @@
 #   SERVOS=1 ./test.sh 'servo scan'      with six simulated servos on the board's second serial
 #                                        port (build/servos, from sim/servos.cho: see build.sh)
 #   BUSLOG=file SERVOS=1 ./test.sh ...   the same, and every byte the board sent them is kept in the file
+#   I2C=image MACHINE=raspi4b ./test.sh range    a memory chip of 4,096 bytes at 0x29 on the Pi 4's I2C pins, which answers
+#                                        a register's number with what the image holds there and keeps what is written
+#                                        (tests/range.py makes one that reads as a VL53L4CD: docs/range.md)
 #   PINLOG=file ./test.sh ...            every write the board made to a device's registers, as the emulator saw it
 #                                        (tests/kickwrites.py reads the pins' from it: docs/training.md, 5.1)
 #   NET=1 ./test.sh 'net up' net         with the network peer on that port instead (build/netpeer, from
@@ -78,7 +81,7 @@ if [ "$MACHINE" = virt ]; then
     KERNEL=build/kernel-virt.elf
     BUS=
 fi
-qemu-system-aarch64 -M $MACHINE -kernel $KERNEL -serial stdio $BUS ${SD:+-drive file=$SD,format=raw,if=sd} -display none -monitor none ${PINLOG:+-trace memory_region_ops_write -D $PINLOG} \
+qemu-system-aarch64 -M $MACHINE -kernel $KERNEL -serial stdio $BUS ${SD:+-drive file=$SD,format=raw,if=sd} -display none -monitor none ${I2C:+-drive if=none,format=raw,file=$I2C,id=i2c0 -device at24c-eeprom,bus=i2c-bus.1,address=0x29,drive=i2c0,rom-size=4096,address-size=2} ${PINLOG:+-trace memory_region_ops_write -D $PINLOG} \
     < build/uart.in > build/uart.out 2>&1 &
 QEMU=$!
 exec 3> build/uart.in

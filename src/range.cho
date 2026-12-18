@@ -1,0 +1,240 @@
+edition 14;
+
+module range;
+
+import base;
+import iic;
+import tof;
+
+// range.cho -- `range`: one distance from a VL53L4CD on the Pi 4's I2C pins (docs/range.md). Nothing is kept between
+// two lines: each one finds the part, gives it its table and its timing as its maker's driver does, measures once and
+// stops it, so a part that lost its power between two lines is no different from one that did not.
+//
+// What it says is the distance in millimetres and how far to believe it, or which step did not answer. It moves
+// nothing and writes to nothing but the sensor.
+
+// One register's bytes written: `n` of them, the value's high byte first. iic's answer.
+fn put[&f, &mi, &s](cpu: &!f Cpu, ic: &!mi Mmio("0xfe200000..0xfe200004,0xfe804000..0xfe804020"), k: &!s [int], register: int, value: int, n: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0xfe200000..0xfe200004,0xfe804000..0xfe804020")] int {
+    var answer = 0;
+    region a {
+        let m = alloc_slice[a](6, 0);
+        m[0] = register >> 8 & 255;
+        m[1] = register & 255;
+        var i = 0;
+        while i < n {
+            m[2 + i] = value >> (8 * (n - 1 - i)) & 255;
+            i = i + 1;
+        }
+        answer = iic.send(cpu, ic, k, tof.address(), m, 2 + n);
+    }
+    return answer;
+}
+
+// One register read: `n` bytes as one number, high byte first, or iic's answer (below 0).
+fn get[&f, &mi, &s](cpu: &!f Cpu, ic: &!mi Mmio("0xfe200000..0xfe200004,0xfe804000..0xfe804020"), k: &!s [int], register: int, n: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0xfe200000..0xfe200004,0xfe804000..0xfe804020")] int {
+    var answer = 0;
+    region a {
+        let m = alloc_slice[a](4, 0);
+        m[0] = register >> 8 & 255;
+        m[1] = register & 255;
+        answer = iic.send(cpu, ic, k, tof.address(), m, 2);
+        if answer == iic.ok() {
+            answer = iic.receive(cpu, ic, k, tof.address(), m, n);
+            if answer == iic.ok() {
+                var i = 0;
+                while i < n {
+                    answer = answer << 8 | m[i];
+                    i = i + 1;
+                }
+            }
+        }
+    }
+    return answer;
+}
+
+// Wait until the part says a measurement is ready, a second at most. 0, iic's answer, or -9 when the second passed.
+fn ready[&f, &mi, &s](cpu: &!f Cpu, ic: &!mi Mmio("0xfe200000..0xfe200004,0xfe804000..0xfe804020"), k: &!s [int]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0xfe200000..0xfe200004,0xfe804000..0xfe804020")] int {
+    let from = base.now_us(cpu);
+    var answer = -9;
+    var going = true;
+    while going {
+        let polarity = get(cpu, ic, k, tof.polarity_at(), 1);
+        var line = polarity;
+        if polarity >= 0 {
+            line = get(cpu, ic, k, tof.line_at(), 1);
+        }
+        if line < 0 {
+            answer = line;
+            going = false;
+        } else if tof.ready(polarity, line) {
+            answer = 0;
+            going = false;
+        } else if base.now_us(cpu) - from > 1000000 {
+            going = false;
+        }
+    }
+    return answer;
+}
+
+// The part started as its maker's driver starts it. 0, or the step that failed (1 to 9) times 16 less iic's answer.
+fn start[&f, &mi, &s](cpu: &!f Cpu, ic: &!mi Mmio("0xfe200000..0xfe200004,0xfe804000..0xfe804020"), k: &!s [int]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0xfe200000..0xfe200004,0xfe804000..0xfe804020")] int {
+    // 1: started, within a second
+    let from = base.now_us(cpu);
+    var booted = get(cpu, ic, k, tof.booted_at(), 1);
+    while booted >= 0 && booted != 3 && base.now_us(cpu) - from < 1000000 {
+        booted = get(cpu, ic, k, tof.booted_at(), 1);
+    }
+    if booted != 3 {
+        if booted < 0 {
+            return 16 - booted;
+        }
+        return 16 + 9;
+    }
+    // 2: its table
+    var i = 0;
+    while i < tof.config_count() {
+        let wrote = put(cpu, ic, k, tof.config_from() + i, tof.config(i), 1);
+        if wrote != 0 {
+            return 32 - wrote;
+        }
+        i = i + 1;
+    }
+    // 3: one measurement that sets its voltage, then stopped
+    var r = put(cpu, ic, k, tof.start_at(), 0x40, 1);
+    if r == 0 {
+        r = ready(cpu, ic, k);
+    }
+    if r == 0 {
+        r = put(cpu, ic, k, tof.clear_at(), 1, 1);
+    }
+    if r == 0 {
+        r = put(cpu, ic, k, tof.start_at(), 0, 1);
+    }
+    if r == 0 {
+        r = put(cpu, ic, k, 0x08, 0x09, 1);
+    }
+    if r == 0 {
+        r = put(cpu, ic, k, 0x0b, 0, 1);
+    }
+    if r == 0 {
+        r = put(cpu, ic, k, 0x24, 0x500, 2);
+    }
+    if r != 0 {
+        return 48 - r;
+    }
+    // 4: 50 ms a measurement, one after another
+    let oscillator = get(cpu, ic, k, tof.oscillator_at(), 2);
+    if oscillator < 0 {
+        return 64 - oscillator;
+    }
+    let a = tof.budget(oscillator, 50, 16);
+    let b = tof.budget(oscillator, 50, 12);
+    if a < 0 || b < 0 {
+        return 64 + 9;
+    }
+    r = put(cpu, ic, k, tof.period_at(), 0, 4);
+    if r == 0 {
+        r = put(cpu, ic, k, tof.budget_a_at(), a, 2);
+    }
+    if r == 0 {
+        r = put(cpu, ic, k, tof.budget_b_at(), b, 2);
+    }
+    if r != 0 {
+        return 64 - r;
+    }
+    return 0;
+}
+
+fn why[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), k: &!s [int], code: int) -> [mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048")] int {
+    let step = code / 16;
+    let what = code % 16;
+    if step == 1 {
+        base.puts(con, k, "the part did not say it had started");
+    } else if step == 2 {
+        base.puts(con, k, "the part did not take its table");
+    } else if step == 3 {
+        base.puts(con, k, "the part's first measurement did not come");
+    } else if step == 4 {
+        base.puts(con, k, "the part's timing could not be set");
+    } else {
+        base.puts(con, k, "no measurement came");
+    }
+    if code == 73 {
+        base.puts(con, k, " (its oscillator reads 0)");
+    } else if what == 1 {
+        base.puts(con, k, " (it did not answer)");
+    } else if what == 2 {
+        base.puts(con, k, " (it held the clock)");
+    } else if what == 3 {
+        base.puts(con, k, " (the controller did not finish)");
+    } else {
+        base.puts(con, k, " (a second passed)");
+    }
+    return base.puts(con, k, "\r\n");
+}
+
+// `range`: 0 when a distance was said.
+pub fn typed[&f, &mc, &mi, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), ic: &!mi Mmio("0xfe200000..0xfe200004,0xfe804000..0xfe804020"), k: &!s [int]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0xfe200000..0xfe200004,0xfe804000..0xfe804020"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048")] int {
+    if iic.open(ic, k) == iic.absent() {
+        base.puts(con, k, "range: a distance sensor on a Pi 4's I2C pins (3 and 5); this board has none\r\n");
+        return 1;
+    }
+    let model = get(cpu, ic, k, tof.model_at(), 2);
+    if model < 0 {
+        base.puts(con, k, "range: nothing answers at 0x29 on pins 3 and 5\r\n");
+        return 1;
+    }
+    if model != tof.model() {
+        base.puts(con, k, "range: what answers at 0x29 is not a VL53L4CD: it says ");
+        base.put_hex(con, k, model);
+        base.puts(con, k, "\r\n");
+        return 1;
+    }
+    var code = start(cpu, ic, k);
+    if code == 0 {
+        // one measurement: begun, waited for, read, acknowledged, stopped
+        var r = put(cpu, ic, k, tof.start_at(), 0x21, 1);
+        if r == 0 {
+            r = ready(cpu, ic, k);
+        }
+        if r != 0 {
+            code = 80 - r;
+        }
+    }
+    if code != 0 {
+        base.puts(con, k, "range: ");
+        put(cpu, ic, k, tof.start_at(), 0, 1);
+        why(con, k, code);
+        return 1;
+    }
+    let raw = get(cpu, ic, k, tof.status_at(), 1);
+    let spads = get(cpu, ic, k, tof.spads_at(), 2);
+    let signal = get(cpu, ic, k, tof.signal_at(), 2);
+    let sigma = get(cpu, ic, k, tof.sigma_at(), 2);
+    let distance = get(cpu, ic, k, tof.distance_at(), 2);
+    put(cpu, ic, k, tof.clear_at(), 1, 1);
+    put(cpu, ic, k, tof.start_at(), 0, 1);
+    if raw < 0 || spads < 0 || signal < 0 || sigma < 0 || distance < 0 {
+        base.puts(con, k, "range: the answer could not be read\r\n");
+        return 1;
+    }
+    let status = tof.status(raw);
+    if spads / 256 == 0 || status > 2 {
+        base.puts(con, k, "range: no distance (status ");
+        base.put_dec(con, k, status);
+        base.puts(con, k, ")\r\n");
+        return 1;
+    }
+    base.puts(con, k, "range: ");
+    base.put_dec(con, k, distance);
+    base.puts(con, k, " mm, status ");
+    base.put_dec(con, k, status);
+    base.puts(con, k, ", sigma ");
+    base.put_dec(con, k, sigma / 4);
+    base.puts(con, k, " mm, signal ");
+    base.put_dec(con, k, signal * 8);
+    base.puts(con, k, " kcps, ");
+    base.put_dec(con, k, spads / 256);
+    base.puts(con, k, " spads\r\n");
+    return 0;
+}

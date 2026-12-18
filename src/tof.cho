@@ -1,0 +1,194 @@
+edition 14;
+
+module tof;
+
+// tof.cho -- what a VL53L4CD distance sensor is told and what its answers mean (docs/range.md). Pure: no capability, no
+// trap on any bytes. The numbers are STMicroelectronics' own, from the driver it publishes for the part (the "ULD",
+// vl53l4cd_api: the register numbers, the table the part is given at its start, the arithmetic of a timing budget and
+// the table that turns the part's status into one of the driver's). `tests/tof_gen.py` is that arithmetic written again
+// in Python, and its numbers are what `tests/tof_test.cho` holds these to.
+//
+// A register has a number of sixteen bits, sent high byte first, and its value follows high byte first too.
+
+pub fn address() -> [] int {
+    return 0x29;
+}
+
+// what the part says it is, at `model_at`
+pub fn model() -> [] int {
+    return 0xebaa;
+}
+
+pub fn model_at() -> [] int {
+    return 0x010f;
+}
+
+// 3 once the part has started
+pub fn booted_at() -> [] int {
+    return 0x00e5;
+}
+
+pub fn config_from() -> [] int {
+    return 0x2d;
+}
+
+pub fn config_count() -> [] int {
+    return 91;
+}
+
+// Byte `i` of the table written to registers 0x2d to 0x87 at the part's start; -1 outside it.
+pub fn config(i: int) -> [] int {
+    if i < 0 || i >= config_count() {
+        return -1;
+    }
+    return packed(i / 7) >> (i % 7 * 8) & 255;
+}
+
+// the table, seven bytes a word, the first in the low byte
+fn packed(w: int) -> [] int {
+    if w == 0 {
+        return 0x2000211000012;
+    }
+    if w == 1 {
+        return 0x10110080008;
+    }
+    if w == 2 {
+        return 0xf00ff000000;
+    }
+    if w == 3 {
+        return 0xb2000000000;
+    }
+    if w == 4 {
+        return 0x5000021140200;
+    }
+    if w == 5 {
+        return 0xc800000000;
+    }
+    if w == 6 {
+        return 0x80001ff38;
+    }
+    if w == 7 {
+        return 0x5f10107cc01;
+    }
+    if w == 8 {
+        return 0x38088000a0;
+    }
+    if w == 9 {
+        return 0x890f0000;
+    }
+    if w == 10 {
+        return 0x5070100000000;
+    }
+    if w == 11 {
+        return 0xffc70200000606;
+    }
+    if w == 12 {
+        return 0x10000009b;
+    }
+    return 0;
+}
+
+pub fn start_at() -> [] int {
+    return 0x87;
+}
+
+pub fn clear_at() -> [] int {
+    return 0x86;
+}
+
+// The two registers that say a measurement is ready: bit 4 of the first says which way the line is active, bit 0 of
+// the second is the line.
+pub fn polarity_at() -> [] int {
+    return 0x30;
+}
+
+pub fn line_at() -> [] int {
+    return 0x31;
+}
+
+pub fn ready(polarity: int, line: int) -> [] bool {
+    if polarity >> 4 & 1 == 1 {
+        return line & 1 == 0;
+    }
+    return line & 1 == 1;
+}
+
+pub fn oscillator_at() -> [] int {
+    return 0x0006;
+}
+
+pub fn budget_a_at() -> [] int {
+    return 0x005e;
+}
+
+pub fn budget_b_at() -> [] int {
+    return 0x0061;
+}
+
+pub fn period_at() -> [] int {
+    return 0x006c;
+}
+
+// One of the two words that set how long a measurement takes: `ms` milliseconds (10 to 200), measuring without a
+// pause, for a part whose register 6 reads `oscillator`; `which` 16 for register 0x5e, 12 for 0x61. -1 if the part's
+// oscillator reads 0 or `ms` is outside 10 to 200. The driver's own arithmetic, in its 32 bits.
+pub fn budget(oscillator: int, ms: int, which: int) -> [] int {
+    if oscillator <= 0 || oscillator > 65535 || ms < 10 || ms > 200 || (which != 16 && which != 12) {
+        return -1;
+    }
+    let macro = (2304 * (0x40000000 / oscillator) & 0xffffffff) >> 6;
+    let us = (ms * 1000 - 2500) << 12 & 0xffffffff;
+    let tmp = macro * which & 0xffffffff;
+    if tmp >> 6 == 0 {
+        return -1;
+    }
+    var low = ((us + (tmp >> 6 >> 1) & 0xffffffff) / (tmp >> 6) - 1) & 0xffffffff;
+    var high = 0;
+    while low & 0xffffff00 > 0 {
+        low = low >> 1;
+        high = high + 1;
+    }
+    return (high << 8) + (low & 255) & 0xffff;
+}
+
+// Where an answer is read: one byte of status, then words.
+pub fn status_at() -> [] int {
+    return 0x0089;
+}
+
+pub fn spads_at() -> [] int {
+    return 0x008c;
+}
+
+pub fn signal_at() -> [] int {
+    return 0x008e;
+}
+
+pub fn sigma_at() -> [] int {
+    return 0x0092;
+}
+
+pub fn distance_at() -> [] int {
+    return 0x0096;
+}
+
+// The driver's status for the part's: 0 a distance to believe, 255 none. (1 and 2 are a distance with a warning: sigma
+// too high, signal too low; the others are no distance.)
+pub fn status(raw: int) -> [] int {
+    let r = raw & 31;
+    if r == 3 { return 5; }
+    if r == 4 { return 2; }
+    if r == 5 { return 4; }
+    if r == 6 { return 1; }
+    if r == 7 { return 7; }
+    if r == 8 { return 3; }
+    if r == 9 { return 0; }
+    if r == 12 { return 9; }
+    if r == 13 { return 13; }
+    if r == 18 { return 10; }
+    if r == 19 { return 6; }
+    if r == 22 { return 11; }
+    if r == 23 { return 12; }
+    if r < 24 { return 255; }
+    return r;
+}

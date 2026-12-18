@@ -1,0 +1,71 @@
+import std.test;
+import tof;
+import tof_cases;
+
+// `tof` with no sensor under it (docs/range.md). Every number it is held to is tests/tof_gen.py's, which wrote the
+// maker's driver out again in Python: the table by register number, the timing budget in C's 32 bits, the status as a
+// list.
+
+fn test_the_table_is_the_makers_byte_for_byte() -> [] int {
+    test.assert(tof.config_count() == tof_cases.table_count());
+    test.assert(tof.config_from() + tof.config_count() - 1 == tof.start_at());
+    var i = 0;
+    while i < tof.config_count() {
+        test.assert(tof.config(i) == tof_cases.table(i));
+        i = i + 1;
+    }
+    test.assert(tof.config(-1) == -1);
+    test.assert(tof.config(tof.config_count()) == -1);
+    return 0;
+}
+
+fn test_the_table_leaves_the_part_stopped_and_its_line_active_low() -> [] int {
+    // what `ready` reads back from a part that keeps the table: polarity bit 4 set, so a line at 0 is "ready"
+    test.assert(tof.config(tof.start_at() - tof.config_from()) == 0);
+    test.assert(tof.config(tof.polarity_at() - tof.config_from()) >> 4 & 1 == 1);
+    return 0;
+}
+
+fn test_a_timing_budget_is_the_makers_two_words() -> [] int {
+    var i = 0;
+    while i < tof_cases.budgets() {
+        test.assert(tof.budget(tof_cases.budget_oscillator(i), tof_cases.budget_ms(i), 16) == tof_cases.budget_a(i));
+        test.assert(tof.budget(tof_cases.budget_oscillator(i), tof_cases.budget_ms(i), 12) == tof_cases.budget_b(i));
+        i = i + 1;
+    }
+    return 0;
+}
+
+fn test_a_budget_that_cannot_be_is_refused_and_nothing_traps() -> [] int {
+    test.assert(tof.budget(0, 50, 16) == -1);
+    test.assert(tof.budget(-5, 50, 16) == -1);
+    test.assert(tof.budget(65536, 50, 16) == -1);
+    test.assert(tof.budget(48250, 9, 16) == -1);
+    test.assert(tof.budget(48250, 201, 16) == -1);
+    test.assert(tof.budget(48250, 50, 13) == -1);
+    var osc = 1;
+    while osc < 65536 {
+        test.assert(tof.budget(osc, 10, 16) >= -1 && tof.budget(osc, 200, 12) >= -1);
+        test.assert(tof.budget(osc, 10, 16) <= 0xffff && tof.budget(osc, 200, 12) <= 0xffff);
+        osc = osc + 97;
+    }
+    return 0;
+}
+
+fn test_a_status_is_the_makers() -> [] int {
+    var raw = 0;
+    while raw < 64 {
+        test.assert(tof.status(raw) == tof_cases.status(raw));
+        raw = raw + 1;
+    }
+    test.assert(tof.status(9) == 0);
+    return 0;
+}
+
+fn test_ready_follows_the_lines_polarity() -> [] int {
+    test.assert(tof.ready(0x11, 0x02));
+    test.assert(!tof.ready(0x11, 0x03));
+    test.assert(tof.ready(0x01, 0x03));
+    test.assert(!tof.ready(0x01, 0x02));
+    return 0;
+}

@@ -96,7 +96,7 @@ jobs:
           JPEG=/tmp/cancho-jpeg TOKEN=/tmp/cancho-token AGENT=/tmp/cancho-agent SSH=/tmp/cancho-ssh TOOLS=/tmp/cancho-tools COMPILER=/tmp/cancho AUTHORIZED=/tmp/sshkey.pub CANCHO=/tmp/cancho-out/cancho BACKEND=${{ matrix.backend }} ./build.sh
       - name: the kernel for the job of the hybrids, with the key made above (it logs in to nothing but this CI's QEMU)
         if: matrix.backend == 'native' && matrix.shard == 1
-        run: mkdir -p /tmp/for-hybrids && cp build/kernel-virt.elf /tmp/sshkey /tmp/sshkey.pub /tmp/for-hybrids/
+        run: mkdir -p /tmp/for-hybrids && cp build/kernel-virt.elf build/kernel8.img /tmp/sshkey /tmp/sshkey.pub /tmp/for-hybrids/
       - if: matrix.backend == 'native' && matrix.shard == 1
         uses: actions/upload-artifact@v4
         with:
@@ -155,6 +155,10 @@ jobs:
           python3 tests/lent_gen.py | cmp - tests/lent_cases.cho
           /tmp/cancho-out/cancho test tests/lent_test.cho tests/lent_cases.cho src/lent.cho src/keys.cho src/clock.cho build/token/token.cho --std
           /tmp/cancho-out/cancho test tests/clock_test.cho src/clock.cho --std
+          # a distance sensor's numbers (docs/range.md): the maker's table, timing and status, written a second time in
+          # tests/tof_gen.py, whose cases are the file beside it
+          python3 tests/tof_gen.py | cmp - tests/tof_cases.cho
+          /tmp/cancho-out/cancho test tests/tof_test.cho tests/tof_cases.cho src/tof.cho --std
           # the commands every board answers the same way, with no board under them
           /tmp/cancho-out/cancho test tests/shell_test.cho src/shell.cho --std
           # a USB stick's wrappers and SCSI commands, and a GUID partition table, with no device under them
@@ -979,6 +983,12 @@ jobs:
           grep -q "^no Wi-Fi chip this kernel knows on this board" wifi-pi3.txt
           MACHINE=virt ./test.sh wifi > wifi-virt.txt; cat wifi-virt.txt
           grep -q "^no Wi-Fi chip this kernel knows on this board" wifi-virt.txt
+          # the distance sensor (iic.cho, range.cho, docs/range.md): a board that is not a Pi 4 says so and touches nothing.
+          # The Pi 4's controller is in QEMU 9 and later: the `hybrids` job runs ./range.sh, with the native kernel
+          ./test.sh range > range-pi3.txt; cat range-pi3.txt
+          grep -q "^range: a distance sensor on a Pi 4's I2C pins (3 and 5); this board has none" range-pi3.txt
+          MACHINE=virt ./test.sh range > range-virt.txt; cat range-virt.txt
+          grep -q "^range: a distance sensor on a Pi 4's I2C pins (3 and 5); this board has none" range-virt.txt
       - name: the compiler, on the board and on this machine
         if: matrix.shard == 3
         # docs/compile.md. cancho's `check` and `authority` (its compiler/clifront.cho and what that imports) are built into
@@ -2412,7 +2422,7 @@ jobs:
           openssl version; ssh -V; go version
           openssl version | grep -Eq '^OpenSSL (3\.([5-9]|[1-9][0-9])|[4-9])\.'
           ssh -V 2>&1 | grep -Eq '^OpenSSH_([1-9][0-9])\.'
-          mkdir -p build && cp /tmp/for-hybrids/kernel-virt.elf build/
+          mkdir -p build && cp /tmp/for-hybrids/kernel-virt.elf /tmp/for-hybrids/kernel8.img build/
           cp /tmp/for-hybrids/sshkey /tmp/for-hybrids/sshkey.pub /tmp/ && chmod 600 /tmp/sshkey
       - name: SSH, with OpenSSH's own hybrid
         run: python3 tests/openssh_pq.py /tmp/sshkey
@@ -2423,3 +2433,11 @@ jobs:
           PQ_SERVERS=1 ./tls.sh tls.img /tmp/sshkey /tmp/agentkey 8820 > tls.txt 2>&1 || { cat tls.txt; cut -c1-300 build/tls/out/*.out; exit 1; }
           cat tls.txt
           test "$(grep -c '^ok' tls.txt)" = 52
+      - name: a distance sensor on the Pi 4's I2C pins, a memory chip standing for it
+        # docs/range.md: this job's QEMU has raspi4b with its I2C controller, which the main job's has not. The sensor is
+        # an at24c-eeprom at 0x29; tests/range.py reads what the kernel said and every byte it left in the chip's file
+        run: |
+          qemu-system-aarch64 --version | head -1
+          ./range.sh > range.txt 2>&1 || { cat range.txt; cut -c1-300 build/range/*.txt; exit 1; }
+          cat range.txt
+          test "$(grep -c '^ok' range.txt)" = 12

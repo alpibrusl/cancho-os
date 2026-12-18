@@ -1,0 +1,155 @@
+edition 14;
+
+module iic;
+
+import base;
+
+// iic.cho -- the Pi 4's I2C on header pins 3 and 5 (docs/range.md): the chip's "BSC1" controller, with GPIO 2 as the
+// data line and GPIO 3 as the clock (their function "ALT0"). One capability, `ic`: the function word of GPIO 0 to 9
+// (GPFSEL0) and the controller's eight registers. It shares no register with the pin that holds the arm's supply
+// (kick.cho: GPFSEL2 and the words that set, clear and read pins).
+//
+// Everything is polled and every wait is bounded by the clock. A message is at most sixteen bytes, the controller's
+// own queue, so a message written never waits for room in it. A message is begun first and its bytes given or taken
+// after, as Linux's driver does it (and as QEMU's controller needs). A read of a register is two messages
+// (the register's number written, then the bytes read), with a stop between, as the sensor's maker does it.
+//
+// Only on a Pi 4 (k[1] == 4): on a Pi 3 the controller's address is RAM on a Pi 4, and no capability of this kernel
+// names an address twice. Every function answers `absent()` elsewhere and touches nothing.
+
+pub fn ok() -> [] int {
+    return 0;
+}
+
+// nobody answered at that address, or a byte was not taken
+pub fn refused() -> [] int {
+    return -1;
+}
+
+// the other end held the clock down too long
+pub fn held() -> [] int {
+    return -2;
+}
+
+// the controller did not finish in 50 ms
+pub fn late() -> [] int {
+    return -3;
+}
+
+pub fn absent() -> [] int {
+    return -4;
+}
+
+pub fn most() -> [] int {
+    return 16;
+}
+
+fn patience_us() -> [] int {
+    return 50000;
+}
+
+// The controller's registers on this board, 0 when it has none: 0x603000 above the console's.
+fn at[&s](k: &!s [int]) -> [] int {
+    if k[1] == 4 {
+        return k[0] + 0x603000;
+    }
+    return 0;
+}
+
+// The two pins given to the controller, and its clock set to 100 kHz (the chip's 150 MHz by 1500).
+pub fn open[&mi, &s](ic: &!mi Mmio("0xfe200000..0xfe200004,0xfe804000..0xfe804020"), k: &!s [int]) -> [mmio("0xfe200000..0xfe200004,0xfe804000..0xfe804020")] int {
+    let c = at(k);
+    if c == 0 {
+        return absent();
+    }
+    let pins = k[0] - 0x1000;
+    let sel = mmio_read32(ic, pins) & ~(63 << 6);
+    mmio_write32(ic, pins, sel | 4 << 6 | 4 << 9);
+    mmio_write32(ic, c + 0x14, 1500);
+    mmio_write32(ic, c, 0x20);
+    return ok();
+}
+
+// Wait for the message begun to end. What it answers is one of the five above.
+fn done[&f, &mi](cpu: &!f Cpu, ic: &!mi Mmio("0xfe200000..0xfe200004,0xfe804000..0xfe804020"), c: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0xfe200000..0xfe200004,0xfe804000..0xfe804020")] int {
+    let from = base.now_us(cpu);
+    var answer = late();
+    var going = true;
+    while going {
+        let s = mmio_read32(ic, c + 0x04);
+        if s & 0x100 != 0 {
+            answer = refused();
+            going = false;
+        } else if s & 0x200 != 0 {
+            answer = held();
+            going = false;
+        } else if s & 2 != 0 {
+            answer = ok();
+            going = false;
+        } else if base.now_us(cpu) - from > patience_us() {
+            going = false;
+        }
+    }
+    return answer;
+}
+
+// `n` bytes of `bytes` (one a place) written to the device at `address`.
+pub fn send[&f, &mi, &s, &b](cpu: &!f Cpu, ic: &!mi Mmio("0xfe200000..0xfe200004,0xfe804000..0xfe804020"), k: &!s [int], address: int, bytes: &b [int], n: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0xfe200000..0xfe200004,0xfe804000..0xfe804020")] int {
+    let c = at(k);
+    if c == 0 {
+        return absent();
+    }
+    if n < 1 || n > most() || address < 0 || address > 127 {
+        return refused();
+    }
+    mmio_write32(ic, c + 0x04, 0x302);
+    mmio_write32(ic, c + 0x0c, address);
+    mmio_write32(ic, c + 0x08, n);
+    mmio_write32(ic, c, 0x8080);
+    var i = 0;
+    while i < n {
+        mmio_write32(ic, c + 0x10, bytes[i] & 255);
+        i = i + 1;
+    }
+    let answer = done(cpu, ic, c);
+    mmio_write32(ic, c, 0x20);
+    mmio_write32(ic, c + 0x04, 0x302);
+    return answer;
+}
+
+// `n` bytes read from the device at `address`, into `bytes`.
+pub fn receive[&f, &mi, &s, &b](cpu: &!f Cpu, ic: &!mi Mmio("0xfe200000..0xfe200004,0xfe804000..0xfe804020"), k: &!s [int], address: int, bytes: &!b [int], n: int) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0xfe200000..0xfe200004,0xfe804000..0xfe804020")] int {
+    let c = at(k);
+    if c == 0 {
+        return absent();
+    }
+    if n < 1 || n > most() || address < 0 || address > 127 {
+        return refused();
+    }
+    mmio_write32(ic, c + 0x04, 0x302);
+    mmio_write32(ic, c + 0x0c, address);
+    mmio_write32(ic, c + 0x08, n);
+    mmio_write32(ic, c, 0x8081);
+    let from = base.now_us(cpu);
+    var answer = ok();
+    var i = 0;
+    while i < n && answer == ok() {
+        let s = mmio_read32(ic, c + 0x04);
+        if s & 0x20 != 0 {
+            bytes[i] = mmio_read32(ic, c + 0x10) & 255;
+            i = i + 1;
+        } else if s & 0x100 != 0 {
+            answer = refused();
+        } else if s & 0x200 != 0 {
+            answer = held();
+        } else if s & 2 != 0 || base.now_us(cpu) - from > patience_us() {
+            answer = late();
+        }
+    }
+    if answer == ok() {
+        answer = done(cpu, ic, c);
+    }
+    mmio_write32(ic, c, 0x20);
+    mmio_write32(ic, c + 0x04, 0x302);
+    return answer;
+}

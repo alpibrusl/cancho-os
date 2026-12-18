@@ -36,7 +36,8 @@ the Pi 4 tries it, keeps the good one and comes back from a bad one ([`film-a-bo
 - approved program files that ask the arm a 50 ms cycle at a time and keep each cycle in one file, for training: from
   a plan ([`episode.md`](docs/episode.md)), or from a trained policy that reads the arm every cycle, so far measured in
   QEMU ([`policy.md`](docs/policy.md)); a pin that says the kernel's loop is alive, which a board outside reads, with no
-  switch on the arm's supply yet ([`kick.md`](docs/kick.md));
+  switch on the arm's supply yet ([`kick.md`](docs/kick.md)); a distance sensor on the Pi 4's I2C pins asked by
+  `range`, run in QEMU against a stand-in and on no real sensor ([`range.md`](docs/range.md));
 - the console on a monitor ([`screen.md`](docs/screen.md)).
 
 **On a real Raspberry Pi 5** (one board, the same kernel image; [`pi5.md`](docs/pi5.md)):
