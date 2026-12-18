@@ -1,7 +1,7 @@
 # The Pi 5's SSD
 
-> **Status: decided 2026-12-09 (the four decisions of section 5, as recommended). Built: the link's first step, `ssd`,
-> which only reads (3.1); tried in QEMU, not yet on the board.** Asked for by the owner: "could cancho-os read
+> **Status: decided 2026-12-09 (the four decisions of section 5, as recommended). Built: the link brought up (3.1) and
+> `nvme.cho` (3.2); the drive read in QEMU, the link not yet brought up on the board.** Asked for by the owner: "could cancho-os read
 > the Pi 5's SSD?" Yes, in four pieces, three of which reuse what exists. Now: read only, up to the FAT partition.
 
 ## 1. What there is
@@ -39,10 +39,10 @@ and `/dev/mem` was not opened ([`pi5-wifi.md`](pi5-wifi.md), section 2, says why
   - Linux runs it with 4 queues besides the admin queue, 1,024 entries each.
 - **The firmware starts from the card first**: `BOOT_ORDER` is `0xf461` (card, then NVMe, then USB).
 
-**Still not known**:
-- **The link at start.** Whether the link to the SSD is up when cancho-os starts from the card. With the card
-  first, the firmware may never touch this controller. The first build reads the controller's status word (`+0x4068`)
-  and says, before writing anything.
+**The link at start is down** (read on the bench's Pi 5 under cancho-os, 2026-12-18, nothing written): the
+controller's status word was `0x1e08f`, PHY link 0 and data link 0, with RP1's link up on the same start. Starting from
+the card, the firmware does not touch this controller, so the kernel brings the link up itself (3.1). Rescal's status
+bit read 0 at the same time, while RP1's link ran; it is read again, and said, only if the link does not come up.
 
 **Linux's order for `brcm,bcm2712-pcie`**, read from `drivers/pci/controller/pcie-brcmstb.c`, `reset-brcmstb.c` and
 `reset-brcmstb-rescal.c` (`rpi-6.12.y`, 2026-12-09). Offsets are from the controller, `0x1000110000`.
@@ -87,29 +87,33 @@ Four pieces, each one tried on the board before the next one is built.
 
 ### 3.1 The link (`bcm2712_pcie.cho`)
 
-- **The file gains a second controller**: `bcm2712_pcie.cho` is named for the chip, and this is the chip's other
-  controller, so no new file.
-- **If the link is up at start**, it is opened as RP1's is: window, root port, the device's BAR0 at PCI
-  `0x8000_0000`, memory and bus master on.
-- **If it is down**, it is brought up in Linux's order (section 2), but without running "rescal":
-  - the bridge reset;
-  - the SerDes;
-  - the windows;
-  - the PHY's 54 MHz clock;
-  - PERST released, 100 ms, then the link looked for.
-- **Bounds**: a new `ssd` handle holds:
-  - the controller's words;
-  - the bridge reset's three words and rescal's status word;
-  - the device's BAR0 window (16 KB at CPU `0x1b_8000_0000`).
-  - The memory map gains those pages on a Pi 5.
+`bcm2712_pcie.ssd_open`, in the file named for the chip, since this is the chip's other controller. `ssd` calls it on a
+Pi 5 before anything of `nvme.cho`.
 
-**Built first, read only: `ssd`** at the console. It reads two words and writes nothing:
-- rescal's status (`0x107c119508`, bit 0): whether the calibration is done;
-- the controller's status word (`0x1000114068`, bits 4 and 5): whether the link is up.
-
-Those two words are in the handle that already holds RP1's controller words (`bcm2712_pcie.cho`), and the memory map
-gains the page at `0x1000114000`. The `ssd` handle above comes with the first write. What `ssd` says on the board
-decides the rest of 3.1: open the link as it is, or bring it up.
+- **If the link is up**, it is left as it is. That is the case for a second `ssd` on the same start.
+- **If it is down**, which is how the firmware leaves it (section 2), it is brought up in Linux's order, without
+  running "rescal":
+  - the bridge held in reset for 200 us, through line `0x2b` of the reset controller;
+  - the SerDes powered;
+  - `MISC_CTRL`, and inbound window 1 from the device tree's `dma-ranges`: PCI `0x10_0000_0000` is RAM 0, 64 GB;
+  - at most generation 3, and the class of a bridge;
+  - outbound window 0: CPU `0x1b_8000_0000` is PCI `0x8000_0000`;
+  - `post_setup`: the PHY's 54 MHz clock in seven MDIO writes, the clock period, ones for a failed read, the two
+    timeouts, the AXI fixes;
+  - CLKREQ# not listened to, PERST# let go, 100 ms, then the link looked for every 5 ms for up to 100 ms more;
+  - once it is up, the device tree's `clkreq-mode`, "safe".
+  - Left out: the QoS map of `brcm,fifo-qos-map` (priorities only) and MSI (everything is polled).
+- **Then the drive**: the root port given bus 1 and PCI `0x8000_0000` to `0x800f_ffff`; the device on bus 1 must be
+  class `0x010802`, with a BAR0 of memory of at most 16 KB, which goes at PCI `0x8000_0000`; memory and bus master on.
+- **Each step that stops says so**: the bridge staying in reset, a PHY that does not take its clock, no link after
+  200 ms (with the status word and rescal's), nothing behind the link, a class that is not NVMe, a BAR that does not fit.
+- **Bounds**: `pc`, the handle that holds virt's PCI bus and the Pi 4's bridge, gains on a Pi 5:
+  - the controller's registers, `0x1000110000` to `0x1000119310`;
+  - rescal's status word, `0x107c119508`, read only when the link does not come up;
+  - the bridge reset's three words, `0x107d504330` to `0x107d50433c`;
+  - the drive's registers through the window, 16 KB at `0x1b_8000_0000`.
+  - The memory map gains the controller's pages and the drive's 16 KB on a Pi 5. `pins` loses the two words the first,
+    read-only `ssd` used.
 
 ### 3.2 The drive (`nvme.cho`, new)
 
@@ -129,7 +133,7 @@ Everything is polled, as the card and the network are: no interrupts and no MSI.
 only the heap's start moves, by 64 KB.
 
 **Built in QEMU (2026-12-17).** `src/nvme.cho`, 350 lines, on QEMU's `virt` with `-device nvme`:
-- **Found on the PCI bus by its class** (`0x010802`, `pci.open_class`), and its registers put at `0x10100000`, inside
+- **On virt, found on the PCI bus by its class** (`0x010802`, `pci.open_class`), and its registers put at `0x10100000`, inside
   virt's PCI window and clear of where `pci` puts an xHCI controller. Memory and bus-master are then switched on.
 - **Brought up once**, at the first `ssd`: the controller disabled, its queues emptied, the admin queue given, enabled
   (NVM commands, 4 KB pages); namespace 1 identified; one I/O queue pair of 64 entries made. Every wait is bounded by the
@@ -137,7 +141,7 @@ only the heap's start moves, by 64 KB.
 - **The driver's own words are in `__nvme`** (its last page), not in `k`: the queues' heads, tails and phases, the
   next command's number, the doorbells' stride, the namespace's size and block size.
 - **Reads only**: a read is one command of at most a 4 KB page (one PRP entry). There is no write command in the file.
-- **At the console** (on virt; a Pi 5 still gets the link reader of 3.1):
+- **At the console** (on virt, and on a Pi 5 after 3.1):
   - `ssd` says the model, the firmware and namespace 1's size. The serial number is never said;
   - `ssd sum FROM COUNT` reads COUNT blocks from block FROM and says their CRC-32 and the time the reads took.
 - **Tried**: CI gives QEMU a 16 MB image of random bytes, read only, and checks three sums against Python's `zlib` over
@@ -209,7 +213,8 @@ ext4 later; the console only; the queues in a second uncached area after `dma`.
 2. **QEMU `virt` with `-device nvme`**, through `virt`'s ECAM: `nvme.cho` identifies the drive and reads blocks, on both
    backends (done, 2026-12-17, 3.2); a FAT image comes with the second disk (3.3).
 3. **On the Pi 5, from the card**:
-   - `ssd` says whether the link was up at start, then the model and 256 GB;
+   - `ssd` says whether the link was up at start (it was down, 2026-12-18), brings it up, then says the model and
+     256 GB;
    - `ssd ls` lists `/boot/firmware`'s files.
 4. **If decision 2 says ext4**: images made on the Mac (`mkfs.ext4` under Docker or Colima) in CI, then `ssd ls /`
    and `ssd cat /etc/os-release` on the board.

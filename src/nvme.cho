@@ -4,23 +4,28 @@ module nvme;
 
 import base;
 import pci;
+import bcm2712_pcie;
 
 // nvme.cho -- the least NVMe that reads blocks (docs/pi5-ssd.md, 3.2): the controller disabled, given its admin
 // queue and enabled; "identify" for the controller and namespace 1; one I/O queue pair; reads of at most one 4 KB
 // page a command (one PRP entry). Everything is polled: no interrupts, no MSI. Nothing here writes to the drive.
 //
-// Where it runs today: QEMU's virt with `-device nvme`, through virt's PCI bus (pci.open_class puts the drive's
-// registers at 0x10100000). A Pi 5's drive is behind its other PCIe controller (bcm2712_pcie.cho), not yet opened.
+// Where it runs: QEMU's virt with `-device nvme`, through virt's PCI bus (pci.open_class puts the drive's registers
+// at 0x10100000); and a Pi 5, whose drive is behind the chip's other PCIe controller (bcm2712_pcie.ssd_open brings its
+// link up and puts the registers at 0x1b_8000_0000; the drive reaches RAM through PCI 0x10_0000_0000).
 //
-// Authority: `pc` is the drive's registers (in virt's PCI window); `nq` is the 64 KB the drive reads and writes on
+// Authority: `pc` is the drive's registers (in virt's PCI window, or a Pi 5's) and, on a Pi 5, its controller's; `nq` is the 64 KB the drive reads and writes on
 // its own (`__nvme`, docs/memory.md), device memory as `dma` is. The queues, one data page and this driver's own
 // words are all in `nq`, so nothing of it is in `k`:
 //   +0x0000 the admin submission queue, 64 entries of 64 bytes   +0x1000 the admin completion queue, 64 of 16
 //   +0x2000 the I/O submission queue                             +0x3000 the I/O completion queue
 //   +0x4000 one page of data                                     +0xf000 the driver's words (`word`)
 
-// the drive's registers on virt, and the most room they may take there
-fn regs() -> [] int {
+// the drive's registers: on a Pi 5 where ssd_open puts them, on virt where pci.open_class does
+fn regs[&s](k: &!s [int]) -> [] int {
+    if k[1] == 5 {
+        return 0x1b80000000;
+    }
     return 0x10100000;
 }
 
@@ -28,8 +33,12 @@ fn area[&s](k: &!s [int]) -> [] int {
     return k[14] + 0x10a0000;
 }
 
-// the address the drive is given for a place in `nq`: on virt the RAM's own (a Pi 5 adds its inbound window)
+// the address the drive is given for a place in `nq`: on virt the RAM's own; on a Pi 5 through the controller's
+// inbound window, PCI 0x10_0000_0000 for RAM 0
 fn bus_at[&s](k: &!s [int], at: int) -> [] int {
+    if k[1] == 5 {
+        return at + 0x1000000000;
+    }
     return at;
 }
 
@@ -56,7 +65,7 @@ fn field[&mq, &s](nq: &!mq Mmio("0x10a0000..0x10b0000,0x410a0000..0x410b0000"), 
 
 // One command on queue `q` (0 admin, 1 I/O), waited for at most `ms`. The answer is the completion's status
 // (0 is success), or -1 when none came in time.
-fn command[&mp, &mq, &f, &s](cpu: &!f Cpu, pc: &!mp Mmio("0x10004000..0x2a100000,0x3a100000..0x3c000000,0xfd500000..0xfd509310,0x4010000000..0x4020000000"), nq: &!mq Mmio("0x10a0000..0x10b0000,0x410a0000..0x410b0000"), k: &!s [int], q: int, op: int, ns: int, prp: int, d10: int, d11: int, d12: int, ms: int) -> [mmio("0x10004000..0x2a100000,0x3a100000..0x3c000000,0xfd500000..0xfd509310,0x4010000000..0x4020000000"), mmio("0x10a0000..0x10b0000,0x410a0000..0x410b0000"), cpu("cntfrq_el0"), cpu("cntvct_el0")] int {
+fn command[&mp, &mq, &f, &s](cpu: &!f Cpu, pc: &!mp Mmio("0x10004000..0x2a100000,0x3a100000..0x3c000000,0xfd500000..0xfd509310,0x1000110000..0x1000119310,0x107c119508..0x107c11950c,0x107d504330..0x107d50433c,0x1b80000000..0x1b80004000,0x4010000000..0x4020000000"), nq: &!mq Mmio("0x10a0000..0x10b0000,0x410a0000..0x410b0000"), k: &!s [int], q: int, op: int, ns: int, prp: int, d10: int, d11: int, d12: int, ms: int) -> [mmio("0x10004000..0x2a100000,0x3a100000..0x3c000000,0xfd500000..0xfd509310,0x1000110000..0x1000119310,0x107c119508..0x107c11950c,0x107d504330..0x107d50433c,0x1b80000000..0x1b80004000,0x4010000000..0x4020000000"), mmio("0x10a0000..0x10b0000,0x410a0000..0x410b0000"), cpu("cntfrq_el0"), cpu("cntvct_el0")] int {
     let sq = area(k) + q * 0x2000;
     let cq = sq + 0x1000;
     let tail = word(nq, k, 1 + q * 3);
@@ -80,7 +89,7 @@ fn command[&mp, &mq, &f, &s](cpu: &!f Cpu, pc: &!mp Mmio("0x10004000..0x2a100000
     let next = (tail + 1) % 64;
     set(nq, k, 1 + q * 3, next);
     let stride = word(nq, k, 8);
-    mmio_write32(pc, regs() + 0x1000 + (2 * q) * stride, next);
+    mmio_write32(pc, regs(k) + 0x1000 + (2 * q) * stride, next);
     let until = base.uptime_ms(cpu) + ms;
     let c = cq + head * 16;
     while (mmio_read32(nq, c + 12) >> 16) & 1 != phase {
@@ -95,14 +104,14 @@ fn command[&mp, &mq, &f, &s](cpu: &!f Cpu, pc: &!mp Mmio("0x10004000..0x2a100000
         set(nq, k, 3 + q * 3, 1 - phase);
     }
     set(nq, k, 2 + q * 3, h);
-    mmio_write32(pc, regs() + 0x1000 + (2 * q + 1) * stride, h);
+    mmio_write32(pc, regs(k) + 0x1000 + (2 * q + 1) * stride, h);
     return status;
 }
 
 // CSTS.RDY waited for until it is `ready`, at most `ms`: 1 when it is, 0 when not in time
-fn ready[&mp, &f](cpu: &!f Cpu, pc: &!mp Mmio("0x10004000..0x2a100000,0x3a100000..0x3c000000,0xfd500000..0xfd509310,0x4010000000..0x4020000000"), ready: int, ms: int) -> [mmio("0x10004000..0x2a100000,0x3a100000..0x3c000000,0xfd500000..0xfd509310,0x4010000000..0x4020000000"), cpu("cntfrq_el0"), cpu("cntvct_el0")] int {
+fn ready[&mp, &f, &s](cpu: &!f Cpu, pc: &!mp Mmio("0x10004000..0x2a100000,0x3a100000..0x3c000000,0xfd500000..0xfd509310,0x1000110000..0x1000119310,0x107c119508..0x107c11950c,0x107d504330..0x107d50433c,0x1b80000000..0x1b80004000,0x4010000000..0x4020000000"), k: &!s [int], ready: int, ms: int) -> [mmio("0x10004000..0x2a100000,0x3a100000..0x3c000000,0xfd500000..0xfd509310,0x1000110000..0x1000119310,0x107c119508..0x107c11950c,0x107d504330..0x107d50433c,0x1b80000000..0x1b80004000,0x4010000000..0x4020000000"), cpu("cntfrq_el0"), cpu("cntvct_el0")] int {
     let until = base.uptime_ms(cpu) + ms;
-    while mmio_read32(pc, regs() + 0x1c) & 1 != ready {
+    while mmio_read32(pc, regs(k) + 0x1c) & 1 != ready {
         if base.uptime_ms(cpu) > until {
             return 0;
         }
@@ -125,11 +134,18 @@ fn say_status[&mc, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f2010
 
 // The drive brought up, once: found and placed on the PCI bus, its controller reset and given the admin queue,
 // namespace 1 identified, the I/O queue pair made. 0 when it is ready to read; 1, said, when not.
-fn start[&mc, &mp, &mq, &ms, &f, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), pc: &!mp Mmio("0x10004000..0x2a100000,0x3a100000..0x3c000000,0xfd500000..0xfd509310,0x4010000000..0x4020000000"), nq: &!mq Mmio("0x10a0000..0x10b0000,0x410a0000..0x410b0000"), stage: &!ms Mmio("0x820000..0x1020000,0x40820000..0x41020000"), k: &!s [int]) -> [cpu("tlbi_vmalle1"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x10004000..0x2a100000,0x3a100000..0x3c000000,0xfd500000..0xfd509310,0x4010000000..0x4020000000"), mmio("0x10a0000..0x10b0000,0x410a0000..0x410b0000"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), cpu("cntfrq_el0"), cpu("cntvct_el0")] int {
+fn start[&mc, &mp, &mq, &ms, &f, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), pc: &!mp Mmio("0x10004000..0x2a100000,0x3a100000..0x3c000000,0xfd500000..0xfd509310,0x1000110000..0x1000119310,0x107c119508..0x107c11950c,0x107d504330..0x107d50433c,0x1b80000000..0x1b80004000,0x4010000000..0x4020000000"), nq: &!mq Mmio("0x10a0000..0x10b0000,0x410a0000..0x410b0000"), stage: &!ms Mmio("0x820000..0x1020000,0x40820000..0x41020000"), k: &!s [int]) -> [cpu("tlbi_vmalle1"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x10004000..0x2a100000,0x3a100000..0x3c000000,0xfd500000..0xfd509310,0x1000110000..0x1000119310,0x107c119508..0x107c11950c,0x107d504330..0x107d50433c,0x1b80000000..0x1b80004000,0x4010000000..0x4020000000"), mmio("0x10a0000..0x10b0000,0x410a0000..0x410b0000"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), cpu("cntfrq_el0"), cpu("cntvct_el0")] int {
     if word(nq, k, 0) == 1 {
         return 0;
     }
-    let size = pci.open_class(cpu, pc, stage, k, 0x010802, regs(), 0x100000);
+    var size = 0x4000;
+    if k[1] == 5 {
+        if bcm2712_pcie.ssd_open(cpu, con, pc, k) != 0 {
+            return 1;
+        }
+    } else {
+        size = pci.open_class(cpu, pc, stage, k, 0x010802, regs(k), 0x100000);
+    }
     if size == 0 {
         base.puts(con, k, "ssd: no NVMe drive on the PCI bus\r\n");
         return 1;
@@ -138,16 +154,16 @@ fn start[&mc, &mp, &mq, &ms, &f, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x
         base.puts(con, k, "ssd: the NVMe drive's registers cannot be placed here\r\n");
         return 1;
     }
-    let lo = mmio_read32(pc, regs());
-    let hi = mmio_read32(pc, regs() + 4);
+    let lo = mmio_read32(pc, regs(k));
+    let hi = mmio_read32(pc, regs(k) + 4);
     let wait = ((lo >> 24) & 0xff) * 500 + 500;
     if lo & 0xffff < 63 || (hi >> 5) & 1 == 0 || (hi >> 16) & 15 != 0 {
         base.puts(con, k, "ssd: the drive cannot have 64-entry queues of 4 KB pages for NVM commands\r\n");
         return 1;
     }
     // disabled first, and its queues and this driver's words emptied while it is
-    mmio_write32(pc, regs() + 0x14, 0);
-    if ready(cpu, pc, 0, wait) == 0 {
+    mmio_write32(pc, regs(k) + 0x14, 0);
+    if ready(cpu, pc, k, 0, wait) == 0 {
         base.puts(con, k, "ssd: the drive did not stop\r\n");
         return 1;
     }
@@ -160,13 +176,13 @@ fn start[&mc, &mp, &mq, &ms, &f, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x
     set(nq, k, 6, 1);
     set(nq, k, 8, 4 << (hi & 15));
     // 64 entries each way; then enabled: NVM commands, 4 KB pages, entries of 64 and 16 bytes
-    mmio_write32(pc, regs() + 0x24, 63 << 16 | 63);
-    mmio_write32(pc, regs() + 0x28, bus_at(k, area(k)) & 0xffffffff);
-    mmio_write32(pc, regs() + 0x2c, bus_at(k, area(k)) >> 32);
-    mmio_write32(pc, regs() + 0x30, bus_at(k, area(k) + 0x1000) & 0xffffffff);
-    mmio_write32(pc, regs() + 0x34, bus_at(k, area(k) + 0x1000) >> 32);
-    mmio_write32(pc, regs() + 0x14, 4 << 20 | 6 << 16 | 1);
-    if ready(cpu, pc, 1, wait) == 0 || mmio_read32(pc, regs() + 0x1c) & 2 != 0 {
+    mmio_write32(pc, regs(k) + 0x24, 63 << 16 | 63);
+    mmio_write32(pc, regs(k) + 0x28, bus_at(k, area(k)) & 0xffffffff);
+    mmio_write32(pc, regs(k) + 0x2c, bus_at(k, area(k)) >> 32);
+    mmio_write32(pc, regs(k) + 0x30, bus_at(k, area(k) + 0x1000) & 0xffffffff);
+    mmio_write32(pc, regs(k) + 0x34, bus_at(k, area(k) + 0x1000) >> 32);
+    mmio_write32(pc, regs(k) + 0x14, 4 << 20 | 6 << 16 | 1);
+    if ready(cpu, pc, k, 1, wait) == 0 || mmio_read32(pc, regs(k) + 0x1c) & 2 != 0 {
         base.puts(con, k, "ssd: the drive did not become ready\r\n");
         return 1;
     }
@@ -217,7 +233,7 @@ fn put_text[&mc, &mq, &s](con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f2
 
 // `ssd` on virt: the drive brought up if it is not, then its model, firmware and size. The serial number is
 // never said.
-fn identify[&mc, &mp, &mq, &ms, &f, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), pc: &!mp Mmio("0x10004000..0x2a100000,0x3a100000..0x3c000000,0xfd500000..0xfd509310,0x4010000000..0x4020000000"), nq: &!mq Mmio("0x10a0000..0x10b0000,0x410a0000..0x410b0000"), stage: &!ms Mmio("0x820000..0x1020000,0x40820000..0x41020000"), k: &!s [int]) -> [cpu("tlbi_vmalle1"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x10004000..0x2a100000,0x3a100000..0x3c000000,0xfd500000..0xfd509310,0x4010000000..0x4020000000"), mmio("0x10a0000..0x10b0000,0x410a0000..0x410b0000"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), cpu("cntfrq_el0"), cpu("cntvct_el0")] int {
+fn identify[&mc, &mp, &mq, &ms, &f, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), pc: &!mp Mmio("0x10004000..0x2a100000,0x3a100000..0x3c000000,0xfd500000..0xfd509310,0x1000110000..0x1000119310,0x107c119508..0x107c11950c,0x107d504330..0x107d50433c,0x1b80000000..0x1b80004000,0x4010000000..0x4020000000"), nq: &!mq Mmio("0x10a0000..0x10b0000,0x410a0000..0x410b0000"), stage: &!ms Mmio("0x820000..0x1020000,0x40820000..0x41020000"), k: &!s [int]) -> [cpu("tlbi_vmalle1"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x10004000..0x2a100000,0x3a100000..0x3c000000,0xfd500000..0xfd509310,0x1000110000..0x1000119310,0x107c119508..0x107c11950c,0x107d504330..0x107d50433c,0x1b80000000..0x1b80004000,0x4010000000..0x4020000000"), mmio("0x10a0000..0x10b0000,0x410a0000..0x410b0000"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), cpu("cntfrq_el0"), cpu("cntvct_el0")] int {
     if start(cpu, con, pc, nq, stage, k) != 0 {
         return 1;
     }
@@ -257,7 +273,7 @@ fn crc_byte(c: int, b: int) -> [] int {
 
 // `ssd sum FROM COUNT`: COUNT blocks from block FROM read, a page a command, and their CRC-32 said with the time
 // the reads took (the sum's own time left out), so another tool can check the bytes.
-fn sum[&mc, &mp, &mq, &ms, &f, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), pc: &!mp Mmio("0x10004000..0x2a100000,0x3a100000..0x3c000000,0xfd500000..0xfd509310,0x4010000000..0x4020000000"), nq: &!mq Mmio("0x10a0000..0x10b0000,0x410a0000..0x410b0000"), stage: &!ms Mmio("0x820000..0x1020000,0x40820000..0x41020000"), k: &!s [int], from: int, count: int) -> [cpu("tlbi_vmalle1"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x10004000..0x2a100000,0x3a100000..0x3c000000,0xfd500000..0xfd509310,0x4010000000..0x4020000000"), mmio("0x10a0000..0x10b0000,0x410a0000..0x410b0000"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), cpu("cntfrq_el0"), cpu("cntvct_el0")] int {
+fn sum[&mc, &mp, &mq, &ms, &f, &s](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), pc: &!mp Mmio("0x10004000..0x2a100000,0x3a100000..0x3c000000,0xfd500000..0xfd509310,0x1000110000..0x1000119310,0x107c119508..0x107c11950c,0x107d504330..0x107d50433c,0x1b80000000..0x1b80004000,0x4010000000..0x4020000000"), nq: &!mq Mmio("0x10a0000..0x10b0000,0x410a0000..0x410b0000"), stage: &!ms Mmio("0x820000..0x1020000,0x40820000..0x41020000"), k: &!s [int], from: int, count: int) -> [cpu("tlbi_vmalle1"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x10004000..0x2a100000,0x3a100000..0x3c000000,0xfd500000..0xfd509310,0x1000110000..0x1000119310,0x107c119508..0x107c11950c,0x107d504330..0x107d50433c,0x1b80000000..0x1b80004000,0x4010000000..0x4020000000"), mmio("0x10a0000..0x10b0000,0x410a0000..0x410b0000"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), cpu("cntfrq_el0"), cpu("cntvct_el0")] int {
     if start(cpu, con, pc, nq, stage, k) != 0 {
         return 1;
     }
@@ -336,7 +352,7 @@ fn after[&r](line: &r [byte], at: int, n: int) -> [] int {
 }
 
 // The `ssd` commands on virt: `ssd`, and `ssd sum FROM COUNT`.
-pub fn typed[&mc, &mp, &mq, &ms, &f, &s, &r](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), pc: &!mp Mmio("0x10004000..0x2a100000,0x3a100000..0x3c000000,0xfd500000..0xfd509310,0x4010000000..0x4020000000"), nq: &!mq Mmio("0x10a0000..0x10b0000,0x410a0000..0x410b0000"), stage: &!ms Mmio("0x820000..0x1020000,0x40820000..0x41020000"), k: &!s [int], line: &r [byte], n: int) -> [cpu("tlbi_vmalle1"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x10004000..0x2a100000,0x3a100000..0x3c000000,0xfd500000..0xfd509310,0x4010000000..0x4020000000"), mmio("0x10a0000..0x10b0000,0x410a0000..0x410b0000"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), cpu("cntfrq_el0"), cpu("cntvct_el0")] int {
+pub fn typed[&mc, &mp, &mq, &ms, &f, &s, &r](cpu: &!f Cpu, con: &!mc Mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), pc: &!mp Mmio("0x10004000..0x2a100000,0x3a100000..0x3c000000,0xfd500000..0xfd509310,0x1000110000..0x1000119310,0x107c119508..0x107c11950c,0x107d504330..0x107d50433c,0x1b80000000..0x1b80004000,0x4010000000..0x4020000000"), nq: &!mq Mmio("0x10a0000..0x10b0000,0x410a0000..0x410b0000"), stage: &!ms Mmio("0x820000..0x1020000,0x40820000..0x41020000"), k: &!s [int], line: &r [byte], n: int) -> [cpu("tlbi_vmalle1"), mmio("0x9000000..0x9000048,0x3f201000..0x3f201048,0xfe201000..0xfe201048,0x107d001000..0x107d001048,0x1f00038000..0x1f00038048"), mmio("0x10004000..0x2a100000,0x3a100000..0x3c000000,0xfd500000..0xfd509310,0x1000110000..0x1000119310,0x107c119508..0x107c11950c,0x107d504330..0x107d50433c,0x1b80000000..0x1b80004000,0x4010000000..0x4020000000"), mmio("0x10a0000..0x10b0000,0x410a0000..0x410b0000"), mmio("0x820000..0x1020000,0x40820000..0x41020000"), cpu("cntfrq_el0"), cpu("cntvct_el0")] int {
     if n == 3 {
         return identify(cpu, con, pc, nq, stage, k);
     }
