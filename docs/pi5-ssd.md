@@ -1,7 +1,7 @@
 # The Pi 5's SSD
 
 > **Status: decided 2026-12-09 (the four decisions of section 5, as recommended). Built: the link brought up (3.1) and
-> `nvme.cho` (3.2); the drive read in QEMU, the link not yet brought up on the board.** Asked for by the owner: "could cancho-os read
+> `nvme.cho` (3.2); the bench's drive read on its Pi 5, 2026-12-18 (3.1, "On the board").** Asked for by the owner: "could cancho-os read
 > the Pi 5's SSD?" Yes, in four pieces, three of which reuse what exists. Now: read only, up to the FAT partition.
 
 ## 1. What there is
@@ -112,8 +112,26 @@ Pi 5 before anything of `nvme.cho`.
   - rescal's status word, `0x107c119508`, read only when the link does not come up;
   - the bridge reset's three words, `0x107d504330` to `0x107d50433c`;
   - the drive's registers through the window, 16 KB at `0x1b_8000_0000`.
-  - The memory map gains the controller's pages and the drive's 16 KB on a Pi 5. `pins` loses the two words the first,
-    read-only `ssd` used.
+  - The memory map gains the controller's pages and, for the drive, the gigabyte at `0x1b_8000_0000` as one block: 16 KB
+    there would take two more of the 15 translation tables, which a Pi 5 already fills (the first try on the board
+    said "memory map refused"). `pins` loses the two words the first, read-only `ssd` used.
+
+**On the board** (the bench's Pi 5, 2026-12-18, the kernel started once from the card by `tryboot.txt`; reads only):
+
+```
+ssd: the link is down (status 0x1e08f); bringing it up
+ssd: link up after 100 ms, generation 3, 1 lane
+ssd: an NVMe drive, model SPCC M.2 PCIe SSD, firmware VC400618
+ssd: namespace 1, 500118192 blocks of 512 bytes (244198 MB); read only
+ssd: 2048 blocks from 16384, crc32 03c6faa6, read in 4978 us
+ssd sum FROM COUNT: blocks past the drive's end
+```
+
+- **The size is Linux's**: `/sys/block/nvme0n1/size` says 500,118,192 blocks. The first partition starts at block 16,384,
+  as Linux says too.
+- **1 MB in about 5 ms**, a command of 4 KB at a time, polled: about 200 MB/s.
+- **The sums are not yet compared with Linux's**: reading the drive under Linux needs the `disk` group or root.
+- **Linux came back** with `restart` each time, the card left in.
 
 ### 3.2 The drive (`nvme.cho`, new)
 
