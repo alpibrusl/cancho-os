@@ -888,6 +888,8 @@ pub fn grants_for[&t, &k, &g](text: &t [byte], n: int, key: &k [byte], gr: &!g [
                     if stop > at && is(text, at, stop, "until:") {
                         ends = until_word(text, at, stop);
                         going = false;
+                    } else if is(text, at, stop, "spend:") {
+                        // a budget, not a grant: budget.cho reads it (docs/budgets-secrets.md, section 3.2)
                     } else {
                         going = stop > at && gr[0] < most && grant_word(text, at, stop, gr, gr[0]);
                         if going {
@@ -951,6 +953,8 @@ pub fn uses_arm[&t, &k](text: &t [byte], n: int, key: &k [byte], now: int) -> []
                     if stop > at && is(text, at, stop, "until:") {
                         ends = until_word(text, at, stop);
                         going = false;
+                    } else if is(text, at, stop, "spend:") {
+                        // a budget, not a grant: budget.cho reads it (docs/budgets-secrets.md, section 3.2)
                     } else {
                         one[0] = 0;
                         going = stop > at && grant_word(text, at, stop, one, 0);
@@ -1372,6 +1376,8 @@ pub fn supervisor[&t, &p, &o, &g](text: &t [byte], n: int, ask: int, path: &p [b
                     if stop > at && is(text, at, stop, "until:") {
                         ends = until_word(text, at, stop);
                         going = false;
+                    } else if is(text, at, stop, "spend:") {
+                        // a budget, not a grant: budget.cho reads it (docs/budgets-secrets.md, section 3.2)
                     } else if is(text, at, stop, "write:") || is(text, at, stop, "net:") || is(text, at, stop, "listen:") || is(text, at, stop, "own:") || is(text, at, stop, "undo:") {
                         good = false;
                         going = false;
@@ -1767,7 +1773,9 @@ pub fn own_lines[&t, &g](text: &t [byte], n: int, gr: &!g [int]) -> [] int {
                         stop = stop + 1;
                     }
                     one[0] = 0;
-                    going = stop > at && grant_word(text, at, stop, one, 0);
+                    one[1] = 0;
+                    // a budget (`spend:`) is not a grant, and the words after it are still read
+                    going = stop > at && (is(text, at, stop, "spend:") || grant_word(text, at, stop, one, 0));
                     if going && one[1] == 5 && gr[0] < most {
                         var i = 0;
                         while i < 64 {

@@ -1,6 +1,7 @@
 # Budgets and secrets: what an agent may spend, and a key it may use and never read
 
-> **Status: design, its six decisions taken as recommended by the owner (2026-12-18, section 7). Nothing here is built.** Asked for by the owner as the first gap to close on the
+> **Status: design, its six decisions taken as recommended by the owner (2026-12-18, section 7). Built: the budget's own module, pure, with
+> its tests (section 10); nothing in the kernel uses it yet.** Asked for by the owner as the first gap to close on the
 > way to an agentic OS that a real, paid model can be left alone with. It is #111 (time, memory, tokens and bytes lent
 > like everything else) and #112 (a secret that can be used and cannot be read), and it builds on four things that are
 > there: docs/independent.md E (a budget in place of a yes, decided in principle), the bounds of docs/agent.md section 5
@@ -225,3 +226,29 @@ grows past four a key (6).
 
 Money in place of tokens (a price per model changes, and is the service's to bound); budgets that two boards share; a
 model deciding what to lend; secrets sealed to the board itself (docs/sealed.md, section 7).
+
+## 10. As built: the budget's own module (step 1, first part)
+
+`src/budget.cho`, pure as `keys` and `lent` are: it is given KEYS.TXT's bytes, a key, what was spent and SPENT.TXT's
+bytes, reads no disk and never traps. No session, connection or run uses it yet; that is the next part of step 1.
+
+- **The four things of decision 3**: `tokens`, `calls`, `out`, `time`, each for a run and a day (`time` for a run only).
+- **`spend:<what>:<amount>/<per>`**, read by `budget.word`. An amount is digits and `K`, `M` or `G` (a thousand, a
+  million, a thousand million); a time is seconds, or digits and `s`, `m` or `h`. Two words for one thing and period:
+  the smaller holds. A word that says what cannot be (`spend:time:1h/day`, `spend:out:30m/run`) is refused.
+- **`budget.for_key`**: an owner's key is bounded by what its line says and nothing more; an agent's by its line and,
+  for the rest, the defaults of section 3.5; a key with no `owner` or `agent` line may spend nothing.
+- **A `spend:` word is not a grant.** The four readers of a line's words in `keys.cho` pass over it, and the grants
+  after it are read as before: it takes none of a key's four places.
+- **`budget.held_to`**: a lent budget says no more than its parent anywhere, and what it does not say is the parent's.
+- **`budget.may`, `left`, `spend`**: the run's budget first, then the day's; a thing spent to its end refuses even a
+  call of nothing more.
+- **SPENT.TXT's line**, `budget.line_out` and `read_day`: `<day> <who> <tokens> <calls> <out>`, the day counted from
+  1970 and `who` the first eight bytes of the key or token in hexadecimal. The last line for a day and a key holds.
+
+**Tried**: `tests/budget_test.cho`, 8 tests, in CI with the other pure modules. Six changes to `budget.cho`, each a check
+left out (the end of a budget, a parent's bound, the smaller of two words, the defaults, time kept off the day, a line
+with a field too many), each fails them. `keys_test`, `manifest_test` and `lent_test` pass as before.
+
+Not yet: the room for more than four grants (decision 6) is not changed; `spend:` takes no place among the four, so
+budgets do not wait for it.
