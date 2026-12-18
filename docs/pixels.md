@@ -138,6 +138,8 @@ One board, three sessions (2026-12-14 and twice on 15), the kernel loaded over t
   else.
 - **The arm was steered down to the cap by these looks** (docs/gripper.md, section 15): 40 looks of 40 found the
   mark, 420 to 808 pixels in the tool's scale, a look about 1.3 s.
+- **A bottle was taken by them** (docs/gripper.md, section 16, 2026-12-18): under one lamp, 40 looks of 40 again, the
+  jaws closed on the cap, and the bottle lifted 29 mm and set down.
 
 ## 7. Not done
 
@@ -146,7 +148,7 @@ One board, three sessions (2026-12-14 and twice on 15), the kernel loaded over t
   generated pictures' match, and from the arm arriving where the looks said.
 - **One lamp's shadow hides the mark.** Under a single lamp the gripper's shadow fell on the cap from 15 mm up: the
   sticker counted 74 pixels of a picture's 76,800, in a strip 17 by 8, and the rest of the window was dark and
-  without colour. No bounds find a mark there; the steering stopped, as it is made to.
-- **No grasp has been closed by these looks**: the jaws were brought round the cap and left open.
+  without colour. No bounds find a mark there; the steering stopped, as it is made to. Under a lamp in another place
+  every look found the mark (2026-12-18); which places shade the cap is not known.
 - One picture, one camera a line; 640 x 480 at most; baseline JPEG only.
 - The board's card still holds a kernel without ` spot`: the one that has it was loaded over the serial line.

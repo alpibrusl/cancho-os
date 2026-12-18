@@ -31,7 +31,7 @@ the Pi 4 tries it, keeps the good one and comes back from a bad one ([`film-a-bo
 - the robot over USB ([`usb.md`](docs/usb.md)): two SO-101 arms read; a wrist moved by what the safety core
   approved, by a script and by a real model ([`demo-arm.md`](docs/demo-arm.md)); the wheels driven a set distance
   and the tower turned ([`wheels-tower.md`](docs/wheels-tower.md)); a picture from its USB camera
-  ([`uvc.md`](docs/uvc.md)), a camera's picture decoded to pixels by the kernel, and where a colour is in them, on a Pi 4 with three cameras ([`pixels.md`](docs/pixels.md)); the arm's open jaws brought round a bottle's cap by those looks ([`gripper.md`](docs/gripper.md), section 15);
+  ([`uvc.md`](docs/uvc.md)), a camera's picture decoded to pixels by the kernel, and where a colour is in them, on a Pi 4 with three cameras ([`pixels.md`](docs/pixels.md)); a bottle taken by its cap, lifted and set down by the arm after those looks alone ([`gripper.md`](docs/gripper.md), sections 15 and 16);
 - its own temperature and supply; above a bound no servo is written ([`temperature.md`](docs/temperature.md));
 - approved program files that ask the arm a 50 ms cycle at a time and keep each cycle in one file, for training: from
   a plan ([`episode.md`](docs/episode.md)), or from a trained policy that reads the arm every cycle, so far measured in
