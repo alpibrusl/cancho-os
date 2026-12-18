@@ -46,7 +46,9 @@ the Pi 4 tries it, keeps the good one and comes back from a bad one ([`film-a-bo
 - Wi-Fi joined from the console with the board's own address, an address by DHCP, and SSH over it
   ([`pi5-wifi.md`](docs/pi5-wifi.md));
 - the console on its HDMI monitor ([`screen.md`](docs/screen.md));
-- its card, read and written, with the SSH host key kept on it across boots ([`pi5-card.md`](docs/pi5-card.md)).
+- its card, read and written, with the SSH host key kept on it across boots ([`pi5-card.md`](docs/pi5-card.md));
+- its NVMe drive, read: the kernel brings the drive's PCIe link up itself, names the drive and its size, and gives a
+  CRC-32 of any run of its blocks, about 200 MB/s ([`pi5-ssd.md`](docs/pi5-ssd.md)).
 
 **In QEMU only**, on every change: keys for agents by directory and until a day; `runs` and `undo run`; answers lent
 to a key or an approved program ([`answers.md`](docs/answers.md)); programs that stay and serve; a USB keyboard that
@@ -121,7 +123,7 @@ board/put.sh cancho@<address> build/kernel8.img KERNEL8.IMG && ssh cancho@<addre
 | Keys, grants, versions, the record | [permissions.md](docs/permissions.md), [asks.md](docs/asks.md), [lending.md](docs/lending.md), [principals.md](docs/principals.md) |
 | Programs: blocks, ones that stay, files of the card, their rows | [programs.md](docs/programs.md), [loaded-programs.md](docs/loaded-programs.md), [manifest.md](docs/manifest.md) |
 | The tools and the compiler on the board | [tools.md](docs/tools.md), [compile.md](docs/compile.md), [build.md](docs/build.md) |
-| Storage and the SD card | [storage.md](docs/storage.md), [sdcard.md](docs/sdcard.md), [own-files.md](docs/own-files.md) |
+| Storage, the SD card and the NVMe drive | [storage.md](docs/storage.md), [sdcard.md](docs/sdcard.md), [own-files.md](docs/own-files.md), [pi5-ssd.md](docs/pi5-ssd.md) |
 | The network, SSH, TLS | [network.md](docs/network.md), [genet.md](docs/genet.md), [wifi.md](docs/wifi.md), [ssh.md](docs/ssh.md), [sessions.md](docs/sessions.md), [tls.md](docs/tls.md) |
 | A card from a signed profile; updating and restarting a board | [distribution.md](docs/distribution.md), [update.md](docs/update.md), [restart.md](docs/restart.md), [boot.md](docs/boot.md) |
 | The boards | [pi4.md](docs/pi4.md), [pi5.md](docs/pi5.md), [pi5-ethernet.md](docs/pi5-ethernet.md), [pi5-wifi.md](docs/pi5-wifi.md), [pi5-card.md](docs/pi5-card.md), [drivers.md](docs/drivers.md), [usb.md](docs/usb.md), [screen.md](docs/screen.md), [memory.md](docs/memory.md), [x86.md](docs/x86.md) |
