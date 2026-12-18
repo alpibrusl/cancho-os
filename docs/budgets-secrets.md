@@ -1,11 +1,11 @@
 # Budgets and secrets: what an agent may spend, and a key it may use and never read
 
-> **Status: design only (2026-12-18). Nothing here is built.** Asked for by the owner as the first gap to close on the
+> **Status: design, its six decisions taken as recommended by the owner (2026-12-18, section 7). Nothing here is built.** Asked for by the owner as the first gap to close on the
 > way to an agentic OS that a real, paid model can be left alone with. It is #111 (time, memory, tokens and bytes lent
 > like everything else) and #112 (a secret that can be used and cannot be read), and it builds on four things that are
 > there: docs/independent.md E (a budget in place of a yes, decided in principle), the bounds of docs/agent.md section 5
-> (fixed numbers in the program), docs/sealed.md (secrets at rest, a design that waits for the owner), and docs/lending.md
-> (tokens that only narrow). Section 7 is what the owner decides before any code.
+> (fixed numbers in the program), docs/sealed.md (secrets at rest, decided with this), and docs/lending.md
+> (tokens that only narrow). Section 7 is what the owner decided.
 
 ## 1. What there is
 
@@ -192,7 +192,10 @@ model's own log, never by the program's account:
 - **A key's four grants are too few** (docs/principals.md, section 5): a key with paths, a host, a secret and three
   budgets is seven. The room for grants grows with this, or budgets and secrets come only by token.
 
-## 7. For the owner to decide
+## 7. What the owner decided
+
+All six as recommended, on 2026-12-18. Start with `tokens`, `calls`, `out` and `time` (3); the room for grants
+grows past four a key (6).
 
 1. **The model's call is the kernel's** (section 4.3), so the key is never in a program and the tokens are counted from
    the model's answer. The other way keeps the call in the program and has the program report its tokens, which a wrong
@@ -205,17 +208,18 @@ model's own log, never by the program's account:
 4. **A child spends its parent's budget** (section 3.4). The other way is simpler and lets a key multiply its budget by
    lending.
 5. **At the end of a budget, stopped and reported**, never asked, as docs/independent.md E says.
-6. **The room for grants** in `KEYS.TXT`: more than four a key, or budgets and secrets by token only.
+6. **The room for grants** in `KEYS.TXT`: more than four a key (recommended), or budgets and secrets by token only.
 
-## 8. The order of work, once decided
+## 8. The order of work
 
-1. The counting table, `spend:` for what the kernel already sees (`out`, `in`, `dials`, `writes`, `written`, `time`,
-   `cpu`), `SPENT.TXT`, `budget`, and `budget.spent` refusals. Tests 1, 3 and 4.
+1. The room for more than four grants a key; the counting table; `spend:` for what the kernel already sees (`out` and
+   `time`, decision 3); `SPENT.TXT`, `budget`, and `budget.spent` refusals. Tests 1, 3 and 4.
 2. docs/sealed.md's steps 1 to 3: the format, `unlock`, `lock`, `sealed`, `seal`.
 3. The model's call as the kernel's, with `secret:`, `tokens` and `calls` counted from `usage`, and the answer cleaned of
    the key. Tests 2, 5 and 6.
 4. `fetch` with a secret's header.
 5. On the Pi 4 with the real model (test 7), then on the Pi 5.
+6. The other things of section 3.1 (`in`, `dials`, `writes`, `written`, `cpu`, `memory`), when a run needs them.
 
 ## 9. Not in this design
 
