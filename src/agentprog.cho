@@ -253,6 +253,9 @@ fn secure[&h, &o, &f, &k, &a, &p, &y, &s, &b](heap: &!h Heap, up: &o Out(""), fs
                     conn_close(conn);
                 }
                 Dialed::Failed(e) => {
+                    if e == 122 {
+                        what = 10;
+                    }
                 }
             }
         }
@@ -343,6 +346,10 @@ fn exchange[&h, &o, &a, &b](heap: &!h Heap, up: &o Out(""), host: &a [byte], por
                             }
                             Sent::Failed(e) => {
                                 idle = 100;
+                                if e == 122 {
+                                    // past the run's budget (docs/budgets-secrets.md, 3.3)
+                                    what = 10;
+                                }
                             }
                         }
                     }
@@ -387,6 +394,9 @@ fn exchange[&h, &o, &a, &b](heap: &!h Heap, up: &o Out(""), host: &a [byte], por
             conn_close(conn);
         }
         Dialed::Failed(e) => {
+            if e == 122 {
+                what = 10;
+            }
         }
     }
     buffer.drop(heap, ask);
@@ -1442,6 +1452,8 @@ pub fn run[&h, &g, &f, &i, &o, &k](heap: &!h Heap, args: &g Args, fs: &f Fs(""),
                         }
                         wrong(heap, io, text, "agent.not-an-answer", "what the model sent is not an answer of OpenAI's chat completions", buffer.bytes(ob)[0..to], "is that address a model's, and does it speak /v1/chat/completions?");
                     }
+                } else if what == 10 {
+                    wrong(heap, io, text, "budget.spent", "the run's budget is spent: the kernel refused the connection or its bytes", "", "the key's line of KEYS.TXT says what it may spend (spend: words, docs/budgets-secrets.md)");
                 } else if what == 1 {
                     wrong(heap, io, text, "agent.no-model", "no connection to the model", host, "is the model running, on that address and port, and may this key reach it (a net: grant)?");
                 } else if what == 4 {

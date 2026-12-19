@@ -34,7 +34,7 @@ fn reader_hex() -> [] &static [byte] {
 }
 
 fn keys_text() -> [] &static [byte] {
-    return "# budgets\nagent builder ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGMWNj3sFySrryCSjZvn0dvpRf0Si+unjANlZd87qhEp spend:tokens:200K/day read:WORK spend:time:5m/run spend:out:10M/run spend:tokens:300K/day\r\nowner ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJzKJticikISXfccz/mM7nngFA54aE1jFKivDTiOue1T spend:calls:3/run\nreader ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ9IxfNjM2SnUvQB+IWaJ0yLTkq0mozBPdgGMSd8GJ0F spend:calls:3/run\n";
+    return "# budgets\nagent builder ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGMWNj3sFySrryCSjZvn0dvpRf0Si+unjANlZd87qhEp spend:tokens:200K/day read:WORK spend:time:5m/run spend:out:10M/run spend:tokens:300K/day the builder spend:calls:1/run\r\nowner ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJzKJticikISXfccz/mM7nngFA54aE1jFKivDTiOue1T spend:calls:3/run\nreader ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ9IxfNjM2SnUvQB+IWaJ0yLTkq0mozBPdgGMSd8GJ0F spend:calls:3/run\n";
 }
 
 // One word into a budget that says nothing: the number at its place, or -2 when the word is refused.
@@ -103,6 +103,7 @@ fn test_a_key_gets_its_line_and_an_agent_the_defaults_for_the_rest() -> [] int {
         test.assert_eq(budget.for_key(t, len(t), key, b), keys.agent());
         test.assert_eq(b[budget.slot(1, 2)], 200000);
         test.assert_eq(b[budget.slot(1, 1)], 40000);
+        // `spend:calls:1/run` comes after words for a person, and is one of them
         test.assert_eq(b[budget.slot(2, 1)], 10);
         test.assert_eq(b[budget.slot(2, 2)], 200);
         test.assert_eq(b[budget.slot(3, 1)], 10000000);

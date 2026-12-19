@@ -1,7 +1,7 @@
 # Budgets and secrets: what an agent may spend, and a key it may use and never read
 
 > **Status: design, its six decisions taken as recommended by the owner (2026-12-18, section 7). Built: the budget's own module, pure, with
-> its tests (section 10); nothing in the kernel uses it yet.** Asked for by the owner as the first gap to close on the
+> its tests (section 10); a run held to its key's budget for bytes out and time, in QEMU (section 11).** Asked for by the owner as the first gap to close on the
 > way to an agentic OS that a real, paid model can be left alone with. It is #111 (time, memory, tokens and bytes lent
 > like everything else) and #112 (a secret that can be used and cannot be read), and it builds on four things that are
 > there: docs/independent.md E (a budget in place of a yes, decided in principle), the bounds of docs/agent.md section 5
@@ -252,3 +252,37 @@ with a field too many), each fails them. `keys_test`, `manifest_test` and `lent_
 
 Not yet: the room for more than four grants (decision 6) is not changed; `spend:` takes no place among the four, so
 budgets do not wait for it.
+
+## 11. As built: a run held to its budget for bytes out and time (step 1, second part)
+
+`src/spend.cho`, the kernel's side of `budget`: it reads the run's key and KEYS.TXT as they are now, as the arm's key
+is read (docs/arm-key.md), and what the run has spent from what the kernel already keeps. Nothing new is kept in the
+kernel's state for it.
+
+- **Where it is asked**: `ksys.dial`, before a connection is made, asks whether the run's time is spent; `ksys.send`,
+  before bytes go, asks whether they would pass the run's `out`, and whether its time is spent.
+- **What is counted**: `out` is the bytes the run's connections have sent (the log of its connections the kernel already keeps for each run);
+  `time` is from when the run began (its entry) to now.
+- **Whose budget**: a run started by a key. An owner's key is bounded by what its line says; an agent's by its line and
+  the defaults; a key with no line of its own (a lent key) by the defaults. A run the console started has no bound.
+- **What a refusal is**: the call answers 122, a quota passed. `agent` says it as `"rule":"budget.spent"`, whether the
+  connection or its bytes were refused. `dial` also writes `refused: budget.spent time: ...` on the program's error output,
+  when the program's turn still has room (reading KEYS.TXT can use the turn up, and then the line is not written).
+- **Words that are a person's end the line's budgets too**: `budget.for_key` stops where `keys.grants_for` stops, at the
+  first word that is neither a grant, a budget nor `until:`.
+
+**Tried**: `./budgets.sh`, in CI (shard 2), against `tests/model.py`, with three agents' keys it makes:
+
+| key | its line | what happened |
+|---|---|---|
+| `timeless` | `spend:time:0/run` | `budget.spent`, and the model was asked nothing |
+| `small` | `spend:out:600/run` | its first request was more than 600 bytes and was not sent whole: `budget.spent`, and the model had no request |
+| `plain` | no `spend:` | the defaults: the model was asked twice and answered from the file |
+
+`model.sh` (31 checks) and `agentic.sh` (16) hold as before, with the defaults on their agent's key. `authority.sh`: as
+recorded; the kernel reaches nothing it did not.
+
+Not yet: the day, `SPENT.TXT` and `budget` (the next part); `tokens` and `calls`, which need the model's call to be the
+kernel's (step 3); a run that makes no call is not stopped when its time is over (a program file is, at its core's tick,
+only once `cpu` and `time` are kept at the tick); a lent token's own `spend:` (section 3.4).
+

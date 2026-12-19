@@ -209,6 +209,7 @@ pub fn for_key[&t, &k, &b](text: &t [byte], n: int, key: &k [byte], b: &!b [int]
     var from = 0;
     region r {
         let found = alloc_slice[r](32, byte_of(0));
+        let one = alloc_slice[r](65, 0);
         while from < m && role == 0 {
             var to = from;
             while to < m && int_of(text[to]) != 10 {
@@ -229,7 +230,8 @@ pub fn for_key[&t, &k, &b](text: &t [byte], n: int, key: &k [byte], b: &!b [int]
                 if same {
                     role = lr;
                     var at = keys.past_key(text, from, end);
-                    while at < end {
+                    var going = true;
+                    while going && at < end {
                         while at < end && (int_of(text[at]) == 32 || int_of(text[at]) == 9) {
                             at = at + 1;
                         }
@@ -237,7 +239,12 @@ pub fn for_key[&t, &k, &b](text: &t [byte], n: int, key: &k [byte], b: &!b [int]
                         while stop < end && int_of(text[stop]) != 32 && int_of(text[stop]) != 9 {
                             stop = stop + 1;
                         }
-                        word(text, at, stop, b);
+                        // read as `keys.grants_for` reads the line: grants and budgets, until a word that is
+                        // neither (what follows it is words for a person) or `until:`
+                        if stop > at && !word(text, at, stop, b) {
+                            one[0] = 0;
+                            going = !is(text, at, stop, "until:") && keys.grant(text, at, stop, one);
+                        }
                         at = stop;
                     }
                 }
