@@ -1,0 +1,231 @@
+import std.test;
+import keys;
+import budget;
+
+// `budget` with no disk under it. The keys are tests/keys_test.cho's, made by `ssh-keygen -t ed25519` for tests and
+// nobody's; their 32 bytes were taken from the lines by a second implementation (Python's `base64`).
+
+fn digit(c: int) -> [] int {
+    if c >= '0' && c <= '9' {
+        return c - '0';
+    }
+    return c - 'a' + 10;
+}
+
+fn fill[&h, &o](hex: &h [byte], out: &!o [byte]) -> [] int {
+    var i = 0;
+    while i < 32 && i < len(out) {
+        out[i] = byte_of(digit(int_of(hex[i * 2])) * 16 + digit(int_of(hex[i * 2 + 1])));
+        i = i + 1;
+    }
+    return 0;
+}
+
+fn agent_hex() -> [] &static [byte] {
+    return "6316363dec1724abaf20928d9be7d1dbe945fd128beba78c036565df3baa1129";
+}
+
+fn owner_hex() -> [] &static [byte] {
+    return "9cca26d89c8a42125df71ccff98cee79e0140e78684d6314a8af0d388eb9ed53";
+}
+
+fn reader_hex() -> [] &static [byte] {
+    return "9f48c5f3633364a752f401f8859a274c8b4e4ab49a8cc13dd80631277c189d05";
+}
+
+fn keys_text() -> [] &static [byte] {
+    return "# budgets\nagent builder ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGMWNj3sFySrryCSjZvn0dvpRf0Si+unjANlZd87qhEp spend:tokens:200K/day read:WORK spend:time:5m/run spend:out:10M/run spend:tokens:300K/day\r\nowner ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJzKJticikISXfccz/mM7nngFA54aE1jFKivDTiOue1T spend:calls:3/run\nreader ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ9IxfNjM2SnUvQB+IWaJ0yLTkq0mozBPdgGMSd8GJ0F spend:calls:3/run\n";
+}
+
+// One word into a budget that says nothing: the number at its place, or -2 when the word is refused.
+fn one[&w](w: &w [byte], what: int, per: int) -> [] int {
+    var v = 0 - 2;
+    region r {
+        let b = alloc_slice[r](budget.room(), 0);
+        budget.none(b);
+        if budget.word(w, 0, len(w), b) {
+            v = b[budget.slot(what, per)];
+        }
+    }
+    return v;
+}
+
+fn test_a_word_says_one_thing_for_one_period() -> [] int {
+    test.assert_eq(one("spend:tokens:200K/day", 1, 2), 200000);
+    test.assert_eq(one("spend:tokens:40000/run", 1, 1), 40000);
+    test.assert_eq(one("spend:calls:7/run", 2, 1), 7);
+    test.assert_eq(one("spend:out:10M/run", 3, 1), 10000000);
+    test.assert_eq(one("spend:out:2G/day", 3, 2), 2000000000);
+    test.assert_eq(one("spend:time:30m/run", 4, 1), 1800);
+    test.assert_eq(one("spend:time:2h/run", 4, 1), 7200);
+    test.assert_eq(one("spend:time:45s/run", 4, 1), 45);
+    test.assert_eq(one("spend:time:90/run", 4, 1), 90);
+    test.assert_eq(one("spend:tokens:0/run", 1, 1), 0);
+    return 0;
+}
+
+fn test_a_word_that_is_not_one_is_refused() -> [] int {
+    test.assert_eq(one("spend:time:1h/day", 4, 2), 0 - 2);
+    test.assert_eq(one("spend:tokens:1x/day", 1, 2), 0 - 2);
+    test.assert_eq(one("spend:tokens:/day", 1, 2), 0 - 2);
+    test.assert_eq(one("spend:tokens:5", 1, 2), 0 - 2);
+    test.assert_eq(one("spend:tokens:5/week", 1, 2), 0 - 2);
+    test.assert_eq(one("spend:tokens:5/days", 1, 2), 0 - 2);
+    test.assert_eq(one("spend:money:5/day", 1, 2), 0 - 2);
+    test.assert_eq(one("spend:out:30m/run", 3, 1), 0 - 2);
+    test.assert_eq(one("spend:time:10M/run", 4, 1), 0 - 2);
+    test.assert_eq(one("spend:tokens:1234567890123/day", 1, 2), 0 - 2);
+    test.assert_eq(one("spend:tokens:-5/day", 1, 2), 0 - 2);
+    test.assert_eq(one("read:WORK", 1, 2), 0 - 2);
+    test.assert_eq(one("spend:", 1, 2), 0 - 2);
+    return 0;
+}
+
+fn test_two_words_for_one_place_the_smaller_holds() -> [] int {
+    region r {
+        let b = alloc_slice[r](budget.room(), 0);
+        budget.none(b);
+        let t = "spend:out:5M/day spend:out:3M/day spend:out:9M/day";
+        test.assert(budget.word(t, 0, 16, b));
+        test.assert(budget.word(t, 17, 33, b));
+        test.assert(budget.word(t, 34, 50, b));
+        test.assert_eq(b[budget.slot(3, 2)], 3000000);
+    }
+    return 0;
+}
+
+fn test_a_key_gets_its_line_and_an_agent_the_defaults_for_the_rest() -> [] int {
+    region r {
+        let key = alloc_slice[r](32, byte_of(0));
+        let b = alloc_slice[r](budget.room(), 0);
+        let t = keys_text();
+        fill(agent_hex(), key);
+        test.assert_eq(budget.for_key(t, len(t), key, b), keys.agent());
+        test.assert_eq(b[budget.slot(1, 2)], 200000);
+        test.assert_eq(b[budget.slot(1, 1)], 40000);
+        test.assert_eq(b[budget.slot(2, 1)], 10);
+        test.assert_eq(b[budget.slot(2, 2)], 200);
+        test.assert_eq(b[budget.slot(3, 1)], 10000000);
+        test.assert_eq(b[budget.slot(3, 2)], 64000000);
+        test.assert_eq(b[budget.slot(4, 1)], 300);
+        test.assert_eq(b[budget.slot(4, 2)], 0 - 1);
+        fill(owner_hex(), key);
+        test.assert_eq(budget.for_key(t, len(t), key, b), keys.owner());
+        test.assert_eq(b[budget.slot(2, 1)], 3);
+        test.assert_eq(b[budget.slot(1, 1)], 0 - 1);
+        test.assert_eq(b[budget.slot(3, 2)], 0 - 1);
+        fill(reader_hex(), key);
+        test.assert_eq(budget.for_key(t, len(t), key, b), 0);
+        test.assert_eq(b[budget.slot(1, 1)], 0);
+        test.assert_eq(b[budget.slot(2, 1)], 0);
+        test.assert_eq(budget.for_key(t, 0 - 1, key, b), 0);
+        test.assert_eq(budget.for_key(t, len(t) + 5, key, b), 0);
+    }
+    return 0;
+}
+
+fn test_a_spend_word_is_no_grant_and_hides_none() -> [] int {
+    region r {
+        let key = alloc_slice[r](32, byte_of(0));
+        let gr = alloc_slice[r](keys.grant_room(), 0);
+        let t = keys_text();
+        fill(agent_hex(), key);
+        test.assert_eq(keys.grants_for(t, len(t), key, gr, 0), 1);
+        test.assert_eq(gr[1], 1);
+    }
+    return 0;
+}
+
+fn test_a_lent_budget_only_narrows() -> [] int {
+    region r {
+        let p = alloc_slice[r](budget.room(), 0);
+        let c = alloc_slice[r](budget.room(), 0);
+        budget.none(p);
+        p[budget.slot(1, 2)] = 1000;
+        p[budget.slot(3, 1)] = 50;
+        budget.none(c);
+        c[budget.slot(1, 2)] = 400;
+        c[budget.slot(2, 1)] = 9;
+        test.assert(budget.held_to(p, c));
+        test.assert_eq(c[budget.slot(1, 2)], 400);
+        test.assert_eq(c[budget.slot(3, 1)], 50);
+        test.assert_eq(c[budget.slot(2, 1)], 9);
+        test.assert_eq(c[budget.slot(4, 1)], 0 - 1);
+        budget.none(c);
+        c[budget.slot(1, 2)] = 1001;
+        test.assert(!budget.held_to(p, c));
+        test.assert_eq(c[budget.slot(3, 1)], 0 - 1);
+    }
+    return 0;
+}
+
+fn test_spending_stops_at_the_run_then_at_the_day() -> [] int {
+    region r {
+        let b = alloc_slice[r](budget.room(), 0);
+        let s = alloc_slice[r](budget.room(), 0);
+        budget.none(b);
+        b[budget.slot(1, 1)] = 100;
+        b[budget.slot(1, 2)] = 250;
+        test.assert_eq(budget.may(b, s, 1, 100), 0);
+        test.assert_eq(budget.may(b, s, 1, 101), budget.run());
+        budget.spend(s, 1, 60);
+        test.assert_eq(budget.left(b, s, 1, 1), 40);
+        test.assert_eq(budget.left(b, s, 1, 2), 190);
+        budget.spend(s, 1, 40);
+        test.assert_eq(budget.may(b, s, 1, 0), budget.run());
+        // a new run: what the day spent stays
+        s[budget.slot(1, 1)] = 0;
+        budget.spend(s, 1, 100);
+        s[budget.slot(1, 1)] = 0;
+        test.assert_eq(budget.may(b, s, 1, 60), budget.day());
+        test.assert_eq(budget.may(b, s, 1, 50), 0);
+        budget.spend(s, 1, 80);
+        test.assert_eq(budget.left(b, s, 1, 2), 0);
+        test.assert_eq(budget.may(b, s, 1, 0), budget.day());
+        test.assert_eq(budget.may(b, s, 2, 1000000), 0);
+        test.assert_eq(budget.left(b, s, 2, 1), 0 - 1);
+        budget.spend(s, 4, 30);
+        test.assert_eq(s[budget.slot(4, 1)], 30);
+        test.assert_eq(s[budget.slot(4, 2)], 0);
+        test.assert_eq(budget.spend(s, 5, 1), 0 - 1);
+        test.assert_eq(budget.spend(s, 1, 0 - 1), 0 - 1);
+    }
+    return 0;
+}
+
+fn test_a_day_written_is_read_back() -> [] int {
+    region r {
+        let out = alloc_slice[r](256, byte_of(0));
+        let s = alloc_slice[r](budget.room(), 0);
+        let back = alloc_slice[r](budget.room(), 0);
+        let who = alloc_slice[r](8, byte_of(0));
+        let other = alloc_slice[r](8, byte_of(0));
+        var i = 0;
+        while i < 8 {
+            who[i] = byte_of((i * 37 + 5) % 256);
+            other[i] = byte_of(i);
+            i = i + 1;
+        }
+        budget.spend(s, 1, 1234);
+        budget.spend(s, 2, 3);
+        budget.spend(s, 3, 99999);
+        var n = budget.line_out(out, 0, 20805, who, s);
+        test.assert(n > 0);
+        budget.spend(s, 1, 1);
+        n = budget.line_out(out, n, 20805, other, s);
+        budget.spend(s, 1, 10);
+        n = budget.line_out(out, n, 20805, who, s);
+        n = budget.line_out(out, n, 20806, who, back);
+        test.assert(n > 0);
+        test.assert(budget.read_day(out, n, 20805, who, back));
+        test.assert_eq(back[budget.slot(1, 2)], 1245);
+        test.assert_eq(back[budget.slot(2, 2)], 3);
+        test.assert_eq(back[budget.slot(3, 2)], 99999);
+        test.assert(!budget.read_day(out, n, 20804, who, back));
+        let text = "20805 0005 1 2 3\nnonsense\n20805 052a4f7499bee308 7 x 9\n20805 052a4f7499bee308 7 8 9 10\n";
+        budget.none(back);
+        test.assert(!budget.read_day(text, len(text), 20805, who, back));
+        test.assert_eq(budget.line_out(out, 250, 20805, who, s), 0 - 1);
+    }
+    return 0;
+}

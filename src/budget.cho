@@ -1,0 +1,448 @@
+edition 14;
+
+module budget;
+
+import keys;
+
+// budget.cho -- what a key may spend (docs/budgets-secrets.md, section 3). Pure, like `keys` and `lent`: it is given
+// KEYS.TXT's bytes, a key, what was spent, and SPENT.TXT's bytes; it reads no disk, holds no hardware and never traps.
+//
+// A budget is eight numbers, one for each thing and period: `slot(what, per)`. -1 is "not bounded". The things are the
+// four the owner chose to start with (section 7, decision 3): tokens, calls to a model, bytes sent, and the time a run
+// takes. Time is bounded for a run only.
+//
+// A word of KEYS.TXT says one: `spend:<what>:<amount>/<per>`, as `spend:tokens:200K/day` or `spend:time:30m/run`.
+// An amount is decimal digits, then `K`, `M` or `G` for a thousand, a million or a thousand million; a time is seconds,
+// or digits then `s`, `m` or `h`.
+
+pub fn tokens() -> [] int {
+    return 1;
+}
+
+pub fn calls() -> [] int {
+    return 2;
+}
+
+pub fn out() -> [] int {
+    return 3;
+}
+
+pub fn time() -> [] int {
+    return 4;
+}
+
+pub fn run() -> [] int {
+    return 1;
+}
+
+pub fn day() -> [] int {
+    return 2;
+}
+
+// How many numbers a budget, or what was spent, is.
+pub fn room() -> [] int {
+    return 8;
+}
+
+// Where the budget for `what` in each `per` is kept; -1 for a thing or a period there is not.
+pub fn slot(what: int, per: int) -> [] int {
+    if what < 1 || what > 4 || per < 1 || per > 2 {
+        return 0 - 1;
+    }
+    return (what - 1) * 2 + per - 1;
+}
+
+// Every number of `b` made "not bounded".
+pub fn none[&b](b: &!b [int]) -> [] int {
+    var i = 0;
+    while i < room() && i < len(b) {
+        b[i] = 0 - 1;
+        i = i + 1;
+    }
+    return 0;
+}
+
+// What an agent's key and a lent token hold where their line says nothing (section 3.5).
+pub fn default_of(what: int, per: int) -> [] int {
+    if what == 1 {
+        if per == 1 {
+            return 40000;
+        }
+        return 400000;
+    }
+    if what == 2 {
+        if per == 1 {
+            return 10;
+        }
+        return 200;
+    }
+    if what == 3 {
+        if per == 1 {
+            return 4000000;
+        }
+        return 64000000;
+    }
+    if what == 4 && per == 1 {
+        return 1800;
+    }
+    return 0 - 1;
+}
+
+fn is[&t, &w](text: &t [byte], at: int, end: int, word: &w [byte]) -> [] bool {
+    if at < 0 || at + len(word) > end || end > len(text) {
+        return false;
+    }
+    var i = 0;
+    while i < len(word) {
+        if int_of(text[at + i]) != int_of(word[i]) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// The amount `text[from..to]` says, or -1 if it is not one. `seconds`: a time, read with `s`, `m` and `h`.
+fn amount[&t](text: &t [byte], from: int, to: int, seconds: bool) -> [] int {
+    if from >= to {
+        return 0 - 1;
+    }
+    var end = to;
+    var times = 1;
+    let last = int_of(text[to - 1]);
+    if seconds && (last == 115 || last == 109 || last == 104) {
+        end = to - 1;
+        if last == 109 {
+            times = 60;
+        } else if last == 104 {
+            times = 3600;
+        }
+    } else if !seconds && (last == 75 || last == 77 || last == 71) {
+        end = to - 1;
+        if last == 75 {
+            times = 1000;
+        } else if last == 77 {
+            times = 1000000;
+        } else {
+            times = 1000000000;
+        }
+    }
+    if end <= from || end - from > 12 {
+        return 0 - 1;
+    }
+    var v = 0;
+    var i = from;
+    while i < end {
+        let c = int_of(text[i]);
+        if c < 48 || c > 57 {
+            return 0 - 1;
+        }
+        v = v * 10 + c - 48;
+        i = i + 1;
+    }
+    return v * times;
+}
+
+// The word `text[at..end]` (`spend:tokens:200K/day`) into `b`. False if it is not such a word, or says a period its thing
+// has not; then `b` is as it was. Two words for one thing and period: the smaller holds.
+pub fn word[&t, &b](text: &t [byte], at: int, end: int, b: &!b [int]) -> [] bool {
+    if len(b) < room() || !is(text, at, end, "spend:") {
+        return false;
+    }
+    var what = 0;
+    var from = at + 6;
+    if is(text, from, end, "tokens:") {
+        what = 1;
+        from = from + 7;
+    } else if is(text, from, end, "calls:") {
+        what = 2;
+        from = from + 6;
+    } else if is(text, from, end, "out:") {
+        what = 3;
+        from = from + 4;
+    } else if is(text, from, end, "time:") {
+        what = 4;
+        from = from + 5;
+    } else {
+        return false;
+    }
+    var slash = from;
+    while slash < end && int_of(text[slash]) != 47 {
+        slash = slash + 1;
+    }
+    var per = 0;
+    if is(text, slash, end, "/run") && slash + 4 == end {
+        per = 1;
+    } else if is(text, slash, end, "/day") && slash + 4 == end {
+        per = 2;
+    } else {
+        return false;
+    }
+    let s = slot(what, per);
+    if s < 0 || what == 4 && per == 2 {
+        return false;
+    }
+    let v = amount(text, from, slash, what == 4);
+    if v < 0 {
+        return false;
+    }
+    if b[s] < 0 || v < b[s] {
+        b[s] = v;
+    }
+    return true;
+}
+
+// What the key `key` (its 32 bytes) may spend, from its line of KEYS.TXT (`text[0..n]`), into `b`; the line's role, 0
+// if no `owner` or `agent` line has the key (and then `b` holds nothing: every number 0). An owner's key is bounded by
+// what its line says and nothing more; an agent's by what its line says and, for the rest, `default_of`. A word that
+// is not a budget is a grant, `keys`'s to read.
+pub fn for_key[&t, &k, &b](text: &t [byte], n: int, key: &k [byte], b: &!b [int]) -> [] int {
+    if len(b) < room() {
+        return 0;
+    }
+    none(b);
+    var role = 0;
+    var m = n;
+    if n < 0 || n > len(text) || len(key) < 32 {
+        m = 0;
+    }
+    var from = 0;
+    region r {
+        let found = alloc_slice[r](32, byte_of(0));
+        while from < m && role == 0 {
+            var to = from;
+            while to < m && int_of(text[to]) != 10 {
+                to = to + 1;
+            }
+            var end = to;
+            if end > from && int_of(text[end - 1]) == 13 {
+                end = end - 1;
+            }
+            let lr = keys.line(text, from, end, found);
+            if (lr == keys.owner() || lr == keys.agent()) && !keys.repeated(text, from, end) {
+                var same = true;
+                var i = 0;
+                while i < 32 {
+                    same = same && int_of(found[i]) == int_of(key[i]);
+                    i = i + 1;
+                }
+                if same {
+                    role = lr;
+                    var at = keys.past_key(text, from, end);
+                    while at < end {
+                        while at < end && (int_of(text[at]) == 32 || int_of(text[at]) == 9) {
+                            at = at + 1;
+                        }
+                        var stop = at;
+                        while stop < end && int_of(text[stop]) != 32 && int_of(text[stop]) != 9 {
+                            stop = stop + 1;
+                        }
+                        word(text, at, stop, b);
+                        at = stop;
+                    }
+                }
+            }
+            from = to + 1;
+        }
+    }
+    var i = 0;
+    while i < room() {
+        if role == 0 {
+            b[i] = 0;
+        } else if role == keys.agent() && b[i] < 0 {
+            b[i] = default_of(i / 2 + 1, i % 2 + 1);
+        }
+        i = i + 1;
+    }
+    return role;
+}
+
+// A lent budget (`child`) held to the one it was lent from (`parent`): false if it says more than the parent anywhere;
+// else what it does not say is the parent's, and true (section 3.4).
+pub fn held_to[&p, &c](parent: &p [int], child: &!c [int]) -> [] bool {
+    if len(parent) < room() || len(child) < room() {
+        return false;
+    }
+    var i = 0;
+    while i < room() {
+        if parent[i] >= 0 && child[i] > parent[i] {
+            return false;
+        }
+        i = i + 1;
+    }
+    i = 0;
+    while i < room() {
+        if child[i] < 0 {
+            child[i] = parent[i];
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// What is left of `what` for `per`, given the budget `b` and what was spent `s` (the same eight places): -1 when it is
+// not bounded, never less than 0.
+pub fn left[&b, &s](b: &b [int], s: &s [int], what: int, per: int) -> [] int {
+    let i = slot(what, per);
+    if i < 0 || len(b) < room() || len(s) < room() || b[i] < 0 {
+        return 0 - 1;
+    }
+    if s[i] >= b[i] {
+        return 0;
+    }
+    return b[i] - s[i];
+}
+
+// May `more` of `what` be spent? 0 yes; `run()` or `day()`, the period whose budget it would pass (the run's first).
+// A thing already spent to its end refuses even `more` 0: a call that has started may finish, and the next is refused.
+pub fn may[&b, &s](b: &b [int], s: &s [int], what: int, more: int) -> [] int {
+    var per = 1;
+    while per <= 2 {
+        let l = left(b, s, what, per);
+        if l == 0 || l > 0 && more > l {
+            return per;
+        }
+        per = per + 1;
+    }
+    return 0;
+}
+
+// `more` of `what` spent: added to the run's and the day's.
+pub fn spend[&s](s: &!s [int], what: int, more: int) -> [] int {
+    if len(s) < room() || more < 0 || what < 1 || what > 4 {
+        return 0 - 1;
+    }
+    s[slot(what, 1)] = s[slot(what, 1)] + more;
+    if what != 4 {
+        s[slot(what, 2)] = s[slot(what, 2)] + more;
+    }
+    return 0;
+}
+
+fn hex_digit(v: int) -> [] int {
+    if v < 10 {
+        return 48 + v;
+    }
+    return 87 + v;
+}
+
+fn put_number[&o](out: &!o [byte], at: int, v: int) -> [] int {
+    var d = 1;
+    while v / d >= 10 {
+        d = d * 10;
+    }
+    var i = at;
+    while d > 0 {
+        if i >= len(out) {
+            return 0 - 1;
+        }
+        out[i] = byte_of(48 + v / d % 10);
+        i = i + 1;
+        d = d / 10;
+    }
+    return i;
+}
+
+// A line of SPENT.TXT, at `out[at..]`: `<day> <who> <tokens> <calls> <out>` and a line end, where `day` is the days
+// since 1970 and `who` the first eight bytes of the key or of the token, in hexadecimal. Where the line ends; -1 if
+// there was no room.
+pub fn line_out[&o, &w, &s](out: &!o [byte], at: int, d: int, who: &w [byte], s: &s [int]) -> [] int {
+    if at < 0 || d < 0 || len(who) < 8 || len(s) < room() {
+        return 0 - 1;
+    }
+    var i = put_number(out, at, d);
+    if i < 0 || i + 17 > len(out) {
+        return 0 - 1;
+    }
+    out[i] = byte_of(32);
+    i = i + 1;
+    var b = 0;
+    while b < 8 {
+        out[i] = byte_of(hex_digit(int_of(who[b]) / 16));
+        out[i + 1] = byte_of(hex_digit(int_of(who[b]) % 16));
+        i = i + 2;
+        b = b + 1;
+    }
+    var w = 1;
+    while w <= 3 {
+        if i >= len(out) {
+            return 0 - 1;
+        }
+        out[i] = byte_of(32);
+        i = put_number(out, i + 1, s[slot(w, 2)]);
+        if i < 0 {
+            return 0 - 1;
+        }
+        w = w + 1;
+    }
+    if i >= len(out) {
+        return 0 - 1;
+    }
+    out[i] = byte_of(10);
+    return i + 1;
+}
+
+fn field_end[&t](text: &t [byte], from: int, to: int) -> [] int {
+    var i = from;
+    while i < to && int_of(text[i]) != 32 {
+        i = i + 1;
+    }
+    return i;
+}
+
+fn number[&t](text: &t [byte], from: int, to: int) -> [] int {
+    if from >= to || to - from > 15 {
+        return 0 - 1;
+    }
+    var v = 0;
+    var i = from;
+    while i < to {
+        let c = int_of(text[i]);
+        if c < 48 || c > 57 {
+            return 0 - 1;
+        }
+        v = v * 10 + c - 48;
+        i = i + 1;
+    }
+    return v;
+}
+
+// What SPENT.TXT (`text[0..n]`) says `who` spent on day `d`, into the day's places of `s`: the last line for both
+// counts, as the file is added to. True if there was one. A line that is not one is skipped.
+pub fn read_day[&t, &w, &s](text: &t [byte], n: int, d: int, who: &w [byte], s: &!s [int]) -> [] bool {
+    if n < 0 || n > len(text) || len(who) < 8 || len(s) < room() {
+        return false;
+    }
+    var found = false;
+    var from = 0;
+    while from < n {
+        var to = from;
+        while to < n && int_of(text[to]) != 10 {
+            to = to + 1;
+        }
+        let e1 = field_end(text, from, to);
+        if number(text, from, e1) == d && e1 + 17 <= to && int_of(text[e1 + 17]) == 32 {
+            var same = true;
+            var b = 0;
+            while b < 8 {
+                let v = int_of(who[b]);
+                same = same && int_of(text[e1 + 1 + b * 2]) == hex_digit(v / 16) && int_of(text[e1 + 2 + b * 2]) == hex_digit(v % 16);
+                b = b + 1;
+            }
+            let e2 = field_end(text, e1 + 18, to);
+            let e3 = field_end(text, e2 + 1, to);
+            let e4 = field_end(text, e3 + 1, to);
+            let t = number(text, e1 + 18, e2);
+            let c = number(text, e2 + 1, e3);
+            let o = number(text, e3 + 1, e4);
+            if same && e4 == to && t >= 0 && c >= 0 && o >= 0 {
+                s[slot(1, 2)] = t;
+                s[slot(2, 2)] = c;
+                s[slot(3, 2)] = o;
+                found = true;
+            }
+        }
+        from = to + 1;
+    }
+    return found;
+}
