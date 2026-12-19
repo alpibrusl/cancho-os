@@ -338,4 +338,50 @@ In daylight, with the room's lamp on, from rest:
   loosened in a copy (the look before within 20 pixels, not 12), because the simulated camera is 16 pixels out at 25 mm
   where the real one was 2. It was not needed in daylight and has not been tried on the arm.
 - **Home**: 20 mm straight up by `eye shift`, then the walk to rest, 85 steps, and `arm rest`.
-- **Not done**: a grasp closed after these looks, and a lift.
+- **Not done that day**: a grasp closed after these looks, and a lift. Section 16 has them.
+
+## 16. Taken, lifted and set down after the board's own looks (2026-12-18)
+
+The whole pick-up, with no camera on Linux anywhere in it. The Pi 4 ran main's kernel, sent to its memory over the
+console (the kernel on its card had `pixels` and no `spot`). One room lamp was on and there was no daylight. The owner
+was at the arm's power and gave a word for each motion: the walk, the opening, the steering, the closing after a look
+from the side, the lift, the set-down, the release, the way home.
+
+| motion | what the board said |
+|---|---|
+| `tools/walk.sh taught/hover.walk` | 78 steps, no refusal; the mark at (350, 201), where 2026-12-13 had it at (356, 203) |
+| `gripper open` | there, at 49 % (2761 ticks) |
+| `tools/steer.sh`, the looks by `tools/look-os.sh` | seven stages, 40 looks of 40, 532 to 744 pixels each |
+| `gripper close` | holding at 4 % (2136 ticks), load 13.2 % |
+| `tools/lift.sh 30000` | the gripper 29.2 mm up of 30 asked; holding at 2134 ticks, load 12.4 % |
+| `tools/lift.sh down` | stopped: 2.2 mm high, 7.0 mm from where the lift began |
+| `gripper open` | there, at 49 %; the mark still seen under the gripper |
+| the way home, 85 steps, `gripper close`, `gripper rest`, `arm rest` | empty, shut at 0 %; torque off on all six |
+
+| stage, above the cap | the mark seen | expected | apart, pixels |
+|---|---|---|---|
+| 35 mm | (347, 198) | (341, 198) | 6, 0 |
+| 25 mm | (343, 214) | (346, 221) | 3, 7 |
+| 15 mm | (348, 237) | (349, 246) | 1, 10 |
+| 7 mm | (353, 259) | (353, 264) | 0, 4 |
+| level, 4 mm aside | (358, 281) | (358, 287) | 0, 6 |
+| level | (342, 279) | (339, 286) | 3, 6 |
+
+- **It ended** with the mark at (341.8, 279.8), where the taught grasp has it at (342, 286), the gripper's point at
+  x 113.5, y -2.2, z 28.4 mm. The jaws closed to the ticks and the load of the grasps of 2026-12-14 (2133 ticks, 13.2 %).
+- **One lamp was enough this time.** On 2026-12-15 one lamp alone lost the mark 15 mm up, in the gripper's shadow
+  (section 15); here every look found it, 708 pixels at that height. The lamp was not where it was then. Which places
+  of a lamp shade the cap is not known, so a stop there is still to be expected, and `BLIND=15000` is still untried on
+  the arm.
+- **The set-down was not where the bottle was taken.** `lift.sh down` walked the lift's steps backwards to the pose it
+  began at, and the elbow read 50.3 degrees there where it had read 52.2 when the jaws closed, the same 50 asked both
+  times: it settles one way coming down empty and another coming down with a bottle. The gripper was 2.2 mm high and
+  6.6 mm further out, more than the 1.5 mm the tool takes, so it stopped as it is written to and asked for nothing. The
+  owner looked and said to open there. A set-down by the height read, or by the load on the jaws, is not designed.
+- **The gripper's servo** went from 38 to 42 C over about a quarter of an hour of holding; the arm's supply stayed at
+  12.3 V.
+- **The way home** is now cancho-robot's `taught/home.walk`: from round the cap, the jaws open, 20 mm straight up, to
+  the hover, and to rest.
+- **Not done**: the bottle carried to another place after these looks (`tools/carry.sh`, as on 2026-12-14 with the
+  other camera); the same from a kernel on the Pi 4's card; the whole of it on one word, without a stop between the
+  motions.
