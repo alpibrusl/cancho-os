@@ -1,0 +1,156 @@
+edition 14;
+
+module spend;
+
+import base;
+import budget;
+import files;
+import table;
+
+// spend.cho -- what the run inside may still spend, asked where it spends (docs/budgets-secrets.md, section 3.3).
+// `budget` is the pure part; this reads the run's key and KEYS.TXT as they are now, and what the run has spent from
+// what the kernel already keeps: the bytes each of its connections sent (the log in `h`) and when it began (its entry).
+// `ksys` asks it before a connection is made and before bytes are sent. Kept out of ksys.cho, which is near its 2,000
+// lines.
+//
+// A run with no key (the console's lines, a program the console started) spends without a bound, as an owner's key
+// does whose line says nothing. A key that KEYS.TXT has no `owner` or `agent` line for (a lent key, docs/lending.md
+// section 14) holds an agent's defaults until its token can say more.
+
+// The key the run inside was started by, into `into` (32 bytes): false if there is no run inside or no key started it.
+fn run_key[&s, &o](k: &!s [int], into: &!o [byte]) -> [] bool {
+    if k[table.running_at()] <= 0 || len(into) < 32 {
+        return false;
+    }
+    let e = table.entry_at(k[table.running_at()] - 1);
+    if k[e + 4] != 1 {
+        return false;
+    }
+    var i = 0;
+    while i < 32 {
+        into[i] = byte_of(k[table.key_of(e) + i / 8] >> (56 - i % 8 * 8) & 255);
+        i = i + 1;
+    }
+    return true;
+}
+
+// The bytes the run inside has sent, on every connection it made (`table.log_at` in `h`).
+pub fn sent[&hd](h: &hd [int]) -> [] int {
+    let at = table.log_at();
+    if at < 0 || at >= len(h) {
+        return 0;
+    }
+    var total = 0;
+    var i = 0;
+    while i < h[at] && i < table.connections_logged() {
+        let e = at + 1 + i * 68;
+        if e + 1 < len(h) && h[e + 1] > 0 {
+            total = total + h[e + 1];
+        }
+        i = i + 1;
+    }
+    return total;
+}
+
+// May the run inside spend `more` of `what` (`budget.out()`, `budget.time()`)? 0 yes; else the period whose budget it
+// would pass (`budget.run()`), and the budget and what was spent are left in `b` and `s` for the refusal to say.
+pub fn may[&mv, &md, &cq, &s, &hd, &b, &w](vio: &!mv Mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000"), dma: &!md Mmio("0x810000..0x820000,0x40810000..0x40820000"), cpu: &!cq Cpu, k: &!s [int], h: &hd [int], what: int, more: int, b: &!b [int], sp: &!w [int]) -> [cpu("cntfrq_el0"), cpu("cntvct_el0"), mmio("0x810000..0x820000,0x40810000..0x40820000"), mmio("0xa000000..0xa004000,0x3f300000..0x3f300100,0xfd580000..0xfd590000,0xfe340000..0xfe340100,0x1000fff000..0x1000fff100,0x1f00100000..0x1f00104000")] int {
+    if len(b) < budget.room() || len(sp) < budget.room() {
+        return 0;
+    }
+    budget.none(b);
+    var i = 0;
+    while i < budget.room() {
+        sp[i] = 0;
+        i = i + 1;
+    }
+    var keyed = false;
+    region r {
+        let key = alloc_slice[r](32, byte_of(0));
+        let file = alloc_slice[r](2048, byte_of(0));
+        if run_key(k, key) {
+            keyed = true;
+            let n = files.get(vio, dma, k, "KEYS.TXT", file);
+            var m = n;
+            if m < 0 {
+                m = 0;
+            }
+            if budget.for_key(file, m, key, b) == 0 {
+                i = 0;
+                while i < budget.room() {
+                    b[i] = budget.default_of(i / 2 + 1, i % 2 + 1);
+                    i = i + 1;
+                }
+            }
+        }
+    }
+    if !keyed {
+        return 0;
+    }
+    let e = table.entry_at(k[table.running_at()] - 1);
+    sp[budget.slot(budget.out(), budget.run())] = sent(h);
+    var took = base.uptime_ms(cpu) - k[e + 8];
+    if took < 0 {
+        took = 0;
+    }
+    sp[budget.slot(budget.time(), budget.run())] = took / 1000;
+    if what == budget.time() {
+        // the time is spent by being: a run whose time is over may do nothing more, and one with time left may begin
+        // what it asks
+        return budget.may(b, sp, what, 0);
+    }
+    return budget.may(b, sp, what, more);
+}
+
+// The words of a refusal: `budget.spent out: 600 a run, 512 spent` into `out`; how many bytes.
+pub fn said[&b, &w, &o](b: &b [int], sp: &w [int], what: int, per: int, out: &!o [byte]) -> [] int {
+    if len(out) < 96 || budget.slot(what, per) < 0 || len(b) < budget.room() || len(sp) < budget.room() {
+        return 0;
+    }
+    var n = put(out, 0, "budget.spent ");
+    if what == budget.tokens() {
+        n = put(out, n, "tokens");
+    } else if what == budget.calls() {
+        n = put(out, n, "calls");
+    } else if what == budget.out() {
+        n = put(out, n, "out");
+    } else {
+        n = put(out, n, "time");
+    }
+    n = put(out, n, ": ");
+    n = number(out, n, b[budget.slot(what, per)]);
+    if per == budget.run() {
+        n = put(out, n, " a run, ");
+    } else {
+        n = put(out, n, " a day, ");
+    }
+    n = number(out, n, sp[budget.slot(what, per)]);
+    n = put(out, n, " spent");
+    return n;
+}
+
+fn put[&o, &t](out: &!o [byte], at: int, text: &t [byte]) -> [] int {
+    var i = 0;
+    while i < len(text) && at + i < len(out) {
+        out[at + i] = text[i];
+        i = i + 1;
+    }
+    return at + i;
+}
+
+fn number[&o](out: &!o [byte], at: int, v: int) -> [] int {
+    if v < 0 {
+        return put(out, at, "-");
+    }
+    var d = 1;
+    while v / d >= 10 {
+        d = d * 10;
+    }
+    var i = at;
+    while d > 0 && i < len(out) {
+        out[i] = byte_of(48 + v / d % 10);
+        i = i + 1;
+        d = d / 10;
+    }
+    return i;
+}
