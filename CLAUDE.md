@@ -75,6 +75,12 @@ Rules of the road
   QEMU and a checker have passed it, and never write `KERNEL8.IMG` or the firmware's files in a test.
   Reads go through four windows of 16 sectors in `k` (`disk.cached`, one CMD18 each: docs/sdcard.md, "Speed"); a
   write updates a window that holds its sector (`disk.written`): any new way of writing the card must go through `disk.write`.
+- The distance sensor (docs/range.md): `src/iic.cho` is the Pi 4's I2C on header pins 3 and 5 (BSC1), with a capability of
+  its own, `ic` (the function word of GPIO 0 to 9 and the controller): never reach those pins through `pulse`, which holds the
+  pin that asks for the arm's supply. `src/tof.cho` is pure and holds the maker's numbers for a VL53L4CD; `tests/tof_gen.py` is
+  their second writing, and a new number comes from the maker's driver through it. `range` (`src/range.cho`) keeps nothing
+  between two lines. `./range.sh` is the judge (twelve checks, counted in CI's `hybrids` job, whose QEMU has a Pi 4), against a
+  memory chip: it has run on no real sensor and no real board, so say exactly that until it has.
 - The NVMe drive (docs/pi5-ssd.md, 3.2): `src/nvme.cho` reads and never writes (the owner's decision 1: the bench Pi 5's
   SSD is its Linux). It runs on virt only so far (`NVME=image MACHINE=virt ./test.sh ssd`); its queues and its own words
   are `__nvme`, 64 KB of device memory (`nq`), never `k`. A write command is a decision, not a convenience.
